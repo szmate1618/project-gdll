@@ -535,6 +535,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(),previous)
 
     def vehicle_publication(self):
+        self.write("vehicles/car.toml", b"[dimensions]\nwidth_m = 1.7\nheight_m = 1.4\nlength_m = 4.5\n")
+        self.json("assets/vehicles/preparation.json", {"variants": [{"slug": "car"}]})
         source = self.write('assets/vehicles/models/car.glb',glb({}))
         levels = []
         for level in range(4):
@@ -543,15 +545,28 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.write('assets/vehicles/CREDITS.md',b'CC BY attribution')
         self.json('assets/vehicles/sources.json',{'license':'CC BY 4.0'})
         self.json('assets/vehicles/models/lods.json',{'version':2,'models':{'car':{
+            'frame':{'bottom_m':-0.68,'dimensions':[1.7,1.4,4.5]},
             'source':'car.glb','source_sha256':self.digest(source),'levels':levels}}})
         return source
 
     def test_vehicle_pack_includes_current_lods_and_credits(self):
         self.vehicle_publication()
+        # The client fits the cabin to the published wheel and seating coordinates.
+        repo = Path(__file__).resolve().parents[1]
+        files = list((repo / "vehicles").glob("*.toml"))
+        self.assertTrue(files)
+        files.append(repo / "assets/vehicles/CREDITS.md")
+        expected = {p.relative_to(repo).as_posix(): p.read_bytes() for p in files}
+        for name, data in expected.items():
+            self.write(name, data)
         self.write('assets/vehicles/models/lod0/old.glb',b'unused stale cache')
         self.package()
         with zipfile.ZipFile(self.output) as archive:
-            self.assertIn('assets/vehicles/CREDITS.md',archive.namelist())
+            for name, data in expected.items():
+                self.assertEqual(archive.read(name), data)
+            self.assertIn('assets/vehicles/models/lods.json',archive.namelist())
+            self.assertIn('assets/vehicles/sources.json',archive.namelist())
+            self.assertNotIn('assets/vehicles/preparation.json',archive.namelist())
             self.assertIn('assets/vehicles/models/car.glb',archive.namelist())
             for level in range(4):
                 self.assertIn(f'assets/vehicles/models/lod{level}/car.glb',archive.namelist())
@@ -565,6 +580,32 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'fingerprint'):
             self.package()
         self.assertEqual(self.output.read_bytes(),previous)
+
+    def test_vehicle_pack_rejects_old_dimensions_even_with_matching_model_hashes(self):
+        self.vehicle_publication()
+        self.package()
+        previous = self.output.read_bytes()
+        path = self.root / "assets/vehicles/models/lods.json"
+        original = path.read_bytes()
+        for axis in range(3):
+            manifest = json.loads(original)
+            manifest["models"]["car"]["frame"]["dimensions"][axis] += 0.01
+            path.write_text(json.dumps(manifest))
+            with self.subTest(axis=axis), self.assertRaisesRegex(ValueError, "Stale vehicle LoD dimensions for car"):
+                self.package()
+            self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_incomplete_vehicle_publication_keeps_previous_package(self):
+        self.vehicle_publication()
+        self.package()
+        previous = self.output.read_bytes()
+        self.json("assets/vehicles/preparation.json", {"variants": [{"slug": "car"}, {"slug": "other-car"}]})
+        with self.assertRaisesRegex(ValueError, "Missing vehicle models.*other_car"):
+            self.package()
+        (self.root / "assets/vehicles/models/lods.json").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing vehicle LoD manifest"):
+            self.package()
+        self.assertEqual(self.output.read_bytes(), previous)
 
     def test_optional_streetlights_match_the_packaged_poles(self):
         poles = self.root / "output/poles.instances.json"

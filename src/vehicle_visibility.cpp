@@ -52,7 +52,7 @@ void Renderer::syncVehicleInstances() {
         instance.center = pose.chassis.center;
         instance.chassis = glm::translate(glm::mat4(1),instance.center) * glm::mat4_cast(pose.chassis.rotation);
         instance.wheels = pose.wheels;
-        instance.panels.update(vehicleSource_->panelLayout(i),pose.panels);
+        instance.panels.update(vehicleSource_->panelLayout(i),pose.panels,instance.panels.inside);
         // Integers through 18 bits are exact in the existing float attribute.
         instance.finish.w = float((unsigned(pose.damage.bits) << 2) |
                                   (pose.brakeLights ? 1u : 0u) | (pose.reverseLights ? 2u : 0u));

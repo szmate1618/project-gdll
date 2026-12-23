@@ -200,6 +200,7 @@ void driverControls(const VehicleConfig& type) {
     const auto rotation=glm::angleAxis(.7f,V(0,1,0));
     auto pose=c.cars.pose(0);
     pose.chassis.rotation=rotation;
+    for (auto& wheel : pose.wheels) wheel=glm::mat4_cast(rotation)*wheel;
     c.cars.setPose(0,pose,{});
     c.cars.movePanel(0,Part::FrontLeft,255);
     CameraRig rig(c.world,c.model.boundsMin,c.model.boundsMax,1.5f);
@@ -249,7 +250,7 @@ void grabAndRelease(const VehicleConfig& type) {
     c.drag(-300);
     require(c.travel(Part::LeftGlass)==255,"Lower stop");
     require(!c.cars.panelHit(eye,V(1,-.28f,0),1.25f),"Lowered pane still blocks the opening");
-    require(c.grab(eye,{-.71f,.994f,0}),"Reach exposed lip");
+    require(c.grab(eye,{-.789f,.962f,0}),"Reach exposed lip");
     c.drag(280);
     require(!c.travel(Part::LeftGlass),"Raise glass from bottom stop");
     require(c.grab(eye,{-.74f,.79f,.21f}),"Grab driver door");
@@ -313,7 +314,9 @@ void shooting(const VehicleConfig& type) {
     Car blocked(type,true);
     require(!blocked.grab(eye,{-.6f,1.16f,0}) && !blocked.world.shootWindow(eye,{1,0,0},1.73f,3),
             "Wall did not block shot or hand");
-    require(blocked.grab({-.9f,1.35f,.2f},{-.72f,.8f,.2f}),"Grab door alongside wall");
+    require(blocked.grab({-.9f,1.35f,.2f},{-.8f,.8f,.2f}),"Grab door alongside wall");
+    const auto held=blocked.hands.grabbedPanel();
+    require(held && held->second==Part::FrontLeft,"Grabbed glass instead of the door alongside wall");
     blocked.drag(-250);
     require(blocked.travel(Part::FrontLeft)>0 && blocked.travel(Part::FrontLeft)<50,
             "Door swung through the adjacent wall");

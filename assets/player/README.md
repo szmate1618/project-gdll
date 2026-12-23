@@ -244,13 +244,23 @@ is relative to the seat eye in metres, with +X right, +Y up and −Z forward.
 | Field | Meaning |
 | --- | --- |
 | `floorDepth` | Vertical distance down to the footwell floor for occupants |
+| `ankleReach` | Maximum forward distance to the ankles, leaving space for shoes at the firewall (default 0.615 m) |
 | `wheelCenter` | Driver's steering wheel centre in seat-eye coordinates |
 | `wheelRadius` | Distance to the centreline of the rim |
 | `tiltDegrees` | Angle of the rim from vertical, with the top tilted away |
 
-The [seated pose solver](../../src/player_seated.cpp) places the palms on
-the outside of a 3 cm thick rim. The [playback test](../../multiplayer/tests/test_remote_locomotion.cpp)
+The [seated pose solver](../../src/player_seated.cpp) bends the knees to reach
+the floor and places the palms against the outside of a 3 cm thick rim.
+The [wheel transform](../../src/vehicle_seat_fit.hpp) uses the average direction
+of the two front axles in chassis coordinates. The wheel and both grips turn
+together up to about 52° in either direction. The [simple interiors](../vehicles/README.md#simple-interiors)
+use the same fit for the rendered wheel and floor. The front cushions and
+rear bench sit 85 cm below each row's eye anchor at the back of the pad.
+The imported passenger car interiors follow the fitted shell. The player's
+standing height and limb lengths stay fixed. The driver's visible neck turn
+and tilt leave room for the headrest. Leaning toward the driver's door eases
+off as the head turns toward the glass. These pose limits leave the camera
+and aim unchanged. The [playback test](../../multiplayer/tests/test_remote_locomotion.cpp)
 sweeps steering, gaze and lean for each vehicle. Run it after adjusting a
 fit or adding a vehicle. A missing file or unknown type uses the generic
-wheel and an estimated floor. These settings affect only the player rig.
-They add no geometry to the imported cars.
+wheel and an estimated floor.

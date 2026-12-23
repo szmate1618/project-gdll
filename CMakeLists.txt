@@ -254,7 +254,7 @@ if(BUILD_TESTING)
 endif()
 
 add_library(viewer_vehicle_lods STATIC src/vehicle_lod.cpp src/vehicle_wheel_detail.cpp
-    src/vehicle_rolling_wheels.cpp)
+    src/vehicle_rolling_wheels.cpp src/vehicle_interior.cpp)
 target_link_libraries(viewer_vehicle_lods PUBLIC viewer_model viewer_fingerprints)
 target_include_directories(viewer_vehicle_lods SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_vehicle_lods)
@@ -1513,6 +1513,11 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_vehicle_damage PRIVATE viewer_physics)
     viewer_warnings(test_vehicle_damage)
     add_test(NAME viewer_vehicle_damage COMMAND test_vehicle_damage)
+
+    add_executable(test_vehicle_interior tests/test_vehicle_interior.cpp)
+    target_link_libraries(test_vehicle_interior PRIVATE viewer_vehicle_lods viewer_physics viewer_player_locomotion)
+    viewer_warnings(test_vehicle_interior)
+    add_test(NAME viewer_vehicle_interior COMMAND test_vehicle_interior "${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
 
     add_executable(test_vehicle_panels tests/test_vehicle_panels.cpp)
     target_link_libraries(test_vehicle_panels PRIVATE viewer_vehicles viewer_interaction viewer_objects viewer_sword_combat)

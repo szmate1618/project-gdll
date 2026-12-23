@@ -1,0 +1,25 @@
+"""Verify the vehicle data shipped in both desktop applications."""
+import json
+from pathlib import Path
+
+
+def check_vehicle_package(package):
+    root = Path(__file__).resolve().parents[2]
+    definitions = {path.stem: path for path in (root / "vehicles").glob("*.toml")}
+    installed = {path.stem for path in (package / "vehicles").glob("*.toml")}
+    if not definitions or installed != definitions.keys():
+        raise RuntimeError(f"Packaged vehicle definitions differ: {sorted(installed ^ definitions.keys())}")
+
+    seats = root / "assets/player/seats.json"
+    for source in [seats, *definitions.values()]:
+        name = source.relative_to(root)
+        if (package / name).read_bytes() != source.read_bytes():
+            raise RuntimeError(f"Packaged vehicle data differs at {name}")
+
+    # A missing entry silently selects a generic driver pose in the client.
+    fits = json.loads((package / "assets/player/seats.json").read_bytes())
+    catalog = json.loads((root / "assets/vehicles/preparation.json").read_bytes())
+    for variant in catalog["variants"]:
+        name = variant["slug"].replace("-", "_")
+        if name not in fits or name not in installed:
+            raise RuntimeError(f"Missing packaged vehicle definition or seat fit for {name}")

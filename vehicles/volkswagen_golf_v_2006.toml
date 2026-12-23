@@ -3,21 +3,21 @@ seat_count = 4
 # Initial gameplay mass in kilograms; tune for the vehicle asset.
 weight_kg = 1300.0
 
-# Length reference and measured uniformly fitted bounds, including mirrors.
+# Fitted dimensions in meters. Width includes mirrors when present.
 # See assets/vehicles/DIMENSIONS.md for provenance and variant assumptions.
 [dimensions]
 length_m = 4.2040
-width_m = 1.8687
-height_m = 1.7087
+width_m = 1.7590
+height_m = 1.4850
 
 # Chassis-local meters: X right, Y up, -Z forward; ground is Y=-0.68.
 [wheels]
 radius_m = 0.3843
 width_m = 0.3578
-front_left = [-0.7555, -0.2957, -1.3108]
-front_right = [0.7555, -0.2957, -1.3108]
-rear_left = [-0.7555, -0.2957, 1.5711]
-rear_right = [0.7555, -0.2957, 1.5711]
+front_left = [-0.7006, -0.2957, -1.3108]
+front_right = [0.7006, -0.2957, -1.3108]
+rear_left = [-0.7006, -0.2957, 1.5711]
+rear_right = [0.7006, -0.2957, 1.5711]
 
 # Selected drivetrain variant; see vehicles/README.md.
 [drivetrain]
@@ -56,33 +56,33 @@ center_of_mass_height_m = 0.55
 front_weight_fraction = 0.60
 
 [headlights]
-left = [-0.6541, 0.0800, -2.1220]
-right = [0.6541, 0.0800, -2.1220]
+left = [-0.6157, 0.0800, -2.1220]
+right = [0.6157, 0.0800, -2.1220]
 
 # front-left driver
 [[seats]]
-eye_position = [-0.4298, 0.8287, -0.5320]
-entry_position = [-1.0844, 0.8287, -0.5320]
+eye_position = [-0.3398, 0.5870, -0.1080]
+entry_position = [-1.0295, 0.6526, -0.5320]
 entry_radius = 2.0
-exit_position = [-1.7344, 0.4, -0.5320]
+exit_position = [-1.6795, 0.4000, -0.5320]
 
 # front-right passenger
 [[seats]]
-eye_position = [0.4298, 0.8287, -0.5320]
-entry_position = [1.0844, 0.8287, -0.5320]
+eye_position = [0.3398, 0.5870, -0.1080]
+entry_position = [1.0295, 0.6526, -0.5320]
 entry_radius = 2.0
-exit_position = [1.7344, 0.4, -0.5320]
+exit_position = [1.6795, 0.4000, -0.5320]
 
 # rear-left passenger
 [[seats]]
-eye_position = [-0.4298, 0.8287, 1.0260]
-entry_position = [-1.0844, 0.8287, 1.0260]
+eye_position = [-0.3700, 0.6070, 1.0010]
+entry_position = [-1.0295, 0.6526, 1.0260]
 entry_radius = 2.0
-exit_position = [-1.7344, 0.4, 1.0260]
+exit_position = [-1.6795, 0.4000, 1.0260]
 
 # rear-right passenger
 [[seats]]
-eye_position = [0.4298, 0.8287, 1.0260]
-entry_position = [1.0844, 0.8287, 1.0260]
+eye_position = [0.3700, 0.6070, 1.0010]
+entry_position = [1.0295, 0.6526, 1.0260]
 entry_radius = 2.0
-exit_position = [1.7344, 0.4, 1.0260]
+exit_position = [1.6795, 0.4000, 1.0260]

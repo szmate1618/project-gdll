@@ -76,14 +76,14 @@ right = [0.4831, -0.0761, -1.5982]
 
 # Front-left driver follows the game's shared seat convention.
 [[seats]]
-eye_position = [-0.3146, 0.7220, -0.9115]
+eye_position = [-0.2850, 0.8310, -0.8170]
 entry_position = [-0.9550, 0.7220, -0.8474]
 entry_radius = 1.3
 exit_position = [-1.4500, 0.4000, -0.8800]
 
 # Front-right passenger; no rear doors or seats in the cargo bed.
 [[seats]]
-eye_position = [0.3146, 0.7220, -0.9115]
+eye_position = [0.2850, 0.8310, -0.8170]
 entry_position = [0.9550, 0.7220, -0.8474]
 entry_radius = 1.3
 exit_position = [1.4500, 0.4000, -0.8800]

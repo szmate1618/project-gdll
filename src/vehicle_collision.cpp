@@ -50,22 +50,22 @@ struct CarFit {
     float glassFront, roofFront, roofBack, glassBack;
 };
 constexpr CarFit fits[]{
-    {"volkswagen_golf_mk1_1983", .80f,.20f,.83f,.58f,1.36f, -.80f,-.27f,1.28f,1.82f},
-    {"toyota_corolla_1999",      .74f,.22f,.95f,.56f,1.45f, -.86f,-.21f,1.46f,1.98f},
-    {"volkswagen_golf_v_2006",   .89f,.17f,1.12f,.62f,1.68f, -1.02f,-.10f,1.56f,2.01f},
-    {"mercedes_benz_s_500_1995", .88f,.19f,.96f,.66f,1.45f, -1.08f,-.25f,1.02f,1.95f},
-    {"volvo_v70",                .87f,.22f,1.03f,.73f,1.53f, -1.00f,-.26f,2.05f,2.32f},
-    {"suzuki_grand_vitara_2000", .77f,.24f,1.02f,.62f,1.62f, -1.04f,-.31f,1.52f,1.93f},
-    {"ford_focus_2005",          .70f,.25f,1.04f,.58f,1.65f, -1.38f,-.15f,1.71f,2.16f},
-    {"lada_2107",                .86f,.23f,.91f,.63f,1.43f, -1.10f,-.60f,.84f,1.30f},
-    {"opel_astra_2008",          .84f,.19f,.90f,.59f,1.42f, -1.04f,-.13f,1.21f,1.98f},
-    {"opel_corsa_b",             .78f,.21f,.88f,.57f,1.41f, -.87f,-.22f,1.12f,1.71f},
-    {"fiat_126p_maluch_basic",   .70f,.20f,.89f,.53f,1.43f, -.81f,-.36f,.81f,1.40f},
-    {"fiat_126p_maluch_flat",    .69f,.20f,.88f,.53f,1.42f, -.81f,-.36f,.80f,1.40f},
-    {"fiat_126p_maluch_tuned",   .71f,.20f,.90f,.53f,1.44f, -.81f,-.33f,.83f,1.40f},
-    {"volkswagen_passat_b8",     .91f,.21f,1.00f,.66f,1.48f, -1.28f,-.39f,.84f,2.03f},
-    {"suzuki_swift_2024",        .86f,.21f,.96f,.64f,1.50f, -1.06f,-.39f,1.33f,1.83f},
-    {"skoda_octavia_2001",       .86f,.18f,.90f,.62f,1.43f, -1.13f,-.33f,1.04f,2.05f},
+    {"volkswagen_golf_mk1_1983", .796f,.2f,.841f,.577f,1.397f, -.8f,-.27f,1.28f,1.82f},
+    {"toyota_corolla_1999",      .822f,.22f,.922f,.622f,1.381f, -.86f,-.21f,1.46f,1.98f},
+    {"volkswagen_golf_v_2006",   .838f,.17f,1.036f,.584f,1.463f, -1.02f,-.1f,1.56f,2.01f},
+    {"mercedes_benz_s_500_1995", .926f,.19f,.97f,.695f,1.484f, -1.08f,-.25f,1.02f,1.95f},
+    {"volvo_v70",                .855f,.22f,.992f,.717f,1.428f, -1.001f,-.26f,2.053f,2.323f},
+    {"suzuki_grand_vitara_2000", .867f,.24f,1.065f,.698f,1.74f, -1.04f,-.31f,1.52f,1.93f},
+    {"ford_focus_2005",          .841f,.25f,.959f,.697f,1.42f, -1.38f,-.15f,1.71f,2.16f},
+    {"lada_2107",                .75f,.23f,.912f,.549f,1.434f, -1.1f,-.6f,.84f,1.3f},
+    {"opel_astra_2008",          .847f,.19f,.914f,.595f,1.46f, -1.04f,-.13f,1.21f,1.98f},
+    {"opel_corsa_b",             .785f,.21f,.878f,.574f,1.405f, -.87f,-.22f,1.12f,1.71f},
+    {"fiat_126p_maluch_basic",   .634f,.2f,.85f,.48f,1.326f, -.81f,-.36f,.81f,1.4f},
+    {"fiat_126p_maluch_flat",    .631f,.2f,.846f,.485f,1.33f, -.81f,-.36f,.8f,1.4f},
+    {"fiat_126p_maluch_tuned",   .622f,.2f,.835f,.464f,1.263f, -.81f,-.33f,.83f,1.4f},
+    {"volkswagen_passat_b8",     .888f,.21f,.986f,.644f,1.44f, -1.28f,-.39f,.84f,2.03f},
+    {"suzuki_swift_2024",        .843f,.21f,.952f,.627f,1.476f, -1.06f,-.39f,1.33f,1.83f},
+    {"skoda_octavia_2001",       .832f,.18f,.898f,.6f,1.424f, -1.13f,-.33f,1.04f,2.05f},
 };
 
 struct Frame {

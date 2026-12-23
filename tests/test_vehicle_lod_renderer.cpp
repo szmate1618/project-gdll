@@ -1,11 +1,15 @@
 #include "renderer.hpp"
 #include "collision_world.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_interior.hpp"
+#include "player_seated.hpp"
 #include "vehicle_paint.hpp"
 #include "physics_world.hpp"
 #include "interior_fixture.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/intersect.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -104,11 +108,116 @@ struct VehicleTextures {
         }
     }
 };
+void checkTires(const viewer::Model& model,const viewer::VehicleConfig& type) {
+    // Measure indexed tread vertices before the renderer substitutes rounded
+    // tires. Alloy rims can extend beyond the sidewalls on either side.
+    struct Bounds { glm::vec3 low{10}, high{-10}; };
+    std::array<Bounds,4> tires;
+    for (const auto& draw:model.draws) {
+        if (draw.name=="vehicle-wheel-rim" ||
+            (!isVehicleWheelDraw(draw) && draw.name!="vehicle-wheel-rolling")) continue;
+        const auto& mesh=model.primitives.at(draw.primitive);
+        for (auto index:mesh.indices) {
+            const auto p=glm::vec3(draw.transform*glm::vec4(mesh.vertices.at(index).position,1));
+            auto& box=tires[(p.z>0 ? 2 : 0)+(p.x>0)];
+            box.low=glm::min(box.low,p);
+            box.high=glm::max(box.high,p);
+        }
+    }
+    const glm::vec3 half(type.tireWidth*.5f,type.tireRadius,type.tireRadius);
+    for (std::size_t i=0;i<tires.size();++i)
+        require(glm::distance(tires[i].low,type.wheels[i]-half)<.0002f &&
+                glm::distance(tires[i].high,type.wheels[i]+half)<.0002f,
+                "Tire is oval, off its hub or above the road");
+}
+// Test the driver's animated head against the actual panels, including
+// the roof edge when looking down toward the door and leaning left.
+std::vector<glm::vec3> driverHead(const viewer::PlayerSeatFit& fit) {
+    viewer::VehiclePose pose{};
+    pose.chassis.center=glm::vec3(0);
+    pose.chassis.rotation=glm::quat(1,0,0,0);
+    pose.wheels.fill(glm::rotate(glm::mat4(1),-glm::half_pi<float>(),glm::vec3(0,0,1)));
+    std::vector<glm::vec3> points;
+    for (auto look : {glm::vec3(-1,-1,0),glm::vec3(0,1,-.5f),glm::vec3(0,0,-1)}) {
+        for (auto lean : {-1.f,0.f}) {
+            const auto poseBones=viewer::vehiclePlayerSkinMatrices(pose,{},fit,true,glm::normalize(look),lean);
+            const auto& head=poseBones[viewer::playerRig::head];
+            // Forehead, crown, temple and back of the skull in the standing rig.
+            for (auto p : {glm::vec3(0,1.76f,.155f),glm::vec3(0,1.80f,.073f),
+                           glm::vec3(.086f,1.68f,.063f),glm::vec3(0,1.703f,-.044f)})
+                points.emplace_back(head*glm::vec4(p,1));
+        }
+    }
+    return points;
+}
 bool validateAssets(const std::filesystem::path& models,const viewer::VehicleConfig& type,
                     VehicleTextures* textures = nullptr) {
     auto levels=viewer::loadVehicleLods(models,type.id,&type);
     require(levels.size()==4,"Prepared asset type failed validation");
     paintChecks(levels,type);
+    // The render copies lose interior obstructions before wheel batching.
+    const auto indexCount=[](const viewer::Model& model) {
+        std::size_t n=0;
+        for (const auto& mesh:model.primitives) n+=mesh.indices.size();
+        return n;
+    };
+    std::vector<std::size_t> original;
+    for (const auto& level:levels) original.push_back(indexCount(level));
+    const auto fits=viewer::loadPlayerSeatFits(models.parent_path().parent_path()/"player/seats.json");
+    const auto fit=fits.find(type.id);
+    require(fit!=fits.end(),"Missing vehicle seat fit");
+    const auto interior=viewer::prepareVehicleInterior(type,levels,fit->second);
+    const auto head=driverHead(fit->second);
+    const auto eyePosition=type.seats.front().eyePosition;
+    const auto checkHead=[&](glm::vec3 a,glm::vec3 b,glm::vec3 c) {
+        if (std::max({a.y,b.y,c.y})<eyePosition.y-.25f) return;
+        for (auto ray : head) {
+            glm::vec2 uv;
+            float t;
+            require(!glm::intersectRayTriangle(eyePosition,ray,a,b,c,uv,t) || t<=0 || t>1,
+                    "Driver head crosses glass, roof or seat");
+        }
+    };
+    if (interior) {
+        const auto& mesh=interior->cabin;
+        for (std::size_t j=0; j<mesh.indices.size(); j+=3)
+            checkHead(mesh.vertices[mesh.indices[j]].position,mesh.vertices[mesh.indices[j+1]].position,
+                      mesh.vertices[mesh.indices[j+2]].position);
+    }
+    if (!type.cabin) checkTires(levels.front(),type);
+    if (type.id!="ural_4320") { // The Ural has an open windshield.
+        // The fitted front eyes must be inside the actual roof and behind
+        // the glass, including on shells with a single-sided windshield.
+        for (std::size_t i=0; i<type.seats.size(); ++i) {
+            const auto eye=type.seats[i].eyePosition;
+            const auto& model=levels.front();
+            float front=10,roof=10;
+            for (const auto& draw:model.draws) {
+                if (isVehicleWheelDraw(draw)) continue;
+                const auto& mesh=model.primitives.at(draw.primitive);
+                for (std::size_t j=0; j<mesh.indices.size(); j+=3) {
+                    const auto point=[&](int k) {
+                        return glm::vec3(draw.transform*glm::vec4(mesh.vertices[mesh.indices[j+k]].position,1));
+                    };
+                    const auto a=point(0),b=point(1),c=point(2);
+                    if (i==0) checkHead(a,b,c);
+                    glm::vec2 uv;
+                    float t;
+                    if (i<2 && glm::intersectRayTriangle(eye,glm::vec3(0,0,-1),a,b,c,uv,t) && t>0) front=std::min(t,front);
+                    if (glm::intersectRayTriangle(eye,glm::vec3(0,1,0),a,b,c,uv,t) && t>0) roof=std::min(t,roof);
+                }
+            }
+            require(roof>.135f && roof<.45f,"Seated head intersects or misses the roof");
+            if (i<2) require(front>.26f && front<1.f,"Front seat intersects or misses the windshield");
+        }
+    }
+    const bool obstructed=type.id=="suzuki_swift_2024" || type.id=="mercedes_benz_s_500_1995" ||
+                          type.id=="volvo_v70";
+    for (std::size_t i=0; i<levels.size(); ++i) {
+        const auto removed=original[i]-indexCount(levels[i]);
+        require(obstructed && i<2 ? removed>0 && removed<=18 : removed==0,
+                "Unexpected changes to the vehicle shell while fitting an interior");
+    }
     if (textures) for (const auto& level : levels) textures->add(level);
     if(type.id=="ural_4320") for(const auto& level:levels) {
         std::size_t triangles=0;
@@ -120,8 +229,7 @@ bool validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
             require(draw.name.find("vehicle-wheel-")!=0,"A distant vehicle has separate wheel draws");
     auto& near = levels.front();
     const auto draws = near.draws.size();
-    std::size_t indices = 0;
-    for (const auto& mesh : near.primitives) indices += mesh.indices.size();
+    const auto indices=indexCount(near);
     const auto rolling=viewer::prepareRollingWheels(near,type);
     const bool truck=type.id=="ural_4320";
     require(rolling && rolling->mounts.size()==(truck ? 6u : 4u),
@@ -304,6 +412,48 @@ void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::
     renderer.setFlashlight(true);
     show(false,false);
 }
+void drivingView(viewer::Renderer& renderer,viewer::VehicleLayer& cars) {
+    using viewer::VehiclePart;
+    const auto rest=cars.pose(0);
+    const auto eye=rest.chassis.center+cars.config(0).seats.front().eyePosition;
+    viewer::Camera camera;
+    renderer.updateVehicles(cars,0);
+    lookAt(camera,eye,eye+glm::vec3(0,0,-1));
+    renderer.render(camera);
+    const auto road=pixels();
+    require(renderer.drivingSeat() && !cars.panels(0).changed(),"Invalid occupied cabin or glass state");
+    cars.breakPane(0,VehiclePart::WindshieldLeft);
+    cars.breakPane(0,VehiclePart::WindshieldRight);
+    renderer.render(camera);
+    equivalent(road,pixels());
+
+    cars.setPose(0,rest,{});
+    lookAt(camera,eye,eye+renderer.drivingSeat()->wheelCenter);
+    renderer.render(camera);
+    const auto straight=pixels();
+    auto turn=rest;
+    for (int i=0; i<2; ++i) {
+        turn.wheels[i]=glm::rotate(glm::mat4(1),.5f,glm::vec3(0,1,0))*rest.wheels[i];
+        turn.wheels[i][3]=rest.wheels[i][3];
+    }
+    cars.setPose(0,turn,{});
+    renderer.render(camera);
+    const auto left=pixels();
+    int changed=0;
+    for (int y=215; y<425; ++y) for (int x=375; x<585; ++x) {
+        const auto i=4*(960*y+x);
+        changed+=std::abs(int(left[i])-int(straight[i]))>8;
+    }
+    require(changed>600,"Steering did not rotate the visible spokes");
+    renderer.setVehicleInstancing(false);
+    renderer.render(camera);
+    equivalent(left,pixels());
+    renderer.setVehicleInstancing(true);
+    cars.setPose(0,rest,{});
+    renderer.render(camera);
+    equivalent(straight,pixels());
+    renderer.updateVehicles(cars);
+}
 void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::filesystem::path& output) {
     using Part=viewer::VehiclePart;
     const auto rest=cars.pose(0);
@@ -329,13 +479,23 @@ void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::fil
     equivalent(open,pixels());
     renderer.setVehicleInstancing(true);
     if (id=="toyota_corolla_1999") {
+        std::vector<viewer::Model> levels(1);
+        const auto cabin=viewer::prepareVehicleInterior(cars.config(0),levels,{1.05f});
+        require(cabin && !cabin->cabin.indices.empty() && !cabin->wheel.indices.empty(),"Missing Corolla interior");
         const auto checkHalf=[&](float z,Part pane,const char* file) {
             cars.setPose(0,rest,{});
             lookAt(camera,{0,1.8f,z},{0,1.2f,0});
             renderer.render(camera);
             const auto full=pixels();
+            const auto sealed=renderer.vehicleStats();
             cars.breakPane(0,pane);
             renderer.render(camera);
+            // Removing a pane masks the same body draw. At this distance
+            // the newly exposed cabin should add trim and one moving rim.
+            const auto& exposed=renderer.vehicleStats();
+            require(exposed.drawCalls==sealed.drawCalls+2 &&
+                    exposed.triangles==sealed.triangles+(cabin->cabin.indices.size()+cabin->wheel.indices.size())/3,
+                    "Missing or duplicated cabin behind broken glass");
             const auto half=pixels();
             renderer.writeScreenshot(output/file);
             // Both selected panes are on screen left in their respective views.
@@ -358,6 +518,11 @@ void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::fil
         for (std::size_t i=0;i<half.size();++i) error+=std::abs(int(half[i])-int(shaded[i]));
         require(error/half.size()<1.0,"Surface lighting lost the panel cutouts");
         renderer.setSurfaceBuffer(false);
+        renderer.setSkipHighestDetail(true);
+        checkHalf(4.5f,Part::BackLeft,"rear-window-lod1.ppm");
+        renderer.setSkipHighestDetail(false);
+        cars.setPose(0,rest,{});
+        drivingView(renderer,cars);
         lookAt(camera,{-3.6f,2.1f,3.6f},{0,1,0});
     }
     cars.setPose(0,rest,{});

@@ -15,34 +15,17 @@ namespace {
 using glm::vec3;
 viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::VehicleLayer& cars,
                                  const viewer::PlayerSeatFits& fits) {
-    const auto car = cars.pose(player.vehicle);
-    const auto& chassis = car.chassis;
-    const auto inverse = glm::inverse(chassis.rotation);
     const auto& config = cars.config(player.vehicle);
     const auto eye = config.seats.at(player.seat).eyePosition;
     const float yaw = glm::radians(player.yaw), pitch = glm::radians(player.pitch);
-    const auto direction = inverse *
-        vec3(std::cos(yaw)*std::cos(pitch), std::sin(pitch), std::sin(yaw)*std::cos(pitch));
-    viewer::PlayerUpperBody body;
-    body.yawOffset = glm::degrees(std::atan2(direction.x, -direction.z));
-    body.pitch = glm::degrees(std::asin(std::clamp(direction.y, -1.f, 1.f)));
-    // The driver's arms brace the torso against the wheel. Lean sideways
-    // in the seat by up to 12 degrees even when looking over a shoulder.
-    const bool driver = player.seat == 0;
-    body.lean = viewer::playerLeanTransform(vec3(0), 1.7f, driver ? -90.f : body.yawOffset - 90.f,
-                                           player.movement.lean * (driver ? .4f : 1.f));
+    const vec3 direction{std::cos(yaw)*std::cos(pitch), std::sin(pitch), std::sin(yaw)*std::cos(pitch)};
     const auto found = fits.find(config.id);
+    // Custom cabs can sit far above the road. Bound the floor estimate to
+    // the same range as authored fits so the knee solver can reach it.
     const auto fit = found != fits.end() ? found->second :
-        viewer::PlayerSeatFit{eye.y + viewer::vehiclePivotHeight - .16f};
-    // Each wheel spins about its local Y axis. Average the front axles in
-    // chassis space so rolling, suspension travel and body tilt drop out.
-    const auto axle = inverse * (vec3(car.wheels[0][1]) + vec3(car.wheels[1][1]));
-    const float steering = std::atan2(-axle.z, axle.x);
-    auto palette = viewer::seatedPlayerSkinMatrices(body, fit, driver, steering);
-    auto world = glm::mat4_cast(chassis.rotation);
-    world[3] = {chassis.center + chassis.rotation * eye, 1};
-    for (std::size_t i = 1; i < palette.size(); ++i) palette[i] = world * palette[i];
-    return palette;
+        viewer::PlayerSeatFit{std::clamp(eye.y + viewer::vehiclePivotHeight - .16f, .88f, 1.21f)};
+    return viewer::vehiclePlayerSkinMatrices(cars.pose(player.vehicle),eye,fit,player.seat==0,
+                                              direction,player.movement.lean);
 }
 
 void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const viewer::PlayerLocomotionPose& locomotion,

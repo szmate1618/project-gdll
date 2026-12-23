@@ -11,6 +11,8 @@ import tarfile
 import tempfile
 import time
 
+from vehicle_package import check_vehicle_package
+
 
 def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
@@ -105,8 +107,7 @@ def main():
             archive.extractall(destination, filter="data")
         package = destination / "godollo-client-linux-x86_64"
         check_credits(package)
-        if not list((package / "vehicles").glob("*.toml")):
-            raise RuntimeError("Package is missing vehicle definitions")
+        check_vehicle_package(package)
         audio = package / "assets/audio"
         manifest = json.loads((audio / "sources.json").read_text())
         for name in ("rustle.wav", "rustle2.wav", "rustle3.wav", "dry_rustle.wav", "dry_rustle2.wav", "twig_snap.wav"):
@@ -134,8 +135,6 @@ def main():
             raise RuntimeError("Package is missing the animated pigeon meshes")
         if not (package / "assets/player/locomotion.json").is_file():
             raise RuntimeError("Package is missing player locomotion clips")
-        if not (package / "assets/player/seats.json").is_file():
-            raise RuntimeError("Package is missing player seat fits")
         if any(path.suffix.lower() in {".fbx", ".gdp", ".gdr", ".key"} for path in package.rglob("*")):
             raise RuntimeError("Loose player model or development key in the standard package")
         client, asset = package / "run-client.sh", package / "assets/test.glb"

@@ -230,10 +230,11 @@ void tandemTires(const VehicleConfig& type) {
     require(f.cars.groundedWheels(0)==6, "Reactivating the truck lost a tire");
 }
 
+constexpr float golfRoof = 1.397f; // Flat support area under the curved 1.410 m roof.
 void blockedRider(const VehicleConfig& type) {
     Fixture f(type,true);
     FPSController player;
-    player.teleport({0,1.37f,.3f});
+    player.teleport({0,golfRoof+.01f,.3f});
     player.update(.15f,{},f.world);
     require(player.grounded(), "Player missed the Golf roof before the low beam");
     auto pose = f.cars.pose(0);
@@ -365,8 +366,8 @@ int main() {
                 underneath(type);
                 blockedRider(type);
                 bonnet(type);
-                payload(type,1.36f,.3f);
-                rider(type,1.36f,.3f,false);
+                payload(type,golfRoof,.3f);
+                rider(type,golfRoof,.3f,false);
             }
         }
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

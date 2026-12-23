@@ -1589,8 +1589,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                                            snapshots.animationSeconds(), dayNightTint, renderer.streetlightFrame());
                     if (showHandling)
                         graphics.weapon->drawHandling(viewCamera,renderAspect,contacts,showWeapon,dayNightTint);
-                    graphics.body->drawPose(ownBody, viewCamera.projection(renderAspect) * viewCamera.view(),
-                                            renderWidth, renderHeight, 0, renderer.streetlightFrame(), viewCamera.direction(), dayNightTint);
+                    if (in.driver.occupied() && handsVisible && !showWeapon)
+                        graphics.body->drawDriver(in.driver,*scene.vehicles,renderer.drivingSeat(),viewCamera,
+                                                  renderWidth,renderHeight,renderer.streetlightFrame(),dayNightTint);
+                    else
+                        graphics.body->drawPose(ownBody, viewCamera.projection(renderAspect) * viewCamera.view(),
+                                                renderWidth, renderHeight, 0, renderer.streetlightFrame(), viewCamera.direction(), dayNightTint);
                     const auto cameraAtmosphere = renderer.cameraAtmosphere();
                     graphics.birds->draw(viewCamera,renderAspect,snapshots.animationSeconds(),birdPoses,
                                          dayNightTint, &cameraAtmosphere);

@@ -26,6 +26,7 @@ from src.map_compression import compressed_path, verify_map
 from src.prepared_map import prepared_path, verify_prepared_map
 from src.asset_pack_runtime import collect_navigation, pack_instructions
 from src.asset_pack_dogs import collect_dogs
+from src.asset_pack_vehicles import collect_vehicles
 from tools.player_locomotion.prepare import HEADER as RIG_HEADER, PROTECTED_SIZE as RIG_SIZE
 
 
@@ -223,26 +224,7 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
                 assets.add(cache)
     if dogs is not None:
         collect_dogs(assets, dogs)
-    # Visual assets are optional, with the same safe prototype fallback as the
-    # client. Include only the current publication, never source archives or old LoDs.
-    vehicle_models = root / "assets/vehicles/models"
-    vehicle_manifest = vehicle_models / "lods.json"
-    if vehicle_manifest.exists():
-        manifest = assets.document(vehicle_manifest)
-        if manifest["version"] != 2:
-            raise ValueError("Unsupported vehicle LoD manifest")
-        for entry in manifest["models"].values():
-            source = assets.reference(vehicle_models, entry["source"])
-            source.resolve().relative_to(vehicle_models.resolve())
-            assets.model(source, entry["source_sha256"])
-            if len(entry["levels"]) != 4:
-                raise ValueError("Expected four vehicle LoDs")
-            for level in entry["levels"]:
-                path = assets.reference(vehicle_models, level["path"])
-                path.resolve().relative_to(vehicle_models.resolve())
-                assets.model(path, level["sha256"])
-        assets.add(root / "assets/vehicles/CREDITS.md")
-        assets.add(root / "assets/vehicles/sources.json")
+    collect_vehicles(assets)
     weapon_definitions = root / "storage/weapons"
     for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"):
         for suffix in ("gameplay.toml", "inventory.toml", "tags.txt"):
@@ -260,12 +242,9 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
     definitions = sorted(set(definitions) | set((root / "storage").rglob("*.acoustics.toml")))
     for preview in sorted((root / "storage/previews").glob("*.png")):
         assets.add(preview)
-    vehicles = sorted((root / "vehicles").glob("*.toml"))
-    if not vehicles:
-        raise ValueError("Vehicle configuration files are missing")
     storage = [root / "storage" / name for name in ("equipment.toml", "backpacks.toml", "loadout.toml")]
     skills = [root / "skills.toml", *sorted((root / "skills/melee").glob("*.skill.toml"))]
-    for path in [*definitions, *vehicles, *storage, *skills, root / "inventory.toml", root / "doors.toml"]:
+    for path in [*definitions, *storage, *skills, root / "inventory.toml", root / "doors.toml"]:
         assets.add(path)
     for name in ("assets/README.md", "assets/zombies/README.md", "assets/zombies/sources.json", "assets/forests/README.md"):
         if (root / name).exists():

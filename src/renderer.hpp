@@ -29,6 +29,7 @@
 #include "vehicle_panel_draws.hpp"
 #include "vehicle_wheel_detail.hpp"
 #include "vehicle_rolling_wheels.hpp"
+#include "vehicle_seat_fit.hpp"
 #include <map>
 #include "model.hpp"
 #include "model_visibility.hpp"
@@ -365,6 +366,8 @@ public:
     };
     SceneBufferSizes sceneBufferSizes() const;
     void setVehicleAssets(const std::filesystem::path& directory, const CollisionWorld* ground = nullptr);
+    // Available during the scene draw only for an occupied, fitted cabin.
+    const PlayerSeatFit* drivingSeat() const;
     void setVehicleInstancing(bool enabled) { vehicleInstancing_ = enabled; }
     void setVehicleDistanceDetail(bool enabled) { vehicleDistanceDetail_ = enabled; }
     // Draw/query counters describe the camera pass. Bounds update counts are
@@ -959,6 +962,11 @@ private:
         std::vector<glm::mat4> wheelPoses;
         bool used = false;
     };
+    struct VehicleInteriorGPU {
+        std::size_t cabinMesh, wheelMesh;
+        PlayerSeatFit seat;
+        std::vector<VehicleBodyInstance> cabins, wheels;
+    };
     struct VehicleLodGPU {
         ModelGPU model;
         const VehicleAppearance* appearance = nullptr;
@@ -966,6 +974,7 @@ private:
         float paintLuminance = 0;
         bool masked = false;
         std::vector<DrawInstance> draws;
+        std::unique_ptr<VehicleInteriorGPU> interior;
         std::unique_ptr<CloseVehicleWheels> wheels;
         float radius = 2.6f;
         GLuint instanceBuffer = 0;
@@ -986,6 +995,7 @@ private:
         float radius = 2.6f;
     };
     std::filesystem::path vehicleAssetDirectory_;
+    PlayerSeatFits vehicleSeatFits_;
     SharedTextures vehicleTextures_;
     std::map<std::string, std::vector<VehicleLodGPU>> vehicleAssets_;
     std::vector<VehicleRenderInstance> vehicleInstances_;

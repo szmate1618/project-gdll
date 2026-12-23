@@ -19,9 +19,9 @@ struct CharacterVertex {
 std::vector<viewer::PlayerSkinVertex> localPlayerSkin();
 std::vector<CharacterVertex> characterBox();
 
-// Contiguous body, open hands, then alternative closed hands.
+// Contiguous body, open hands, then alternative closed and gripping hands.
 struct CharacterMesh {
-    struct HandRange { int open, closed, openCount, closedCount; };
+    struct HandRange { int open, closed, grip, openCount, closedCount; };
     std::vector<CharacterVertex> vertices;
     std::array<HandRange, 2> hands{};
     int bodyCount = 0;

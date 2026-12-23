@@ -50,8 +50,7 @@ struct VehicleTransmissionConfig {
 struct VehicleConfig {
     std::string id = "prototype", name = "Prototype car";
     float weightKg = 1100; // Total mass including the four wheel assemblies.
-    // Full fitted mesh bounds (including mirrors), in meters. Length is the
-    // real-car reference; ordinarily width/height retain the authored proportions.
+    // Full fitted mesh bounds (including mirrors), in meters.
     glm::vec3 dimensions{1.7f, 1.56f, 3.6f}; // width, height, length
     // Optional body width excluding mirrors, for chassis collision and inertia.
     std::optional<float> bodyWidth;

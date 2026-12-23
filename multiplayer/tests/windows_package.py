@@ -8,6 +8,8 @@ import sys
 import tempfile
 import zipfile
 
+from vehicle_package import check_vehicle_package
+
 
 def check_contents(package):
     required = [
@@ -59,8 +61,7 @@ def check_contents(package):
     for name in faces:
         if not (package / "data/assets/game-icons/character-faces" / (name + ".png")).is_file():
             raise RuntimeError("Package is missing character face " + name)
-    if not list((package / "vehicles").glob("*.toml")):
-        raise RuntimeError("Package is missing vehicle definitions")
+    check_vehicle_package(package)
     for name in ("pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"):
         for suffix in ("inventory.toml", "gameplay.toml", "acoustics.toml", "tags.txt"):
             filename = f"storage/weapons/{name}.{suffix}"

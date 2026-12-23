@@ -7,6 +7,23 @@
 #include <glm/gtc/constants.hpp>
 
 namespace viewer {
+PlayerFistMesh::Mesh PlayerFistMesh::grip(int index) const {
+    const playerRig::Side side(index);
+    const auto frame = side.palmFrame();
+    auto hand = open[index];
+    for (auto& vertex : hand) {
+        auto p = glm::transpose(frame) * (vertex.position-side.wrist);
+        const float length = p.y-.093f;
+        if (length <= 0) continue;
+        constexpr float radius = .042f;
+        const float angle = length/radius;
+        p.y = .093f + (radius-p.z)*std::sin(angle);
+        p.z = radius - (radius-p.z)*std::cos(angle);
+        vertex.position = side.wrist + frame*p;
+    }
+    return hand;
+}
+
 namespace {
 using glm::vec3;
 using Mesh = PlayerFistMesh::Mesh;

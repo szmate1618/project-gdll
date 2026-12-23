@@ -344,7 +344,7 @@ void vehicleFits(const viewer::CollisionWorld& world) {
         }
         const float tilt = glm::radians(fit.tiltDegrees);
         const vec3 normal(0, std::sin(tilt), std::cos(tilt));
-        const auto checkPose = [&](float lean, float look, float pitch) {
+        const auto checkPose = [&](float steering, float lean, float look, float pitch) {
             players.front().movement.lean = lean;
             players.front().yaw = -90.f + look;
             players.front().pitch = pitch;
@@ -363,8 +363,10 @@ void vehicleFits(const viewer::CollisionWorld& world) {
                     const auto pad = s.palm + vec3(-s.s * .025f, 0, 0);
                     const auto radius = point(palette, s.hand, pad) - eye - fit.wheelCenter;
                     const auto facing = glm::mat3(palette[s.hand]) * vec3(-s.s, 0, 0);
+                    const auto grip = fit.wheelOrientation(steering) * vec3(-s.s, 0, 0);
                     require(std::abs(glm::length(radius) - (fit.wheelRadius + .015f)) < .001f &&
                             std::abs(glm::dot(normal, radius)) < .001f &&
+                            glm::distance(radius, grip * (fit.wheelRadius + .015f)) < .001f &&
                             glm::dot(facing, glm::normalize(radius)) < -.999f,
                             "Driver palm detached from the tilted rim");
                 }
@@ -375,10 +377,10 @@ void vehicleFits(const viewer::CollisionWorld& world) {
             auto car = neutral;
             for (int i = 0; i < 2; ++i) car.wheels[i] = turn * neutral.wheels[i];
             cars.setPose(id, car, {});
-            checkPose(0, step * 1.5f, 0);
+            checkPose(.05f * step, 0, step * 1.5f, 0);
             for (float lean : {-1.f, 1.f})
                 for (float look : {-68.f, 68.f})
-                    for (float pitch : {-45.f, 55.f}) checkPose(lean, look, pitch);
+                    for (float pitch : {-45.f, 55.f}) checkPose(.05f * step, lean, look, pitch);
         }
     }
 }

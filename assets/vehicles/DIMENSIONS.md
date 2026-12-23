@@ -1,16 +1,19 @@
 # Vehicle dimensions and source scale
 
-Vehicle TOMLs are the runtime fitting inputs. `dimensions.length_m` is the chosen
-real-car overall length. The preparation command initially applies **one uniform scale**
-to the selected mesh after its reviewed yaw correction and scene transforms.
-The kei truck and Ural then receive component adjustments before LoD reduction.
-The Acty fit adjusts the body and mirrors separately from the four tires so the
-taller cab keeps the tire profile. The [Ural fit](#ural-4320-cargo-truck)
-also adjusts the covered bed, tandem axles and spare.
-`width_m` and `height_m` record the final mesh bounds, including mirrors and
-other protrusions. The generator checks both against the TOML before publication.
-Optional `body_width_m` distinguishes a centered chassis collision/inertia
-envelope from the full visual width when mirrors protrude beyond the body.
+Each vehicle TOML sets the overall length (Z), full visual width (X) and
+height (Y) in metres. When mirrors protrude, `body_width_m` records the width
+excluding mirrors for collision and inertia. This is the width used in the
+production comparison below. `width_m` includes the modeled mirrors and is
+calibrated from their span relative to the body on the selected source mesh.
+
+The preparation tool bakes scene transforms and the reviewed yaw, then
+uniformly fits length. [Passenger car fitting](../../src/vehicle_body_fit.py)
+sets the shell width and changes height above the tire tops, preserving lower
+body clearance. It moves each road wheel to its own suspension anchor and
+fits both radial diameters to the tire size. Rims follow the tread even when
+they use another material. The Grand Vitara's tailgate spare uses the X/Y
+plane. The Acty and [Ural](#ural-4320-cargo-truck) have dedicated fits for
+the cab, cargo area, mirrors, tires and axles.
 
 The downloaded models do not share reliable meter units. Several use arbitrary
 scales, and even sources close to meter scale have stylized proportions. The old
@@ -19,29 +22,64 @@ Fiats too long. Original and selected source GLBs remain untouched. Runtime LoDs
 are rebuilt independently from the newly fitted selected mesh.
 
 All measurements below include active scene-node transforms and the reviewed yaw.
-Original length is in authored units. Fitted values are meters, measured from the
-selected mesh; simplification can slightly change its original bounds.
+Original length is in authored units. The fitted dimensions below are the
+TOML targets in metres, including any projecting mirrors. The initial scale
+applies before the component adjustments.
 
-| Asset | Original length | Chosen length | Fitted width | Fitted height | Initial uniform scale |
+| Asset | Original length | Chosen length | Full width | Fitted height | Initial uniform scale |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| toyota-corolla-1999 | 11.5457 | 4.1000 | 1.5209 | 1.4546 | 0.355112 |
-| volkswagen-golf-v-2006 | 20.2772 | 4.2040 | 1.8687 | 1.7087 | 0.207327 |
-| mercedes-benz-s-500-1995 | 11.9611 | 5.1130 | 1.7920 | 1.4517 | 0.427468 |
-| volvo-v70 | 8.2039 | 4.7220 | 1.7925 | 1.5289 | 0.575581 |
-| suzuki-grand-vitara-2000 | 14.5439 | 4.1800 | 1.5794 | 1.6184 | 0.287406 |
-| ford-focus-2005 | 0.8367 | 4.4540 | 1.4135 | 1.6855 | 5.323528 |
-| volkswagen-golf-mk1-1983 | 4.2618 | 3.8150 | 1.9420 | 1.3719 | 0.895159 |
-| lada-2107 | 9.2731 | 4.1450 | 1.8580 | 1.4416 | 0.446990 |
-| opel-astra-2008 | 4.6327 | 4.2490 | 2.0657 | 1.4265 | 0.917323 |
-| opel-corsa-b | 3.3655 | 3.7290 | 1.7290 | 1.4251 | 1.105998 |
-| fiat-126p-maluch-basic | 3.0549 | 3.1290 | 1.5941 | 1.4405 | 1.031996 |
-| fiat-126p-maluch-flat | 3.0549 | 3.1290 | 1.5782 | 1.4260 | 1.021680 |
-| fiat-126p-maluch-tuned | 3.0178 | 3.1290 | 1.6202 | 1.5307 | 1.036859 |
-| volkswagen-passat-b8 | 2.9477 | 4.7670 | 2.0459 | 1.4967 | 1.619143 |
-| suzuki-swift-2024 | 3.8269 | 3.8600 | 1.8694 | 1.5196 | 1.009339 |
-| skoda-octavia-2001 | 3.0378 | 4.5070 | 2.0331 | 1.4367 | 1.484909 |
-| japanese-kei-truck-1990s | 3.9991 | 3.2550 | 1.7045 | 1.7150 | 0.813940 + component refit |
-| ural-4320 | 7.5784 | 7.3660 | 2.8200 | 3.0050 | 0.971974 + component refit |
+| toyota-corolla-1999 | 11.5457 | 4.1000 | 1.6900 | 1.3850 | 0.355112 |
+| volkswagen-golf-v-2006 | 20.2772 | 4.2040 | 1.7590 | 1.4850 | 0.207327 |
+| mercedes-benz-s-500-1995 | 11.9611 | 5.1130 | 1.8860 | 1.4860 | 0.427468 |
+| volvo-v70 | 8.2039 | 4.7290 | 1.7610 | 1.4280 | 0.576434 |
+| suzuki-grand-vitara-2000 | 14.5439 | 4.1800 | 1.7780 | 1.7400 | 0.287406 |
+| ford-focus-2005 | 0.8367 | 4.4540 | 1.6990 | 1.4470 | 5.323528 |
+| volkswagen-golf-mk1-1983 | 4.2618 | 3.8150 | 1.9325 | 1.4100 | 0.895159 |
+| lada-2107 | 9.2731 | 4.1450 | 1.6200 | 1.4460 | 0.446990 |
+| opel-astra-2008 | 4.6327 | 4.2490 | 2.0836 | 1.4670 | 0.917323 |
+| opel-corsa-b | 3.3655 | 3.7290 | 1.7403 | 1.4200 | 1.105998 |
+| fiat-126p-maluch-basic | 3.0549 | 3.1290 | 1.4430 | 1.3350 | 1.031996 |
+| fiat-126p-maluch-flat | 3.0549 | 3.1290 | 1.4430 | 1.3350 | 1.021680 |
+| fiat-126p-maluch-tuned | 3.0178 | 3.1290 | 1.4184 | 1.3350 | 1.036859 |
+| volkswagen-passat-b8 | 2.9477 | 4.7670 | 1.9972 | 1.4560 | 1.619143 |
+| suzuki-swift-2024 | 3.8269 | 3.8600 | 1.8314 | 1.4950 | 1.009339 |
+| skoda-octavia-2001 | 3.0378 | 4.5070 | 1.9675 | 1.4310 | 1.484909 |
+| japanese-kei-truck-1990s | 3.9991 | 3.2550 | 1.7045 | 1.7150 | 0.813940 |
+| ural-4320 | 7.5784 | 7.3660 | 2.8200 | 3.0050 | 0.971974 |
+
+## Comparison with production vehicles
+
+The table compares the previous and current LOD0 meshes against the selected
+production variants, in **millimetres**. For each model measure the indexed
+vertices after scene transforms, excluding the projecting side mirrors but
+keeping tires and trim. Mirror boundaries are estimates on models that join
+the mirror to the door. The fitted dimensions match the reference at whole
+millimetre precision. The mirror-to-mirror span remains model-dependent.
+
+| Model | Reference | Previous L × W × H | Fitted L × W × H | Reference L × W × H |
+| --- | --- | ---: | ---: | ---: |
+| Ford Focus | [Mk1 estate · 1.6 16V](https://www.avto-magazin.si/media/upload/Test/fiat/stilo-multi-wagon-16-16v-actual.pdf#page=3) | 4454 × 1413.5 × 1685.5 | 4454 × 1699 × 1447 | 4454 × 1699 × 1447 |
+| VW Golf V | [1.4 Trendline · 5 doors](https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/vw/golf/v/996441/) | 4204 × 1868.7 × 1708.7 | 4204 × 1759 × 1485 | 4204 × 1759 × 1485 |
+| Lada 2107 | [1.6 saloon](https://auto.ru/catalog/cars/vaz/2107/2307270/2307271/specifications/2307271_6170432_5145907/) | 4145 × 1858 × 1441.6 | 4145 × 1620 × 1446 | 4145 × 1620 × 1446 |
+| Fiat 126p tuned | [650 Komfort · stock proxy](https://www.otomoto.pl/news/fiat-126p) | 3129 × 1578.6 × 1530.7 | 3129 × 1382 × 1335 | 3129 × 1382 × 1335 |
+| Grand Vitara | [2000 JX · Canada](https://www.auto123.com/en/new-cars/technical-specs/suzuki/grand-vitara/2000/base/jx/) | 4180 × 1579.4 × 1618.4 | 4180 × 1778 × 1740 | 4180 × 1778 × 1740 |
+| Fiat 126p basic | [650 Komfort · bumper variant](https://www.otomoto.pl/news/fiat-126p) | 3129 × 1526.7 × 1440.5 | 3129 × 1382 × 1335 | 3129 × 1382 × 1335 |
+| Toyota Corolla | [E11 hatch · 3 doors](https://autocatalogarchive.com/wp-content/uploads/2019/05/Toyota-Corolla-1998-UK.pdf#page=12) | 4100 × 1520.9 × 1454.6 | 4100 × 1690 × 1385 | 4100 × 1690 × 1385 |
+| Fiat 126p flat | [650 Komfort · bumper variant](https://www.otomoto.pl/news/fiat-126p) | 3129 × 1511.5 × 1426 | 3129 × 1382 × 1335 | 3129 × 1382 × 1335 |
+| Volvo V70 | [First generation · FWD](https://www.volvoclub.org.uk/tech/data/70Series1997-00-DataSheet-0.pdf#page=14) | 4722 × 1792.5 × 1528.9 | 4729 × 1761 × 1428 | 4729 × 1761 × 1428 |
+| Mercedes S 500 | [1995 W140 · standard wheelbase](https://www.auto-data.net/en/mercedes-benz-s-class-w140-facelift-1994-s-500-v8-320hp-5g-tronic-44672) | 5113 × 1792 × 1451.7 | 5113 × 1886 × 1486 | 5113 × 1886 × 1486 |
+| Škoda Octavia | [2001 liftback · 1.4](https://auta5p.eu/katalog/skoda/octavia_n19.php) | 4507 × 1788.7 × 1436.7 | 4507 × 1731 × 1431 | 4507 × 1731 × 1431 |
+| Opel Astra H | [Breeze hatch · 5 doors](https://www.vauxhall.co.uk/content/dam/vauxhall/Home/PDFs/historical-brochures/discounted-models/astra-h/AstraH_December_2007.pdf#page=23) | 4249 × 1738 × 1426.5 | 4249 × 1753 × 1467 | 4249 × 1753 × 1467 |
+| VW Passat B8 | [Pre-facelift saloon](https://www.volkswagen.co.uk/idhub/content/dam/onehub_pkw/importers/gb/downloads/brochures/used-cars/passat/v-iii/passat-viii-brochure-nov-2016.pdf#page=34) | 4767 × 1876.7 × 1496.7 | 4767 × 1832 × 1456 | 4767 × 1832 × 1456 |
+| VW Golf I | [1980–83 hatch · standard](https://www.doppel-wobber.de/lexicon/index.php?entry-pdf-export%2F1736-allgemeine-infos-vw-golf-1%2F=#page=1) | 3815 × 1617.9 × 1371.9 | 3815 × 1610 × 1410 | 3815 × 1610 × 1410 |
+| Suzuki Swift | [2024 generation · FWD](https://cdn.suzuki.co.uk/suzuki-gb/svzlmg5n/suzuki-swift-ebrochure-uk.pdf#page=18) | 3860 × 1770.9 × 1519.6 | 3860 × 1735 × 1495 | 3860 × 1735 × 1495 |
+| Opel Corsa B | [1994 hatch · 3 doors](https://www.opel-team-niedersachsen.de/media/files/Corsa-B-1994-06_01006.pdf#page=22) | 3729 × 1597.6 × 1425.1 | 3729 × 1608 × 1420 | 3729 × 1608 × 1420 |
+| Kei truck | [1990 Honda Acty SDX 4WD · proxy](https://global.honda/jp/news/1990/4900223a.html) | 3255 × 1395 × 1715 | 3255 × 1395 × 1715 | 3255 × 1395 × 1715 |
+| Ural-4320 | [Short nose · canvas top](https://auto-fact.ru/hodovaya-chast/usovershenstvovanie-hodovoj-chasti-bazovogo-avtomobilnogo-shassi-avtomobilya-ural-4320-statya-v-sbornike-mezhdunarodnoj-nauchnoj-konferencii/) | 7366 × 2500 × 3005 | 7366 × 2500 × 3005 | 7366 × 2500 × 3005 |
+
+The V70 uses the 4,729 mm estate column of the Volvo data sheet. The earlier
+4,722 mm figure belonged to the S70. The tuned Fiat and generic kei truck use
+production proxies. The Ural height includes the canvas top.
 
 ## Reference lengths and assumptions
 
@@ -52,8 +90,8 @@ selected mesh; simplification can slightly change its original bounds.
 - S 500: assume standard wheelbase, **5.113 m**. The long version is 5.213 m;
   the low-poly listing does not establish wheelbase.
   [Mercedes model history](https://mercedes-benz-publicarchive.com/marsClassic/en/instance/ko/140-series-S-Class-Saloons-1991---1994.xhtml?oid=4924).
-- V70: visually first generation; use **4.722 m**, approximately the 4.72 m
-  dimension in the [Volvo brochure](https://www.volvoclub.org.uk/tech/V70TechData1997.pdf).
+- The first-generation V70 estate measures **4.729 m** according to the
+  [Volvo data sheet](https://www.volvoclub.org.uk/tech/data/70Series1997-00-DataSheet-0.pdf#page=14).
   Exact model year and drivetrain are unspecified.
 - Grand Vitara: 5-door first generation, **4.180 m**, using Canadian-market
   [Suzuki specifications](https://www.centuryu.com/uploads/1/4/4/6/144698822/2000_vitara.pdf).
@@ -93,11 +131,12 @@ selected mesh; simplification can slightly change its original bounds.
   Approximate the specified 145R12 tires with a 0.2684 m unloaded radius and
   0.145 m width, assuming an 80% sidewall ratio. Resize and reposition tires
   separately, keeping their bottoms at the shared ground plane. Two front cab
-  seats use local Z=-0.9115 m;
-  the cargo bed has no seats or door entries. Driver remains front-left according
+  seats use local Z=−0.817 m. The cargo bed has no seats or door entries.
+  The driver remains front-left according
   to the shared game contract. The optional cabin box covers the front cab instead
   of placing a sedan roof over the bed. Single-sided runtime materials provide
-  visibility from inside the opaque exterior shell; it has no detailed interior.
+  visibility from inside the opaque exterior shell. The viewer adds a
+  [simple interior](README.md#simple-interiors).
 
 ## Ural-4320 cargo truck
 
@@ -147,9 +186,11 @@ pair shares a carrier and spring. Ordinary car wheels retain 25 kg.
 Passenger car TOMLs use the wheel centers and tire dimensions of the fitted
 models. The resulting wheelbases follow the visible arches and may differ from
 factory specifications. [Asset checks](../../tests/test_vehicle_lod_renderer.cpp)
-compare each horizontal center to the LOD0 hub within 1 mm and allow 16 mm
-of radius variation and 5 mm of width variation for asymmetric tires. Lights
-and seats remain approximate. Eye positions stay below fitted roofs.
+check each passenger tire against its hub and both diameters within 0.2 mm.
+The tests also cast rays from seated eyes to the actual roof and from front
+seats to the windshield. The [generated cabins](README.md#simple-interiors)
+use the same eye positions and [seat fits](../player/README.md#vehicle-seat-fits)
+as the seated rig. Seat, light and door positions remain visual estimates.
 All 18 models [use four suspension poses](README.md#moving-wheels) at close
 range. Physical wheels have per-type convex hulls. The procedural
 fallback scales its tires and body to the config.
@@ -171,8 +212,8 @@ Run from the repository root:
 .venv/bin/python tools/prepare_vehicle_lods.py
 ```
 
-After changing a fitting reference, update the measured final width/height and
-review attachment coordinates in the TOML before regenerating. Rebuild and ship
-matching TOMLs and the active version-2 LoD publication to multiplayer peers;
-existing raw-byte resource fingerprints remain enforced. Old content-addressed
+After changing a fitting reference, check the full span, hub positions,
+seat anchors, floor depths, lights, panels and collision landmarks. Rebuild
+and ship matching TOMLs and the active version-2 LoD publication to multiplayer
+peers. Existing raw-byte resource fingerprints remain enforced. Old content-addressed
 GLBs and downloaded originals are preserved.

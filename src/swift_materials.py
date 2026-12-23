@@ -31,15 +31,16 @@ def _windows(triangles):
 
 
 def _tires(positions, faces):
-    # The tire shells are disconnected from the smaller, inset rims. Even the
-    # coarsest shell spans over 48 cm vertically and stays below the body axis.
+    # At coarse levels simplification can move the top or bottom of a
+    # tire by over 10 cm. Distinguish it from the inset rim and bumper
+    # by its hub height and diameter along both radial axes.
     rubber = np.zeros(len(positions), dtype=bool)
     wheels = set()
     for indices in components(positions, faces):
         part = positions[indices]
         low, high = part.min(axis=0), part.max(axis=0)
-        if high[1] < .05 and high[1] - low[1] > .48:
-            center = (low + high) / 2
+        center = (low + high) / 2
+        if abs(center[1] + .35) < .08 and min(high[1:] - low[1:]) > .48:
             corner = (center[0] < 0, center[2] < 0)
             if corner in wheels:
                 raise ValueError('Ambiguous Swift tire components')

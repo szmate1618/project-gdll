@@ -3032,9 +3032,16 @@ breaks separately. The Ural has no rear cab pane. A shot stops at the first
 intact pane. Shoot again through the opening. Positions and broken panes
 stay with the vehicle for the session, including for players joining later.
 
-These controls move and mask the existing model surfaces. Cars without an
-interior remain hollow, and some cuts can cross painted trim. The chassis
-still supports players and props. A player climbing through an open panel
+These controls move and mask the existing model surfaces. Some cuts can
+cross painted trim. The twelve passenger cars that came as empty shells
+now have a floor, wheel covers, dashboard, engine partition, rear bench
+and separate trunk. The kei truck has raised wheel covers around a lower
+footwell and a rear wall ahead of its open bed. All thirteen have front
+seats with headrests. In these [simple interiors](../assets/vehicles/README.md#simple-interiors)
+the steering wheel turns with the front tires. Look down slightly to see
+your hands follow the rim. A drawn firearm takes priority in first person.
+The view from the seat clears the painted windows even when intact.
+The chassis still supports players and props. A player climbing through an open panel
 can cross that part of the shell. The moving leaf, nearby cars, walls and
 props still block the path.
 

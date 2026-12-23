@@ -11,6 +11,10 @@
 
 namespace viewer {
 class PlayerBody;
+class VehicleLayer;
+class VehiclePlayer;
+class Camera;
+struct PlayerSeatFit;
 class StreetlightRenderer;
 class StreetlightProgram;
 // World-space physical body with depth-tested arm trails. Owns GPU resources;
@@ -28,12 +32,18 @@ public:
                          bool visible = true, KickPose kick = {});
     void captureBody(const PlayerBody& body, float seconds);
     void drawBody(const PlayerBody& body, const glm::mat4& projectionView, int width, int height);
+    void drawDriver(const VehiclePlayer& player, const VehicleLayer& cars, const PlayerSeatFit* seat,
+                    const Camera& camera, int width, int height, const StreetlightRenderer* lights,
+                    glm::vec3 tint);
     void capturePose(const PlayerBodyPose& pose, float seconds);
     // Delay trail samples to match an interpolated pose's simulation timestamp.
     void drawPose(const PlayerBodyPose& pose, const glm::mat4& projectionView, int width, int height,
                   float secondsBehindNewest = 0, const StreetlightRenderer* lights = nullptr,
                   glm::vec3 viewDirection = {}, glm::vec3 tint = glm::vec3(1));
 private:
+    void draw(const PlayerBodyPose& pose, const glm::mat4& projectionView, int width, int height,
+              float secondsBehindNewest, const StreetlightRenderer* lights, glm::vec3 viewDirection,
+              glm::vec3 tint, const PlayerPalette* driver, bool thirdPerson);
     struct Uniforms {
         GLint transform, opacity, projectionView, skinned, joints, tint;
         Uniforms() = default;

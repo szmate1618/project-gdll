@@ -9,6 +9,9 @@ Modification notice: source glTF files were packed into self-contained GLBs.
 Variants were separated, unused binary data was removed, and selected meshes were
 reduced with meshoptimizer 1.3 as recorded in `preparation.json`. The Swift selected
 output also joins identical solid-material parts and bakes their transforms.
+Passenger car bodies, including imported cabins, were refitted to the selected
+length, width and height references. Tires and rims were resized independently
+of the bodies and aligned with the suspension hubs.
 Runtime LoDs use filtered base-color textures and adjusted material colors
 for the town palette, with the Golf Mk1 as the unchanged color reference.
 Wheel finishes use local texture filtering and vertex shading. The nearest
@@ -23,6 +26,9 @@ Its [lamp artwork](swift-lamps.png) projects and colors the original lamp meshes
 by tonielpro520, credited below. The body uses newly generated texture coordinates.
 The Corolla, Golf V, S 500, V70 and Grand Vitara textures were enlarged
 from 128×128 to 512×512 before preparing the smaller levels.
+The viewer adds simple vertex-colored interiors, seats and turning steering wheels
+to the twelve empty passenger car shells and kei truck. It omits obstructing
+internal faces of the Swift, S 500 and V70 in close views.
 Original source archives and their notices are retained without modification.
 
 ## Toyota Corolla 1999
@@ -120,7 +126,7 @@ Modifications: packed the official glTF into GLB, applied a uniform real-length
 fit and 180-degree yaw correction, refitted body height/width, mirrors, wheelbase,
 tracks and separate tires to a 1990 Honda Acty reference, generated four mesh/texture LoDs, and made the
 runtime exterior single-sided for visibility from the seated camera. The original
-archive, textures and notices are retained unchanged. No detailed interior was added.
+archive, textures and notices are retained unchanged. The viewer adds a two-seat cab.
 
 ## Ural-4320
 

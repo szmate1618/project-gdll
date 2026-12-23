@@ -37,8 +37,8 @@ def append_array(document, binary, array, kind, component=5126):
 def chassis_model(document, source_binary, yaw_degrees, length=3.6, bottom=-.68):
     """Fit static complete car to its reference length: Y up, -Z forward, meters.
 
-    Yaw is an explicitly reviewed input, never guessed from an AABB. The same
-    uniform fit is shared by every level, including independently simplified ones.
+    Yaw is an explicitly reviewed input, never guessed from an AABB. This
+    uniform fit precedes the body and wheel adjustments shared by all levels.
     """
     if not math.isfinite(length) or length <= 0 or not math.isfinite(bottom) or not math.isfinite(yaw_degrees):
         raise ValueError('Invalid vehicle fit')
@@ -306,6 +306,15 @@ def _split_swift_materials(document, source_binary, body_texture):
         raise ValueError('Expected empty Swift texture coordinates')
     positions = numeric_attribute(document, source_binary, primitive['attributes']['POSITION'])
     faces = accessor_array(document, source_binary, primitive['indices']).reshape((-1, 3))
+    # The window measurements and lamp atlas use the original 3.86 m frame.
+    # Project in that space without changing the fitted vertex buffer.
+    fit = document['extras']['vehicle_frame'].get('body_fit')
+    if fit:
+        positions = positions.copy()
+        positions[:, 0] /= fit['width_scale']
+        split = fit['split_y']
+        above = positions[:, 1] > split
+        positions[above, 1] = split + (positions[above, 1] - split) / fit['upper_scale']
     groups = swift_material_groups(positions, faces)
     for name in ('Window glass', 'Tire rubber'):
         material = copy.deepcopy(document['materials'][0])

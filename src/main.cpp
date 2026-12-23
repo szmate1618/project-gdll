@@ -3047,7 +3047,10 @@ int run(const Options& options) {
         else renderer.render(viewCamera, app.displayedAnimationSeconds, [&] {
             if (showHandling)
                 weaponOverlay.drawHandling(viewCamera, float(renderWidth)/renderHeight, contacts, showWeapon, dayNightTint);
-            if (traversing || (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() &&
+            if (app.driver.occupied() && handsVisible && !showWeapon)
+                bodyRenderer.drawDriver(app.driver,cars,renderer.drivingSeat(),viewCamera,renderWidth,renderHeight,
+                                        renderer.streetlightFrame(),dayNightTint);
+            else if (traversing || (!app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() &&
                                app.weapons.slot() == viewer::punchSlot))
                 bodyRenderer.drawPose(presentedBody, viewCamera.projection(float(renderWidth) / renderHeight) *
                                        viewCamera.view(), renderWidth, renderHeight,

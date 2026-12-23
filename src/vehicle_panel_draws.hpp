@@ -12,6 +12,7 @@ struct VehiclePanelDraws {
     VehiclePanels state;
     std::vector<glm::vec4> cuts;
     std::vector<Pass> passes;
-    void update(const VehiclePanelLayout& layout,const VehiclePanels& next);
+    bool inside = false;
+    void update(const VehiclePanelLayout& layout,const VehiclePanels& next,bool fromInside = false);
 };
 }

@@ -10,7 +10,7 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 | `name` | Vehicle display name |
 | `seat_count` | Number of seats, from 1 to 4; must match the `[[seats]]` tables |
 | `weight_kg` | Total gameplay mass including four wheel assemblies |
-| `[dimensions]` | `length_m` real-car fitting target; `width_m` and `height_m` measured fitted mesh bounds, including mirrors |
+| `[dimensions]` | `length_m`, `width_m` and `height_m` set the final mesh bounds in metres, including mirrors |
 | `[dimensions].body_width_m` (optional) | Body width excluding mirrors, used for chassis collision and inertia; absent uses `width_m` |
 | `[chassis].half_height_m` (optional) | Half-height of the inertia box about the shared pivot. Defaults to the scaled car fit |
 | `[cabin]` (optional) | Chassis-local `center` and `half_extents` in meters for a cab-over vehicle; absent preserves the scaled sedan fit |
@@ -33,9 +33,9 @@ at startup; the default spawned car uses `toyota_corolla_1999.toml`.
 All coordinates are chassis-local meters: **X right, Y up, -Z forward**, with
 origin at a common pivot 0.68 m above the neutral tire support plane. Wheel
 centers are suspension anchors at rest. Tire bottoms lie at local Y=-0.68.
-Passenger car hubs use the indexed LOD0 tire positions. Where tire sizes
-differ slightly, the common radius and width are midway between the smallest
-and largest measurements. Tires wider than their radius, such as the Corolla's,
+Passenger car tires are fitted to these anchors before creating the LoDs.
+Each car uses a common radius and width based on its modeled tires. Tires
+wider than their radius, such as the Corolla's,
 use beveled shoulders so the full sidewall can hit a curb while the narrower
 tread contacts the road. The physics server only needs the TOML data.
 Headlight beams follow chassis rotation and point forward with the existing
@@ -60,7 +60,7 @@ standing room on the same side of the car.
 
 The initial masses are gameplay tuning values. Seat, wheel and light positions
 are approximate per-type fits. [Dimensions and reference assumptions](../assets/vehicles/DIMENSIONS.md)
-describe the original source scales and the uniform real-length fit. The runtime renders fitted
+describe the original source scales and the three-axis fit. The runtime renders fitted
 car LoDs when their cache is available, otherwise the box-and-wheel prototype.
 All 18 models [animate their road wheels](../assets/vehicles/README.md#moving-wheels)
 on nearby LOD0 vehicles. [Collision profiles](../src/vehicle_collision.cpp)
@@ -266,7 +266,7 @@ positions. The population limit is 1,024.
 `japanese_kei_truck_1990s.toml` adds the generic 1990s flatbed to the normal seeded
 vehicle population in standalone and multiplayer. It is fitted to a 3.255 m
 reference length and weighs 710 kg empty; these are 1990 Acty 4WD SDX assumptions,
-not an identification of the model. The mesh retains its stylized width/height.
+not an identification of the model. The body measures 1.395 m wide and 1.715 m high.
 It has exactly two cab seats and two side entry/exit points, with no cargo-bed
 seats. Seat 0 remains the front-left driver under the shared game convention.
 The forward `[cabin]` leaves the open cargo floor at 0.649 m above the road.

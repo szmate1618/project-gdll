@@ -4,6 +4,8 @@
 #include "fps_controller.hpp"
 #include "player_body.hpp"
 #include "player_fists.hpp"
+#include "player_seated.hpp"
+#include "vehicle_player.hpp"
 #include "player_injury_animation.hpp"
 #include "box_layer.hpp"
 #include "shader_program.hpp"
@@ -115,7 +117,7 @@ struct PlayerBodyRenderer::Traversal {
     PlayerLocomotion motion;
     PlayerPalette skin{};
     bool visible = false, grip = false;
-    GLsizei legs = 0, arms = 0, hands = 0;
+    GLsizei torso = 0, legs = 0, arms = 0, hands = 0;
 };
 
 void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips,
@@ -124,10 +126,11 @@ void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, co
     const PlayerFistMesh parts(skin, outfit);
     if (parts.arms[0].empty() || parts.arms[1].empty()) return;
     std::vector<OverlayVertex> vertices;
-    const auto append = [&](const PlayerFistMesh::Mesh& mesh, bool legs = false) {
+    const auto append = [&](const PlayerFistMesh::Mesh& mesh, int half = 0) {
         for (std::size_t k = 0; k < mesh.size(); k += 3) {
             const auto* v = mesh.data() + k;
-            if (legs && std::min({v[0].position.y,v[1].position.y,v[2].position.y}) > .89f) continue;
+            // Split at the waist so the chase camera can include the head.
+            if (half && (std::min({v[0].position.y,v[1].position.y,v[2].position.y}) > .89f) != (half>0)) continue;
             const auto n = glm::cross(v[1].position - v[0].position, v[2].position - v[0].position);
             if (glm::length(n) < 1e-9f) continue;
             for (int j = 0; j < 3; ++j) {
@@ -145,30 +148,15 @@ void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, co
     if (!clips.empty()) {
         traversal_ = std::make_unique<Traversal>(clips);
         auto& ranges = *traversal_;
+        ranges.torso = static_cast<GLsizei>(vertices.size());
+        append(parts.torso,1);
         ranges.legs = static_cast<GLsizei>(vertices.size());
-        append(parts.torso,true);
+        append(parts.torso,-1);
         for (const auto& arm : parts.arms) append(arm);
         ranges.arms = static_cast<GLsizei>(vertices.size());
         for (const auto& hand : parts.open) append(hand);
         ranges.hands = static_cast<GLsizei>(vertices.size()) - ranges.arms;
-        // A rail needs the fingertips hooked around it. Bend only beyond
-        // the knuckles in bind space, keeping the wrist and cuff continuous.
-        for (int i = 0; i < 2; ++i) {
-            const playerRig::Side side(i);
-            const auto frame = side.palmFrame();
-            auto hand = parts.open[i];
-            for (auto& vertex : hand) {
-                auto p = glm::transpose(frame) * (vertex.position-side.wrist);
-                const float length = p.y-.093f;
-                if (length <= 0) continue;
-                constexpr float radius = .042f;
-                const float angle = length/radius;
-                p.y = .093f + (radius-p.z)*std::sin(angle);
-                p.z = radius - (radius-p.z)*std::cos(angle);
-                vertex.position = side.wrist + frame*p;
-            }
-            append(hand);
-        }
+        for (int i = 0; i < 2; ++i) append(parts.grip(i));
     }
     upload(rigVao_, rigBuffer_, vertices);
 }
@@ -300,8 +288,29 @@ void PlayerBodyRenderer::drawBody(const PlayerBody& body, const glm::mat4& proje
 void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& projectionView, int width, int height,
                                   float secondsBehindNewest, const StreetlightRenderer* lights,
                                   glm::vec3 viewDirection, glm::vec3 tint) {
+    draw(body,projectionView,width,height,secondsBehindNewest,lights,viewDirection,tint,nullptr,false);
+}
+
+void PlayerBodyRenderer::drawDriver(const VehiclePlayer& player, const VehicleLayer& cars, const PlayerSeatFit* seat,
+                                    const Camera& camera, int width, int height, const StreetlightRenderer* lights,
+                                    glm::vec3 tint) {
+    if (!seat || !traversal_ || !player.occupied() || player.seat()!=0 || player.climbing() ||
+        width<=0 || height<=0) return;
+    const auto car = *player.car();
+    const auto eye = cars.config(car).seats.front().eyePosition;
+    const auto pose = cars.pose(car);
+    // Orbiting the external camera should not twist the driver's neck.
+    const auto look = player.thirdPerson() ? pose.chassis.rotation*glm::vec3(0,0,-1) : camera.direction();
+    const auto skin = vehiclePlayerSkinMatrices(pose,eye,*seat,true,look,player.lean());
+    draw({},camera.projection(float(width)/height)*camera.view(),width,height,0,lights,camera.direction(),tint,
+         &skin,player.thirdPerson());
+}
+
+void PlayerBodyRenderer::draw(const PlayerBodyPose& body, const glm::mat4& projectionView, int width, int height,
+                              float secondsBehindNewest, const StreetlightRenderer* lights, glm::vec3 viewDirection,
+                              glm::vec3 tint, const PlayerPalette* driver, bool thirdPerson) {
     const bool traversing = traversal_ && traversal_->visible;
-    if (!body.enabled && !traversing) { bodyHistoryCount_ = 0; bodyTime_ = 0; return; }
+    if (!body.enabled && !traversing && !driver) { bodyHistoryCount_ = 0; bodyTime_ = 0; return; }
     if (width <= 0 || height <= 0) return;
     if (lights && !lit_) {
         lit_ = std::make_unique<StreetlightProgram>(*lights, shaders_ / "player_body.vert", shaders_ / "player_body.frag");
@@ -337,13 +346,14 @@ void PlayerBodyRenderer::drawPose(const PlayerBodyPose& body, const glm::mat4& p
     glUniform1i(uniforms.skinned, rigVao_ != 0);
     if (rigVao_) {
         glDisable(GL_CULL_FACE);
-        const auto skin = traversing ? traversal_->skin : firstPersonPunchMatrices(body, viewDirection);
+        const auto skin = driver ? *driver : traversing ? traversal_->skin : firstPersonPunchMatrices(body, viewDirection);
         glUniformMatrix4fv(uniforms.joints, skin.size(), GL_FALSE, glm::value_ptr(skin[0]));
         glUniformMatrix4fv(uniforms.transform, 1, GL_FALSE, glm::value_ptr(vp));
-        if (traversing) {
+        if (traversing || driver) {
             const auto& t = *traversal_;
-            glDrawArrays(GL_TRIANGLES, t.legs, t.arms - t.legs);
-            glDrawArrays(GL_TRIANGLES, t.arms + (t.grip ? t.hands : 0), t.hands);
+            const auto first = thirdPerson ? t.torso : t.legs;
+            glDrawArrays(GL_TRIANGLES, first, t.arms - first);
+            glDrawArrays(GL_TRIANGLES, t.arms + (driver || t.grip ? t.hands : 0), t.hands);
         } else {
             glDrawArrays(GL_TRIANGLES, 0, armCounts_[0] + armCounts_[1]);
             drawBodyTrail(body, vp, secondsBehindNewest, uniforms, viewDirection);

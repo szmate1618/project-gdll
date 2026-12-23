@@ -332,10 +332,13 @@ pass for all its nearby moving wheels. Other body materials stay separate.
 ### Fitting and runtime behavior
 
 `lod-settings.json` records reviewed source yaw corrections. Each vehicle TOML
-provides its real-car reference length and final fitted bounds. See
+provides its fitted length, full width, height and physical body width. See
 [dimensions, original scale and variant assumptions](DIMENSIONS.md).
-Before LoD reduction the kei truck and Ural receive separate body and tire
-adjustments in `src/kei_truck_fit.py` and `src/ural_fit.py`, respectively.
+Before LoD reduction [passenger car fitting](../../src/vehicle_body_fit.py)
+adjusts shell width and upper body height, including imported cabins.
+Each tire and rim follows its own hub, with equal vertical and longitudinal
+tire diameters. The kei truck and Ural have separate body and tire adjustments
+in `src/kei_truck_fit.py` and `src/ural_fit.py`, respectively.
 Tire bottoms remain 0.68 m below the chassis origin, X right, Y up, -Z forward.
 Settings and runtime LoD manifests use version 2; old or differently fitted
 publications fall back as a whole. Parent transforms and reflections are
@@ -346,9 +349,14 @@ The [collision profiles](../../src/vehicle_collision.cpp), tire hulls, seats
 and lights use per-model fits independent of the displayed LoD.
 These remain approximate fits with limited interior detail.
 
-Portable asset ZIPs include only the active LoD publication, its source checksums
-and required credit files. The basic Linux/Windows application packages continue
-to obtain these optional visual assets from a separately supplied asset pack.
+Portable asset ZIPs include the active LoD publication, its source GLBs for
+checksum validation, and the required credits. The [packager](../../src/asset_pack_vehicles.py)
+checks each stock variant and compares the ground plane and all three extents
+with the runtime fit. Rebuild the LoDs after changing vehicle dimensions.
+With no prepared models installed, the packager warns that the game will use
+prototype cars. Linux and Windows applications supply the matching vehicle
+definitions, seat and steering fits, and cabin code. Install the town asset ZIP
+alongside the application to use the detailed cars.
 
 The truck has two cab seats and side entries, a 710 kg empty mass reference, and
 a forward cabin collider that leaves the bed open above the lower body. Its
@@ -358,6 +366,39 @@ and no authored interior. The `single_sided` setting enables backface culling on
 its runtime derivatives so seated players can see out through the painted windows;
 the downloaded source and selected source GLB remain unchanged.
 
+### Simple interiors
+
+The [interior builder](../../src/vehicle_interior.cpp) fits untextured,
+vertex-colored quads to each of the twelve hollow passenger cars
+and the kei truck. It uses the wheel positions, tire sizes and suspension
+travel for clearance. In cars the firewall closes off the front wheels and
+engine, and a divider and short shelf separate the cabin from the trunk.
+The truck has a low central footwell, raised covers over the front tires
+and a wall ahead of the bed.
+All thirteen have two front seats with beveled cushions, tapered backs and
+headrests. The cars also have a two-place rear bench between the wheel tubs.
+The cabin floor continues under the bench, with a separate luggage floor
+behind the seat back.
+The three-spoke steering wheel has a twelve-sided rim that turns about
+a fixed column. The whole cabin uses 170 quads per car and 143 in the truck.
+The three Fiat 126p variants, Passat B8 and Ural
+keep their existing interiors.
+
+The [renderer](../../src/vehicle_renderer.cpp) builds both meshes once per type
+from the current publication. It removes obstructing internal faces of the
+Swift, S 500 and V70 from the two closest render copies. This trimming only
+affects rendering. Both rows of seats follow the eye positions in the
+vehicle TOMLs. The wheel, floor and driver's pose use
+the same [seat fits](../player/README.md#vehicle-seat-fits). Only the seated
+camera sees through painted glass. The physical pane can still stop a shot.
+
+Closed bodies draw the interior only within the vehicle bounding
+sphere. Open panels and broken glass also expose it at LOD0 and LOD1.
+Fixed trim and moving wheels each take one instanced draw per visible type
+outside the moving panel passes.
+
+`viewer_vehicle_interior` checks the stock fits, seat surfaces, steering rims,
+sightlines and tire clearances without a GPU.
 `viewer_vehicle_lod` tests policy and stale/invalid publications without a GPU.
 `viewer_vehicle_lod_renderer` loads all 18 types when the local cache exists,
 checks wheel poses, draw batching, distance/zoom/occupied selection and GL state,

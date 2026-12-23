@@ -119,7 +119,9 @@ _SOLID = {
     'fiat-126p-maluch-basic': (-.40, -1.05, .88, .28, 'silver_matte.001'),
     'fiat-126p-maluch-flat': (-.40, -1.03, .87, .28, 'silver_matte.001'),
     'fiat-126p-maluch-tuned': (-.38, -1.02, .92, .295, 'silver_matte.001'),
-    'volkswagen-passat-b8': (-.31, -1.49, 1.29, .37, 'material_2'),
+    # Left and right hubs are staggered by 37 mm. Use the axle midpoints
+    # so both the donor and the grounded tires fit the selection cylinders.
+    'volkswagen-passat-b8': (-.304, -1.509, 1.272, .376, 'material_2'),
     'suzuki-swift-2024': (-.35, -1.16, 1.30, .33, 'Color_A05'),
 }
 

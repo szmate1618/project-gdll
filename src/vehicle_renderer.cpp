@@ -2,6 +2,7 @@
 #include "shader_program.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_appearance.hpp"
+#include "vehicle_interior.hpp"
 #include "vehicle_paint.hpp"
 #include "vehicle_patch_renderer.hpp"
 #include <algorithm>
@@ -69,7 +70,14 @@ void Renderer::releaseVehicleAssets() noexcept {
 void Renderer::setVehicleAssets(const std::filesystem::path& directory, const CollisionWorld* ground) {
     releaseVehicleAssets();
     vehicleAssetDirectory_ = directory;
+    vehicleSeatFits_ = loadPlayerSeatFits(directory.parent_path().parent_path() / "player/seats.json");
     vehiclePatches_ = ground ? std::make_unique<VehiclePatchRenderer>(shaderDirectory_,*ground) : nullptr;
+}
+const PlayerSeatFit* Renderer::drivingSeat() const {
+    if (!vehicleDriver_ || *vehicleDriver_>=vehicleInstances_.size()) return nullptr;
+    const auto& levels = *vehicleInstances_[*vehicleDriver_].lods;
+    if (levels.empty() || !levels.front().interior) return nullptr;
+    return &levels.front().interior->seat;
 }
 void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
     const auto& id = config.id;
@@ -88,6 +96,9 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
         vehicleNoise_ = createVehicleNoise();
     }
     const float paint = prepareVehiclePaint(sources,config);
+    const auto fit = vehicleSeatFits_.find(id);
+    const auto seat = fit==vehicleSeatFits_.end() ? PlayerSeatFit{1.05f} : fit->second;
+    auto interior = prepareVehicleInterior(config,sources,seat);
     levels.reserve(sources.size());
     const auto firstTexture = vehicleTextures_.size();
     try {
@@ -98,6 +109,17 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
                 if (auto rolling = prepareRollingWheels(source,config)) {
                     level.wheels = std::make_unique<CloseVehicleWheels>();
                     level.wheels->rolling = std::move(*rolling);
+                }
+                if (interior) {
+                    // Keep the wheel tags and original shell draw ranges intact.
+                    level.interior = std::make_unique<VehicleInteriorGPU>();
+                    level.interior->seat = seat;
+                    interior->cabin.material = interior->wheel.material = static_cast<int>(source.materials.size());
+                    source.materials.emplace_back().doubleSided = true;
+                    level.interior->cabinMesh = source.primitives.size();
+                    source.primitives.push_back(std::move(interior->cabin));
+                    level.interior->wheelMesh = source.primitives.size();
+                    source.primitives.push_back(std::move(interior->wheel));
                 }
             }
             uploadModel(source,level.model,nullptr,&vehicleTextures_);
@@ -156,6 +178,10 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
     }
     for (auto& asset : vehicleAssets_) for (auto& level : asset.second) {
         level.transforms.clear();
+        if (level.interior) {
+            level.interior->cabins.clear();
+            level.interior->wheels.clear();
+        }
         level.articulated.clear();
         if (level.wheels) {
             level.wheels->transforms.clear();
@@ -183,8 +209,29 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
             // Physical range is independent of scope zoom and forced LOD0.
             const float radius = instance.closeWheels ? 22.f : 18.f;
             instance.closeWheels = lod.wheels && distance < radius;
+            auto& near = instance.lods->front();
+            bool inside = false;
+            if (near.interior && !shadowPass && vehicleDriver_==id && distance<near.radius) {
+                const auto eye = glm::transpose(glm::mat3(instance.chassis)) * (vehicleEye_-instance.center);
+                const auto& seats = vehicleSource_->config(id).seats;
+                // Include a full seated lean. The chase camera and nearby
+                // observers must still see the original exterior glass.
+                inside = std::any_of(seats.begin(),seats.end(),[&](const auto& seat) {
+                    return glm::distance(eye,seat.eyePosition)<.42f;
+                });
+            }
+            if (inside!=instance.panels.inside)
+                instance.panels.update(vehicleSource_->panelLayout(id),instance.panels.state,inside);
             const bool articulated=!instance.panels.passes.empty();
             if (articulated) lod.articulated.push_back(id);
+            // Share the close cabin even when LOD0 is disabled.
+            if (near.interior && (distance < near.radius || (articulated && level <= 1))) {
+                auto& interior = *near.interior;
+                const auto eye = vehicleSource_->config(id).seats.front().eyePosition;
+                const float steer = frontAxleSteering(glm::mat3(instance.chassis),instance.wheels);
+                interior.cabins.push_back({instance.chassis,{}});
+                interior.wheels.push_back({instance.chassis*interior.seat.wheelTransform(eye,steer),{}});
+            }
             if (!instance.closeWheels || (instance.wheelsAtRest && !lod.wheels->rolling.rounded)) {
                 if (!articulated) lod.transforms.push_back({instance.chassis,instance.finish});
                 continue;
@@ -393,6 +440,13 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
     for (auto& asset : vehicleAssets_) for (auto& lod : asset.second) {
         submit(lod,lod.transforms,false);
         if (lod.wheels) submit(lod,lod.wheels->transforms,true);
+        if (lod.interior && !lod.interior->cabins.empty()) {
+            const auto& interior = *lod.interior;
+            upload(lod.instanceBuffer,interior.cabins);
+            batch(lod.model,lod.model.meshes[interior.cabinMesh],glm::mat4(1),interior.cabins);
+            upload(lod.instanceBuffer,interior.wheels);
+            batch(lod.model,lod.model.meshes[interior.wheelMesh],glm::mat4(1),interior.wheels);
+        }
     }
     upload(vehicleInstanceBuffer_,vehicleChassisTransforms_);
     batch(vehicleModel_,vehicleModel_.meshes[0],glm::mat4(1),vehicleChassisTransforms_);

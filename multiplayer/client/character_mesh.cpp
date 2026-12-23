@@ -109,6 +109,10 @@ CharacterMesh::CharacterMesh(const std::vector<viewer::PlayerSkinVertex>& skin, 
         hands[i].closedCount = static_cast<int>(parts.closed[i].size());
         appendPart(vertices, parts.closed[i], true);
     }
+    for (int i = 0; i < 2; ++i) {
+        hands[i].grip = static_cast<int>(vertices.size());
+        appendPart(vertices, parts.grip(i), true);
+    }
 }
 
 void uploadCharacterMesh(GLuint& vao, GLuint& vbo, const std::vector<CharacterVertex>& vertices) {

@@ -12,6 +12,9 @@ struct PlayerFistMesh {
     Mesh torso;
     std::array<Mesh, 2> arms, open, closed;
     explicit PlayerFistMesh(Mesh skin, const PlayerOutfit& outfit = playerOutfit());
+    // Curl the fingers around a steering rim or rail. Keep the cuff and
+    // the palm contact frame shared with the open hand.
+    Mesh grip(int side) const;
 };
 
 // World-space palm and elbow from the solved arm. Hand orientation uses the

@@ -1,4 +1,6 @@
 #include "player_seated.hpp"
+#include "player_lean.hpp"
+#include "vehicle_layer.hpp"
 
 #include <json.hpp>
 #include <algorithm>
@@ -20,9 +22,11 @@ PlayerSeatFits loadPlayerSeatFits(const std::filesystem::path& path) {
             PlayerSeatFit fit{row.at("floorDepth").get<float>(),
                               {center[0].get<float>(), center[1].get<float>(), center[2].get<float>()},
                               row.at("wheelRadius").get<float>(), row.at("tiltDegrees").get<float>()};
+            fit.ankleReach = row.value("ankleReach", fit.ankleReach);
             // A seated rig has fixed leg and arm lengths. Reject placements
             // outside the available footwell and dashboard space.
-            if (id.empty() || fit.floorDepth < 1.f || fit.floorDepth > 1.21f ||
+            if (id.empty() || fit.floorDepth < .88f || fit.floorDepth > 1.21f ||
+                fit.ankleReach < .42f || fit.ankleReach > .64f ||
                 std::abs(fit.wheelCenter.x) > .1f || fit.wheelCenter.y < -.5f || fit.wheelCenter.y > -.15f ||
                 fit.wheelCenter.z < -.55f || fit.wheelCenter.z > -.25f ||
                 fit.wheelRadius < .12f || fit.wheelRadius > .23f || fit.tiltDegrees < 0 || fit.tiltDegrees > 50)
@@ -37,38 +41,36 @@ PlayerSeatFits loadPlayerSeatFits(const std::filesystem::path& path) {
 
 PlayerPalette seatedPlayerSkinMatrices(PlayerUpperBody body, const PlayerSeatFit& fit, bool driver, float steering) {
     using glm::vec3;
-    // Work about the authored eye socket. The pelvis rests slightly behind
-    // it and the upper spine inclines forward to bring the face over it.
+    // The face is already 10 cm ahead of the spine in the bind pose.
+    // Allow a slight recline and keep the eye socket over the seat eye.
     PlayerLocomotionPose pose;
     pose.pelvisYaw = pose.torsoYaw = -90;
-    pose.pelvis = {0, -.805f, .105f};
-    pose.gait.chest = glm::angleAxis(glm::radians(7.f), vec3(1, 0, 0));
+    pose.pelvis = {0, -.805f, .085f};
+    pose.gait.chest = glm::angleAxis(glm::radians(-1.65f), vec3(1, 0, 0));
     pose.gait.head = glm::inverse(pose.gait.chest);
-    // Let the head lead a driver's glance. Keep the shoulders forward so
-    // the outside hand can still reach the top of a turned wheel.
     if (driver) {
-        body.torsoFollow = .25f;
+        // Keep the shoulders square to the wheel. The clavicles and
+        // spine can still help the high hand at full lock and lean.
+        body.torsoFollow = 0;
+        pose.reachBalance = 1;
         for (auto& limb : pose.gait.sides)
             limb.arm = glm::angleAxis(glm::radians(-55.f), vec3(1, 0, 0));
     }
-    // Scale road-wheel deflection to a comfortable two-handed range.
-    const float turn = std::clamp(steering * 1.65f, -.9f, .9f);
-    const auto rim = glm::angleAxis(-glm::radians(fit.tiltDegrees), vec3(1, 0, 0)) *
-                     glm::angleAxis(turn, vec3(0, 0, 1));
+    const auto rim = fit.wheelOrientation(steering);
     const auto radial = rim * vec3(1, 0, 0);
     for (int i = 0; i < 2; ++i) {
         const float side = i == 0 ? -1.f : 1.f;
         auto& leg = pose.legs[i];
         leg.hip = pose.pelvis + vec3(side * .095f, 0, 0);
-        const float rise = driver ? .069f : .042f;
-        // Fit a shallow footwell by bringing the feet forward, keeping
-        // the same 43 cm links as the walking rig.
+        // Bring the knees up in shallow footwells to keep the feet below
+        // the dashboard. Keep both 43 cm links of the walking rig.
+        const float reach = std::min(1.63f-fit.floorDepth, fit.ankleReach);
+        leg.ankle = {side * .115f, .095f-fit.floorDepth, -reach};
+        const auto span = leg.ankle-leg.hip;
+        const auto bend = glm::normalize(glm::cross(span,vec3(-1,0,0)));
         constexpr float length = .43f;
-        const vec3 thigh{side * .055f, rise, -std::sqrt(length*length - rise*rise - .055f*.055f)};
-        leg.knee = leg.hip + thigh;
-        const float drop = std::clamp(fit.floorDepth + leg.knee.y - .095f, .14f, driver ? .379f : .418f);
-        leg.ankle = leg.knee + vec3(0, -drop, -std::sqrt(length*length - drop*drop));
-        leg.foot.yawDegrees = -90.f + 7.f * side;
+        leg.knee = leg.hip + .5f*span + bend*std::sqrt(length*length-.25f*glm::dot(span,span));
+        leg.foot.yawDegrees = -90.f + 4.f * side;
         leg.foot.normal = glm::normalize(vec3(0, 1, driver ? .31f : .08f));
 
         // Keep both palms on opposite sides of the rim as it turns.
@@ -78,8 +80,8 @@ PlayerPalette seatedPlayerSkinMatrices(PlayerUpperBody body, const PlayerSeatFit
         if (driver) {
             // The authored radius ends at the centreline. Let the inner
             // surface of the rigid palm touch the outer edge of the rim.
-            constexpr float rimThickness = .015f, palmThickness = .025f; // Half-widths in metres.
-            target.palm = fit.wheelCenter + side * (fit.wheelRadius + rimThickness + palmThickness) * radial;
+            constexpr float palmThickness = .025f;
+            target.palm = fit.wheelCenter + side * (fit.wheelRadius + fit.gripRadius + palmThickness) * radial;
             fingers = rim * vec3(0, 0, -1);
             inward = -side * radial;
         } else {
@@ -92,5 +94,32 @@ PlayerPalette seatedPlayerSkinMatrices(PlayerUpperBody body, const PlayerSeatFit
         target.weight = 1;
     }
     return playerSkinMatrices(pose, body);
+}
+
+PlayerPalette vehiclePlayerSkinMatrices(const VehiclePose& car, glm::vec3 eye, const PlayerSeatFit& fit,
+                                        bool driver, glm::vec3 viewDirection, float lean) {
+    const auto& chassis = car.chassis;
+    const auto direction = glm::inverse(chassis.rotation) * viewDirection;
+    PlayerUpperBody body;
+    body.yawOffset = glm::degrees(std::atan2(direction.x, -direction.z));
+    body.pitch = glm::degrees(std::asin(std::clamp(direction.y, -1.f, 1.f)));
+    if (driver) {
+        // The seat back limits neck extension. Only the visible pose is
+        // constrained here, so aiming and looking around retain full travel.
+        constexpr float turn = 55.f;
+        body.yawOffset = std::clamp(body.yawOffset, -turn, turn);
+        body.pitch = std::clamp(body.pitch, -25.f, 12.f);
+        // The left shoulder runs out of room at the door. As the driver
+        // turns toward it, leave space for the head beside the side glass.
+        const float towardDoor = glm::smoothstep(0.f, turn, -body.yawOffset);
+        lean *= lean < 0 ? glm::mix(.24f, .08f, towardDoor) : .4f;
+    }
+    body.lean = playerLeanTransform({}, 1.7f, driver ? -90.f : body.yawOffset - 90.f, lean);
+    auto world = glm::mat4_cast(chassis.rotation);
+    const float steering = driver ? frontAxleSteering(glm::mat3(world),car.wheels) : 0;
+    auto palette = seatedPlayerSkinMatrices(body,fit,driver,steering);
+    world[3] = {chassis.center + chassis.rotation * eye, 1};
+    for (std::size_t i = 1; i < palette.size(); ++i) palette[i] = world * palette[i];
+    return palette;
 }
 } // namespace viewer
