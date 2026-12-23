@@ -65,6 +65,49 @@ void bend(PlayerLegPose& leg, vec3 shift) {
 }
 } // namespace
 
+void applyKick(PlayerLocomotionPose& pose, KickPose kick, float bodyYawDegrees) {
+    if (!kick.active() || pose.airborne || pose.vaultSupport > 0) return;
+    const float t = kick.elapsed;
+    const float lift = glm::smoothstep(0.f, .17f, t) * (1 - glm::smoothstep(.38f, kickDurationSeconds, t));
+    if (lift <= 0) return;
+    const float extend = glm::smoothstep(.13f, kickImpactSeconds, t) * (1 - glm::smoothstep(.29f, .46f, t));
+    const float yaw = glm::radians(bodyYawDegrees);
+    const vec3 forward(std::cos(yaw), 0, std::sin(yaw)), up(0, 1, 0);
+    const int side = kick.right ? 1 : 0;
+    const float support = kick.right ? -1.f : 1.f;
+    const auto across = glm::cross(forward, up) * support;
+    const auto shift = supportedShift(pose.legs, lift * (.045f * across - .025f * up + .04f * extend * forward));
+    pose.pelvis += shift;
+    bend(pose.legs[1-side], shift);
+    pose.gait.lean({-.18f * extend, .09f * support * lift});
+
+    // Chamber the knee, drive the heel, then fold the shin before lowering
+    // the thigh. Interpolating rotations keeps both segment lengths intact.
+    auto& leg = pose.legs[side];
+    const auto swing = [&](vec3 limb, float angle) {
+        const auto radians = glm::radians(angle);
+        const auto target = std::sin(radians) * forward - std::cos(radians) * up;
+        const auto turn = glm::quat(glm::normalize(limb), target);
+        return glm::slerp(glm::quat(1,0,0,0), turn, lift) * limb;
+    };
+    const auto thigh = swing(leg.knee - leg.hip, 106.f + 16.f * extend);
+    const auto shin = swing(leg.ankle - leg.knee, -12.f + 102.f * extend);
+    leg.hip += shift;
+    leg.knee = leg.hip + thigh;
+    leg.ankle = leg.knee + shin;
+    leg.planted = false;
+    const float flex = glm::radians(70.f * extend);
+    leg.foot.normal = glm::normalize(glm::mix(leg.foot.normal, std::cos(flex) * up - std::sin(flex) * forward, lift));
+    leg.foot.sole = leg.ankle - .085f * leg.foot.normal;
+    leg.foot.yawDegrees += lift * std::remainder(bodyYawDegrees - leg.foot.yawDegrees, 360.f);
+    for (int i = 0; i < 2; ++i) {
+        auto& arm = pose.gait.sides[i];
+        const auto spread = glm::angleAxis(i ? -.36f : .36f, vec3(0,0,1));
+        arm.arm = glm::slerp(arm.arm, spread * glm::angleAxis(i == side ? .24f : -.6f, vec3(1,0,0)), lift);
+        arm.forearm = glm::slerp(arm.forearm, glm::angleAxis(-.87f, vec3(1,0,0)), lift);
+    }
+}
+
 void balanceReach(const PlayerLocomotionPose& pose, const std::array<HandGoal, 2>& goals,
                   PlayerPalette& skin, std::array<PlayerLegPose, 2>& legs, vec3 transfer, float hipTurn) {
     if (pose.reachBalance <= 0) return;

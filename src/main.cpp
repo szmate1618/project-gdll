@@ -69,6 +69,7 @@
 #include "player_medical.hpp"
 #include "melee_combat.hpp"
 #include "player_fighting.hpp"
+#include "player_kick.hpp"
 #include "camera_rig.hpp"
 #include "mouse_input.hpp"
 #include "collision_debug.hpp"
@@ -753,6 +754,7 @@ struct AppState {
     viewer::WeaponMotion weaponMotion;
     viewer::CombatCameraFeedback combatCamera;
     std::uint64_t lastMeleeHitEvents = 0;
+    viewer::PlayerKick kick;
     viewer::SwordCombat swordCombat;
     viewer::AxeCombat axeCombat;
     viewer::CraftedCombat craftedCombat;
@@ -1192,16 +1194,20 @@ void focusCallback(GLFWwindow* window, int focused) {
 // True only for a firearm shot that should pulse the held muzzle light.
 bool updateWeapons(AppState& app, double seconds) {
     app.weapons.setMeleeStrength(app.vitals.attributes().upperBodyMuscleMass());
+    const bool kicking = app.weapons.slot() == viewer::kickSlot;
+    if (!kicking) app.kick.cancel();
     if ((app.driver.occupied() && (app.driver.climbing() || app.weapons.slot() >= 4 ||
             app.weapons.equipped().config.grenade || app.weapons.equipped().config.melee)) || !app.capture || app.weaponSwitch.pending() ||
         app.handling() || !app.weapons.equipped().owned ||
-        app.rig.player().movementState().vault) {
+        app.rig.player().movementState().vault || (kicking && (!app.rig.walking() || app.vitals.health() <= 0))) {
+        app.kick.cancel();
         app.weapons.cancelTrigger();
         return false;
     }
     const auto& config = app.weapons.equipped().config;
     const auto water = playerWater(app);
     if (water.submerged() && !viewer::directionalMeleeSlot(app.weapons.slot()) && app.weapons.slot() != viewer::punchSlot) {
+        app.kick.cancel();
         app.weapons.cancelTrigger();
         return false;
     }
@@ -1225,6 +1231,16 @@ bool updateWeapons(AppState& app, double seconds) {
         app.weapons.sword().update(seconds,water.meleeSpeed());
         app.swordCombat.update(app.weapons.sword(), app.rig.camera(), seconds, app.displayedAnimationSeconds,
             app.world, app.zombies, app.dogs, app.weapons.meleeItem(), app.playerVelocity);
+        return false;
+    }
+    if (kicking) {
+        const auto player = app.rig.player().movementState();
+        app.weapons.fireAttempt(seconds, [&] { return app.kick.start(app.rig, player, seconds); });
+        const auto contact = app.kick.update(seconds, player, app.world, app.zombies, app.displayedAnimationSeconds);
+        if (contact && app.audio) {
+            if (contact->hit) app.audio->impact(contact->impact());
+            else app.audio->punchMiss(contact->point);
+        }
         return false;
     }
     if (app.weapons.slot() == viewer::punchSlot) {
@@ -2754,7 +2770,7 @@ int run(const Options& options) {
             sleepPlan.update(simulationClock.seconds());
             if (zombies) zombies->setSleepTravel(sleepPlan.state().rate() > 1, collision);
             if (sleepPlan.state().asleep(1)) {
-                app.weapons.cancelTrigger(); app.interaction.cancel();
+                app.kick.cancel(); app.weapons.cancelTrigger(); app.interaction.cancel();
             }
             app.displayedAnimationSeconds = options.animationTime.value_or(simulationClock.seconds());
             const auto exposure = playerWater(app);
@@ -2959,7 +2975,7 @@ int run(const Options& options) {
         const float sway = viewer::sniperSwayScale(glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),
             app.rig.player().movementState().posture, app.rig.player().config());
         const auto meleeHits = app.swordCombat.hitEvents() + app.axeCombat.hitEvents() +
-            app.craftedCombat.hitEvents() + playerBody.hitEvents();
+            app.craftedCombat.hitEvents() + playerBody.hitEvents() + app.kick.hitEvents();
         if (meleeHits > app.lastMeleeHitEvents) app.combatCamera.meleeHit(simulationClock.seconds());
         app.lastMeleeHitEvents = meleeHits;
         const auto viewCamera = app.combatCamera.camera(app.weaponMotion.aimCamera(presentedCamera, app.weapons.slot(),
@@ -2973,7 +2989,7 @@ int run(const Options& options) {
         const auto contacts = showHandling ? viewer::handlingContacts(
             viewer::playerGrip(app.interaction, boxes, groundItems), viewCamera, boxes, groundItems) : viewer::HandContacts{};
         bool showWeapon = handsVisible && !contacts.right && heldWeapon.owned &&
-            app.weapons.slot() != viewer::handlingSlot && app.weapons.slot() != viewer::punchSlot &&
+            app.weapons.slot() != viewer::handlingSlot && !viewer::unarmedSlot(app.weapons.slot()) &&
             (!app.driver.occupied() || (!app.driver.climbing() && !app.driver.thirdPerson() && app.weapons.slot() < 4)) &&
             viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt);
         auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
@@ -2982,7 +2998,8 @@ int run(const Options& options) {
         if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
         const bool traversing = bodyRenderer.updateTraversal(movement, app.world, dt, viewCamera.position(),
             handsVisible && !showWeapon && app.rig.walking() && !app.driver.occupied() &&
-            (movement.vault || (!app.handling() && app.weapons.slot() == viewer::punchSlot)));
+            (movement.vault || (!app.handling() && viewer::unarmedSlot(app.weapons.slot()))),
+            app.kick.pose(simulationClock.seconds()));
         const auto* localTorch=!movement.vault && !app.driver.occupied() && !app.weaponSwitch.pending() && !contacts.right ?
             viewer::equippedTorchItem(app.weapons,app.inventory) : nullptr;
         renderer.setFlashlight(app.flashlight && !localTorch);
@@ -3158,6 +3175,9 @@ int run(const Options& options) {
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
             hudState.prompt = app.rig.exertion().stamina < viewer::punchCost(viewer::PunchStyle::straight) ?
                 "Recover stamina" : playerBody.pose().guard >= .8f ? "Guard raised / Release B to punch" : viewer::punchPrompt;
+        if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::kickSlot)
+            hudState.prompt = app.rig.walking() ? viewer::kickPrompt(movement, simulationClock.seconds() < heldWeapon.readyAt)
+                                               : "Switch to walking mode to kick";
         if (hudState.prompt.empty() && viewer::directionalMeleeSlot(app.weapons.slot()))
             hudState.prompt = "Left click + drag: swing / Right click: thrust";
         {

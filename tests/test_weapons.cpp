@@ -202,8 +202,17 @@ void punchesNeedNoAmmo() {
     require(weapons.equipped().loaded == 0, "Fists must not consume ammo");
     require(!weapons.discard() && weapons.equipped().owned, "Fists must not become a dropped equippable weapon");
     require(viewer::weaponShotDirections(weapons.equipped().config, {0,0,-1}).empty(), "Fists must never emit hitscan bullets");
+    require(weapons.equip(viewer::kickSlot) && !weapons.discard() &&
+            viewer::weaponShotDirections(weapons.equipped().config, {0,0,-1}).empty(),
+            "Kick must be an unarmed skill without firearm effects");
+    click(weapons);
+    require(weapons.fire(2) && !weapons.fire(3), "Holding a kick must not repeat");
+    click(weapons);
+    require(!weapons.fire(2.9) && !weapons.fire(3), "Early kicks must not queue");
+    click(weapons);
+    require(weapons.fire(3) && weapons.equipped().loaded == 0, "A fresh kick must need no ammo");
     weapons.equip(0);
-    require(weapons.equipped().loaded == rounds, "Punching must preserve firearm ammunition");
+    require(weapons.equipped().loaded == rounds, "Unarmed attacks must preserve firearm ammunition");
 }
 
 void physicalActionAcceptance() {

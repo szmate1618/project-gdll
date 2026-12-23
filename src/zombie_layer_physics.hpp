@@ -15,7 +15,12 @@ struct ZombieLayer::Physics {
     std::shared_ptr<PhysicsWorld> simulation;
     ZombieRagdollWorld world;
     ZombieCavityPhysics cavities;
-    // Seconds of stagger remaining. Zero denotes an animation-driven attack.
-    std::unordered_map<std::size_t, float> livingRigs;
+    struct LivingRig {
+        float remaining = 0; // Zero denotes an animation-driven attack.
+        glm::vec3 pushMeters{0};
+        float pushRemaining = 0;
+        static constexpr float pushSeconds = .25f;
+    };
+    std::unordered_map<std::size_t, LivingRig> livingRigs;
 };
 } // namespace viewer

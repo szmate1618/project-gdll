@@ -931,6 +931,13 @@ void payload(Wire& w, Snapshot& s) {
         movement(w, p.movement);
         w.number(p.yaw); w.number(p.pitch); w.integer(p.slot); w.integer(p.loaded); w.integer(p.reserve); w.integer(p.shots);
         w.flag(p.weaponCoolingDown); w.flag(p.flashlight);
+        if (p.slot == viewer::kickSlot) {
+            w.number(p.kick.elapsed);
+            if (p.kick.elapsed != -1) {
+                if (!p.kick.active()) throw std::runtime_error("Invalid kick pose");
+                w.flag(p.kick.right);
+            }
+        } else if (w.reading) p.kick = {};
         if (viewer::directionalMeleeSlot(p.slot)) {
             auto attack = static_cast<std::uint8_t>(p.sword.attack);
             w.integer(attack);

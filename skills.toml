@@ -2,6 +2,7 @@
 # skills/melee/<id>.skill.toml file. Values are display names.
 [melee]
 punch = "Punch"
+kick = "Kick"
 object_handling = "Object handling"
 sword = "Reference Sword"
 axe = "Axe"

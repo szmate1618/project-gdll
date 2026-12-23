@@ -1,5 +1,6 @@
 #include "scene_depth.hpp"
 #include "player_body_renderer.hpp"
+#include "player_body_ik.hpp"
 #include "fps_controller.hpp"
 #include "player_body.hpp"
 #include "player_fists.hpp"
@@ -173,16 +174,17 @@ void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, co
 }
 
 bool PlayerBodyRenderer::updateTraversal(const FPSState& player, const CollisionWorld& world, float dt,
-                                         glm::vec3 eye, bool visible) {
+                                         glm::vec3 eye, bool visible, KickPose kick) {
     if (!traversal_) return false;
     auto& t = *traversal_;
-    if (!visible || (!player.vault && !player.traversal.sideways && !player.traversal.landingBrace)) {
+    if (!visible || (!kick.active() && !player.vault && !player.traversal.sideways && !player.traversal.landingBrace)) {
         t.visible = false;
         return false;
     }
     if (!t.visible) t.motion.reset(player,world);
     else t.motion.update(dt,player,world);
-    const auto& pose = t.motion.pose();
+    auto pose = t.motion.pose();
+    if (!player.vault) playerRig::applyKick(pose, kick, player.bodyYawDegrees);
     PlayerUpperBody body;
     if (player.vault && !player.vault->foldsFlat()) {
         // Lift the hands into the lower view on approach. Relinquish them

@@ -198,6 +198,44 @@ void authoritativeHits(const Options& options) {
     for (const auto& z : client.zombies.instances)
         require(!z.removed && !z.hasPhysicalPose(), "A replica retained the punch pose after recovery");
 }
+void authoritativeKick(const Options& options) {
+    Scene scene(options); openScene(scene); World world(scene);
+    const auto id = world.join();
+    const auto command = [](std::uint64_t sequence, bool held) {
+        auto c = fists(sequence, held);
+        c.slot = static_cast<std::uint8_t>(viewer::kickSlot);
+        return c;
+    };
+    world.submit(id, Commands{{command(1, false)}});
+    const auto& player = world.players().at(id);
+    for (int tick = 0; tick < 600 && player.weapons.slot() != viewer::kickSlot; ++tick) world.step();
+    require(player.weapons.slot() == viewer::kickSlot && !player.shots, "Selecting Kick fired or failed to equip");
+    const auto stamina = player.controller.exertion().stamina;
+    for (std::uint64_t seq = 2; seq <= 8; ++seq) {
+        const auto press = command(seq, true);
+        world.submit(id, Commands{{press}});
+        world.submit(id, Commands{{press}});
+        world.step();
+    }
+    auto snapshot = wire(world.snapshot(id));
+    const auto& winding = snapshot.players.at(0);
+    require(winding.kick.active() && winding.kick.right && !winding.melee.enabled && winding.shots == 1 &&
+            winding.weaponCoolingDown && player.controller.exertion().stamina < stamina && !scene.zombies.damage().injury(0),
+            "Kick windup must replicate before the hit and charge once");
+    snapshot.players[0].kick.elapsed = viewer::kickDurationSeconds;
+    rejects([&] { wire(snapshot); }, "Expired kick pose accepted");
+    for (std::uint64_t seq = 9; seq <= 80; ++seq) {
+        world.submit(id, Commands{{command(seq, true)}});
+        world.step();
+    }
+    const auto after = wire(world.snapshot(id)).players.at(0);
+    const auto* injury = scene.zombies.damage().injury(0);
+    const auto& target = scene.zombies.instances[0];
+    require(!after.kick.active() && after.shots == 1 && after.combatFeedback.meleeHits == 1 &&
+            injury && std::abs(injury->health - .8f) < .001f && !scene.zombies.damage().injury(1) &&
+            !target.hasPhysicalPose() && target.restRoot[3].z < -2,
+            "Held multiplayer kick must push, injure and release only one target");
+}
 void rejectedPunches(const Options& options) {
     Scene scene(options); openScene(scene);
     scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
@@ -910,6 +948,7 @@ int main(int argc,char** argv) {
         Options options; options.map=argv[1]; options.zombieCount=0; options.trees=options.forests=false;
         poseProtocol(); swordAuthority(options); axeAuthority(options); thrustAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
+        authoritativeKick(options);
         directionalFists(options);
         combatStamina(options);
         injuredFists(options);

@@ -143,7 +143,7 @@ item = "machete"
 4 = "shotgun"
 5 = "sniper"
 6 = "he_grenade"
-7 = "molotov"
+7 = "skill:kick"
 8 = "stake"
 9 = "skill:axe"
 

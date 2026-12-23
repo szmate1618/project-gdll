@@ -187,7 +187,8 @@ the smallest sufficient stack, or the largest insufficient stack. Transfer
 happens when the timer finishes and uses one stack per reload. Throwing a
 grenade automatically retrieves another of the same ammo type.
 
-`[hotbar]` maps slots `0`–`9` to owned item IDs. Omit a slot to leave it unassigned:
+`[hotbar]` maps slots `0`–`9` to owned items and registered skills.
+Omit a slot to leave it unassigned.
 
 ```toml
 [hotbar]
@@ -198,12 +199,14 @@ grenade automatically retrieves another of the same ammo type.
 4 = "shotgun"
 5 = "sniper"
 6 = "he_grenade"
-7 = "molotov"
+7 = "skill:kick"
+8 = "stake"
+9 = "skill:axe"
 ```
 
-The starter hotbar uses 0 for Object handling, 1 for Punch, 2–6 for the five
-existing weapons, 7 for Molotov, 8 for Stake and 9 for the Axe skill. Sword can be assigned
-with `skill:sword` in `inventory.toml`.
+The starter hotbar puts Kick on 7. The Molotov remains in the backpack.
+Assign `molotov` or `skill:sword` to a slot in `inventory.toml` or drag the
+corresponding item or skill onto the hotbar in the game.
 Shortcuts are references, so they add no ownership or storage capacity. Unknown
 or unowned IDs and invalid slot numbers are rejected. Inventory and Skills use
 the same player-owned model, loaded once at startup. Restart to apply

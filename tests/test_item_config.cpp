@@ -65,7 +65,7 @@ void starterInventory() {
         inventory.owned.at("reference_axe").hasTag("crafting"),
         "The reference axe must be available in the starter crafting inventory");
     for (std::size_t slot = 0; slot < expected.size(); ++slot) {
-        require(inventory.hotbar[slot + 2] == expected[slot], "Weapon hotbar order must match slots 2–7");
+        if (slot < 5) require(inventory.hotbar[slot + 2] == expected[slot], "Weapon hotbar order must match slots 2–6");
         const auto& item = inventory.owned.at(expected[slot]);
         require(item.gameplay().id == expected[slot] && item.inventory().type == "weapon", "Item gameplay reference was lost");
         require(item.inventory().width > 0 && item.inventory().height > 0 && !item.tags().empty(), "Item footprint/tags missing");
@@ -76,6 +76,8 @@ void starterInventory() {
     require(inventory.hotbar[1] == "skill:punch" && inventory.skills.at("punch") == "Punch", "Punch shortcut must reference the registered skill");
     require(inventory.hotbar[0] == "skill:object_handling" && inventory.skills.at("object_handling") == "Object handling",
             "Slot 0 must contain the Object handling skill");
+    require(inventory.hotbar[7] == "skill:kick" && inventory.skills.at("kick") == "Kick" && inventory.owned.count("molotov"),
+        "Kick must replace the Molotov shortcut while keeping the bottle in storage");
     require(inventory.hotbar[8] == "stake" && inventory.owned.at("stake").hasTag("throwable"), "Slot 8 must select the owned throwable stake");
     require(inventory.hotbar[9] == "skill:axe", "Slot 9 must create the axe melee weapon");
     const auto& pistol = inventory.owned.at("pistol");

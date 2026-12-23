@@ -209,6 +209,8 @@ int main(int argc,char** argv) {
             for (const auto& [id,player]:world.players()) {
                 (void)id;
                 require(player.inventory.items().empty() && player.weapons.slot()==viewer::punchSlot,"Mission one inventory is not empty");
+                require(player.inventory.hotbar()[7]=="skill:kick" && player.weapons.state(viewer::kickSlot).owned,
+                        "An unarmed campaign player must be able to kick");
             }
             const auto houseA=scene.floorplans->footprints().find(world.players().at(a).controller.feet());
             const auto houseB=scene.floorplans->footprints().find(world.players().at(b).controller.feet());

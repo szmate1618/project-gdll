@@ -7,9 +7,7 @@
 
 namespace viewer {
 glm::vec2 playerLegInjury(const PlayerInjuryMovement& movement) {
-    // A push to the right loads the left leg. Recover the two independent
-    // severities from the movement checkpoint, before stamina is applied.
-    return 2.f * (glm::vec2(1) - glm::vec2(movement.rightAcceleration, movement.leftAcceleration));
+    return {movement.legPenalty(false), movement.legPenalty(true)};
 }
 
 PlayerLimp playerLimp(glm::vec2 injury, float stridePhase, float speed, float posture) {

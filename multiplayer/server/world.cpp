@@ -268,6 +268,7 @@ void World::interruptConnection(std::uint32_t id) {
     auto& player = players_.at(id);
     player.pending.clear();
     player.resolved = player.lastViewSequence = 0;
+    player.kick.cancel();
     player.punchSequence = player.punchTick = 0;
     player.punchHistory = {};
     player.started = false;
@@ -490,6 +491,7 @@ void World::step() {
             if (command.sleepAction) sleepPlan_.apply(id, *command.sleepAction, now);
             if (!wasAsleep && sleepPlan_.state().asleep(id)) player.sleepDamageEvents = player.vitals.damageEvents();
             if (sleepPlan_.state().inSleepSession(id)) {
+                player.kick.cancel();
                 player.weapons.cancelTrigger();
                 player.interaction.cancel();
                 player.inventoryDrag.cancel();
@@ -681,7 +683,7 @@ void World::step() {
             }
             // Resetting Weapons must not turn an already-held button into a new press.
             const bool handsBusy = player.controller.movementState().vault ||
-                (seated && player.weapons.slot() == viewer::punchSlot);
+                (seated && viewer::unarmedSlot(player.weapons.slot()));
             const bool guarding = command.guard && !command.cancelInteraction && !handlingMode &&
                 player.weapons.slot() == viewer::punchSlot && !handsBusy && !player.weaponSwitch.pending() &&
                 player.controller.grounded() && player.controller.stance() != viewer::PlayerStance::Prone;
@@ -700,6 +702,10 @@ void World::step() {
             if (weaponSubmerged || handsBusy || guarding || command.cancelInteraction || handlingMode || player.weaponSwitch.pending() ||
                 player.weaponReload.pending() || player.reloadRequested)
                 player.weapons.cancelTrigger();
+            const bool canKick = player.weapons.slot() == viewer::kickSlot && player.vitals.health() > 0 &&
+                !handsBusy && !weaponSubmerged && !command.cancelInteraction && !handlingMode &&
+                !player.weaponSwitch.pending() && !player.weaponReload.pending();
+            if (!canKick) player.kick.cancel();
             // Accept before the next input can reload/switch weapons or change aim.
             const auto& config = player.weapons.equipped().config;
             player.body.follow(player.camera.position(),player.camera.direction(),
@@ -731,6 +737,8 @@ void World::step() {
             if (consumed && player.body.enabled())
                 player.weapons.dragPunch(command.drag);
             if (canThrow && player.weapons.fireAttempt(now, [&] {
+                    if (player.weapons.slot() == viewer::kickSlot)
+                        return consumed && canKick && player.kick.start(player.controller, player.controller.movementState(), now);
                     if (player.weapons.slot() != viewer::punchSlot)
                         return config.grenade || (consumed && validFirearmReport(scene_, player, command));
                     const auto style = player.weapons.punchStyle();
@@ -754,12 +762,18 @@ void World::step() {
                             now, *config.grenade, *scene_.collision, player.weapons.grenadeThrowPower()))
                         throw std::logic_error("Accepted grenade throw failed");
                     player.weaponReload.begin(player.weapons, player.inventory, now);
-                } else if (player.weapons.slot() != viewer::punchSlot)
+                } else if (!viewer::unarmedSlot(player.weapons.slot()))
                     shots.push_back({player.camera.position(), viewer::weaponShotDirections(config,
                         viewer::inaccurateShotDirection(player.camera.direction(), command.firearmShot->aimOffsetDegrees)),
                         config.caliber, command.firearmShot->hits, command.firearmShot->dogHits, command.firearmShot->predictedMist ? id : 0,command.firearmShot->scope});
             }
             player.held = command;
+        }
+        if (player.weapons.slot() == viewer::kickSlot) {
+            const auto contact = player.kick.update(now, player.controller.movementState(), *scene_.collision,
+                                                    &scene_.zombies, now, id);
+            if (contact && contact->hit) sounds_.impact(tick_, contact->impact());
+            else if (contact) sounds_.emit(tick_, SoundKind::punchAir, id, contact->point);
         }
         player.interaction.updateGripStrength(player.vitals.healthState());
         scene_.doors->activateNear(player.controller.feet());
@@ -958,7 +972,9 @@ Snapshot World::snapshot(std::uint32_t id) {
         }
         s.players.back().combatFeedback = player.combatFeedback;
         s.players.back().combatFeedback.meleeHits = player.swordCombat.hitEvents() + player.axeCombat.hitEvents() +
-            player.craftedCombat.hitEvents() + player.body.hitEvents();
+            player.craftedCombat.hitEvents() + player.body.hitEvents() + player.kick.hitEvents();
+        if (player.weapons.slot() == viewer::kickSlot)
+            s.players.back().kick = player.kick.pose(viewer::SimulationClock::instance().seconds());
         s.players.back().attributes = player.vitals.attributes();
         if (race_) s.players.back().race = race_->progress(playerId);
         if (arena_) s.players.back().arena = arena_->progress();

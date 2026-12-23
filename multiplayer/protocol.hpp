@@ -17,6 +17,7 @@
 #include "player_health.hpp"
 #include "player_attributes.hpp"
 #include "sword_melee.hpp"
+#include "player_kick.hpp"
 #include "combat_camera_feedback.hpp"
 #include "character_appearance_data.hpp"
 #include "zombie_hit.hpp"
@@ -54,7 +55,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 116; // Living punch staggers in compact zombie motion.
+constexpr std::uint32_t protocolVersion = 117; // Kick equipment and authoritative leg pose.
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -245,6 +246,7 @@ struct PlayerState {
     std::optional<PlayerGrip> grip{};
     std::uint64_t punchSequence = 0, punchTick = 0; // Last accepted input, even after an early contact.
     PunchSamples punchSamples{};
+    viewer::KickPose kick{};
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

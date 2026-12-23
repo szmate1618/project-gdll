@@ -40,7 +40,7 @@ struct ZombieInstance {
     // keeps the first 96 bytes within two 64-byte cache lines.
     std::size_t asset = 0;
     std::uint8_t attackClip = 0; // 0 none, 1 left, 2 right; simulation-owned presentation.
-    bool activeRagdoll = false; // Living physical attack or punch reaction.
+    bool activeRagdoll = false; // Living physical attack or stagger.
     bool walking = false;
     bool running = false; // Select the authored run clip during pursuit.
     std::uint32_t attackRevision = 0; // Distinguishes successive living physical poses on the wire.
@@ -278,10 +278,10 @@ struct ZombieLayer {
     void setRagdollCleanupHeight(float cutoffY);
     void synchronizePhysics();
     void synchronizePhysics(std::size_t zombie);
-    // A punch interrupts locomotion and attacks without removing the living actor.
-    // Only pass impulse still owed by a kinematic contact surface.
+    // An unarmed hit interrupts locomotion and attacks without removing the living actor.
+    // Impulse deflects the rig. Optional horizontal push travels over terrain in metres.
     bool meleeHit(std::size_t zombie, glm::vec3 impulse, glm::vec3 point, double animationSeconds,
-                  std::uint32_t attacker = 0);
+                  std::uint32_t attacker = 0, glm::vec3 pushMeters = {});
     void translateRagdoll(std::size_t zombie, glm::vec3 displacement);
     bool knockDown(std::size_t zombie, glm::vec3 velocity, double animationSeconds);
     // Scene/crowd-constrained push; publishes spatial and render changes.
@@ -314,8 +314,8 @@ private:
     void updateActiveAttacks(float seconds);
     void startLivingPose(std::size_t id);
     void stopLivingRig(std::size_t id);
-    void advanceStaggers(float seconds);
-    void interruptForPunch(std::size_t id, std::uint32_t attacker, glm::vec3 impulse);
+    void advanceStaggers(float seconds, const CollisionWorld& world);
+    void interruptForStagger(std::size_t id, std::uint32_t attacker, glm::vec3 impulse);
     void recordReaction(std::size_t id, double now, bool chase);
     void reactToDamage(std::size_t id, glm::vec3 incomingDirection);
     std::deque<ZombieReactionEvent> reactionEvents_;

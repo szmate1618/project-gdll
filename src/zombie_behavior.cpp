@@ -417,7 +417,7 @@ void ZombieLayer::reactToDamage(std::size_t id, glm::vec3 incomingDirection) {
     changeState(*behavior, ZombieState::looking, now);
 }
 
-void ZombieLayer::interruptForPunch(std::size_t id, std::uint32_t attacker, glm::vec3 impulse) {
+void ZombieLayer::interruptForStagger(std::size_t id, std::uint32_t attacker, glm::vec3 impulse) {
     auto& instance = instances[id];
     instance.attackClip = 0;
     instance.attackSeconds = 0;
@@ -524,9 +524,9 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     attackHits_.clear();
     attackNoises_.clear();
     if (!std::isfinite(seconds) || seconds <= 0) return;
-    advanceStaggers(seconds);
     if (players) collisionPlayers_ = *players;
     else collisionPlayers_.assign(1, player);
+    advanceStaggers(seconds, world);
     if (!perceptionEnabled_) {
         behaviorStats_ = {};
         if (!scenarioRoutes_.empty()) {

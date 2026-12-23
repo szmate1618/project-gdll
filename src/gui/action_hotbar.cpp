@@ -10,7 +10,7 @@
 
 namespace viewer {
 const char* equipmentIconClass(std::size_t equipment) {
-    constexpr std::array icons{"pistol","smg","shotgun","sniper","grenade","molotov","stake","fists","handling","sword","axe","axe"};
+    constexpr std::array icons{"pistol","smg","shotgun","sniper","grenade","molotov","stake","fists","handling","sword","axe","axe","kick"};
     static_assert(icons.size()==equipmentSlotCount,"Every equipment slot requires a HUD icon");
     return equipment<icons.size() ? icons[equipment] : "unconfirmed";
 }

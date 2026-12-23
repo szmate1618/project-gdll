@@ -795,7 +795,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 116. Rebuild both client and server together.
+The current wire protocol is version 117. Rebuild both client and server together.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -922,7 +922,13 @@ Client controls: WASD, mouse look, Shift run, Space jump, Ctrl crouch, C prone,
 1–9 hotbar preview and the physical key left of 1 (Hungarian 0 / US backtick)
 or number-row 0 for slot 0; mouse wheel up previews the next assigned action and down the
 previous, and left click confirms.
-Weapon changes show server-timed progress. The starter Punch shortcut is 1.
+Weapon changes show server-timed progress. Select **7** and left-click to equip
+[Kick](../docs/VIEWER.md#front-kick). Stand on solid ground, face a zombie and
+left-click again. The server checks stamina, leg injuries and strength, resolves
+contact at extension and sends the kicking side and elapsed time to observers.
+The same shortcut is available when starting a campaign.
+
+The starter Punch shortcut is 1.
 Left click throws a straight punch. Hold the right button and drag right
 for a left hook, left for a right hook, up for an uppercut or down to cancel.
 The camera holds steady during the gesture. Each press allows one attempt
@@ -1149,7 +1155,8 @@ Clients interpolate thrown bodies and show the short explosion point light;
 the flashlight toggle does not disable that light. Grenade settings and starting
 counts are in `storage/weapons/he_grenade.gameplay.toml` and `inventory.toml`.
 
-Hotbar 7 selects the Molotov cocktail. The server owns throwing and the bottle's
+Assign the Molotov cocktail to a hotbar slot from Inventory to use it.
+The server owns throwing and the bottle's
 first physical impact, including hits on animated zombies, then replicates only
 its impact ID, position, incoming flight direction and age. Each client casts
 ten random rays in a 60° full cone,

@@ -24,9 +24,10 @@ struct Fixture {
 int main() {
     try {
         const auto defaults = viewer::loadMeleeSkills(VIEWER_SKILL_ROOT);
-        require(defaults.size() == 4 && defaults[0].id == "axe" && defaults[1].id == "object_handling" &&
-                defaults[2].id == "punch" && defaults[2].name == "Punch" && defaults[3].id == "sword",
-                "Starter melee catalog must contain Axe, Object handling, Punch and Sword");
+        require(defaults.size() == 5 && defaults[0].id == "axe" && defaults[1].id == "kick" &&
+                defaults[1].name == "Kick" && defaults[2].id == "object_handling" && defaults[3].id == "punch" &&
+                defaults[3].name == "Punch" && defaults[4].id == "sword",
+                "Starter melee catalog must contain Axe, Kick, Object handling, Punch and Sword");
         Fixture fixture;
         std::ofstream(fixture.root / "skills/melee/punch.skill.toml");
         std::ofstream(fixture.root / "skills/melee/kick.skill.toml");

@@ -376,8 +376,8 @@ styled by [loadout.rcss](../ui/loadout.rcss) and the HUD stylesheet.
 The shared hotbar reads owned weapon IDs and slots from
 [inventory.toml](../inventory.toml), using inventory labels from
 [storage/weapons/*.inventory.toml](../storage/weapons/README.md). The starter shortcuts
-include Object handling, Punch, firearms, grenades, a stake and Axe; their positions
-come from that configuration. Item descriptors carry N×M grid
+include Object handling, Punch, Kick, firearms, an HE grenade, a stake and Axe.
+Their positions come from that configuration. Item descriptors carry N×M grid
 footprints separately from gameplay settings in `storage/weapons/*.gameplay.toml`.
 Ownership and shortcuts are loaded with the player inventory at startup.
 On Inventory or Skills, drag an item or skill onto a hotbar slot, or select it
@@ -397,7 +397,7 @@ with [prepared images](../storage/previews/README.md). Generated items receive a
 local preview when first stored, or when within ground-inventory reach while
 Inventory is open. Changes to crafted geometry create a new preview. Images use
 consistent lighting and rotate with inventory placement. The Skills list reuses
-the HUD's existing fist artwork for Punch. Bundled fonts and
+the HUD's fist artwork for Punch and an amber running figure for Kick. Bundled fonts and
 the HUD backend are shared; each screen is cached until the session ends.
 
 After building `test_hud`, capture the screens without loading town data:
@@ -3740,7 +3740,7 @@ the selector opens and requires a fresh press after cancellation. Right-click
 continues to operate the equipped action, including scope zoom and grenade charging,
 while the selector stays open. Selecting the equipped action does nothing;
 Escape cancels the preview. The initial slots are 0 Object handling, 1 Punch, 2 pistol, 3 SMG,
-4 shotgun, 5 sniper, 6 HE grenade, 7 Molotov cocktail, 8 Stake, and 9 Axe. `inventory.toml` accepts owned item IDs and
+4 shotgun, 5 sniper, 6 HE grenade, 7 Kick, 8 Stake, and 9 Axe. `inventory.toml` accepts owned item IDs and
 `skill:<ID>` references registered in `skills.toml`. Preview **1** and confirm
 with **left click** to see both fists. Click again to punch or hold **B** to guard.
 
@@ -3905,6 +3905,25 @@ shapes, hit locations and damage rules unchanged.
 The first-person view shows the fists. Other players see the full gait
 with the [player rig](../tasks/player-locomotion.md#try-the-rig-in-multiplayer).
 The fallback box shows the weight shift and dip using its upper body.
+
+### Front kick
+
+Press **7** and **left-click** to equip Kick. Face a nearby zombie while
+standing on the ground and **left-click again** to kick. Each press starts
+one attempt. The knee lifts for 0.25 seconds before the foot strikes. Losing
+your footing, crouching or changing equipment during windup cancels the hit.
+The leg returns by 0.65 seconds. You can start another kick after one second.
+
+The foot sweeps forward at waist height and hits at most one visible zombie
+within 1.35 m. A clear torso hit with default attributes costs 0.085 stamina,
+removes 20% of a zombie's full health and pushes it back 1.5 m on open ground.
+Limb hits do half damage. Misses still cost stamina. The zombie recoils and
+slides to a stop over 0.25 seconds, with terrain, obstacles and other zombies
+limiting its travel. A survivor spends 0.6 seconds staggered from impact before
+it can chase or attack again.
+
+The player kicks with the healthier leg. [Leg strength and injuries](PLAYER_ATTRIBUTES.md#front-kicks)
+affect the strike and the effort of balancing on the other foot.
 
 ### Punch physics
 
@@ -4214,7 +4233,8 @@ interpolate the replicated bodies and fade explosion events by their age.
 `throw_speed` (0–30 m/s). All three must be finite and positive. Grenade inventory
 counts are whole grenades; `muzzle_position` is unused for throws.
 
-**7** equips a Molotov cocktail, a green bottle with a cloth wick. It shares
+The Molotov cocktail stays in your inventory. Drag it onto a hotbar slot to
+equip the green bottle with a cloth wick. It shares
 HE grenade primary throws, right-click drops/charge, inventory retrieval and
 cooldown rules. One bottle starts ready and two more are stored in the backpack;
 each bottle or ammo stack occupies 1×2 cells. The bottle breaks on its first

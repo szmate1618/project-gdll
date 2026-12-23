@@ -303,7 +303,7 @@ void key(GLFWwindow* window, int code, int, int action, int) {
     }
     if (code == GLFW_KEY_L) in.flashlight = !in.flashlight;
     if (code == GLFW_KEY_0 || code == GLFW_KEY_GRAVE_ACCENT || (code >= GLFW_KEY_1 && code <= GLFW_KEY_9)) {
-        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot) || in.equippedSlot == viewer::punchSlot;
+        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot) || viewer::unarmedSlot(in.equippedSlot);
         if (in.equippedSlot == viewer::punchSlot) in.suppressRightUntilRelease |= in.rightHeld;
         in.actionSelection.highlight((code == GLFW_KEY_0 || code == GLFW_KEY_GRAVE_ACCENT) ? 0 : code - GLFW_KEY_1 + 1);
         in.suppressLeftUntilRelease |= in.leftHeld;
@@ -465,7 +465,7 @@ void scroll(GLFWwindow* window, double, double y) {
         in.hud->mouseWheel(static_cast<float>(y));
     }
     if (viewer::hudShowsGameplay(in.hudScreen) && in.capture && std::isfinite(y) && y != 0) {
-        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot) || in.equippedSlot == viewer::punchSlot;
+        in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot) || viewer::unarmedSlot(in.equippedSlot);
         if (in.equippedSlot == viewer::punchSlot) in.suppressRightUntilRelease |= in.rightHeld;
         in.actionSelection.cycle(y > 0 ? 1 : -1, in.actions, in.equippedSlot);
         in.suppressLeftUntilRelease |= in.leftHeld;
@@ -1535,7 +1535,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 const auto contacts = showHandling ? viewer::handlingContacts(
                     ownState.grip, viewCamera, *scene.boxes, *scene.groundItems) : viewer::HandContacts{};
                 bool showWeapon = handsVisible && !contacts.right &&
-                    in.equippedSlot != viewer::handlingSlot && in.equippedSlot != viewer::punchSlot &&
+                    in.equippedSlot != viewer::handlingSlot && !viewer::unarmedSlot(in.equippedSlot) &&
                     (!in.driver.occupied() || (!in.driver.climbing() && !in.driver.thirdPerson() && in.seatedFirearm)) &&
                     viewer::weaponViewVisible(weaponDefinitions.equipped().config, ownState.loaded, ownState.weaponCoolingDown);
                 auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot ||
@@ -1546,7 +1546,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
                 graphics.body->updateTraversal(movement, *scene.collision, float(dt), viewCamera.position(),
                     handsVisible && !showWeapon && !in.driver.occupied() &&
-                    (movement.vault || (!in.handling() && in.equippedSlot == viewer::punchSlot)));
+                    (movement.vault || (!in.handling() && viewer::unarmedSlot(in.equippedSlot))),
+                    ownState.kick.advanced(now - ownStateReceivedAt));
                 const auto* localTorch=inventory && !movement.vault && !in.driver.occupied() && !in.weaponSwitching && !contacts.right ?
                     viewer::equippedTorchItem(weaponDefinitions,*inventory) : nullptr;
                 renderer.setFlashlight(in.flashlight && !localTorch);
@@ -1713,6 +1714,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (hudState.prompt.empty() && ownState.slot == viewer::punchSlot && !in.handling())
                     hudState.prompt = ownState.movement.exertion.stamina < viewer::punchCost(viewer::PunchStyle::straight) ?
                         "Recover stamina" : ownState.melee.guard >= .8f ? "Guard raised / Release B to punch" : viewer::punchPrompt;
+                if (hudState.prompt.empty() && ownState.slot == viewer::kickSlot && !in.handling())
+                    hudState.prompt = viewer::kickPrompt(movement, ownState.weaponCoolingDown);
                 if (hudState.prompt.empty() && viewer::directionalMeleeSlot(ownState.slot))
                     hudState.prompt = "Left click + drag: swing / Right click: thrust";
                 if (now - lastSnapshot > 1 || (prediction.outstanding() && now - lastCommandProgress > 1))
@@ -1757,7 +1760,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             }) : std::optional<viewer::VehicleSeatRef>{};
                     const auto title = "Godollo | Player " + std::to_string(self) + " | " +
                         (ownState.race ? raceProgressLabel(*ownState.race) : in.driver.occupied() ? in.driver.status() :
-                         in.handling() ? "Object handling" : "Combat") + (ownState.slot==viewer::punchSlot ? " | Punch: left click or right-drag" : viewer::directionalMeleeSlot(ownState.slot) ? " | Left-drag: swing, right click: thrust" :
+                         in.handling() ? "Object handling" : "Combat") + (ownState.slot==viewer::punchSlot ? " | Punch: left click or right-drag" :
+                            ownState.slot==viewer::kickSlot ? " | Left click to kick" : viewer::directionalMeleeSlot(ownState.slot) ? " | Left-drag: swing, right click: thrust" :
                             " | Ammo " + std::to_string(ownState.loaded) + "/" + std::to_string(ownState.reserve))
                         + (entry ? " | " + viewer::vehicleEntryLabel(*scene.vehicles, *entry) : "")
                         + " | " + std::to_string(fps) + " FPS | GPU " + gpuTime

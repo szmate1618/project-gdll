@@ -23,6 +23,9 @@ void selection() {
     require(!selection.confirm(actions, 0), "Confirming the current equipment must do nothing");
     selection.highlight(0);
     require(selection.confirm(actions, 0) == viewer::handlingSlot, "Slot 0 must select the object-handling skill");
+    selection.highlight(7);
+    require(actions[7].skill && selection.confirm(actions, 0) == viewer::kickSlot,
+            "Slot 7 must select Kick");
     selection.highlight(8);
     require(selection.confirm(actions, 0) == viewer::stakeSlot, "Slot 8 must select the stored stake");
     selection.highlight(9);
@@ -41,6 +44,11 @@ void transitions() {
     auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
     viewer::Weapons weapons(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons",
                             std::filesystem::path(VIEWER_ITEM_ROOT) / "inventory.toml", true);
+    const auto unarmed = viewer::weaponSwitchTiming(inventory, weapons.state(viewer::punchSlot).config,
+                                                      weapons.state(viewer::kickSlot).config);
+    require(unarmed && unarmed->total() == 0, "Switching from Punch to Kick must use no storage");
+    require(inventory.assignShortcut(7, "molotov") && viewer::actionShortcuts(inventory)[7].equipment == 5,
+            "The player must be able to restore the Molotov shortcut");
     viewer::WeaponSwitch switching;
     weapons.trigger(true);
     require(!switching.begin(weapons, inventory, 0, 10) && weapons.fire(10),

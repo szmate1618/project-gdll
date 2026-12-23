@@ -13,6 +13,7 @@
 .skill-square { position: absolute; left: 12dp; top: 12dp; width: 30dp; height: 30dp; box-sizing: border-box; border-width: 1dp; border-color: #b29a8580; background-color: #b29a854d; }
 .skill-symbol { position: absolute; left: 4dp; top: 4dp; width: 22dp; height: 22dp; image-color: #f5f6f2; }
 .skill-symbol.fists { decorator: image(../data/assets/game-icons/hud/fists.png contain); }
+.skill-symbol.kick { decorator: image(../data/assets/game-icons/hud/stamina.png contain); image-color: #e3a36b; }
 .skill-name { position: absolute; left: 56dp; right: 12dp; top: 18dp; height: 20dp; line-height: 20dp; font-size: 14dp; white-space: nowrap; overflow: hidden; }
 .skills-empty { padding: 18dp 12dp; font-size: 11dp; color: #f5f6f280; }
 #combo-name-label { position: absolute; left: 20dp; top: 44dp; font-size: 9dp; letter-spacing: 1dp; color: #f5f6f299; }

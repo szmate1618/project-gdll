@@ -571,6 +571,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window,GLFW_KEY_GRAVE_ACCENT,0,GLFW_PRESS,0);
             require(in.slot==oldSlot && in.actionSelection.selected()==0,
                     "Physical key left of 1 must preview slot zero without equipping");
+            key(window,GLFW_KEY_7,0,GLFW_PRESS,0);
+            require(in.slot==oldSlot && in.actionSelection.selected()==7 && in.actions[7].equipment==viewer::kickSlot,
+                    "Key 7 must preview Kick without starting an attack");
             key(window,GLFW_KEY_1,0,GLFW_PRESS,0);
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
@@ -941,7 +944,7 @@ int main(int argc, char** argv) {
         std::ofstream(fixture / "inventory.toml") <<
             "equipped='pistol'\n[weapons]\npistol=0\nsubmachine_gun=0\nsniper=0\nshotgun=0\nhe_grenade=1\nstake=0\n"
             "[ammo]\n"
-            "[hotbar]\n0='skill:object_handling'\n1='skill:punch'\n2='pistol'\n3='submachine_gun'\n4='shotgun'\n5='sniper'\n6='he_grenade'\n"
+            "[hotbar]\n0='skill:object_handling'\n1='skill:punch'\n2='pistol'\n3='submachine_gun'\n4='shotgun'\n5='sniper'\n6='he_grenade'\n7='skill:kick'\n"
             "[placements.pistol]\nstorage='body/hip_holster/holster'\nx=0\ny=0\n"
             "[placements.he_grenade]\nstorage='body/tactical_vest/lower_right'\nx=0\ny=0\n"
             "[placements.submachine_gun]\nstorage='backpack/tactical_backpack/main'\nx=0\ny=0\n"

@@ -25,6 +25,7 @@
 #include "sword_combat.hpp"
 #include "axe_combat.hpp"
 #include "crafted_combat.hpp"
+#include "player_kick.hpp"
 #include "vehicle_zombie_collision.hpp"
 #include "sleep_watch.hpp"
 #include <map>
@@ -41,6 +42,7 @@ struct ServerPlayer {
     glm::vec3 velocity{0}; // Measured over the last complete solved server tick, m/s.
     viewer::Camera camera;
     viewer::Weapons weapons;
+    viewer::PlayerKick kick;
     viewer::SwordCombat swordCombat;
     viewer::AxeCombat axeCombat;
     viewer::CraftedCombat craftedCombat;

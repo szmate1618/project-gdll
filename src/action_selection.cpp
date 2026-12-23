@@ -10,7 +10,8 @@ ActionShortcuts actionShortcuts(const PlayerInventory& inventory) {
         if (id.compare(0, 6, "skill:") == 0) {
             const auto skill = id.substr(6);
             actions[i] = {inventory.skills().at(skill), true, skill == "punch" ?
-                std::optional<std::size_t>(punchSlot) : skill == "object_handling" ?
+                std::optional<std::size_t>(punchSlot) : skill == "kick" ?
+                std::optional<std::size_t>(kickSlot) : skill == "object_handling" ?
                 std::optional<std::size_t>(handlingSlot) : skill == "sword" ?
                 std::optional<std::size_t>(swordSlot) : skill == "axe" ?
                 std::optional<std::size_t>(axeSlot) : std::nullopt};

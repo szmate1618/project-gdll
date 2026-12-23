@@ -17,6 +17,9 @@ struct PlayerInjuryMovement {
     float stroke = 1; // Arm contribution to swimming.
     float leftArm = 0, rightArm = 0; // Worst impairment of each supporting arm.
 
+    // Pushing to the left loads the right leg and vice versa.
+    float legPenalty(bool right) const { return 2 * (1 - (right ? leftAcceleration : rightAcceleration)); }
+
     bool valid() const {
         const auto within = [](float value, float minimum) {
             return std::isfinite(value) && value >= minimum && value <= 1;

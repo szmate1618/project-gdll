@@ -14,6 +14,7 @@ def check_contents(package):
         "godollo_client.exe", "OpenAL32.dll", "run-game.cmd", "README.md",
         "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml",
         "assets/test.glb", "assets/test.navmesh", "inventory.toml", "doors.toml", "skills.toml", "skills/melee/punch.skill.toml",
+        "skills/melee/kick.skill.toml",
         "assets/player/locomotion.json", "assets/player/seats.json", "assets/pigeon/flock.json",
         "credits/assets/PIGEONS.txt", "credits/assets/UNDEAD_DOGS.txt", "credits/assets/PLAYER.txt",
         "assets/terrain/Grass004_1K-JPG_Color.jpg", "credits/assets/TERRAIN_GRASS.txt",

@@ -408,7 +408,7 @@ viewer_warnings(viewer_sleep_world)
 
 add_library(viewer_zombies STATIC src/zombie_animation_cache.cpp src/animated_model.cpp src/zombie_placement.cpp src/zombie_park.cpp src/interior_zombie_placement.cpp src/interior_zombies.cpp src/zombie_interior_behavior.cpp src/zombie_respawn.cpp src/zombie_player_collision.cpp
     src/zombie_layer.cpp src/zombie_bounds.cpp src/zombie_lod.cpp src/zombie_lod_assets.cpp src/zombie_hit.cpp src/zombie_damage.cpp src/zombie_dismemberment.cpp src/zombie_shooting.cpp src/zombie_chase.cpp src/zombie_attack.cpp src/zombie_lunge.cpp src/zombie_melee_attack.cpp src/zombie_behavior.cpp src/zombie_flanking.cpp src/zombie_animation.cpp src/zombie_animation_blend.cpp
-    src/melee_combat.cpp src/melee_contact_mesh.cpp src/zombie_bone_collision.cpp src/zombie_ragdoll.cpp src/zombie_detached_parts.cpp src/zombie_ragdoll_pose.cpp src/zombie_active_attack.cpp src/zombie_spatial_index.cpp src/zombie_crowd.cpp src/zombie_crowd_steering.cpp src/zombie_movement.cpp src/zombie_door_collision.cpp src/zombie_perception.cpp src/zombie_render_updates.cpp
+    src/player_kick.cpp src/melee_combat.cpp src/melee_contact_mesh.cpp src/zombie_bone_collision.cpp src/zombie_ragdoll.cpp src/zombie_detached_parts.cpp src/zombie_ragdoll_pose.cpp src/zombie_active_attack.cpp src/zombie_spatial_index.cpp src/zombie_crowd.cpp src/zombie_crowd_steering.cpp src/zombie_movement.cpp src/zombie_door_collision.cpp src/zombie_perception.cpp src/zombie_render_updates.cpp
     src/zombie_navigation.cpp src/zombie_scenario.cpp src/scenario_density.cpp src/zombie_scenario_routes.cpp src/zombie_travel.cpp src/zombie_hit_capsules.cpp src/zombie_shot_query.cpp src/zombie_melee_hit.cpp src/zombie_melee_query.cpp
     src/zombie_wounds.cpp src/zombie_wound_surface.cpp src/zombie_cavity_physics.cpp src/zombie_house_investigation.cpp src/zombie_house_search.cpp
     src/blood_mist.cpp src/blood_spurt.cpp src/blood_particles.cpp src/zombie_blood.cpp src/zombie_gore_geometry.cpp src/zombie_scene_physics.cpp)
@@ -905,6 +905,10 @@ if(BUILD_TESTING)
         VIEWER_INVENTORY="${CMAKE_CURRENT_SOURCE_DIR}/inventory.toml")
     viewer_warnings(test_melee_timing)
     add_test(NAME viewer_melee_timing COMMAND test_melee_timing)
+    add_executable(test_player_kick tests/test_player_kick.cpp)
+    target_link_libraries(test_player_kick PRIVATE viewer_zombies viewer_player_locomotion viewer_fps)
+    viewer_warnings(test_player_kick)
+    add_test(NAME viewer_player_kick COMMAND test_player_kick)
     add_executable(test_melee_contact_mesh tests/test_melee_contact_mesh.cpp)
     target_link_libraries(test_melee_contact_mesh PRIVATE viewer_zombies)
     viewer_warnings(test_melee_contact_mesh)

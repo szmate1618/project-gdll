@@ -173,6 +173,20 @@ void staggerThenPursue() {
     for (int tick = 0; tick < 60 && !f.hits; ++tick) f.step();
     require(f.hits == 1 && z.attackRevision > revision, "The recovered zombie must attack again in reach");
 }
+void shoveMovesSkinOnce() {
+    Fixture f;
+    const auto& z = f.zombies.instances[0];
+    require(f.zombies.meleeHit(0, {0,0,-12}, {0,1,0}, 0, f.player.id, {0,0,-1.5f}),
+            "Shove did not start a stagger");
+    const auto hand = f.hand();
+    const auto feet = glm::vec3(z.restRoot[3]);
+    // Skip the physics solve to isolate translation from impact deflection.
+    f.zombies.updateBehavior(.125f, f.player, f.collision, 0);
+    f.zombies.synchronizePhysics();
+    const auto delta = glm::vec3(z.restRoot[3]) - feet;
+    require(delta.z < -1 && glm::distance(f.hand() - hand, delta) < .001f,
+            "Living shove must move the skeleton exactly once with the actor");
+}
 void lethalHitDuringStagger() {
     Fixture f;
     const auto& z = f.zombies.instances[0];
@@ -215,7 +229,7 @@ void preparedAssets(const std::filesystem::path& directory) {
 int main(int argc, char** argv) {
     try { enterFromLocomotionPose(false); enterFromLocomotionPose(true);
         movingTargetsAndLifecycle(); physicalObstacleAndDeath(); impulsesDeflectLivingArms();
-        staggerThenPursue(); lethalHitDuringStagger();
+        staggerThenPursue(); shoveMovesSkinOnce(); lethalHitDuringStagger();
         if (argc > 1) preparedAssets(argv[1]);
         std::cout << "Living active ragdoll drives, physical contacts, damage, cancellation and death passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

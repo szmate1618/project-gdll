@@ -54,6 +54,9 @@ public:
     // External mutations go through this owner so cached skinning cannot become
     // stale. Translation preserves the handoff reference; removal keeps IDs stable.
     void translate(std::size_t handle, glm::vec3 displacement);
+    // A living push moves the actor's rest transform too. Carry its skinning
+    // reference with the bodies so the translation applies only once.
+    void translateWithRoot(std::size_t handle, glm::vec3 displacement);
     void applyImpulse(std::size_t handle, RagdollPart part, glm::vec3 impulse);
     // Add world-space linear velocity (meters/second) to this body only.
     void addLinearVelocity(std::size_t handle, RagdollPart part, glm::vec3 velocity);

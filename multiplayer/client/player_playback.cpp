@@ -111,6 +111,8 @@ void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 s
             path->progress *= t;
         movement.grounded = false;
     }
+    if (p.kick.active() && before.kick.active() && before.shots == p.shots)
+        p.kick.elapsed = glm::mix(before.kick.elapsed, p.kick.elapsed, t);
     p.melee = interpolateArms(before,p,t,ticks);
     if (p.melee.enabled) {
         p.melee.eye += shift;

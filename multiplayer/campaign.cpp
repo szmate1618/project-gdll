@@ -159,12 +159,13 @@ viewer::PlayerInventory campaignInventory(const std::filesystem::path& root) {
         definitions->emplace(id,viewer::loadItem(root/"storage/ammo",id));
     contents.definitions=std::move(definitions); contents.skills=initial.skills();
     contents.hotbar[0]="skill:punch";
+    contents.hotbar[7]="skill:kick";
     return {initial.storage(),std::move(contents)};
 }
 viewer::Weapons campaignWeapons(const std::filesystem::path& root) {
     viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
     weapons.synchronizeOwnership(campaignInventory(root),viewer::punchSlot,0);
-    weapons.retainOnly(viewer::punchSlot);
+    weapons.retainOnly(viewer::punchSlot,viewer::kickSlot);
     return weapons;
 }
 } // namespace multiplayer

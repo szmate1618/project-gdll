@@ -23,7 +23,9 @@ constexpr std::size_t punchSlot = weaponIds.size(); // Equipment ID; hotbar posi
 constexpr std::size_t swordSlot = weaponIds.size() + 2;
 constexpr std::size_t axeSlot = swordSlot + 1;
 constexpr std::size_t craftedSlot = axeSlot + 1;
-constexpr std::size_t equipmentSlotCount = craftedSlot + 1;
+constexpr std::size_t kickSlot = craftedSlot + 1;
+constexpr std::size_t equipmentSlotCount = kickSlot + 1;
+inline bool unarmedSlot(std::size_t slot) { return slot == punchSlot || slot == kickSlot; }
 inline bool directionalMeleeSlot(std::size_t slot) { return slot == swordSlot || slot == axeSlot || slot == craftedSlot; }
 // Slots 0..6 are fixed equippable item IDs. Ammo counts use rounds (shotgun shells),
 // not pellets. Configuration and starting inventory are read once at startup.
@@ -46,8 +48,8 @@ class Weapons {
 public:
     Weapons(const std::filesystem::path& definitions, const std::filesystem::path& inventory, bool enableMelee = false);
     bool equip(std::size_t slot);
-    // Session loadout restriction; clear all equipment except this owned slot.
-    void retainOnly(std::size_t slot);
+    // Restricted sessions start on this slot and may retain a second unarmed action.
+    void retainOnly(std::size_t slot, std::optional<std::size_t> alternate = {});
     std::size_t slot() const { return slot_; }
     const WeaponState& equipped() const { return weapons_[slot_]; }
     const WeaponState& state(std::size_t slot) const { return weapons_.at(slot); }

@@ -93,6 +93,23 @@ uses the square root of the height multiplier. Upper-body muscle mass does not
 change movement or jumping. The controller checkpoints attributes for replay,
 including rest, sleep, vehicle seats, and camera mode changes.
 
+### Front kicks
+
+The [front kick](VIEWER.md#front-kick) takes a snapshot of both legs when
+the player starts the move. Each leg uses the same impairment score as walking.
+For each injury from hip to foot, take the larger of weakness and pain minus
+one fifth of pain tolerance. Use the worst score on that leg. The healthier
+leg strikes, with the right foot preferred on a tie.
+
+Let `K` be the striking leg's impairment and `S` the supporting leg's. Let
+`M` be lower-body muscle mass, from 0.5 to 2.0.
+
+- Power is `max(0.25, 1 + 0.55 × (M − 1) − 0.55 × K − 0.30 × S)`.
+- Base torso damage is `0.20 × power` in zombie health units. The usual hit
+  location multipliers apply. Unobstructed travel is `1.5 × power` metres.
+- A kick spends `0.085 × (1 + 0.30 × K + 0.50 × S)` stamina units at windup.
+  Insufficient stamina prevents the move.
+
 ## Equipment weight
 
 Carried equippable items reduce walking and running maximum speeds, and all

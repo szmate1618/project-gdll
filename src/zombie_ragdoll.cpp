@@ -252,6 +252,11 @@ public:
             b3Body_SetTransform(ground_, toB3Pos(fromB3(b3Body_GetPosition(ground_)) + displacement), b3Body_GetRotation(ground_));
         ++revision_;
     }
+    void shiftReference(glm::vec3 displacement) {
+        for (auto& rest : restBodies_) rest[3] += glm::vec4(displacement, 0);
+        initialPelvis_ += displacement;
+        feet_ += displacement;
+    }
     void applyImpulse(Part part, glm::vec3 impulse) {
         simulation_.corpseSettling().invalidate(bodies_[part]);
         b3Body_ApplyLinearImpulseToCenter(bodies_[part], toB3Vec(impulse), true);
@@ -732,6 +737,10 @@ void ZombieRagdollWorld::translate(std::size_t handle, glm::vec3 displacement) {
     if (!std::isfinite(displacement.x) || !std::isfinite(displacement.y) || !std::isfinite(displacement.z))
         throw std::invalid_argument("Ragdoll translation must be finite");
     impl_->entries[handle].ragdoll->translate(displacement);
+}
+void ZombieRagdollWorld::translateWithRoot(std::size_t handle, glm::vec3 displacement) {
+    translate(handle, displacement);
+    impl_->entries[handle].ragdoll->shiftReference(displacement);
 }
 void ZombieRagdollWorld::applyImpulse(std::size_t handle, RagdollPart part, glm::vec3 impulse) {
     if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");

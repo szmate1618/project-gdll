@@ -1,5 +1,6 @@
 #include "remote_locomotion.hpp"
 #include "player_fists.hpp"
+#include "player_body_ik.hpp"
 #include "player_injury_animation.hpp"
 #include "fps_controller.hpp"
 #include "ground_items.hpp"
@@ -164,7 +165,9 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         actor.seated = false;
         actor.feet = movement.feet;
         actor.time = seconds;
-        actor.palette = viewer::playerSkinMatrices(actor.motion.pose(), actor.upper);
+        auto pose = actor.motion.pose();
+        viewer::playerRig::applyKick(pose, p.kick, movement.bodyYawDegrees);
+        actor.palette = viewer::playerSkinMatrices(pose, actor.upper);
     }
 }
 

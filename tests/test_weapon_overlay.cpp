@@ -293,7 +293,7 @@ int main(int argc, char** argv) {
             return render(slot,pose,phase,item,0,WeaponHold::Equipped);
         };
         for (std::size_t slot=0; slot<viewer::equipmentSlotCount; ++slot) {
-            if (slot==viewer::handlingSlot || slot==viewer::punchSlot) continue;
+            if (slot==viewer::handlingSlot || viewer::unarmedSlot(slot)) continue;
             const auto* item = slot==viewer::craftedSlot ? &custom : nullptr;
             checkGloves(viewer::weaponHands(slot,glm::mat4(1),0,item));
             const auto bare = render(slot,{},"model",item);

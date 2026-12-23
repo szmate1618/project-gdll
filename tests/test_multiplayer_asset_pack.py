@@ -71,8 +71,9 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.write("assets/shrub.png", b"shrub atlas")
         self.write("inventory.toml", b"inventory\n")
         self.write("doors.toml", b"max_closed_flex_m = 0.10\n")
-        self.write("skills.toml", b"[melee]\npunch='Punch'\n")
+        self.write("skills.toml", b"[melee]\npunch='Punch'\nkick='Kick'\n")
         self.write("skills/melee/punch.skill.toml", b"")
+        self.write("skills/melee/kick.skill.toml", b"")
         for name in ("equipment.toml", "backpacks.toml", "loadout.toml"):
             self.write(f"storage/{name}", b"storage config\n")
         self.write("vehicles/car.toml", b"vehicle config\n")
@@ -508,7 +509,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                     "assets/zombies/models/Zombie.glb", "assets/zombies/models/lods.json"}
         expected.update({"vehicles/car.toml", "assets/pigeon/flock.json",
                          "assets/pigeon/README.md", "assets/pigeon/sources.json"})
-        expected.update({"doors.toml", "skills.toml", "skills/melee/punch.skill.toml", "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml"})
+        expected.update({"doors.toml", "skills.toml", "skills/melee/punch.skill.toml", "skills/melee/kick.skill.toml",
+                         "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml"})
         for suffix in ("inventory.toml", "gameplay.toml", "acoustics.toml", "tags.txt"):
             expected.update(f"storage/weapons/{name}.{suffix}" for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"))
         for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):

@@ -1,4 +1,5 @@
 #include "weapons.hpp"
+#include "player_kick.hpp"
 #include "throw_charge.hpp"
 #include "crafted_swing.hpp"
 #include "melee_thrust.hpp"
@@ -45,6 +46,11 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     punch.config.id = "punch"; punch.config.name = "Fists";
     punch.config.ammoPerShot = 0; punch.config.magazineCapacity = 0;
     punch.config.shotIntervalSeconds = punchCooldown;
+    auto& kick = weapons_[kickSlot];
+    kick.owned = enableMelee;
+    kick.config.id = "kick"; kick.config.name = "Kick";
+    kick.config.ammoPerShot = 0; kick.config.magazineCapacity = 0;
+    kick.config.shotIntervalSeconds = kickCooldownSeconds;
     auto& sword = weapons_[swordSlot];
     sword.owned = enableMelee;
     meleeItems_[0] = loadItem(definitions, "sword");
@@ -109,10 +115,10 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     setMeleeStrength(meleeStrength_);
 }
 
-void Weapons::retainOnly(std::size_t slot) {
+void Weapons::retainOnly(std::size_t slot, std::optional<std::size_t> alternate) {
     if (slot>=weapons_.size() || !weapons_[slot].owned) throw std::invalid_argument("Loadout slot is not owned");
     cancelTrigger();
-    for (std::size_t i=0;i<weapons_.size();++i) if (i!=slot) {
+    for (std::size_t i=0;i<weapons_.size();++i) if (i!=slot && i!=alternate) {
         weapons_[i].owned=false; weapons_[i].loaded=weapons_[i].reserve=0;
     }
     slot_=slot;
@@ -300,6 +306,7 @@ std::string Weapons::status() const {
     if (slot_ == craftedSlot) return weapons_[craftedSlot].config.name + " | left click + drag to swing";
     if (slot_ == handlingSlot) return "Object handling";
     if (slot_ == punchSlot) return "Fists";
+    if (slot_ == kickSlot) return "Kick";
     const auto& weapon = equipped();
     if (!weapon.owned) return "Unarmed";
     return weapon.config.name + " " + std::to_string(weapon.loaded) + "/" +
@@ -311,7 +318,7 @@ bool weaponViewVisible(const WeaponConfig& config, std::uint32_t loaded, bool co
 }
 
 std::vector<glm::vec3> weaponShotDirections(const WeaponConfig& config, glm::vec3 forward) {
-    if (config.grenade || config.melee || config.id == "punch" || config.id == "object_handling") return {};
+    if (config.grenade || config.melee || config.id == "punch" || config.id == "kick" || config.id == "object_handling") return {};
     forward = glm::normalize(forward);
     std::vector<glm::vec3> result{forward};
     const auto reference = std::abs(forward.y) > .99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);

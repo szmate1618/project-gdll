@@ -2,6 +2,7 @@
 #include "opengl.hpp"
 #include "player_body_pose.hpp"
 #include "player_rig.hpp"
+#include "player_kick.hpp"
 #include "player_clothing.hpp"
 #include <array>
 #include <memory>
@@ -22,8 +23,9 @@ public:
     PlayerBodyRenderer& operator=(const PlayerBodyRenderer&) = delete;
     void enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips = {},
                    const PlayerOutfit& outfit = playerOutfit());
-    // Returns true while the traversal pose owns the hands.
-    bool updateTraversal(const FPSState& player, const CollisionWorld& world, float dt, glm::vec3 eye, bool visible = true);
+    // Traversal and kicks share the full first-person limb mesh.
+    bool updateTraversal(const FPSState& player, const CollisionWorld& world, float dt, glm::vec3 eye,
+                         bool visible = true, KickPose kick = {});
     void captureBody(const PlayerBody& body, float seconds);
     void drawBody(const PlayerBody& body, const glm::mat4& projectionView, int width, int height);
     void capturePose(const PlayerBodyPose& pose, float seconds);

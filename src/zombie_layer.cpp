@@ -384,9 +384,9 @@ bool ZombieLayer::knockDown(std::size_t id, glm::vec3 velocity, double seconds) 
 }
 
 bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, double seconds,
-                           std::uint32_t attacker) {
+                           std::uint32_t attacker, glm::vec3 pushMeters) {
     constexpr float staggerSeconds = .6f;
-    if (!finite(impulse) || !finite(point)) return false;
+    if (!finite(impulse) || !finite(point) || !finite(pushMeters)) return false;
     ensureSpatialIndex();
     if (id >= instances.size()) return false;
     auto& instance = instances[id];
@@ -397,8 +397,13 @@ bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, d
         startLivingPose(id);
         physics_->world.holdPose(instance.ragdollHandle);
     }
-    physics_->livingRigs.at(id) = staggerSeconds;
-    interruptForPunch(id, attacker, impulse);
+    auto& rig = physics_->livingRigs.at(id);
+    rig.remaining = staggerSeconds;
+    if (pushMeters != glm::vec3(0)) {
+        rig.pushMeters = pushMeters;
+        rig.pushRemaining = Physics::LivingRig::pushSeconds;
+    }
+    interruptForStagger(id, attacker, impulse);
     // The dynamic attack bodies already received their impulse in the solve.
     if (impulse == glm::vec3(0)) return true;
     const auto handle = instance.ragdollHandle;
@@ -419,7 +424,7 @@ glm::vec3 ZombieLayer::pushLiving(std::size_t id, glm::vec3 displacement, const 
     const auto movement=moveZombieBody(start,start+displacement,world,&crowd_,id);
     const auto delta=movement.feet-start;
     if (delta!=glm::vec3(0)) {
-        if (instance.activeRagdoll && physics_) physics_->world.translate(instance.ragdollHandle, delta);
+        if (instance.activeRagdoll && physics_) physics_->world.translateWithRoot(instance.ragdollHandle, delta);
         const auto translation=glm::translate(glm::mat4(1),delta);
         instance.restRoot=translation*instance.restRoot;
         instance.restTransform=translation*instance.restTransform;
@@ -577,7 +582,7 @@ void ZombieLayer::synchronizePhysics() {
     if (!physics_) return;
     // Loose contents move independently, even when their owning corpse sleeps.
     if (ragdollCleanupY_) physics_->cavities.removeContentsBelow(*ragdollCleanupY_);
-    for (const auto& [id, remaining] : physics_->livingRigs) synchronizePhysics(id);
+    for (const auto& [id, rig] : physics_->livingRigs) synchronizePhysics(id);
     for (std::size_t slot = 0; slot < ragdollIds_.size();) {
         const auto id = ragdollIds_[slot];
         synchronizePhysics(id);
