@@ -47,8 +47,7 @@ void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground,
         ground.reserve(*groundId_, false);
         if (ground.prop(*groundId_)) {
             const auto item = drag_.held()->item;
-            for (std::size_t slot = 0; slot < weaponIds.size(); ++slot)
-                if (item == weaponIds[slot]) weapons.discard(slot);
+            weapons.discardItem(item);
             if (weapons.craftedItem() && weapons.craftedItem()->id()==item) weapons.clearCrafted();
             drag_.release();
             inventory_.rememberGroundShortcut(item, *groundId_);
@@ -76,12 +75,7 @@ void HandInventory::update(double dt, const Camera& camera, PlayerInteraction& i
     if (!singleNail_ && item.inventory().stackable && inventory_.quantity(item.id())==0) {
         release(interaction, ground, weapons); return;
     }
-    std::optional<WeaponItem> weapon;
-    for (std::size_t slot = 0; slot < weaponIds.size(); ++slot)
-        if (item.id() == weaponIds[slot]) {
-            const auto& state = weapons.state(slot);
-            weapon = WeaponItem{slot, state.loaded, state.readyAt};
-        }
+    const auto weapon = weapons.carriedWeapon(item.id());
     groundId_ = ground.add(item, singleNail_ ? 1 : inventory_.quantity(item.id()), weapon, center);
     ground.reserve(*groundId_, true);
     const bool restoreMode = finishWhenRetrieved_ && !interaction.craftingMode();
@@ -102,8 +96,7 @@ bool HandInventory::finishCraftingPlacement(PlayerInteraction& interaction, Grou
     if (!ground.prop(*groundId_)) { release(interaction, ground, weapons); return false; }
     ground.reserve(*groundId_, false);
     if (!singleNail_) {
-        for (std::size_t slot = 0; slot < weaponIds.size(); ++slot)
-            if (item_ == weaponIds[slot]) weapons.discard(slot);
+        weapons.discardItem(item_);
         if (weapons.craftedItem() && weapons.craftedItem()->id()==item_) weapons.clearCrafted();
         drag_.release();
         inventory_.rememberGroundShortcut(item_, *groundId_);
@@ -184,13 +177,12 @@ bool HandInventory::pickUp(PlayerInteraction& interaction, GroundItems& ground, 
         auto candidateWeapons = weapons;
         InventoryDrag candidateDrag(candidateInventory);
         if (!candidateDrag.release()) return false;
-        const auto slot = std::find(weaponIds.begin(), weaponIds.end(), item_);
-        if (slot != weaponIds.end()) candidateWeapons.discard(std::size_t(slot - weaponIds.begin()));
+        candidateWeapons.discardItem(item_);
         if (!ground.store(*groundId_, candidateInventory, candidateWeapons, prop->center(), true, true)) {
             ++rejectedStores_;
             return false;
         }
-        candidateWeapons.equip(weapons.slot());
+        candidateWeapons.equip(weapons.slot(), weapons.equipped().itemId);
         drag_.release();
         inventory_ = std::move(candidateInventory);
         weapons = std::move(candidateWeapons);
@@ -220,16 +212,15 @@ bool HandInventory::equip(PlayerInteraction& interaction, GroundItems& ground, W
         return true;
     }
     if (!groundId_ || !prop || !(ground.prop(*groundId_) == prop)) return false;
-    const auto slot = std::find(weaponIds.begin(), weaponIds.end(), item_);
-    if (slot == weaponIds.end()) return pickUp(interaction,ground,weapons,camera,collision);
-    const auto target = std::size_t(slot - weaponIds.begin());
+    if (!weapons.carriedWeapon(item_)) return pickUp(interaction,ground,weapons,camera,collision);
     // Preview ownership stays reserved until a complete equip/swap can succeed.
     // Release only the copied inventory's item while checking the transaction.
     auto candidateInventory = inventory_;
     auto candidateWeapons = weapons;
     InventoryDrag candidateDrag(candidateInventory);
-    if (!candidateDrag.release() || !candidateWeapons.discard(target)) return false;
-    if (weapons.slot() == target) candidateWeapons.equip(handlingSlot);
+    if (!candidateDrag.release() || !candidateWeapons.discardItem(item_)) return false;
+    if (weapons.equipped().itemId == item_)
+        candidateWeapons.equip(weapons.state(handlingSlot).owned ? handlingSlot : punchSlot);
     if (!ground.equipImpl(candidateWeapons, candidateInventory, camera, collision, velocity, prop, true)) return false;
     drag_.release();
     inventory_ = std::move(candidateInventory);

@@ -3,6 +3,7 @@
 #include "inventory/inventory_action.hpp"
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
+#include "weapons.hpp"
 #include "grip_preview.hpp"
 #include "player_grip.hpp"
 #include "punch_samples.hpp"
@@ -56,7 +57,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 120; // Enter now resolves the aimed interaction on the server.
+constexpr std::uint32_t protocolVersion = 121; // Instance-specific hotbar draws and carried magazines.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxWindowUpdates = 128;
@@ -138,7 +139,7 @@ struct Command {
     float gripScroll = 0; // Wheel steps; positive moves the dragged object farther away. One-shot input.
     bool cancelInteraction = false, left = false, right = false, reload = false;
     bool throwHeld = false; // F-held state for physical object throws; independent of right-drag rotation.
-    bool preserveEquippedSlot = false; // Awaiting an equip/discard shortcut acknowledgement.
+    bool preserveEquippedSlot = false; // Movement/interaction only. Do not request a weapon change.
     bool objectHandling = false; // Temporary on-foot handling; slot remains the equipped weapon.
     bool crafting = false; // Persistent manipulation; distinct from ordinary hold-to-grab handling.
     std::optional<glm::vec3> interactionDirection{}; // Normalized world ray; authoritative eye remains server-owned.
@@ -153,6 +154,7 @@ struct Command {
     std::uint64_t removeMapMark = 0; // One-shot shared deletion; zero means none.
     std::optional<viewer::SleepAction> sleepAction{};
     bool guard = false;
+    std::string switchItem{}; // One confirmed item shortcut. Skills only need the slot.
 };
 struct ReplicationView {
     glm::vec3 eye{0}; // Runtime X east/Y up/Z south metres.
@@ -172,6 +174,7 @@ struct InventoryEntryState {
     std::optional<viewer::CraftedItemData> crafted{};
     std::optional<float> liquidFillLitres{};
     std::optional<viewer::ItemTagState> tagState{};
+    std::optional<viewer::WeaponItem> weapon{};
 };
 struct InventoryShortcutState {
     std::string id, prototype;
@@ -252,6 +255,7 @@ struct PlayerState {
     std::uint64_t punchSequence = 0, punchTick = 0; // Last accepted input, even after an early contact.
     PunchSamples punchSamples{};
     viewer::KickPose kick{};
+    std::string equippedItem{}; // Observer's exact native weapon or gripped item.
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

@@ -1136,8 +1136,12 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
     }
     if (action != GLFW_PRESS || !app.capture || !viewer::hudShowsGameplay(app.hudScreen)) return;
     if (button == GLFW_MOUSE_BUTTON_LEFT && app.actionSelection.open()) {
-        const auto target = app.actionSelection.confirm(viewer::actionShortcuts(app.inventory), app.weapons.slot());
-        if (target && (!app.driver.occupied() || (!app.driver.busy() && (*target < 4 || *target == viewer::punchSlot))) && app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(), app.world, *target, viewer::SimulationClock::instance().seconds())) {
+        const auto actions = viewer::actionShortcuts(app.inventory);
+        const auto& item = actions[app.actionSelection.selected()].item;
+        const auto target = app.actionSelection.confirm(actions, app.weapons.slot(), app.weapons.equipped().itemId);
+        if (target && (!app.driver.occupied() || (!app.driver.busy() && (*target < 4 || *target == viewer::punchSlot))) &&
+            app.groundItems && app.weaponSwitch.begin(app.weapons, app.inventory, *app.groundItems, app.rig.camera(),
+                app.world, *target, viewer::SimulationClock::instance().seconds(), item)) {
             app.interaction.cancel();
             while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 app.rig.camera().cycleViewMode();
@@ -1188,7 +1192,8 @@ void scrollCallback(GLFWwindow* window, double, double y) {
     if (app.capture) {
         if (std::isfinite(y) && y != 0) {
             app.interaction.cancel();
-            app.actionSelection.cycle(y > 0 ? 1 : -1, viewer::actionShortcuts(app.inventory), app.weapons.slot());
+            app.actionSelection.cycle(y > 0 ? 1 : -1, viewer::actionShortcuts(app.inventory), app.weapons.slot(),
+                app.weapons.equipped().itemId);
             app.weapons.cancelPrimaryTrigger();
         }
         return;
@@ -1488,7 +1493,7 @@ void inputSelfTest(GLFWwindow* window) {
             if (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 throw std::runtime_error("Switch confirmation must immediately drop the scope");
             const double ready = viewer::SimulationClock::instance().seconds() + timing->total();
-            if (app.weaponSwitch.update(app.weapons, ready))
+            if (app.weaponSwitch.update(app.weapons, app.inventory, ready))
                 while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original) app.rig.camera().cycleViewMode();
         }
     };
@@ -1595,7 +1600,7 @@ void inputSelfTest(GLFWwindow* window) {
         mouse(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
         if (!app.weaponSwitch.pending() || app.actionSelection.open())
             throw std::runtime_error("A fresh click must confirm the highlighted weapon");
-        app.weaponSwitch.update(app.weapons,
+        app.weaponSwitch.update(app.weapons, app.inventory,
             viewer::SimulationClock::instance().seconds() + app.weaponSwitch.timing()->total());
         if (app.weapons.slot() != 1) throw std::runtime_error("Fresh-click confirmation must equip the SMG");
         choose(2);
@@ -2811,7 +2816,7 @@ int run(const Options& options) {
             if (exposure.submerged()) app.weaponReload.cancel(app.weapons);
             app.weaponReload.update(app.weapons, app.inventory, simulationClock.seconds());
             app.weapons.syncAmmo(app.inventory);
-            if (app.weaponSwitch.update(app.weapons, simulationClock.seconds())) {
+            if (app.weaponSwitch.update(app.weapons, app.inventory, simulationClock.seconds())) {
                 while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                     app.rig.camera().cycleViewMode();
             }

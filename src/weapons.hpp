@@ -3,6 +3,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
@@ -17,6 +18,7 @@ namespace viewer {
 class PlayerInventory;
 class WeaponReload;
 inline constexpr std::array<const char*, 7> weaponIds{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov", "stake"};
+std::optional<std::size_t> nativeWeaponSlot(const Item& item);
 constexpr std::size_t stakeSlot = 6;
 constexpr std::size_t handlingSlot = weaponIds.size() + 1;
 constexpr std::size_t punchSlot = weaponIds.size(); // Equipment ID; hotbar positions are independent.
@@ -27,13 +29,14 @@ constexpr std::size_t kickSlot = craftedSlot + 1;
 constexpr std::size_t equipmentSlotCount = kickSlot + 1;
 inline bool unarmedSlot(std::size_t slot) { return slot == punchSlot || slot == kickSlot; }
 inline bool directionalMeleeSlot(std::size_t slot) { return slot == swordSlot || slot == axeSlot || slot == craftedSlot; }
-// Slots 0..6 are fixed equippable item IDs. Ammo counts use rounds (shotgun shells),
+// Slots 0..6 are fixed weapon types. Ammo counts use rounds (shotgun shells),
 // not pellets. Configuration and starting inventory are read once at startup.
 struct WeaponState {
     WeaponConfig config;
     bool owned = false;
     int loaded = 0, reserve = 0; // reserve is a display cache of inventory ammo stacks.
     double readyAt = 0;
+    std::string itemId{}; // Selected inventory instance for this type. Empty for skills.
 };
 enum class WeaponFireResult { none, fired, empty };
 // A transferable weapon carries its magazine and cooldown. Reserve ammo stays
@@ -47,7 +50,7 @@ struct WeaponItem {
 class Weapons {
 public:
     Weapons(const std::filesystem::path& definitions, const std::filesystem::path& inventory, bool enableMelee = false);
-    bool equip(std::size_t slot);
+    bool equip(std::size_t slot, const std::string& itemId = {});
     // Restricted sessions start on this slot and may retain a second unarmed action.
     void retainOnly(std::size_t slot, std::optional<std::size_t> alternate = {});
     std::size_t slot() const { return slot_; }
@@ -95,16 +98,24 @@ public:
     // runs only for an eligible trigger and must not change this Weapons object.
     // A rejected semi-automatic press is consumed, not queued.
     WeaponFireResult fireAttempt(double seconds, const std::function<bool()>& accept = {});
-    void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded);
+    void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
+        const std::string& equippedItem = {}, const std::map<std::string, WeaponItem>& magazines = {});
     void syncAmmo(const PlayerInventory& inventory);
     bool reloading() const { return reloading_; }
     std::optional<WeaponItem> discard();
     std::optional<WeaponItem> discard(std::size_t slot);
-    bool pickUp(const WeaponItem& item); // Reject an already-owned weapon type.
+    bool pickUp(const WeaponItem& item); // Legacy slot-only pickup and immediate equip.
+    // Inventory transfers address an exact instance and never change selection on pickup.
+    bool storeWeapon(const Item& item, const WeaponItem& weapon);
+    std::optional<WeaponItem> carriedWeapon(const std::string& id) const;
+    std::optional<WeaponItem> discardItem(const std::string& id);
     std::string status() const;
 private:
     friend class WeaponReload;
     std::array<WeaponState, equipmentSlotCount> weapons_;
+    // Each native slot keeps one selected magazine. Only additional copies
+    // need separate storage, keyed by their inventory instance ID.
+    std::map<std::string, WeaponItem> spares_;
     SwordMelee sword_, axe_, crafted_;
     std::optional<Item> craftedItem_;
     std::array<std::optional<Item>,2> meleeItems_; // Immutable sword/axe physical definitions.

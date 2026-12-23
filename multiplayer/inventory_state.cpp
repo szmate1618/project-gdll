@@ -1,6 +1,7 @@
 #include "inventory_state.hpp"
 #include "canopy.hpp"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <set>
 #include <utility>
@@ -59,7 +60,7 @@ std::optional<glm::vec2> takeInventoryActions(Command& command, std::vector<view
     actions.erase(next,actions.end());
     return pointer;
 }
-InventoryState captureInventory(const viewer::PlayerInventory& inventory) {
+InventoryState captureInventory(const viewer::PlayerInventory& inventory, const viewer::Weapons* weapons) {
     InventoryState state;
     state.hotbar = inventory.hotbar();
     for (const auto& [id, item] : inventory.shortcutItems()) {
@@ -74,8 +75,26 @@ InventoryState captureInventory(const viewer::PlayerInventory& inventory) {
         if (item.custom()) state.items.back().crafted=viewer::captureCraftedItem(item);
         if (item.inventory().liquidContainer) state.items.back().liquidFillLitres=item.liquidFillLitres();
         if (item.hasRuntimeTagState()) state.items.back().tagState=item.tagState();
+        if (weapons && viewer::nativeWeaponSlot(item))
+            state.items.back().weapon = weapons->carriedWeapon(id);
     }
     return state;
+}
+void applyCarriedWeapons(viewer::Weapons& weapons, const viewer::PlayerInventory& inventory, const PlayerState& player) {
+    std::map<std::string, viewer::WeaponItem> magazines;
+    for (const auto& entry : player.inventoryState.value().items) {
+        const auto* item = inventory.find(entry.id);
+        if (!item || viewer::nativeWeaponSlot(*item).has_value() != entry.weapon.has_value())
+            throw std::runtime_error("Carried weapon missing from inventory snapshot");
+        if (entry.weapon) magazines.emplace(entry.id, *entry.weapon);
+    }
+    if (player.slot < viewer::weaponIds.size()) {
+        const auto equipped = magazines.find(player.equippedItem);
+        if (equipped == magazines.end() || equipped->second.slot != player.slot ||
+            static_cast<std::uint32_t>(equipped->second.loaded) != player.loaded)
+            throw std::runtime_error("Equipped weapon disagrees with inventory snapshot");
+    }
+    weapons.synchronizeOwnership(inventory, player.slot, static_cast<int>(player.loaded), player.equippedItem, magazines);
 }
 bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInventory& catalog, const InventoryState& state, bool* layoutChanged) {
     bool changed = inventory.items().size() != state.items.size() || inventory.hotbar() != state.hotbar;
@@ -109,6 +128,9 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
         }
         catch (const std::exception&) { return false; }
         if (entry.quantity>static_cast<std::uint32_t>(item->inventory().maxStack) || (entry.crafted && entry.quantity!=0)) return false;
+        if (entry.weapon && (entry.quantity || viewer::nativeWeaponSlot(*item) != entry.weapon->slot ||
+            entry.weapon->loaded < 0 || entry.weapon->loaded > item->gameplay().magazineCapacity ||
+            !std::isfinite(entry.weapon->readyAt) || entry.weapon->readyAt < 0)) return false;
         contents.owned.emplace(entry.id,*item);
         contents.placements.emplace(entry.id, entry.placement);
         if (item->inventory().stackable || item->inventory().type=="ammo") contents.quantities.emplace(entry.id, static_cast<int>(entry.quantity));

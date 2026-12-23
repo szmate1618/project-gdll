@@ -1277,7 +1277,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     set_tests_properties(viewer_muzzle_flash_render PROPERTIES SKIP_RETURN_CODE 77)
 
     add_executable(test_weapon_overlay tests/test_weapon_overlay.cpp)
-    target_link_libraries(test_weapon_overlay PRIVATE viewer_renderer glfw)
+    target_link_libraries(test_weapon_overlay PRIVATE viewer_renderer viewer_vehicles glfw)
     target_compile_definitions(test_weapon_overlay PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
         VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
         VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}")

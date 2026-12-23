@@ -1,5 +1,8 @@
 #include "ground_items.hpp"
 #include "weapon_switch.hpp"
+#include "weapon_reload.hpp"
+#include "action_selection.hpp"
+#include "inventory_fixture.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/item_mass.hpp"
@@ -170,10 +173,86 @@ void boundGroundWeapons() {
         inventory.owns("pistol") && ground.count() == 1 && ground.poses()[0].entry.id == foreign && weapons.slot() != 0,
         "Accepting a nearby shortcut must acquire that item once and start its timed draw");
     const auto ready = 10 + switching.timing()->total();
-    require(!switching.update(weapons, ready - .001), "A ground shortcut bypassed the normal draw timer");
+    require(!switching.update(weapons, inventory, ready - .001), "A ground shortcut bypassed the normal draw timer");
     camera.setPosition({100, 1.65f, 0});
-    require(switching.update(weapons, ready) && weapons.slot() == 0 && weapons.state(0).loaded == 12,
+    require(switching.update(weapons, inventory, ready) && weapons.slot() == 0 && weapons.state(0).loaded == 12,
         "A switch accepted in reach must complete after walking away, preserving the bound magazine");
+}
+void spareWeaponTransfers() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = inventory_fixture::crowdedBackpack(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld clear(viewer::Model{});
+    const auto spare = inventory.find("pistol")->renamed("pistol_backup");
+    const auto id = ground.add(spare, 0, viewer::WeaponItem{0, 3, 42}, {0, .4f, -.7f});
+    const auto original = inventory.placements().at("pistol");
+    const viewer::ItemPlacement pocket{"backpack/tactical_backpack/top_quick_access",0,0,0};
+    require(!ground.take(id, inventory, weapons, original, {}) && ground.count() == 1 &&
+            !inventory.owns(spare.id()) && !weapons.carriedWeapon(spare.id()) && weapons.equipped().loaded == 12,
+            "Rejected placement changed ground ownership or the original magazine");
+    require(ground.take(id, inventory, weapons, pocket, {}) && inventory.assignShortcut(7, spare.id()) &&
+            weapons.equipped().itemId == "pistol" && weapons.equipped().loaded == 12,
+            "Storing a second pistol replaced the first one");
+    const auto actions = viewer::actionShortcuts(inventory);
+    viewer::ActionSelection selection;
+    selection.cycle(1, actions, 0, spare.id());
+    require(selection.selected() == 8, "Wheel navigation started from the wrong copy of a pistol");
+    viewer::WeaponSwitch draw;
+    require(!draw.begin(weapons, inventory, 1, 0, spare.id()) && !draw.pending() &&
+            draw.begin(weapons, inventory, 0, 0, spare.id()) && draw.timing()->storageAccess > 0 &&
+            draw.update(weapons, inventory, 10), "Changing copies must check weapon type and charge storage time");
+    weapons.trigger(true);
+    require(!weapons.fire(11) && weapons.equipped().loaded == 3, "Switching bypassed the spare's cooldown");
+    weapons.trigger(false);
+    viewer::WeaponReload reload;
+    require(reload.begin(weapons, inventory, 12) && reload.update(weapons, inventory, 25) == 9 &&
+            inventory.ammoCount("pistol_rounds") == 111 && weapons.equipped().loaded == 12,
+            "Reloading a spare used the original pistol's magazine");
+    weapons.trigger(true);
+    require(weapons.fire(43), "Reloaded spare failed to fire after cooldown");
+    const auto ready = weapons.equipped().readyAt;
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp(spare.id()) && ground.drop(inventory, drag, weapons, {}, {0,0,-1}, clear) &&
+            weapons.equipped().itemId == "pistol" && weapons.equipped().loaded == 12 && !weapons.carriedWeapon(spare.id()),
+            "Dropping the selected spare lost the original pistol");
+    const auto dropped = ground.poses().at(0).entry;
+    require(dropped.item.id() == spare.id() && dropped.item.prototype() == "pistol" && dropped.weapon &&
+            dropped.weapon->loaded == 11 && dropped.weapon->readyAt == ready &&
+            inventory.shortcutGround(spare.id()) == dropped.id, "Drop lost the spare's identity, rounds or cooldown");
+    viewer::Camera camera; camera.setPosition({0,1.65f,0});
+    require(draw.begin(weapons, inventory, ground, camera, clear, 0, 44, spare.id()) && draw.update(weapons, inventory, 60) &&
+            ground.count() == 0 && weapons.equipped().itemId == spare.id() && weapons.equipped().loaded == 11,
+            "Ground shortcut resolved to the carried copy instead of retrieving the dropped spare");
+    require(drag.pickUp("pistol") && ground.drop(inventory, drag, weapons, {}, {0,0,-1}, clear) &&
+            weapons.equipped().itemId == spare.id() && weapons.equipped().loaded == 11 &&
+            ground.poses().at(0).entry.weapon.value().loaded == 12,
+            "Dropping a stowed pistol changed the active copy");
+}
+void interruptedKnifeDraw() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = inventory_fixture::crowdedBackpack(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld clear(viewer::Model{});
+    const auto model = viewer::loadItem(root/"storage/items", "hunting_knife");
+    const auto knife = model.withCrafting(model.inventory().model, {{}});
+    require(inventory.insert(knife, 0, {"backpack/tactical_backpack/main",0,6,0}) &&
+            inventory.assignShortcut(7, knife.id()), "Could not store the gripped knife");
+    viewer::WeaponSwitch draw;
+    require(draw.begin(weapons, inventory, viewer::craftedSlot, 0, knife.id()) && draw.pending(),
+            "Stored knife shortcut did not start a draw");
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp(knife.id()) && ground.drop(inventory, drag, weapons, {}, {0,0,-1}, clear) &&
+            !draw.update(weapons, inventory, 10) && !draw.pending() && !weapons.craftedItem() &&
+            weapons.equipped().itemId == "pistol" && ground.count() == 1,
+            "Completing an interrupted draw recreated a knife that had left the inventory");
+    viewer::Camera camera;
+    camera.setPosition({0,1.65f,0});
+    require(draw.begin(weapons, inventory, ground, camera, clear, viewer::craftedSlot, 11, knife.id()) &&
+            ground.count() == 0 && inventory.owns(knife.id()) && draw.update(weapons, inventory, 25) &&
+            weapons.craftedItem() && weapons.equipped().itemId == knife.id(),
+            "The same knife shortcut could not retrieve and equip the dropped knife");
 }
 void stackMergeConservesMass() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
@@ -201,6 +280,7 @@ void stackMergeConservesMass() {
 int main() {
     try {
         compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
+        spareWeaponTransfers(); interruptedKnifeDraw();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);

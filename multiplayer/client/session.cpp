@@ -130,6 +130,7 @@ struct Input {
     glm::vec2 drag{0};
     float gripScroll = 0;
     std::uint8_t slot = 0;
+    std::string equippedItem, requestedItem;
     bool slotRequestQueued = false;
     std::optional<std::uint64_t> slotRequest;
     std::optional<std::pair<std::uint64_t, std::uint8_t>> groundSlotRequest;
@@ -137,6 +138,23 @@ struct Input {
         if (!groundSlotRequest || player.resolved < groundSlotRequest->first || player.inventoryDragging) return;
         if (slot == groundSlotRequest->second) slot = player.slot;
         groundSlotRequest.reset();
+    }
+    bool selectionReady() const {
+        return !slotRequestQueued && !slotRequest && slot == equippedSlot;
+    }
+    void reconcileSelection(const multiplayer::PlayerState& player) {
+        equippedSlot = player.slot;
+        equippedItem = player.equippedItem;
+        acknowledgeGroundSlot(player);
+        // An external equipment change can satisfy a preview before the
+        // next input tick. It need not send a redundant request.
+        if (slotRequestQueued && slot == equippedSlot && requestedItem == equippedItem)
+            slotRequestQueued = false;
+        if (slotRequest && player.resolved >= *slotRequest) slotRequest.reset();
+        // Acknowledgements also arrive during inventory drags and after a
+        // rejected or interrupted draw. Neither requires a full layout.
+        if (!slotRequestQueued && !slotRequest && !groundSlotRequest && player.weaponSwitchRemaining <= 0)
+            slot = player.slot;
     }
     bool temporaryHandling() const {
         return !arenaMode && (capture || equipmentCursor) && !driver.occupied() && equippedSlot != viewer::handlingSlot &&
@@ -260,14 +278,14 @@ void key(GLFWwindow* window, int code, int, int action, int) {
     }
     if (code == GLFW_KEY_F && action == GLFW_PRESS && (in.capture || in.equipmentCursor) &&
         !in.driver.occupied() && !in.wheelOpen && !in.actionSelection.open() &&
-        !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot) {
+        !in.weaponSwitching && !in.weaponReloading && in.selectionReady()) {
         if (in.handling()) { in.throwHeld = true; in.throwPressed = true; }
         else in.inventoryActions.push_back({viewer::InventoryDragActionKind::DiscardEquipped, "", ""});
         return;
     }
     if ((code == GLFW_KEY_G || code == GLFW_KEY_H) && (in.capture || in.equipmentCursor) &&
         !in.driver.occupied() && !in.wheelOpen && !in.actionSelection.open() &&
-        !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot) {
+        !in.weaponSwitching && !in.weaponReloading && in.selectionReady()) {
         in.inventoryActions.push_back({code == GLFW_KEY_G ? viewer::InventoryDragActionKind::PickUpBackpack :
             viewer::InventoryDragActionKind::EquipGround, "", ""});
         return;
@@ -401,7 +419,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
         if (action == GLFW_RELEASE) in.suppressRightUntilRelease = false;
         else if ((!in.capture && !in.equipmentCursor) || in.driver.occupied() || in.wheelOpen || in.signalMouseSuppressed ||
                  !viewer::hudShowsGameplay(in.hudScreen) ||
-                 in.weaponSwitching || in.weaponReloading || in.slot != in.equippedSlot)
+                 in.weaponSwitching || in.weaponReloading || !in.selectionReady())
             in.suppressRightUntilRelease = true;
     }
     if (buttonCode == GLFW_MOUSE_BUTTON_MIDDLE) {
@@ -432,9 +450,12 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
             viewer::InventoryDragActionKind::HandRelease, "", ""});
     if (!in.capture || in.wheelOpen || in.signalMouseSuppressed || action != GLFW_PRESS || !viewer::hudShowsGameplay(in.hudScreen)) return;
     if (buttonCode == GLFW_MOUSE_BUTTON_LEFT && in.actionSelection.open()) {
-        const auto target = in.actionSelection.confirm(in.actions, in.equippedSlot);
-        if (target && (!in.driver.occupied() || (!in.driver.busy() && (*target < 4 || *target == viewer::punchSlot))) && !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot) {
+        const auto& item = in.actions[in.actionSelection.selected()].item;
+        const auto target = in.actionSelection.confirm(in.actions, in.equippedSlot, in.equippedItem);
+        if (target && (!in.driver.occupied() || (!in.driver.busy() && (*target < 4 || *target == viewer::punchSlot))) &&
+            !in.weaponSwitching && !in.weaponReloading && in.selectionReady() && !in.groundSlotRequest) {
             in.slot = static_cast<std::uint8_t>(*target);
+            in.requestedItem = item;
             in.slotRequestQueued = true;
             while (in.camera.viewMode() != viewer::Camera::ViewMode::original)
                 in.camera.cycleViewMode();
@@ -448,7 +469,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
             in.punchWindow = true;
         return;
     }
-    if (in.weaponSwitching || in.weaponReloading || in.slot != in.equippedSlot) {
+    if (in.weaponSwitching || in.weaponReloading || !in.selectionReady()) {
         if (buttonCode == GLFW_MOUSE_BUTTON_LEFT) in.suppressLeftUntilRelease = true;
         return;
     }
@@ -482,7 +503,7 @@ void scroll(GLFWwindow* window, double, double y) {
     if (viewer::hudShowsGameplay(in.hudScreen) && in.capture && std::isfinite(y) && y != 0) {
         in.cancelInteraction |= in.handling() || viewer::directionalMeleeSlot(in.equippedSlot) || viewer::unarmedSlot(in.equippedSlot);
         if (in.equippedSlot == viewer::punchSlot) in.suppressRightUntilRelease |= in.rightHeld;
-        in.actionSelection.cycle(y > 0 ? 1 : -1, in.actions, in.equippedSlot);
+        in.actionSelection.cycle(y > 0 ? 1 : -1, in.actions, in.equippedSlot, in.equippedItem);
         in.suppressLeftUntilRelease |= in.leftHeld;
         in.leftPressed = false;
     }
@@ -672,10 +693,13 @@ struct Graphics {
 multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double seconds, float swayScale = 1, const viewer::Camera* firingCamera = nullptr) {
     multiplayer::Command c;
     const auto releasePointer = multiplayer::takeInventoryActions(c,in.inventoryActions);
-    c.preserveEquippedSlot = in.groundSlotRequest.has_value() || std::any_of(c.inventoryActions.begin(), c.inventoryActions.end(),
+    // Send the requested change once. Later movement packets must not
+    // reselect an old slot when equipment changes on the authority.
+    c.preserveEquippedSlot = !in.slotRequestQueued || in.groundSlotRequest.has_value() || std::any_of(c.inventoryActions.begin(), c.inventoryActions.end(),
         [](const auto& action) { return action.kind == viewer::InventoryDragActionKind::PickUpBackpack ||
             action.kind == viewer::InventoryDragActionKind::EquipGround ||
             action.kind == viewer::InventoryDragActionKind::DiscardEquipped; });
+    if (!c.preserveEquippedSlot) c.switchItem = in.requestedItem;
     c.sleepAction = std::exchange(in.sleepAction, std::nullopt);
     c.removeMapMark = std::exchange(in.removeMapMark, 0);
     const auto aim = in.weaponMotion.aimCamera(firingCamera ? *firingCamera : in.camera, in.equippedSlot, seconds, !in.driver.occupied() && !in.handling(), swayScale);
@@ -712,7 +736,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
             c.movement.lean = held(GLFW_KEY_E) - held(GLFW_KEY_Q);
         c.guard = in.capture && !in.wheelOpen && !in.actionSelection.open() && !in.handling() &&
             !in.weaponSwitching && !in.driver.occupied() && in.equippedSlot == viewer::punchSlot &&
-            in.slot == in.equippedSlot && held(GLFW_KEY_B);
+            in.selectionReady() && held(GLFW_KEY_B);
     }
 #endif
     c.gripScroll = std::exchange(in.gripScroll, 0);
@@ -723,7 +747,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
             // its release to storage or ground on the rendering thread.
             c.left = in.equipmentGripHeld; c.drag = in.drag; in.drag = {};
             const bool handling = in.handling() && !c.cancelInteraction && !in.weaponSwitching &&
-                !in.weaponReloading && in.slot == in.equippedSlot;
+                !in.weaponReloading && in.selectionReady();
             c.right = handling && in.rightHeld && !in.suppressRightUntilRelease;
             c.throwHeld = handling && !in.suppressThrowUntilRelease && (in.throwPressed || in.throwHeld);
             in.throwPressed = false;
@@ -739,15 +763,15 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.reload = in.reload; in.reload = false; c.drag = in.drag; in.drag = {};
     c.signal = in.pendingSignal; in.pendingSignal = multiplayer::SignalKind::None;
     if (!in.wheelOpen && !in.leftHeld && !in.rightHeld) in.signalMouseSuppressed = false;
-    c.left = !c.punchWindow && !in.driver.busy() && (!in.driver.occupied() || in.seatedFirearm) && !c.cancelInteraction && !in.wheelOpen && !in.signalMouseSuppressed && !in.actionSelection.open() && !in.suppressLeftUntilRelease && !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot &&
+    c.left = !c.punchWindow && !in.driver.busy() && (!in.driver.occupied() || in.seatedFirearm) && !c.cancelInteraction && !in.wheelOpen && !in.signalMouseSuppressed && !in.actionSelection.open() && !in.suppressLeftUntilRelease && !in.weaponSwitching && !in.weaponReloading && in.selectionReady() &&
         (in.freehandCursor() ? in.equipmentGripHeld : in.handling() ? in.leftHeld : (in.leftPressed || in.leftHeld));
     c.right = !in.driver.occupied() && !c.cancelInteraction && !in.suppressRightUntilRelease && !in.wheelOpen && !in.signalMouseSuppressed &&
-        !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot &&
+        !in.weaponSwitching && !in.weaponReloading && in.selectionReady() &&
         (in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot) ||
          (in.equippedSlot == viewer::punchSlot && !in.actionSelection.open())) &&
         (in.rightPressed || in.rightHeld);
     c.throwHeld = in.handling() && !in.driver.occupied() && !c.cancelInteraction && !in.suppressThrowUntilRelease &&
-        !in.weaponSwitching && !in.weaponReloading && in.slot == in.equippedSlot && (in.throwPressed || in.throwHeld);
+        !in.weaponSwitching && !in.weaponReloading && in.selectionReady() && (in.throwPressed || in.throwHeld);
     in.throwPressed = false;
     in.leftPressed = in.rightPressed = false;
 #endif
@@ -930,6 +954,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         if (in.hud && !link.recovering() && !inputPaused) {
             if (const auto action = in.hud->takeSleepAction()) in.sleepAction = *action;
             auto actions = in.hud->takeInventoryActions();
+            if (!actions.empty()) in.actions = viewer::actionShortcuts(*inventory);
             for (const auto& action : actions) {
                 if (action.kind == viewer::InventoryDragActionKind::HandGrabWorld)
                     in.equipmentGripHeld = true;
@@ -1012,6 +1037,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (snapshot->missionAttempt!=missionAttempt) {
                     missionAttempt=snapshot->missionAttempt;
                     prediction.discardPending();
+                    in.slotRequestQueued = false;
+                    in.slotRequest.reset();
+                    in.groundSlotRequest.reset();
+                    in.requestedItem.clear();
+                    lastInventoryCommand = localMeleeCommand = 0;
                     scene.doors->reset();
 #ifdef MP_GRAPHICS
                     in.combatCamera={};
@@ -1068,9 +1098,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     const float swingPlaybackRate = p.slot == viewer::craftedSlot && crafted ?
                         viewer::craftedSwingProperties(*crafted).playbackRate : 1.f;
                     in.sword.setPlaybackRate(swingPlaybackRate);
-                    if (!ready || p.slot != ownState.slot || p.vehicle != ownState.vehicle || p.seat != ownState.seat) {
+                    if (!ready || p.slot != ownState.slot || p.equippedItem != ownState.equippedItem ||
+                        p.vehicle != ownState.vehicle || p.seat != ownState.seat) {
                         in.sword.cancel(); localMeleeCommand = 0;
-                        if (ready && p.slot != ownState.slot) {
+                        if (ready && (p.slot != ownState.slot || p.equippedItem != ownState.equippedItem)) {
                             in.suppressLeftUntilRelease |= in.leftHeld;
                             in.suppressRightUntilRelease |= in.rightHeld;
                             in.suppressThrowUntilRelease |= in.throwHeld; in.throwPressed = false;
@@ -1087,8 +1118,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.canScope = weaponDefinitions.equipped().config.hasScope;
                     in.seatedFirearm = p.slot < 4 && !weaponDefinitions.equipped().config.grenade && !weaponDefinitions.equipped().config.melee;
                     in.canThrowGrenade = p.vehicle == multiplayer::noVehicle && weaponDefinitions.equipped().config.grenade.has_value();
-                    in.equippedSlot = p.slot;
-                    in.acknowledgeGroundSlot(p);
+                    if (inventory) in.reconcileSelection(p);
+                    else in.equippedSlot = p.slot;
                     in.holdingProp = p.holdingProp;
                     in.handInventoryActive = p.handInventoryActive;
 #ifdef MP_GRAPHICS
@@ -1147,13 +1178,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         if (!multiplayer::applyInventory(*inventory, scene.initialInventory, *p.inventoryState, &layoutChanged))
                             throw std::runtime_error("Invalid authoritative inventory");
                         multiplayer::applyGround(*scene.groundItems, scene.initialInventory, snapshot->groundItems);
-                        if (in.slotRequest && p.resolved >= *in.slotRequest) {
-                            if (p.weaponSwitchRemaining <= 0) in.slot = p.slot;
-                            in.slotRequest.reset();
-                        }
-                        if (!in.slotRequestQueued && !in.slotRequest && in.slot < viewer::weaponIds.size() &&
-                            !inventory->owns(viewer::weaponIds[in.slot])) in.slot = p.slot;
-                        inventoryWeapons.synchronizeOwnership(*inventory, p.slot, static_cast<int>(p.loaded));
+                        multiplayer::applyCarriedWeapons(inventoryWeapons, *inventory, p);
 #ifdef MP_GRAPHICS
                         in.actions = viewer::actionShortcuts(*inventory);
                         if (layoutChanged && in.hud) in.hud->refreshInventoryLayout();
@@ -1571,7 +1596,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     (movement.vault || (!in.handling() && viewer::unarmedSlot(in.equippedSlot))))),
                     ownState.kick.advanced(now - ownStateReceivedAt));
                 const auto* localTorch=inventory && !movement.vault && !in.driver.occupied() && !in.weaponSwitching && !contacts.right ?
-                    viewer::equippedTorchItem(weaponDefinitions,*inventory) : nullptr;
+                    viewer::equippedTorchItem(ownState.slot < viewer::weaponIds.size() ? inventoryWeapons : weaponDefinitions,
+                                              *inventory) : nullptr;
                 renderer.setFlashlight(in.flashlight && !localTorch);
                 auto flames=graphics.players->torchFlames(snapshots.players(),self,snapshots.animationSeconds());
                 renderer.setTorchFlames(flames,now);

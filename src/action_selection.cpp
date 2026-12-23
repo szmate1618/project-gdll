@@ -16,19 +16,20 @@ ActionShortcuts actionShortcuts(const PlayerInventory& inventory) {
                 std::optional<std::size_t>(swordSlot) : skill == "axe" ?
                 std::optional<std::size_t>(axeSlot) : std::nullopt};
         } else if (const auto* item = inventory.shortcutItem(id)) {
-            const auto weapon = std::find(weaponIds.begin(), weaponIds.end(), id);
-            actions[i] = {item->inventory().name, false, weapon == weaponIds.end() ? std::nullopt :
-                std::optional<std::size_t>(static_cast<std::size_t>(weapon - weaponIds.begin()))};
+            const auto slot = item->crafted() ? std::optional<std::size_t>(craftedSlot) : nativeWeaponSlot(*item);
+            actions[i] = {item->inventory().name, false, slot, id};
         }
     }
     return actions;
 }
 void ActionSelection::highlight(int slot) { if (slot >= 0 && slot < 10) selected_ = slot; }
-void ActionSelection::cycle(int direction, const ActionShortcuts& actions, std::size_t equipped) {
+void ActionSelection::cycle(int direction, const ActionShortcuts& actions, std::size_t equipped, const std::string& item) {
     if (!direction) return;
     int start = selected_;
     if (start < 0) {
-        const auto current = std::find_if(actions.begin(), actions.end(), [&](const auto& a) { return a.equipment == equipped; });
+        const auto current = std::find_if(actions.begin(), actions.end(), [&](const auto& a) {
+            return a.equipment == equipped && (item.empty() || a.item == item);
+        });
         start = current == actions.end() ? (direction > 0 ? 9 : 0) : static_cast<int>(current - actions.begin());
     }
     for (int offset = 1; offset <= 10; ++offset) {
@@ -36,10 +37,11 @@ void ActionSelection::cycle(int direction, const ActionShortcuts& actions, std::
         if (!actions[next].name.empty()) { selected_ = next; return; }
     }
 }
-std::optional<std::size_t> ActionSelection::confirm(const ActionShortcuts& actions, std::size_t equipped) {
+std::optional<std::size_t> ActionSelection::confirm(const ActionShortcuts& actions, std::size_t equipped, const std::string& item) {
     if (!open()) return {};
-    const auto target = actions[static_cast<std::size_t>(selected_)].equipment;
+    const auto& target = actions[static_cast<std::size_t>(selected_)];
     close();
-    return target && *target != equipped ? target : std::nullopt;
+    if (target.equipment == equipped && (item.empty() || target.item == item)) return {};
+    return target.equipment;
 }
 } // namespace viewer

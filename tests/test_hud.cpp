@@ -1702,6 +1702,25 @@ int main(int argc, char** argv) {
             require(actions.size()==3 && actions[0].kind==viewer::InventoryDragActionKind::PickUp &&
                 actions[1].kind==viewer::InventoryDragActionKind::DropGround && actions[2].kind==viewer::InventoryDragActionKind::TakeGround,
                 "Ground transfers must expose the authoritative operations in order");
+            const auto spare = ground.add(inventory.find("pistol")->renamed("second_pistol"), 0,
+                                          viewer::WeaponItem{0, 3, 0}, {.5f, .3f, 0});
+            draw();
+            click(914, 385);
+            click(pistol.x, pistol.y);
+            require(ground.count() == 1 && !inventory.owns("second_pistol") && hud.takeInventoryActions().empty(),
+                    "An occupied holster must reject a second pistol without losing the pickup");
+            click(610, 173);
+            const auto pickup = hud.takeInventoryActions();
+            require(ground.count() == 0 && inventory.owns("second_pistol") && inventory.owns("pistol") &&
+                    pickup.size() == 1 && pickup[0].kind == viewer::InventoryDragActionKind::TakeGround &&
+                    pickup[0].ground == spare && pickup[0].storage == "backpack/tactical_backpack/top_quick_access",
+                    "An empty pocket must accept a second pistol and identify its ground body");
+            click(610, 173);
+            hud.shortcutKey(7);
+            draw();
+            require(!inventory.held() && inventory.hotbar()[7] == "second_pistol" && inventory.hotbar()[2] == "pistol" &&
+                    inventory.placements().at("second_pistol").storage == pickup[0].storage,
+                    "Assigning a spare pistol must preserve its pocket and the original shortcut");
             for (int i=0; i<180; ++i) ground.add(*inventory.find("pistol_rounds_1"), 1+i%60, {}, {.5f,0,0});
             ground.add(*inventory.find("pistol_rounds_1"),60,{}, {5,0,0});
             move(930,400); const auto top = draw();
@@ -1711,6 +1730,28 @@ int main(int argc, char** argv) {
                 scrollChanged |= colorAt(top,1280,720,x,y) != colorAt(scrolled,1280,720,x,y);
             require(scrollChanged, "Ground storage must scroll independently when nearby items exceed the visible grid");
             if (argc>1) capture((std::string(argv[1])+"-ground-scroll.ppm").c_str(), scrolled,1280,720);
+        }
+        {
+            const auto root = std::filesystem::path(VIEWER_HUD_DIR).parent_path();
+            viewer::PlayerInventory inventory(inventory_fixture::storage(root), {});
+            viewer::Hud hud(VIEWER_HUD_DIR, inventory);
+            hud.setGameplayCaching(true);
+            viewer::HudState gameplay;
+            clear(); hud.draw(gameplay, 1280, 720);
+            const auto model = viewer::loadItem(root/"storage/items", "hunting_knife");
+            const auto knife = model.withCrafting(model.inventory().model, {{}}).renamed("hunting_knife_2");
+            require(inventory.insert(knife, 0, {"backpack/tactical_backpack/main",0,0,0}) &&
+                    inventory.assignShortcut(3, knife.id()), "Could not assign a second hunting knife");
+            hud.refreshInventoryLayout();
+            gameplay.selectionSlot = 3;
+            clear(); hud.draw(gameplay, 1280, 720); checkState();
+            auto* selection = Rml::GetContext("game-hud")->GetDocument(0)->GetElementById("selection-slots");
+            Rml::ElementList previews;
+            selection->GetElementsByClassName(previews, "item-preview");
+            require(previews.size() == 1 && previews[0]->GetAttribute<Rml::String>("data-preview-item", "") == knife.id() &&
+                    !previews[0]->GetAttribute<Rml::String>("src", "").empty(),
+                    "Gameplay selection must show the assigned gripped item's own preview");
+            if (argc > 1) capture((std::string(argv[1])+"-hunting-knife.ppm").c_str(),pixels(1280,720),1280,720);
         }
         {
             const auto root = std::filesystem::path(VIEWER_HUD_DIR).parent_path();

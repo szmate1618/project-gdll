@@ -71,6 +71,10 @@ void CampaignSession::addItem(const std::string& id,const char* directory,int qu
                               std::optional<viewer::WeaponItem> weapon,bool supply) {
     auto item=viewer::loadItem(resourceRoot()/directory,id);
     if (id=="hunting_knife") item=item.withCrafting(item.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})});
+    // Keep each physical copy addressable even when one survivor collects
+    // the whole cache or picks up another survivor's starting kit.
+    const auto copy = ++itemCounts_[id];
+    if (copy > 1) item = item.renamed(id + "_" + std::to_string(copy));
     if (supply) {
         const auto tag="campaign_supply_"+std::to_string(supplyTags_.size());
         item=item.withTag(tag); supplyTags_.push_back(tag);
@@ -80,6 +84,7 @@ void CampaignSession::addItem(const std::string& id,const char* directory,int qu
 void CampaignSession::prepare(std::uint32_t mission,std::size_t players) {
     if (mission>=campaignMissionCount || !players || players>maxPlayers) throw std::runtime_error("Invalid campaign deployment");
     mission_=mission; spawns_.clear(); buildings_.clear(); garrison_.clear(); supplyTags_.clear(); collected_.clear();
+    itemCounts_.clear();
     startingHousePoints_.clear();
     remaining_=0;
     // Fixed slots survive every retry. Retire physics before starting a new life.

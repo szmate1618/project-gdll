@@ -69,13 +69,19 @@ still validates joining clients. Campaign generation never modifies this map.
    four pistols (12 rounds each), 240 spare SMG rounds, 120 spare pistol rounds,
    six HE grenades (one equipped grenade and a stack of five), and two hunting
    knives. Acquire every tagged supply at least once, then return the truck and
-   every survivor to extraction. Acquired supplies may be used or passed between
-   players during the attempt; acquisition is session state, not a save.
+   every survivor to extraction. One survivor can carry the entire cache.
+   The guns have independent magazines. Each copy can be used or passed between
+   players during the attempt. The game tracks pickups until the attempt ends.
 3. **Clear the Basilica.** Players start at extraction. Each gets a fresh ground
    kit: one SMG with 30 loaded rounds, 60 spare rounds, and a hunting knife.
    Eliminate the Basilica's garrison (up to 40, limited by validated interior
    positions), including enemies that pursue players outside, then return every
    survivor to extraction. This completes the campaign.
+
+Survivors start with **Punch** on **0** and **Kick** on **7**. In Inventory,
+drag a gun or hunting knife to a free shortcut. In gameplay, press its number
+and left-click to equip it. After the draw finishes, click again to fire,
+or left-drag to swing the knife and right-click to thrust.
 
 Extraction is a clear terrain-supported location near the middle of the eastern
 map edge, inset about 22 metres. Every survivor must be alive and within a 15 m
@@ -96,7 +102,7 @@ the selected floor instead of invoking the general outdoor spawn search.
 Rules/saves live in `multiplayer/campaign.*`, setup/objectives in
 `multiplayer/server/campaign_session.*`, lifecycle in `server/world_mission.cpp`,
 and briefing UI in `client/briefing_view.*` with `ui/briefing.*`.
-Protocol 89 requires rebuilt matching clients and servers. Snapshot mission
+Protocol 121 requires matching client and server builds. Snapshot mission
 revisions prevent older gameplay state from crossing a briefing transition;
 attempt changes discard old interpolation history while retaining acknowledged
 asset metadata and monotonic actor revisions.
@@ -105,8 +111,9 @@ asset metadata and monotonic actor revisions.
 
 `test_campaign` covers isolated saves, legacy save loading, recent-run ordering,
 renaming, archiving/restoring, deletion, launch metadata, readiness/leader rules,
-late joining, abandon/retry, exact house populations, extraction consensus, cache
-replication, retry stability and church completion. It uses a synthetic map by
+late joining, abandon/retry, exact house populations, extraction consensus,
+repeated kicks and punches, collecting all supplies on one player, switching
+between individual weapons, retry stability and church completion. It uses a synthetic map by
 default:
 
 ```

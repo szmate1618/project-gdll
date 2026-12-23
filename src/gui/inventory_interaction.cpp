@@ -123,7 +123,7 @@ void InventoryInteraction::details() {
 }
 bool InventoryInteraction::canTake(const Hit& hovered) const {
     if (!groundHeld_ || hovered.storage.empty() || hovered.storage == "ground") return false;
-    if (groundHeld_->weapon && weapons_->state(groundHeld_->weapon->slot).owned) return false;
+    if (groundHeld_->weapon && inventory_.owns(groundHeld_->item.id())) return false;
     if (std::none_of(nearby_.begin(),nearby_.end(),[&](const auto& item) { return item.id == groundHeld_->id; })) return false;
     const auto& container = inventory_.layout().at(hovered.storage);
     const auto rectangle = inventoryRectangle(groundHeld_->item,

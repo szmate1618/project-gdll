@@ -18,15 +18,16 @@ bool GroundItems::shortcutReach(std::size_t index, const Camera& camera, const C
         collision.lineOfSight(camera.position(), point);
 }
 std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot, const PlayerInventory& inventory,
-    const Camera& camera, const CollisionWorld& collision) const {
-    if (slot >= weaponIds.size() || inventory.held()) return {};
-    const std::string id = weaponIds[slot];
+    const Camera& camera, const CollisionWorld& collision, const std::string& item) const {
+    if ((slot >= weaponIds.size() && slot != craftedSlot) || inventory.held()) return {};
+    const std::string id = slot < weaponIds.size() && item.empty() ? weaponIds[slot] : item;
     if (std::find(inventory.hotbar().begin(), inventory.hotbar().end(), id) == inventory.hotbar().end()) return {};
     const auto boundGround = inventory.shortcutGround(id);
     if (!boundGround) return {};
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         const auto& entry = entries_[i];
-        if (entry.id != boundGround || entry.item.id() != id || !entry.weapon || entry.weapon->slot != slot || !shortcutReach(i, camera, collision)) continue;
+        if (entry.id != boundGround || entry.item.id() != id || !shortcutReach(i, camera, collision)) continue;
+        if (slot == craftedSlot ? !entry.item.crafted() : !entry.weapon || entry.weapon->slot != slot) continue;
         for (const auto& [reference, container] : inventory.layout())
             for (int rotation : {0, 90}) for (int y = 0; y < container.grid.height; ++y) for (int x = 0; x < container.grid.width; ++x) {
                 const ItemPlacement destination{reference, x, y, rotation};
@@ -39,28 +40,28 @@ std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot
 bool GroundItems::takeShortcutWeapon(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
     const ItemPlacement& destination, const Camera& camera, const CollisionWorld& collision) {
     const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const auto& entry) { return entry.id == id; });
-    if (found == entries_.end() || !found->weapon || !shortcutReach(std::size_t(found - entries_.begin()), camera, collision)) return false;
+    if (found == entries_.end() || (!found->weapon && !found->item.crafted()) ||
+        !shortcutReach(std::size_t(found - entries_.begin()), camera, collision)) return false;
     // Reach was checked against the normal interaction envelope above. The
     // storage acquisition API also accepts a validated physical grip origin.
     return take(id, inventory, weapons, destination, bodies_.pose(std::size_t(found - entries_.begin())).center);
 }
 bool WeaponSwitch::begin(Weapons& weapons, PlayerInventory& inventory, GroundItems& ground, const Camera& camera,
-    const CollisionWorld& collision, std::size_t target, double seconds) {
-    if (begin(weapons, inventory, target, seconds)) return true;
-    if (pending_ || inventory.held() || weapons.reloading() || target >= weaponIds.size() ||
-        weapons.state(target).owned || !std::isfinite(seconds)) return false;
-    const auto pickup = ground.shortcutWeapon(target, inventory, camera, collision);
+    const CollisionWorld& collision, std::size_t target, double seconds, const std::string& item) {
+    if (begin(weapons, inventory, target, seconds, item)) return true;
+    if (pending_ || inventory.held() || weapons.reloading() || !std::isfinite(seconds)) return false;
+    const auto pickup = ground.shortcutWeapon(target, inventory, camera, collision, item);
     if (!pickup) return false;
     auto candidate = inventory;
     if (!candidate.insert(pickup->entry.item, pickup->entry.quantity, pickup->destination)) return false;
     auto candidateWeapons = weapons;
-    if (!candidateWeapons.pickUp(*pickup->entry.weapon) || !candidateWeapons.equip(weapons.slot())) return false;
+    if (pickup->entry.weapon && !candidateWeapons.storeWeapon(pickup->entry.item, *pickup->entry.weapon)) return false;
     auto candidateSwitch = *this;
-    if (!candidateSwitch.begin(candidateWeapons, candidate, target, seconds)) return false;
+    if (!candidateSwitch.begin(candidateWeapons, candidate, target, seconds, pickup->entry.item.id())) return false;
     // Acquire at confirmation. The world item cannot be stolen during the draw,
     // and moving away after this reach check never cancels an accepted switch.
     if (!ground.takeShortcutWeapon(pickup->entry.id, inventory, weapons, pickup->destination, camera, collision)) return false;
-    pending_ = candidateSwitch.pending_;
+    pending_ = std::move(candidateSwitch.pending_);
     weapons.cancelTrigger();
     return true;
 }

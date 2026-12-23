@@ -28,7 +28,7 @@ bool itemHasTorchParts(const Item& item) {
     return std::any_of(parts.begin(),parts.end(),[&](const auto& part) { return burningPart(item,part); });
 }
 const Item* equippedTorchItem(const Weapons& weapons,const PlayerInventory& inventory) {
-    const Item* item=weapons.slot()<weaponIds.size() ? inventory.find(weaponIds[weapons.slot()]) : weapons.meleeItem();
+    const Item* item=weapons.slot()<weaponIds.size() ? inventory.find(weapons.equipped().itemId) : weapons.meleeItem();
     return item && itemHasTorchParts(*item) ? item : nullptr;
 }
 std::vector<TorchFlame> itemTorchFlames(const Item& item,const glm::mat4& modelToSpace,glm::vec3 up) {

@@ -62,14 +62,14 @@ int WeaponReload::update(Weapons& weapons, PlayerInventory& inventory, double se
     std::optional<float> liquidFill;
     if (source->inventory().liquidContainer) {
         liquidFill=source->liquidFillLitres();
-        const auto* destination=inventory.find(weapon.config.id);
+        const auto* destination=inventory.find(weapon.itemId);
         if (*liquidFill<=0 || !destination || !destination->inventory().liquidContainer ||
             *liquidFill>destination->inventory().liquidContainer->capacityLitres) return 0;
     }
     const int rounds = std::min({operation.rounds, inventory.quantity(operation.source),
         weapon.config.magazineCapacity - weapon.loaded});
     if (rounds <= 0 || !inventory.consume(operation.source, rounds)) return 0;
-    if (liquidFill) inventory.setLiquidFill(weapon.config.id,*liquidFill);
+    if (liquidFill) inventory.setLiquidFill(weapon.itemId,*liquidFill);
     weapon.loaded += rounds;
     weapons.syncAmmo(inventory);
     return rounds;

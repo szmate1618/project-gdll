@@ -58,12 +58,12 @@ void transitions() {
     require(duration > 1 && weapons.slot() == 0 && !weapons.fire(11), "Selection must put away the old weapon before equipping");
     require(!switching.begin(weapons, inventory, 2, 12), "Pending switches must not stack");
     near(switching.remaining(11.5), duration - .5, "Countdown must use simulation seconds");
-    require(!switching.update(weapons, 11 + duration - .001) && weapons.slot() == 0,
+    require(!switching.update(weapons, inventory, 11 + duration - .001) && weapons.slot() == 0,
             "A weapon must not equip before the entire delay");
     weapons.trigger(true);
-    require(switching.update(weapons, 11 + duration) && weapons.slot() == 1 && !weapons.fire(11 + duration),
+    require(switching.update(weapons, inventory, 11 + duration) && weapons.slot() == 1 && !weapons.fire(11 + duration),
             "Completion must equip once without firing a click held during switching");
-    require(!switching.update(weapons, 100) && !switching.pending(), "Completion must not repeat");
+    require(!switching.update(weapons, inventory, 100) && !switching.pending(), "Completion must not repeat");
     const auto punch = viewer::weaponSwitchTiming(inventory, weapons.equipped().config, weapons.state(viewer::punchSlot).config);
     require(punch && punch->draw == 0 && punch->storageAccess > 0,
             "Punch must have no storage/draw cost, while putting away its old weapon stays timed");
@@ -71,15 +71,15 @@ void transitions() {
     const auto fromPunch = viewer::weaponSwitchTiming(inventory, weapons.state(viewer::punchSlot).config, weapons.equipped().config);
     near(fromPunch->storageAccess, .7, "Switching from fists must charge only the new weapon's sling access");
     require(switching.begin(weapons, inventory, viewer::handlingSlot, 100), "Object handling must be selectable through the normal switch transaction");
-    require(switching.update(weapons, 200) && weapons.slot() == viewer::handlingSlot, "Switching must finish equipping object handling");
+    require(switching.update(weapons, inventory, 200) && weapons.slot() == viewer::handlingSlot, "Switching must finish equipping object handling");
     weapons.trigger(true);
     require(!weapons.fire(201) && !weapons.discard(), "Object handling must never fire or become a dropped equippable");
-    require(switching.begin(weapons, inventory, viewer::swordSlot, 202) && switching.update(weapons, 203),
+    require(switching.begin(weapons, inventory, viewer::swordSlot, 202) && switching.update(weapons, inventory, 203),
             "Sword must equip without a stored item or ammo");
     weapons.trigger(true);
     require(!weapons.fire(204) && !weapons.discard() && weapons.equipped().config.melee,
             "Sword must use gesture melee and must not become a dropped firearm");
-    require(switching.begin(weapons, inventory, viewer::axeSlot, 205) && switching.update(weapons, 206),
+    require(switching.begin(weapons, inventory, viewer::axeSlot, 205) && switching.update(weapons, inventory, 206),
             "Axe must equip as a skill without storage");
     weapons.trigger(true);
     require(!weapons.fire(207) && !weapons.discard() && weapons.equipped().config.melee,
@@ -89,11 +89,11 @@ void transitions() {
     const auto* broom=inventory.find("broom");
     const auto custom=broom->withCrafting(broom->inventory().model,{{}}).renamed("hand_owned_custom");
     require(!inventory.owns(custom.id()) && weapons.equipCrafted(custom),"Could not equip a custom item owned only by the hand slot");
-    require(switching.begin(weapons,inventory,viewer::handlingSlot,210) && switching.update(weapons,211) &&
+    require(switching.begin(weapons,inventory,viewer::handlingSlot,210) && switching.update(weapons, inventory, 211) &&
             weapons.slot()==viewer::handlingSlot && weapons.craftedItem(),
             "A hand-owned custom item must switch away without an inventory definition or placement");
-    require(switching.begin(weapons,inventory,viewer::craftedSlot,212) && switching.update(weapons,213) &&
-            switching.begin(weapons,inventory,0,214) && switching.update(weapons,220) && weapons.slot()==0,
+    require(switching.begin(weapons,inventory,viewer::craftedSlot,212) && switching.update(weapons, inventory, 213) &&
+            switching.begin(weapons,inventory,0,214) && switching.update(weapons, inventory, 220) && weapons.slot()==0,
             "The retained custom slot must support ordinary timed switches in both directions");
 }
 void sharedStorageAndBothAdjustments() {

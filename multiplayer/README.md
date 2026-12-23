@@ -819,7 +819,9 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 120. Rebuild both client and server together.
+The current wire protocol is version 121. Rebuild both client and server together.
+Hotbar confirmations identify the selected item. Inventory snapshots carry
+each gun's loaded rounds and cooldown so copies of the same model remain distinct.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -953,7 +955,7 @@ left-click again. The server checks stamina, leg injuries and strength, resolves
 contact at extension and sends the kicking side and elapsed time to observers.
 The same shortcut is available when starting a campaign.
 
-The starter Punch shortcut is 1.
+The starter Punch shortcut is **1** in free play and **0** in the campaign.
 Left click throws a straight punch. Hold the right button and drag right
 for a left hook, left for a right hook, up for an uppercut or down to cancel.
 The camera holds steady during the gesture. Each press allows one attempt

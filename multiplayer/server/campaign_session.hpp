@@ -1,5 +1,6 @@
 #pragma once
 #include "campaign.hpp"
+#include <map>
 #include <random>
 #include <set>
 
@@ -37,6 +38,7 @@ private:
     std::vector<std::vector<glm::vec3>> startingHousePoints_;
     std::vector<std::size_t> garrison_;
     std::vector<std::string> supplyTags_;
+    std::map<std::string, std::size_t> itemCounts_;
     std::set<std::string> collected_;
     std::vector<viewer::VehiclePose> vehicleStarts_;
     glm::vec3 extraction_{0}, target_{0};

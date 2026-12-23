@@ -32,6 +32,62 @@ double sessionSeconds() {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+void selectionAcknowledgements(GLFWwindow* window) {
+    auto& in = input(window);
+    multiplayer::PlayerState state;
+    state.slot = viewer::punchSlot;
+    state.inventoryDragging = true; // No complete inventory snapshot will arrive.
+    in.reconcileSelection(state);
+    const auto select = [&](int code) {
+        key(window, code, 0, GLFW_PRESS, 0);
+        button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+        button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+        const auto request = command(in, window, false, 0);
+        require(in.slotRequestQueued && !request.preserveEquippedSlot && !request.left,
+                "Confirmation must request exactly one switch and consume the click");
+        in.slotRequestQueued = false;
+        in.slotRequest = state.resolved + 1;
+        return request;
+    };
+    const auto attack = [&] {
+        button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+        button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+        return command(in, window, false, 0);
+    };
+    require(select(GLFW_KEY_7).slot == viewer::kickSlot, "Missing kick request");
+    in.reconcileSelection(state);
+    require(!in.selectionReady() && !attack().left, "An old snapshot rearmed an unacknowledged switch");
+    ++state.resolved;
+    in.reconcileSelection(state);
+    require(in.selectionReady() && in.slot == viewer::punchSlot && attack().left,
+            "A rejected switch during a storage drag permanently blocked punches");
+    select(GLFW_KEY_7);
+    ++state.resolved;
+    state.slot = viewer::kickSlot;
+    in.reconcileSelection(state);
+    require(in.selectionReady() && attack().left, "An acknowledged kick still suppressed fresh presses");
+
+    state.slot = 0;
+    state.equippedItem = "pistol";
+    in.reconcileSelection(state);
+    require(select(GLFW_KEY_3).switchItem == "submachine_gun", "SMG selection lost its inventory identity");
+    ++state.resolved;
+    state.weaponSwitchRemaining = .25f;
+    in.reconcileSelection(state);
+    require(!in.selectionReady() && command(in, window, false, 0).preserveEquippedSlot,
+            "Movement replayed an acknowledged draw while the timer was running");
+    state.weaponSwitchRemaining = 0;
+    in.reconcileSelection(state);
+    require(in.selectionReady() && attack().left, "An interrupted draw disabled further input");
+    in.actions[8] = {"Pistol", false, 0, "pistol_2"};
+    const auto spare = select(GLFW_KEY_8);
+    require(spare.slot == 0 && spare.switchItem == "pistol_2" && !attack().left,
+            "A same-type switch must target its specific copy and suppress fire while unacknowledged");
+    state.equippedItem = "pistol_2";
+    ++state.resolved;
+    in.reconcileSelection(state);
+    require(in.selectionReady() && attack().left, "Drawing a spare pistol never released the selector");
+}
 std::size_t differences(std::size_t a, std::size_t b, int left=0, int right=frameWidth) {
     std::size_t count = 0;
     // Compare the world/held-weapon area. The HUD intentionally differs between
@@ -911,13 +967,14 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(differences(current-1,current,0,frameWidth/2)>500 &&
                     differences(current-1,current,frameWidth/2)>500,
                     "Equipping Punch must show both fists before the first strike");
+            selectionAcknowledgements(window);
             glfwSetWindowShouldClose(window, true);
             break;
         }
     }
-    // This fixture also scripts external authoritative equipment changes.
-    // Their matching requests stand in for completed user selections.
-    if (!in.actionSelection.open()) in.slot = authoritative.slot;
+    // These scripted changes can arrive before the next prediction tick.
+    // Let the real selector reconcile them, including the carried instance.
+    authoritative.equippedItem = authoritative.slot < viewer::weaponIds.size() ? viewer::weaponIds[authoritative.slot] : "";
     if (!holdFireAcknowledgement) authoritative.resolved = latestCommand;
     Snapshot snapshot; snapshot.tick = static_cast<std::uint64_t>(frame++);
     snapshot.players.push_back(authoritative);

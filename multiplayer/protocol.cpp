@@ -362,6 +362,10 @@ void command(Wire& w, Command& c) {
             throw std::runtime_error("Invalid handling interaction ray");
     } else c.interactionDirection.reset();
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
+    w.text(c.switchItem, 128);
+    if (!c.switchItem.empty() && (c.preserveEquippedSlot ||
+        (c.slot >= viewer::weaponIds.size() && c.slot != viewer::craftedSlot)))
+        throw std::runtime_error("Invalid item switch request");
     if (c.interactionDirection && !c.crafting && !c.objectHandling && c.slot != viewer::handlingSlot)
         throw std::runtime_error("Interaction ray requires object handling");
     w.flag(c.contextAction); w.flag(c.punchWindow); w.flag(c.flashlight);
@@ -980,6 +984,7 @@ void payload(Wire& w, Snapshot& s) {
         p.movement.attributes = p.attributes;
         movement(w, p.movement);
         w.number(p.yaw); w.number(p.pitch); w.integer(p.slot); w.integer(p.loaded); w.integer(p.reserve); w.integer(p.shots);
+        w.text(p.equippedItem, 128);
         w.flag(p.weaponCoolingDown); w.flag(p.flashlight);
         if (p.slot == viewer::kickSlot) {
             w.number(p.kick.elapsed);
@@ -1120,6 +1125,22 @@ void payload(Wire& w, Snapshot& s) {
                 craftedItem(w,entry.crafted);
                 liquidFill(w,entry.liquidFillLitres);
                 itemTagState(w,entry.tagState);
+                bool hasWeapon = entry.weapon.has_value();
+                w.flag(hasWeapon);
+                if (hasWeapon) {
+                    if (w.reading) entry.weapon.emplace();
+                    auto& weapon = *entry.weapon;
+                    if (weapon.slot >= viewer::weaponIds.size())
+                        throw std::runtime_error("Invalid carried weapon slot");
+                    auto slot = static_cast<std::uint8_t>(weapon.slot);
+                    auto loaded = static_cast<std::uint32_t>(weapon.loaded);
+                    w.integer(slot); w.integer(loaded); w.number(weapon.readyAt);
+                    if (entry.crafted || entry.quantity || slot >= viewer::weaponIds.size() || entry.prototype != viewer::weaponIds[slot] ||
+                        loaded > std::uint32_t(std::numeric_limits<int>::max()) || weapon.readyAt < 0)
+                        throw std::runtime_error("Invalid carried weapon");
+                    weapon.slot = slot;
+                    weapon.loaded = static_cast<int>(loaded);
+                }
                 if (entry.crafted && (entry.crafted->id!=entry.id || entry.crafted->prototype!=entry.prototype || entry.quantity!=0))
                     throw std::runtime_error("Custom inventory definition disagrees with its instance");
             });

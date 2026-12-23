@@ -313,11 +313,14 @@ multiplayer snapshots and disappear when a drag finishes or is cancelled.
 
 ## Current prototype boundary
 
-There is one owned firearm per weapon ID, with multiple ammo stack instances.
-Ground transfers update both inventory ownership and combat weapon ownership.
-Weapons retain magazines/cooldowns; ammo retains stack quantities. Acquired ammo
-with a colliding instance ID receives a new ID while retaining its catalog
-prototype.
+Each weapon has an inventory instance ID and shares a gameplay definition
+with other copies of its type. Shortcuts identify the exact copy, including
+gripped items such as campaign hunting knives. Each gun keeps its own magazine
+and cooldown through switches, ground transfers and owner snapshots. Spare
+rounds are shared by ammo type. The campaign assigns distinct IDs when placing
+supplies. Storage rejects a repeated non-stackable weapon ID. Acquired ammo
+with a colliding instance ID receives a new ID while retaining its catalog prototype.
+
 Multiplayer replays sequenced inventory
 pickup, rotation, placement and cancellation through the server's `InventoryDrag`.
 Snapshots update quantities during moves. Complete ownership and ground
@@ -342,7 +345,7 @@ penalties and support bonuses apply. The pair is excluded from occupancy scoring
 Equipped weapons retain their reserved storage footprints. Timed switching
 uses the current inventory on standalone and authoritative servers.
 
-`ground_weapon_shortcuts.cpp` lets a native weapon shortcut retrieve its remembered
+`ground_weapon_shortcuts.cpp` lets a weapon or gripped item shortcut retrieve its remembered
 ground body without aiming at it. At switch start, the collider must be within
 normal object-interaction reach (1.5 m horizontally, 2 m vertically), visible,
 unreserved and ungripped, and the weapon must fit an available storage compartment.

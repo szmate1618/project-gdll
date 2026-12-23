@@ -452,7 +452,7 @@ void World::step() {
         if (player.weaponReload.pending() && playerWater().submerged()) player.weaponReload.cancel(player.weapons);
         player.weaponReload.update(player.weapons, player.inventory, now);
         player.weapons.syncAmmo(player.inventory);
-        const bool completedSwitch = player.weaponSwitch.update(player.weapons, now);
+        const bool completedSwitch = player.weaponSwitch.update(player.weapons, player.inventory, now);
         if (completedSwitch && player.held.left) player.triggerNeedsRelease = true;
         if (completedSwitch && player.held.right) player.secondaryNeedsRelease = true;
         // A small startup buffer absorbs ordinary packet jitter without delaying local prediction.
@@ -462,6 +462,8 @@ void World::step() {
         for (int input = 0; input < inputs; ++input) {
             auto command = player.held;
             command.firearmShot.reset(); // A held/synthesized input cannot repeat an old hit report.
+            command.switchItem.clear();
+            command.preserveEquippedSlot = true; // Only a new command can request a draw.
             bool consumed = false;
             command.movement.toggleProne = false; command.reload = false; command.drag = {}; command.gripScroll = 0;
             command.inventoryActions.clear();
@@ -629,8 +631,22 @@ void World::step() {
                 if (command.slot != player.weapons.slot()) command.left = command.right = command.throwHeld = false;
                 command.slot = static_cast<std::uint8_t>(player.weapons.slot());
             }
-            const bool switchedWeapon = player.weaponSwitch.begin(player.weapons, player.inventory, *scene_.groundItems, player.camera, *scene_.collision, command.slot, now);
-            if (switchedWeapon) player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
+            const auto& shortcuts = player.inventory.hotbar();
+            const bool bound = command.switchItem.empty() ||
+                std::find(shortcuts.begin(), shortcuts.end(), command.switchItem) != shortcuts.end();
+            const bool switchedWeapon = !command.preserveEquippedSlot && bound &&
+                player.weaponSwitch.begin(player.weapons, player.inventory, *scene_.groundItems, player.camera,
+                    *scene_.collision, command.slot, now, command.switchItem);
+            if (switchedWeapon) {
+                player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
+                // A zero-duration switch must publish its target in the same
+                // snapshot that acknowledges it. Otherwise it looks rejected.
+                if (player.weaponSwitch.remaining(now) == 0) {
+                    player.weaponSwitch.update(player.weapons, player.inventory, now);
+                    player.triggerNeedsRelease |= command.left;
+                    player.secondaryNeedsRelease |= command.right;
+                }
+            }
             const bool handlingMode = command.crafting || command.objectHandling || player.weapons.slot() == viewer::handlingSlot;
             const auto water = playerWater();
             if (water.wetChest() && viewer::soakCarriedCloth(player.inventory)) {
@@ -1039,7 +1055,8 @@ Snapshot World::snapshot(std::uint32_t id) {
     }
     for (auto& state : s.players) if (state.id == id) {
         state.medical = observer.vitals.healthState();
-        if (!state.inventoryDragging) state.inventoryState = captureInventory(observer.inventory);
+        state.equippedItem = observer.weapons.equipped().itemId;
+        if (!state.inventoryDragging) state.inventoryState = captureInventory(observer.inventory, &observer.weapons);
     }
     s.groundItems = captureGround(*scene_.groundItems, observer.controller.feet());
     for (const auto& drop:scene_.groundItems->liquidDrops())

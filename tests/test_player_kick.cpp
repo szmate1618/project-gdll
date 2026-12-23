@@ -18,7 +18,8 @@ Model room(float wallZ) {
     model.materials.push_back({});
     interior_fixture::quad(model, {-6,0,-6}, {-6,0,6}, {6,0,6}, {6,0,-6}, "terrain");
     if (wallZ != 0)
-        interior_fixture::quad(model, {-3,0,wallZ}, {3,0,wallZ}, {3,3,wallZ}, {-3,3,wallZ}, "building_wall");
+        interior_fixture::quad(model, {-3,0,wallZ}, {3,0,wallZ}, {3,3,wallZ}, {-3,3,wallZ},
+                               "building_test_walls", glm::mat4(1), true); // Collidable building shell.
     interior_fixture::bounds(model);
     return model;
 }
@@ -71,6 +72,7 @@ void limitsAndContacts() {
         require(f.start() && !f.step(.25).value().hit && !f.zombies.damage().injury(0), "Out-of-reach kick connected");
     }
     Fixture blocked(-1, -.5f);
+    require(!blocked.world.clearShot({0,1,0}, {0,1,-1}), "Kick fixture has no solid wall");
     require(blocked.start() && !blocked.step(.25).value().hit, "Kick passed through a wall");
     Fixture wall(-1, -1.8f);
     require(wall.start() && wall.step(.25).value().hit, "A wall behind the zombie blocked the kick");

@@ -120,12 +120,11 @@ Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay,
     }
 }
 Item Item::renamed(const std::string& id) const {
-    auto result = Item(id, inventory_, gameplay_, tags_);
-    result.prototype_ = prototype_;
-    result.grips_ = grips_;
-    result.custom_ = custom_;
-    result.liquidFillLitres_ = liquidFillLitres_;
-    result.runtimeTags_ = runtimeTags_;
+    if (id.empty()) throw std::invalid_argument("Empty inventory instance ID");
+    // The constructor validates a definition against its gameplay ID.
+    // A second instance retains that definition and all runtime metadata.
+    auto result = *this;
+    result.id_ = id;
     return result;
 }
 Item Item::withFootprint(int width,int height) const {

@@ -20,6 +20,7 @@ void configureArenaSession(Options& options) {
 }
 void constrainArenaCommand(Command& command, bool canAct) {
     command.slot=static_cast<std::uint8_t>(viewer::craftedSlot);
+    command.switchItem.clear();
     command.sleepAction.reset();
     command.inventoryActions.clear();
     command.crafting=command.objectHandling=command.flashlight=command.reload=false;

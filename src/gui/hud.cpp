@@ -346,7 +346,8 @@ struct Hud::Impl {
         showScreen(state.screen == HudScreen::MissionMenu ? state.screen : asleep ? HudScreen::Gameplay : state.screen);
         // The ordinary closed gameplay HUD has no item images. Keep draining
         // the initial preview queue and rediscover on every visible drawer frame.
-        const bool skipPreviews = cacheGameplay && screen == HudScreen::Gameplay && !state.objectHandling;
+        const bool skipPreviews = cacheGameplay && screen == HudScreen::Gameplay && !state.objectHandling &&
+            state.selectionSlot < 0;
         if (skipPreviews && previewsStarted) itemPreviews->advance();
         else {
             itemPreviews->discover(inventory,screen == HudScreen::Inventory && ground ? ground->nearby(state.feet) : std::vector<GroundItem>{});

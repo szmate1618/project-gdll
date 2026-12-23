@@ -5,6 +5,7 @@
 #include "model_merge.hpp"
 #include "building_footprints.hpp"
 #include "inventory_state.hpp"
+#include "action_selection.hpp"
 #include "client/snapshots.hpp"
 #include "client/host_setup.hpp"
 #include "json.hpp"
@@ -132,6 +133,186 @@ void fixture(Scene& scene) {
 void roundtrip(const Message& message) {
     const auto bytes=encode(message); require(encode(decode(bytes.data(),bytes.size()))==bytes,"Mission wire roundtrip changed");
 }
+PlayerState observed(World& world, std::uint32_t id) {
+    const auto bytes = encode(world.snapshot(id));
+    const auto snapshot = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
+    for (const auto& player : snapshot.players) if (player.id == id) return player;
+    throw std::runtime_error("Missing campaign survivor");
+}
+void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
+    auto sequence = player.resolved;
+    const auto send = [&](std::size_t slot, bool left = false) {
+        Command command;
+        command.sequence = ++sequence;
+        command.slot = static_cast<std::uint8_t>(slot);
+        command.preserveEquippedSlot = slot == player.weapons.slot();
+        command.left = left;
+        world.submit(id, Commands{{command}});
+        world.step();
+    };
+    for (int i = 0; i < 12; ++i) world.step();
+    require(player.controller.grounded() && player.started, "Campaign player never settled on the ground");
+    auto shots = player.shots;
+    const auto strike = [&](std::size_t slot) {
+        send(slot);
+        const auto selected = observed(world, id);
+        if (selected.resolved != sequence || selected.slot != slot || selected.weaponSwitchRemaining)
+            throw std::runtime_error("Unarmed switch requested slot " + std::to_string(slot) + " at " +
+                std::to_string(sequence) + ", received " + std::to_string(selected.slot) + " at " +
+                std::to_string(selected.resolved) + " remaining " + std::to_string(selected.weaponSwitchRemaining));
+        const auto cost = slot == viewer::kickSlot ? viewer::kickProfile(player.controller.movementState()).stamina :
+            viewer::punchCost(viewer::PunchStyle::straight);
+        if (player.controller.exertion().stamina < cost) {
+            // A tired click must neither fire later by itself nor lock out the next press.
+            for (int i = 0; i < 900 && player.controller.exertion().stamina < cost; ++i) send(slot, true);
+            send(slot, true);
+            require(player.shots == shots && player.controller.exertion().stamina >= cost,
+                    "Holding attack through exhaustion must allow recovery without a delayed hit");
+            send(slot);
+        }
+        send(slot, true);
+        const auto attack = observed(world, id);
+        require(attack.shots == ++shots && (slot == viewer::kickSlot ? attack.kick.active() :
+                    attack.melee.enabled && attack.punchSequence == sequence && attack.melee.striking),
+                "Repeated skill switches must still launch and replicate each attack");
+        for (int i = 0; i < 35; ++i) send(slot);
+    };
+    strike(viewer::kickSlot);
+    strike(viewer::punchSlot);
+    player.controller.spendCombatStamina(player.controller.exertion().stamina);
+    strike(viewer::kickSlot);
+    strike(viewer::punchSlot);
+}
+void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player, const Scene& scene) {
+    using Kind = viewer::InventoryDragActionKind;
+    auto inventory = scene.initialInventory;
+    auto weapons = scene.initialWeapons;
+    auto sequence = player.resolved;
+    const auto send = [&](Command command) {
+        command.sequence = ++sequence;
+        const auto bytes = encode(Commands{{command}});
+        const auto packet = std::get<Commands>(decode(bytes.data(), bytes.size()));
+        world.submit(id, packet);
+        world.submit(id, packet); // Retransmission must not repeat a draw or an attack.
+        world.step();
+        const auto state = observed(world, id);
+        require(state.resolved == sequence && state.inventoryState &&
+                applyInventory(inventory, scene.initialInventory, *state.inventoryState),
+                "Could not restore a campaign inventory snapshot");
+        if (state.equippedCrafted) weapons.synchronizeCrafted(viewer::restoreCraftedItem(*state.equippedCrafted));
+        else weapons.clearCrafted();
+        applyCarriedWeapons(weapons, inventory, state);
+        return state;
+    };
+    for (int i = 0; i < 12; ++i) world.step();
+    for (const auto& pose : scene.groundItems->poses()) {
+        player.controller.teleport(pose.body.center - glm::vec3(0, .3f, 0));
+        const auto& entry = pose.entry;
+        const auto placement = [&]() -> viewer::InventoryDragAction {
+            auto candidate = inventory;
+            for (const auto& [reference, container] : inventory.layout())
+                for (int y = 0; y < container.grid.height; ++y)
+                    for (int x = 0; x < container.grid.width; ++x)
+                        if (candidate.insert(entry.item, entry.quantity, {reference, x, y, 0}))
+                            return {Kind::TakeGround, "", reference, x, y, 0, entry.id};
+            throw std::runtime_error("No space for " + entry.item.id());
+        };
+        Command pickup;
+        pickup.slot = viewer::punchSlot;
+        pickup.preserveEquippedSlot = true;
+        pickup.inventoryActions.push_back(placement());
+        send(pickup);
+        if (!inventory.owns(entry.item.id()) || scene.groundItems->prop(entry.id))
+            throw std::runtime_error("Could not collect " + entry.item.id());
+    }
+    Command shortcuts;
+    shortcuts.slot = viewer::punchSlot;
+    shortcuts.preserveEquippedSlot = true;
+    int number = 1;
+    for (const auto* item : {"pistol", "submachine_gun", "hunting_knife", "pistol_2", "submachine_gun_2", "hunting_knife_2"})
+        shortcuts.inventoryActions.push_back({Kind::AssignShortcut, item, "", number++});
+    const auto initial = send(shortcuts);
+    require(initial.slot == viewer::punchSlot && inventory.items().size() == 16 &&
+            inventory.findByType("weapon").size() == 7 && inventory.findByTag("crafted").size() == 2 &&
+            inventory.ammoCount("pistol_rounds") == 120 && inventory.ammoCount("smg_rounds") == 240 &&
+            weapons.state(4).loaded == 1 && inventory.quantity("he_grenades") == 5,
+            "One survivor must retain the entire supply cache without auto-equipping a gun");
+
+    auto invalid = initial.inventoryState.value();
+    invalid.hotbar[1].clear();
+    for (auto& entry : invalid.items) if (entry.id == "pistol_2") {
+        entry.weapon.value().loaded = 13;
+        require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == "pistol",
+                "An overfilled stowed magazine partially replaced the current inventory");
+        entry.weapon = viewer::WeaponItem{1, 3, 0};
+        require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == "pistol",
+                "A pistol accepted a magazine from a different weapon type");
+    }
+    for (const auto* invalidItem : {"pistol_3", "submachine_gun", "missing"}) {
+        Command request;
+        request.slot = 0;
+        request.switchItem = invalidItem;
+        const auto rejected = send(request);
+        require(rejected.slot == viewer::punchSlot && rejected.weaponSwitchRemaining == 0,
+                "An unbound or mismatched shortcut started a draw");
+    }
+    const auto select = [&](int key, std::size_t expected) {
+        const auto actions = viewer::actionShortcuts(inventory);
+        viewer::ActionSelection selection;
+        selection.highlight(key);
+        const auto target = selection.confirm(actions, weapons.slot(), weapons.equipped().itemId);
+        require(target == expected, "Assigned item did not resolve to the requested combat action");
+        Command draw;
+        draw.slot = static_cast<std::uint8_t>(*target);
+        draw.switchItem = actions[key].item;
+        const auto previous = weapons.equipped().itemId;
+        const auto pending = send(draw);
+        if (pending.weaponSwitchRemaining <= 0 || pending.equippedItem != previous)
+            throw std::runtime_error("Draw of " + draw.switchItem + " from " + previous +
+                " reported " + pending.equippedItem + " with " + std::to_string(pending.weaponSwitchRemaining) + " s left");
+        viewer::SimulationClock::instance().advance(pending.weaponSwitchRemaining);
+        Command follow;
+        follow.preserveEquippedSlot = true;
+        follow.slot = pending.slot; // Simulate a movement command sent before the acknowledgement.
+        const auto equipped = send(follow);
+        require(equipped.slot == expected && equipped.equippedItem == draw.switchItem &&
+                weapons.equipped().itemId == draw.switchItem && !equipped.weaponSwitchRemaining,
+                "Draw did not equip the exact shortcut instance on the client and server");
+    };
+    const auto attack = [&](int rounds) {
+        Command command;
+        command.slot = static_cast<std::uint8_t>(weapons.slot());
+        command.preserveEquippedSlot = true;
+        command.left = true;
+        if (rounds) command.firearmShot = FirearmShot{command.slot, {}};
+        else command.drag = {45, 0};
+        const auto before = player.shots;
+        const auto state = send(command);
+        require(state.shots == before + 1 && (rounds ? state.loaded == std::uint32_t(rounds - 1) :
+                state.sword.elapsed >= 0 && state.equippedCrafted && state.equippedCrafted->id == state.equippedItem),
+                "Confirmed supply weapon failed to fire or animate a knife swing");
+    };
+    select(1, 0); attack(12);
+    select(2, 1); attack(30);
+    select(3, viewer::craftedSlot); attack(0);
+    select(6, viewer::craftedSlot); attack(0);
+    select(5, 1); attack(30);
+    select(4, 0); attack(12);
+    select(1, 0); attack(11);
+    require(weapons.carriedWeapon("pistol_2").value().loaded == 11 && weapons.carriedWeapon("pistol_3").value().loaded == 12 &&
+            weapons.carriedWeapon("submachine_gun").value().loaded == 29 && weapons.carriedWeapon("submachine_gun_2").value().loaded == 29,
+            "Inventory snapshots mixed up the magazines of stowed guns");
+    select(3, viewer::craftedSlot);
+    Command drop;
+    drop.slot = viewer::craftedSlot;
+    drop.preserveEquippedSlot = true;
+    drop.inventoryActions.push_back({Kind::DiscardEquipped, "", ""});
+    const auto unarmed = send(drop);
+    require(unarmed.slot == viewer::punchSlot && unarmed.melee.enabled && !inventory.owns("hunting_knife") &&
+            inventory.owns("hunting_knife_2") && inventory.shortcutGround("hunting_knife"),
+            "Discarding a knife must leave campaign fists usable and preserve the other knife");
+    select(2, 1); attack(29);
+}
 void lobby(Scene& scene) {
     scene.campaignMode=false;
     World world(scene,{true,"Fixture mission","Wait for the team",{},{}});
@@ -218,10 +399,15 @@ int main(int argc,char** argv) {
             const auto houseA=scene.floorplans->footprints().find(world.players().at(a).controller.feet());
             const auto houseB=scene.floorplans->footprints().find(world.players().at(b).controller.feet());
             require(houseA && houseB && houseA!=houseB,"Players did not spawn in separate houses");
+            // Keep the original deployment and loadout, isolating the input
+            // and animation sequence from interruptions by the house horde.
+            for (std::size_t actor = 0; actor < scene.zombies.instances.size(); ++actor)
+                scene.zombies.setInteriorSleeping(actor, true);
+            auto& players=const_cast<std::map<std::uint32_t,ServerPlayer>&>(world.players());
+            unarmedCombat(world, a, players.at(a));
             world.missionControl(a,{MissionAction::Abandon,world.missionStatus(a).revision,false});
             require(saves.read(run.id).completed==0,"Abandon advanced campaign progress");
             start();
-            auto& players=const_cast<std::map<std::uint32_t,ServerPlayer>&>(world.players());
             const auto extract=world.missionStatus(a).extraction;
             players.at(a).controller.teleport(extract); world.step();
             require(world.missionStatus(a).running,"Mission completed with only one survivor extracted");
@@ -233,22 +419,10 @@ int main(int argc,char** argv) {
             viewer::GroundItems replica(scene.physics,true);
             applyGround(replica,scene.initialInventory,captureGround(*scene.groundItems,world.missionStatus(a).target));
             require(replica.count()==16,"An empty-inventory replica could not receive campaign supplies");
-            world.step(); require(world.missionStatus(a).running,"Supply mission completed before collection");
+            require(world.missionStatus(a).running,"Supply mission completed before collection");
             world.missionControl(a,{MissionAction::Abandon,world.missionStatus(a).revision,false});
             start(); require(scene.vehicles->count()==1 && scene.groundItems->count()==16,"Retry duplicated supply equipment");
-            for (const auto& pose:scene.groundItems->poses()) {
-                auto& collector=players.at(a);
-                collector.inventory=scene.initialInventory; collector.weapons=scene.initialWeapons;
-                collector.controller.teleport(pose.body.center-glm::vec3(0,.3f,0));
-                const auto acquire=[&] {
-                    for (const auto& [reference,container]:collector.inventory.layout())
-                        for (int y=0;y<container.grid.height;++y) for (int x=0;x<container.grid.width;++x)
-                            if (scene.groundItems->take(pose.entry.id,collector.inventory,collector.weapons,{reference,x,y,0},pose.body.center)) return true;
-                    return false;
-                };
-                require(acquire(),"Campaign supply could not be acquired through the inventory transaction API");
-                world.step();
-            }
+            collectAndUseSupplies(world, a, players.at(a), scene);
             auto truck=scene.vehicles->pose(0);
             const auto displacement=extract+glm::vec3(0,1,0)-truck.chassis.center;
             truck.chassis.center+=displacement;

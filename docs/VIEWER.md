@@ -4492,7 +4492,7 @@ use the scene's sunlight, ambient light, flashlights, vehicle headlights and
 local effect lights. They also receive scene shadows and fog in racing mode.
 
 Dropped items retain their hotbar assignments, marked **GROUND** in the menus.
-Confirming a dropped firearm/grenade/stake shortcut retrieves that specific item
+Confirming a dropped weapon or gripped item shortcut retrieves that specific item
 when it is visible and within normal Object handling reach (1.5 m horizontally,
 2 m vertically), with free storage space. Reach is checked when the switch
 starts: the weapon is acquired then, and its timed draw finishes even if you
@@ -4505,8 +4505,9 @@ If there is no backpack or the item does not fit, it stays where it is.
 the world. In slot 0 there is no current weapon to drop; with temporary Alt
 handling, the lowered weapon is replaced. Scenery blocks targeted pickups.
 Transfers preserve quantities, loaded rounds and shot cooldowns. A failed
-transfer keeps the current weapon and target item. Already-owned weapon types
-remain in the world unless H is replacing that same equipped type.
+transfer keeps the current weapon and target item. You can carry and assign
+several copies of a weapon when each has its own inventory ID, as in the
+Máriabesnyő supply cache. Each shortcut draws the copy you assigned.
 These controls work in standalone and multiplayer while the gameplay mouse is
 captured or the equipment cursor is active. Both also support transfers through
 the Inventory ground grid. The flashlight toggle is **L**.

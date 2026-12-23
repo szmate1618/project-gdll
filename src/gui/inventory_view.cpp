@@ -40,10 +40,7 @@ std::string quantityBadge(const ItemInventoryConfig& item, int quantity) {
 }
 std::string grenadeQuantity(const Item& item, const Weapons* weapons, const GroundItem* ground = nullptr) {
     if (ground) return ground->weapon ? std::to_string(ground->weapon->loaded) : "—";
-    if (weapons) for (std::size_t slot = 0; slot < weaponIds.size(); ++slot) {
-        const auto& weapon = weapons->state(slot);
-        if (weapon.config.id == item.gameplay().id) return std::to_string(weapon.loaded);
-    }
+    if (weapons) if (const auto weapon = weapons->carriedWeapon(item.id())) return std::to_string(weapon->loaded);
     return "—"; // No combat state available; ownership alone does not imply a live grenade.
 }
 std::string gridMarkup(const InventoryContainer& container, double cell, const std::map<std::string, Item>& items, const std::function<int(const std::string&)>& quantity, const std::string& reference, bool ground = false,

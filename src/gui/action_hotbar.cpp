@@ -25,10 +25,11 @@ void populateActionHotbar(Rml::ElementDocument& document, const PlayerInventory&
         else {
             const auto& id = inventory.hotbar()[slot];
             const bool owned = inventory.owns(id);
-            const auto icon = action.equipment ? equipmentIconClass(*action.equipment) : "";
+            const bool preview = owned && (!action.equipment || action.equipment == craftedSlot);
+            const auto icon = action.equipment && !preview ? equipmentIconClass(*action.equipment) : "";
             contents += "<span class='assignment-type'>" + std::string(action.skill ? "SKILL" : owned ? "ITEM" : "GROUND") +
                 "</span><div class='selection-icon " + icon + "'>" +
-                (!action.equipment && owned ? itemPreviewMarkup(id) : "") +
+                (preview ? itemPreviewMarkup(id) : "") +
                 "</div><div class='assignment-name'>" + Rml::StringUtilities::EncodeRml(action.name) + "</div>";
         }
         contents += "</div>";
@@ -45,12 +46,14 @@ void populateWeaponSelection(Rml::ElementDocument& document, const PlayerInvento
     int left = 0;
     for (std::size_t i = 0; i < actions.size(); ++i) {
         const auto& action = actions[i];
-        const auto icon = action.equipment ? equipmentIconClass(*action.equipment) : "";
+        const bool preview = action.equipment == craftedSlot && inventory.owns(action.item);
+        const auto icon = action.equipment && !preview ? equipmentIconClass(*action.equipment) : "";
         const bool enlarged = static_cast<int>(i) == selected;
         contents += "<div class='selection-slot" + std::string(enlarged ? " selected" : "") +
             (action.skill ? " skill" : "") + (action.name.empty() ? " empty" : "") +
             "' style='left:" + std::to_string(left) + "dp'><div class='selection-key'>" + std::to_string(i) +
-            "</div><div class='selection-marker'></div><div class='selection-icon " + icon + "'></div><div class='selection-name'>" +
+            "</div><div class='selection-marker'></div><div class='selection-icon " + icon + "'>" +
+            (preview ? itemPreviewMarkup(action.item) : "") + "</div><div class='selection-name'>" +
             Rml::StringUtilities::EncodeRml(action.name.empty() ? "Unassigned" : action.name) + "</div></div>";
         left += (enlarged ? 112 : 22) + 4;
     }

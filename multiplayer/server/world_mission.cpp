@@ -49,6 +49,10 @@ void World::prepareMission() {
         player.inventoryDrag.cancel(); player.pendingInventoryActions.clear();
         player.weapons=scene_.initialWeapons; player.inventory=scene_.initialInventory;
         player.weaponSwitch={}; player.weaponReload={};
+        player.kick = {};
+        player.punchSequence = player.punchTick = 0;
+        player.punchHistory = {};
+        player.secondaryNeedsRelease = player.reloadRequested = false;
         player.swordCombat={}; player.axeCombat={}; player.craftedCombat={};
         player.controller=viewer::FPSController{};
         player.controller.setDayLengthSeconds(scene_.dayNight.dayLengthSeconds);
@@ -112,6 +116,8 @@ void World::deployPlayer(std::uint32_t id, ServerPlayer& player) {
     player.camera.setOrientation(scene_.spawnOrientation.x,scene_.spawnOrientation.y);
     player.deployed=true; player.missionReady=true;
     player.held={}; player.held.movement.yawDegrees=player.camera.yawDegrees();
+    player.held.slot = static_cast<std::uint8_t>(player.weapons.slot());
+    player.held.preserveEquippedSlot = true;
     player.held.pitch=player.camera.pitchDegrees();
     sleepPlan_.join(id,viewer::SimulationClock::instance().seconds());
 }
