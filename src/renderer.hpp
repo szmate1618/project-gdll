@@ -1020,8 +1020,8 @@ private:
     std::uint64_t floorplanRevision_ = 0;
     ModelGPU boxModel_;
     std::array<ModelGPU,2> grenadeModels_;
-    ModelGPU woundContentsModel_;
-    GLuint woundContentsBuffer_ = 0;
+    std::array<ModelGPU,3> woundContentsModels_; // Torso, brain, rope segment.
+    std::array<GLuint,3> woundContentsBuffers_{};
     std::array<std::vector<DrawInstance>,2> grenadeDraws_;
     std::vector<GrenadePose> grenadePoses_;
     GLuint boxInstanceBuffer_ = 0;

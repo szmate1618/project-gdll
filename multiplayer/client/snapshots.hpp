@@ -52,6 +52,7 @@ private:
     PlayerPlayback playerPlayback_;
     std::vector<viewer::GrenadePose> grenades_;
     VehiclePlayback vehicles_;
+    std::map<std::uint32_t,viewer::ZombieContentPose> woundContents_;
     bool resetWindows_=false;
     std::map<std::uint32_t,viewer::WindowState> pendingWindows_;
     DogPlayback dogs_;

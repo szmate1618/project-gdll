@@ -47,6 +47,41 @@ Snapshot motion(std::uint64_t tick, std::uint32_t id, float x, std::uint8_t peri
     state.walking = walkSeconds != 0; state.walkSeconds = walkSeconds;
     return result;
 }
+void woundContents(Scene& scene) {
+    using Pose=viewer::ZombieContentPose;
+    reset(scene,1);
+    Snapshots playback;
+    Snapshot initial; initial.tick=30;
+    Pose rope{Pose::key(0,Pose::ropeSlot)};
+    for (std::size_t i=0;i<rope.points.size();++i) rope.points[i]={float(i)*.09f,1,2};
+    initial.woundContents={{Pose::key(0,0),{0,1,2}},{Pose::key(0,Pose::brainSlot),{1,1,2}},rope};
+    playback.push(initial,0);
+    // Skip rendering the only frame with the final poses.
+    Snapshot still; still.tick=33;
+    playback.push(still,.05); playback.apply(scene,.05);
+    require(scene.zombies.woundContents()==initial.woundContents,"Skipped snapshot lost settled contents");
+    Snapshot update; update.tick=36;
+    rope.points.back().z+=.03f;
+    update.woundContents={rope};
+    update.removedWoundContents={initial.woundContents[0].id};
+    playback.push(update,.1);
+    require(!playback.push(initial,.2),"Stale contents accepted");
+    still.tick=39;
+    playback.push(still,.2); playback.apply(scene,.4);
+    const auto after=scene.zombies.woundContents();
+    require(after.size()==2 && after[0]==initial.woundContents[1] && after[1]==rope,
+            "Pickup or rope update disturbed the retained brain");
+    still.tick=42; ++still.missionAttempt;
+    playback.push(still,.45); playback.apply(scene,.45);
+    require(scene.zombies.woundContents().empty(),"Mission retained prior contents");
+    initial.tick=45; initial.missionAttempt=still.missionAttempt;
+    playback.push(initial,.5); playback.apply(scene,.55);
+    require(scene.zombies.woundContents()==initial.woundContents,"New mission baseline missing");
+    playback.resetConnection(scene);
+    require(scene.zombies.woundContents().empty(),"Disconnect left stale wound contents");
+    playback.push(Snapshot{},1); playback.apply(scene,1);
+    require(scene.zombies.woundContents().empty(),"Reconnect revived previous contents");
+}
 void persistenceAndExpiry(Scene& scene) {
     reset(scene, 1);
     Snapshots playback;
@@ -408,6 +443,7 @@ int main(int argc, char** argv) {
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         Scene scene(options);
+        woundContents(scene);
         persistenceAndExpiry(scene);
         incrementalPublication(scene);
         independentSlowPrediction(scene);

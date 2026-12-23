@@ -77,43 +77,45 @@ void Renderer::drawWoundContents(const glm::mat4& projectionView) {
     const auto objects = zombieSource_->woundContents();
     if (objects.empty()) return;
     const Frustum frustum(projectionView);
-    std::vector<glm::mat4> visible;
-    for (const auto& matrix : objects) {
+    std::array<std::vector<glm::mat4>,3> visible;
+    const auto append=[&](std::size_t kind,const glm::mat4& matrix) {
         const auto center = glm::vec3(matrix[3]);
         const auto extent = (glm::abs(glm::vec3(matrix[0]))+glm::abs(glm::vec3(matrix[1]))+glm::abs(glm::vec3(matrix[2])))*.5f;
-        if (frustum.intersects(center-extent,center+extent)) visible.push_back(matrix);
+        if (frustum.intersects(center-extent,center+extent)) visible[kind].push_back(matrix);
+    };
+    for (const auto& pose : objects) {
+        if (pose.rope()) {
+            for (std::size_t i=0; i<pose.segments; ++i)
+                append(2,zombieRopeTransform(pose.points[i],pose.points[i+1]));
+        } else append(pose.brain() ? 1 : 0,pose.pieceTransform());
     }
-    if (visible.empty()) return;
-    if (woundContentsModel_.meshes.empty()) {
-        uploadModel(zombieCavityContents(), woundContentsModel_);
-        glGenBuffers(1, &woundContentsBuffer_);
-        glBindBuffer(GL_ARRAY_BUFFER, woundContentsBuffer_);
-        glBindVertexArray(woundContentsModel_.meshes.front().vao);
-        for (GLuint column = 0; column < 4; ++column) {
-            glEnableVertexAttribArray(4 + column);
-            glVertexAttribPointer(4 + column, 4, GL_FLOAT, GL_FALSE, sizeof(glm::mat4),
-                                  reinterpret_cast<const void*>(column * sizeof(glm::vec4)));
-            glVertexAttribDivisor(4 + column, 1);
-        }
-    }
-    glBindBuffer(GL_ARRAY_BUFFER, woundContentsBuffer_);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(visible.size() * sizeof(glm::mat4)), visible.data(), GL_STREAM_DRAW);
-    const auto& mesh = woundContentsModel_.meshes.front();
-    applyMaterial(woundContentsModel_, mesh.material, false);
     const glm::mat4 identity(1);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(identity));
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(animatedLocation_, GL_FALSE);
     glUniform1i(treeCanopyLocation_, GL_FALSE);
-    glBindVertexArray(mesh.vao);
-    glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, GLsizei(visible.size()));
+    for (std::size_t i=0; i<visible.size(); ++i) {
+        if (visible[i].empty()) continue;
+        auto& model=woundContentsModels_[i];
+        auto& buffer=woundContentsBuffers_[i];
+        if (model.meshes.empty()) {
+            uploadModel(i==2 ? zombieRopeSegment() : zombieCavityContents(i==1),model);
+            setupInstanceMatrices(model,buffer);
+        }
+        glBindBuffer(GL_ARRAY_BUFFER,buffer);
+        glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(visible[i].size()*sizeof(glm::mat4)),visible[i].data(),GL_STREAM_DRAW);
+        const auto& mesh=model.meshes.front();
+        applyMaterial(model,mesh.material,false);
+        glBindVertexArray(mesh.vao);
+        glDrawElementsInstanced(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr,GLsizei(visible[i].size()));
+    }
     glUniform1i(instancedLocation_, GL_FALSE);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glFrontFace(GL_CCW);
 }
 void Renderer::releaseWoundContents() noexcept {
-    releaseModel(woundContentsModel_);
-    glDeleteBuffers(1, &woundContentsBuffer_);
-    woundContentsBuffer_ = 0;
+    for (auto& model : woundContentsModels_) releaseModel(model);
+    glDeleteBuffers(GLsizei(woundContentsBuffers_.size()),woundContentsBuffers_.data());
+    woundContentsBuffers_.fill(0);
 }
 } // namespace viewer

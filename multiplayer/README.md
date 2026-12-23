@@ -814,7 +814,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 118. Rebuild both client and server together.
+The current wire protocol is version 119. Rebuild both client and server together.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -886,8 +886,9 @@ Ammo quantities, reload progress and inventory placements are authoritative.
 Sequenced inventory move operations run through the server's storage rules and
 timers. Clients reconcile completed moves after acknowledgement, so moving an
 ammo stack changes its reload access time. Empty stacks remain in storage.
-Snapshots include persistent head/torso wound masks and authoritative loose
-cavity contents. Clients render these without running their own cavity physics.
+Zombie setup carries persistent head and torso wound masks. Snapshots update
+the [cavity contents](#cavity-contents). Clients render these without running
+their own cavity physics.
 
 Scene options:
 
@@ -1401,8 +1402,7 @@ version and packed appearance) before batch framing and acknowledgements.
 Ordinary motion records keep their existing size. Setup changes coalesce and each
 peer has at most 128 unacknowledged setup records, in batches of up to 64 and
 16 KiB. Motion batches contain at most 1,024 records and also respect the shared
-256 KiB world-message budget. Cavity contents are restricted to selected owners
-and at most 256 matrices within the remaining budget.
+256 KiB world-message budget.
 Setup packets can arrive before the welcome message on their independent
 transport lane; clients validate and cache them before player initialization.
 
@@ -1541,6 +1541,30 @@ box dimensions. Punches interrupt attacks and stagger living zombies for
 reaction over the reliable pose channel, including to late joiners. Clients
 preview their own arm movement in isolation. Only the server resolves hits,
 blocks, stamina charges and positional punch sounds.
+
+### Cavity contents
+
+The server selects up to 512 contents from nearby selected zombies in interest
+order. A persistent key combines the owner ID with the original slot, so a
+pickup cannot change a surviving piece's identity. Each torso piece or brain
+uses 20 bytes (key, float centre and compressed rotation). The rope travels as
+one 36-byte update with a float endpoint and five relative points in signed
+millimetres. Its rounded links share joint centres and omit axial roll. A
+temporarily overstretched rope uses six float positions in 76 bytes.
+
+The [server](server/wound_replication.cpp) retries each latest pose until the
+peer acknowledges a snapshot carrying that pose. Unchanged pieces then use
+zero pose bytes even if other pieces move. Movement resumes updates. Pickup,
+cleanup and leaving interest send a four-byte removal key until acknowledged.
+New observers receive the current poses, including sleeping ones. Clients
+apply updates to their cache before acknowledging a frame, and clear the cache
+on reconnect or a new mission attempt.
+
+The two counts share four bytes per snapshot. Updates and removals share up
+to 16 KiB of the remaining snapshot budget. A rotating cursor gives deferred
+records another turn. Each peer tracks at most 1,024 keys including pending
+removals. See the [measurements](../docs/benchmarks/zombie-torso-chain-2026-12-23.md)
+for active bandwidth and the prototype's physics cost.
 
 ## Checks and current limits
 

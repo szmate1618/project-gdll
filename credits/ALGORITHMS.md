@@ -9,12 +9,22 @@ for third-party code and licenses.
   [crowd collisions](#reusing-crowd-collision-lookups),
   [distant scenery](#dynamic-impostors-for-distant-scenery),
   [vehicle texture filtering](#vehicle-texture-filtering),
+  [wound content rotations](#wound-content-rotations),
   [procedural windows](#procedural-windows) and
   [offline asset compression](#offline-asset-compression).
 - [Optimization experiments](#optimization-experiments) include trials
   that stayed on experimental branches.
 - [Published methods identified later](#published-methods-identified-later)
   match the implementation but have no recorded source in the original work.
+
+## Wound content rotations
+
+Glenn Fiedler describes the smallest-three quaternion method in
+[Snapshot Compression](https://gafferongames.com/post/snapshot_compression/).
+Our [wound codec](../multiplayer/wound_codec.cpp) independently implements
+the method for loose torso pieces and brains. Two bits select the component
+to recover from unit length, leaving ten bits for each transmitted component.
+Ropes use shared endpoints instead.
 
 ## Procedural windows
 

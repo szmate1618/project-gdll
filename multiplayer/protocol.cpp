@@ -3,7 +3,7 @@
 #include "interaction_camera.hpp"
 #include "weapons.hpp"
 #include "zombie_skeleton.hpp"
-#include "zombie_cavity_physics.hpp"
+#include "wound_codec.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -691,6 +691,56 @@ void signed24(Wire& w, std::int32_t& value) {
     if (w.reading) value = static_cast<std::int32_t>((bits & 0x800000u) ?
         std::int64_t(bits) - 0x1000000 : std::int64_t(bits));
 }
+void woundContents(Wire& w, Snapshot& snapshot) {
+    constexpr std::uint32_t fullPoints=1u<<31;
+    constexpr auto limit=maxZombies*viewer::ZombieContentPose::slots;
+    static_assert(limit<=fullPoints);
+    std::set<std::uint32_t> ids;
+    const auto validate=[&](std::uint32_t id) {
+        if (id>=limit || !ids.insert(id).second) throw std::runtime_error("Invalid wound content ID");
+    };
+    // Two 16-bit counts keep the empty list at its original four bytes.
+    static_assert(maxTrackedContents<=UINT16_MAX);
+    const auto count=[&](auto& values,std::size_t maximum) {
+        if (values.size()>maximum) throw OutgoingMessageTooLarge("Too many wound contents");
+        auto n=static_cast<std::uint16_t>(values.size());
+        w.integer(n);
+        if (n>maximum) throw std::runtime_error("Invalid wound content count");
+        if (w.reading) values.resize(n);
+    };
+    count(snapshot.woundContents,maxWoundContents);
+    count(snapshot.removedWoundContents,maxTrackedContents);
+    for (auto& pose : snapshot.woundContents) {
+        if (!w.reading) validate(pose.id);
+        auto header=pose.id;
+        if (!w.reading && pose.rope() && needsFullRopePoints(pose)) header|=fullPoints;
+        w.integer(header);
+        if (w.reading) {
+            pose.id=header & ~fullPoints;
+            validate(pose.id);
+        }
+        if (!pose.rope()) {
+            if (header & fullPoints) throw std::runtime_error("Unexpected rope data");
+            w.vector(pose.center);
+            std::uint32_t rotation=w.reading ? 0 : packWoundRotation(pose.rotation);
+            w.integer(rotation);
+            if (w.reading) pose.rotation=unpackWoundRotation(rotation);
+        } else if (header & fullPoints) {
+            for (auto& point : pose.points) w.vector(point);
+        } else {
+            w.vector(pose.points[0]);
+            for (std::size_t i=1; i<pose.points.size(); ++i) {
+                std::uint32_t offset=w.reading ? 0 : packRopeOffset(pose.points[i]-pose.points[0]);
+                w.integer(offset);
+                if (w.reading) pose.points[i]=pose.points[0]+unpackRopeOffset(offset);
+            }
+        }
+    }
+    for (auto& id : snapshot.removedWoundContents) {
+        w.integer(id);
+        validate(id);
+    }
+}
 std::uint8_t zombieCadence(std::uint8_t period) {
     if (period == 3) return 0;
     if (period == 12) return 1;
@@ -1191,8 +1241,7 @@ void payload(Wire& w, Snapshot& s) {
             throw std::runtime_error("Invalid liquid stain");
     });
     uniqueIds(s.liquidDrops);
-    w.list(s.woundContents, 1024 * viewer::ZombieCavityPhysics::maxObjectCount,
-        [&](glm::mat4& transform) { w.matrix(transform); });
+    woundContents(w,s);
     w.list(s.bloodMist, viewer::BloodMist::capacity, [&](viewer::BloodMistBurst& burst) {
         w.integer(burst.id); w.vector(burst.position); w.number(burst.age);
         auto size = static_cast<std::uint8_t>(burst.size);

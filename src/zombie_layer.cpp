@@ -513,9 +513,9 @@ void ZombieLayer::prepareWoundPhysics(float seconds, double animationSeconds, Ph
     physics_->cavities.prepare(scene);
 }
 
-std::vector<glm::mat4> ZombieLayer::woundContents() const {
+std::vector<ZombieContentPose> ZombieLayer::woundContents() const {
     if (replicatedWoundContents_) return *replicatedWoundContents_;
-    return physics_ ? physics_->cavities.contents() : std::vector<glm::mat4>{};
+    return physics_ ? physics_->cavities.contents() : std::vector<ZombieContentPose>{};
 }
 std::optional<PropItemGeometry> ZombieLayer::capturePropItem(const PhysicsProp& prop) const {
     return physics_ ? physics_->cavities.captureItem(prop) : std::nullopt;
@@ -524,13 +524,13 @@ bool ZombieLayer::erasePropItem(const PhysicsProp& prop) {
     return physics_ && physics_->cavities.eraseItem(prop);
 }
 
-std::vector<glm::mat4> ZombieLayer::woundContents(const std::vector<std::size_t>& ids,
+std::vector<ZombieContentPose> ZombieLayer::woundContents(const std::vector<std::size_t>& ids,
         std::size_t maxCount) const {
     if (replicatedWoundContents_) {
         const auto count = std::min(maxCount, replicatedWoundContents_->size());
         return {replicatedWoundContents_->begin(), replicatedWoundContents_->begin() + count};
     }
-    return physics_ ? physics_->cavities.contentsForIds(ids, maxCount) : std::vector<glm::mat4>{};
+    return physics_ ? physics_->cavities.contentsForIds(ids, maxCount) : std::vector<ZombieContentPose>{};
 }
 
 void ZombieLayer::setWoundMask(std::size_t id, const std::vector<std::uint8_t>& mask) {
@@ -549,8 +549,8 @@ void ZombieLayer::setWoundMask(std::size_t id, const std::vector<std::uint8_t>& 
     const auto& geometry = regions[0].referenceVertices.empty() ? regions[1] : regions[0];
     if (wounds_.applyMask(id,assets.at(asset),geometry,mask)) markRenderChanged(id,false);
 }
-void ZombieLayer::setReplicatedWoundContents(std::vector<glm::mat4> transforms) {
-    replicatedWoundContents_ = std::move(transforms);
+void ZombieLayer::setReplicatedWoundContents(std::vector<ZombieContentPose> poses) {
+    replicatedWoundContents_ = std::move(poses);
 }
 
 void ZombieLayer::setRagdollCleanupHeight(float cutoffY) {

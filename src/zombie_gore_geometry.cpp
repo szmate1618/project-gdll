@@ -1,4 +1,8 @@
+#define GLM_ENABLE_EXPERIMENTAL
 #include "zombie_gore_geometry.hpp"
+#include "zombie_contents.hpp"
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtx/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
@@ -67,14 +71,46 @@ Model shadedZombieCut(const Model& prepared) {
     return result;
 }
 
-Model zombieCavityContents() {
+glm::mat4 ZombieContentPose::pieceTransform() const {
+    static constexpr std::array<glm::vec3,3> shapes{{{1,.8f,1},{.69f,1,.76f},{.93f,.96f,.72f}}};
+    // Match the old boxes' projected area. Turn alternate pieces around local
+    // X to show the opposite flank without changing winding or physics.
+    auto scale = brain() ? glm::vec3(1,.86f,1) : 1.62f * shapes[(slot()+owner())%shapes.size()];
+    if (slot()%2) scale *= glm::vec3(1,-1,-1);
+    return glm::scale(glm::translate(glm::mat4(1),center)*glm::mat4_cast(rotation),pieceSize*scale);
+}
+
+namespace {
+constexpr int sides = 9;
+template<class Ring, class Colour>
+Model facetedContents(int rows, Ring ring, Colour colour) {
     Model model;
     model.materials.emplace_back();
     auto& mesh = model.primitives.emplace_back();
     mesh.material = 0;
+    const auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, int row, int side) {
+        const auto n = glm::normalize(glm::cross(b-a,c-a));
+        const auto color = glm::vec4(colour(row,side),1);
+        for (auto p : {a,b,c}) {
+            mesh.indices.push_back(std::uint32_t(mesh.vertices.size()));
+            mesh.vertices.push_back({p,n,{},color});
+        }
+    };
+    for (int row = -1; row < rows; ++row) for (int i = 0; i < sides; ++i) {
+        const auto a = ring(row,i), b = ring(row+1,i), c = ring(row+1,i+1), d = ring(row,i+1);
+        if (row + 1 < rows) face(a,b,c,row,i);
+        if (row >= 0) face(a,c,d,row,i);
+    }
+    model.draws.push_back({0,glm::mat4(1),"Cavity contents"});
+    model.boundsMin = glm::vec3(-.5f);
+    model.boundsMax = glm::vec3(.5f);
+    return model;
+}
+}
+
+Model zombieCavityContents(bool brain) {
     // Uneven lobes joined by a pinched fold. Flat normals and distinct facet
     // colors match the character palette. Stay inside the original unit box.
-    constexpr int sides = 9;
     constexpr std::array<float,5> radii{.235f,.405f,.36f,.425f,.29f};
     const auto ring = [&](int row, int i) {
         if (row < 0) return glm::vec3(-.06f,-.49f,.035f);
@@ -84,24 +120,45 @@ Model zombieCavityContents() {
         return glm::vec3(r*std::cos(a) + .037f*(row-2),
                          .18f*(row-2) + .03f*std::sin(2*a + .8f*row), r*std::sin(a)*.91f + .04f*std::cos(1.7f*row));
     };
-    const auto face = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, int row, int side) {
-        const auto n = glm::normalize(glm::cross(b-a,c-a));
+    // Keep broad patches of colour together as the pieces turn. The two
+    // lobes meet at a dark crease, with a warmer highlight on one flank.
+    constexpr std::array<glm::vec3, sides> lower{{
+        {.31f,.021f,.028f}, {.37f,.039f,.034f}, {.27f,.014f,.019f},
+        {.18f,.008f,.026f}, {.14f,.006f,.029f}, {.19f,.011f,.039f},
+        {.24f,.013f,.046f}, {.23f,.008f,.025f}, {.29f,.015f,.022f}}};
+    constexpr std::array<glm::vec3, sides> upper{{
+        {.16f,.011f,.046f}, {.12f,.009f,.048f}, {.17f,.015f,.055f},
+        {.32f,.043f,.055f}, {.45f,.069f,.057f}, {.27f,.020f,.017f},
+        {.23f,.011f,.014f}, {.22f,.009f,.022f}, {.19f,.013f,.033f}}};
+    return facetedContents(int(radii.size()),ring,[&](int row,int side) {
         const float tint = .8f + .2f*std::sin(float(11*side + 7*row));
-        const auto color = row == 1 ? glm::vec3(.17f,.006f,.021f) :
-            side == 3 || side == 4 ? glm::vec3(.59f,.059f,.062f) : glm::vec3(.39f,.014f,.039f);
-        for (auto p : {a,b,c}) {
-            mesh.indices.push_back(std::uint32_t(mesh.vertices.size()));
-            mesh.vertices.push_back({p,n,{},glm::vec4(color*tint,1)});
+        if (brain) {
+            if (row == 1) return tint*glm::vec3(.30f,.145f,.18f);
+            return tint*glm::mix(glm::vec3(.47f,.31f,.35f),glm::vec3(.73f,.52f,.51f),
+                            .5f+.5f*std::sin(1.7f*side+row));
         }
+        return tint*(row == 1 ? glm::vec3(.075f,.003f,.014f) : (row < 1 ? lower : upper)[side]);
+    });
+}
+
+Model zombieRopeSegment() {
+    // One uninterrupted shaft. Rounded caps overlap at the shared points.
+    constexpr std::array<float,4> heights{-.47f,-.41f,.41f,.47f};
+    constexpr std::array<float,4> radii{.35f,.5f,.5f,.35f};
+    const auto ring=[&](int row,int i) {
+        if (row < 0) return glm::vec3(0,-.5f,0);
+        if (row >= int(radii.size())) return glm::vec3(0,.5f,0);
+        const float a = float(i % sides)*6.2831853f/sides;
+        return glm::vec3(radii[row]*std::cos(a),heights[row],radii[row]*std::sin(a));
     };
-    for (int row = -1; row < int(radii.size()); ++row) for (int i = 0; i < sides; ++i) {
-        const auto a = ring(row,i), b = ring(row+1,i), c = ring(row+1,i+1), d = ring(row,i+1);
-        if (row + 1 < int(radii.size())) face(a,b,c,row,i);
-        if (row >= 0) face(a,c,d,row,i);
-    }
-    model.draws.push_back({0,glm::mat4(1),"Cavity contents"});
-    model.boundsMin = glm::vec3(-.5f);
-    model.boundsMax = glm::vec3(.5f);
-    return model;
+    return facetedContents(int(radii.size()),ring,[](int,int) { return glm::vec3(.30f,.08f,.08f); });
+}
+
+glm::mat4 zombieRopeTransform(glm::vec3 start, glm::vec3 end) {
+    const auto length=glm::length(end-start);
+    const auto rotation=length>1e-6f ? glm::rotation(glm::vec3(0,1,0),(end-start)/length) : glm::quat(1,0,0,0);
+    constexpr float width=ZombieContentPose::diameter;
+    return glm::scale(glm::translate(glm::mat4(1),(start+end)*.5f)*glm::mat4_cast(rotation),
+                      {width,length+width,width});
 }
 } // namespace viewer

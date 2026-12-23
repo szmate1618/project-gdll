@@ -67,6 +67,10 @@ For Box3D's individual stage timers, configure with
 `-DGD_BOX3D_DETAILED_PROFILE=ON` and rebuild. The default `OFF` retains
 `box3d_ms`. Use the same setting when comparing worker counts.
 
+The [torso rope benchmark](benchmarks/zombie-torso-chain-2026-12-23.md)
+measures the cost of five linked segments and four ball joints per opened
+torso, including the effect on multiplayer snapshots.
+
 ## Breakable windows and settled glass
 
 The [window benchmarks](benchmarks/window-caches-2026-12-18.md) compare

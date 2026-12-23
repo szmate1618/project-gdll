@@ -23,6 +23,8 @@ void Snapshots::resetConnection(Scene& scene) {
     renderTick_ = propRenderTick_ = 0;
     playerPlayback_ = {};
     vehicles_ = {};
+    woundContents_.clear();
+    scene.zombies.setReplicatedWoundContents({});
     pendingWindows_.clear(); resetWindows_=false;
     if (auto* windows=scene.collision->windows()) windows->reset();
     dogs_ = {};
@@ -88,7 +90,7 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     if (!frames_.empty() && snapshot.missionRevision<frames_.back().missionRevision) return false;
     if (!frames_.empty() && snapshot.missionAttempt!=frames_.back().missionAttempt) {
         for (const auto id:trackedZombieIds_) forgetZombie(id);
-        trackedZombieIds_.clear(); frames_.clear(); zombieClock_={}; pendingWindows_.clear(); resetWindows_=true;
+        trackedZombieIds_.clear(); frames_.clear(); zombieClock_={}; woundContents_.clear(); pendingWindows_.clear(); resetWindows_=true;
         renderTick_=propRenderTick_=static_cast<double>(snapshot.tick);
     }
     if (!std::isfinite(receivedSeconds) || !std::isfinite(transitSeconds) || transitSeconds < 0 ||
@@ -106,6 +108,15 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     }
     dogs_.push(snapshot.tick, snapshot.dogs, receivedSeconds);
     vehicles_.push(snapshot.tick, snapshot.vehicles);
+    // Materialize the frame before acknowledging it. Playback may skip the
+    // only snapshot carrying a final pose, or render an older frame first.
+    for (const auto id : snapshot.removedWoundContents) woundContents_.erase(id);
+    for (const auto& pose : snapshot.woundContents) woundContents_[pose.id]=pose;
+    if (woundContents_.size()>maxTrackedContents) throw std::runtime_error("Too many retained wound contents");
+    snapshot.removedWoundContents.clear();
+    snapshot.woundContents.clear();
+    snapshot.woundContents.reserve(woundContents_.size());
+    for (const auto& item : woundContents_) snapshot.woundContents.push_back(item.second);
     for (const auto& state:snapshot.windows) pendingWindows_[state.id]=state;
     trackZombies(snapshot, receivedSeconds);
     if (frames_.empty()) playerPlayback_ = {};

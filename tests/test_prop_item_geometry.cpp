@@ -1,6 +1,7 @@
 #include "prop_item_geometry.hpp"
 #include "physics_grab.hpp"
 #include "zombie_cavity_physics.hpp"
+#include "zombie_gore_geometry.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <iostream>
@@ -88,20 +89,87 @@ void cavityOwnerCleanup() {
     const auto captured=cavities.captureItem(hit->prop);
     require(captured && captured->acoustics=="zombie_contents",
             "Acquired loose contents must retain their soft impact profile");
-    require(captured && captured->model.parts.size()==1 && captured->model.parts[0].color==glm::vec3(.5f,.025f,.035f) &&
-            captured->model.massKg>0 && captured->model.mesh.size()>36 && cavities.contents().size()==7,
+    require(captured && captured->model.parts.size()==1 && captured->model.parts[0].color==glm::vec3(.55f,.34f,.37f) &&
+            captured->model.massKg>0 && captured->model.mesh.size()>36 && cavities.contents().size()==8,
             "Cavity capture must preserve its organic mesh and physical box without changing the wound or its contents");
+    const auto brain=cavities.contentsForIds({0},1).at(0);
+    require(brain.brain() && brain.owner()==0,"Head contents must retain the brain palette when replicated");
+    const auto mesh=viewer::propItemVisual(viewer::zombieCavityContents(true),brain.pieceTransform());
+    require(mesh.size()==captured->model.mesh.size(),"Brain pickup changed its visual geometry");
+    for (std::size_t i=0;i<mesh.size();++i) {
+        const auto color=mesh[i].color;
+        require(color==captured->model.mesh[i].color && color.r>1.2f*std::max(color.g,color.b) &&
+                std::abs(color.g-color.b)<.045f && color.g>.075f,
+                "The grey-pink brain palette must survive pickup");
+    }
     require(cavities.eraseItem(hit->prop) && !hit->prop.valid() && !cavities.eraseItem(hit->prop) &&
-            cavities.contents().size()==6 && cavities.contentsForIds({0},20).empty() && cavities.contentsForIds({1},20).size()==6,
+            cavities.contents().size()==7 && cavities.contentsForIds({0},20).empty() && cavities.contentsForIds({1},20).size()==7,
             "Acquiring one cavity prop must remove only its owned body and omit it from rendered and replicated contents");
     wound.revision=2; geometry.region=viewer::ZombieWoundRegion::head;
     cavities.wound(0,asset,geometry,wound,glm::translate(glm::mat4(1),{0,2,0}),{});
-    require(cavities.contents().size()==6,"Later wound geometry updates must not respawn an acquired loose prop");
+    require(cavities.contents().size()==7,"Later wound geometry updates must not respawn an acquired loose prop");
+}
+void ropeSurface() {
+    const auto rope=viewer::zombieRopeSegment();
+    const auto& vertices=rope.primitives.at(0).vertices;
+    require(!vertices.empty(),"Rope mesh missing");
+    for (const auto& vertex:vertices) {
+        require(vertex.color==vertices.front().color,"Rope segments must have a uniform colour");
+        require(std::abs(vertex.position.y)>.4f,"Rope shaft must be uninterrupted between the rounded ends");
+    }
+}
+void torsoContentsVisuals() {
+    auto physics=std::make_shared<viewer::PhysicsWorld>();
+    viewer::ZombieCavityPhysics cavities(physics);
+    viewer::ZombieWound wound; wound.revision=1;
+    viewer::ZombieWoundGeometry torso;
+    torso.region=viewer::ZombieWoundRegion::torso;
+    cavities.wound(0,{},torso,wound,glm::mat4(1),{});
+    const auto contents=cavities.contentsForIds({0},7);
+    require(contents.size()==7 && contents.back().rope() && contents==cavities.contents() &&
+            cavities.contentsForIds({0},6).empty(),"Local and replicated visuals must include the complete torso");
+    const auto model=viewer::zombieCavityContents();
+    const glm::vec3 box(.075f,.09f,.075f);
+    for (const auto& pose:contents) {
+        if (pose.rope()) continue;
+        const auto transform=pose.pieceTransform();
+        require(glm::determinant(glm::mat3(transform))>0,"Torso variants must preserve face winding");
+        const auto center=glm::vec3(transform[3]);
+        const auto hit=viewer::raycastPhysicsProp(physics,center+glm::vec3(0,0,1),{0,0,-1},2);
+        require(hit && glm::distance(hit->prop.center(),center)<1e-6f,
+                "The visual must stay centered on its grabbable body");
+        const auto item=cavities.captureItem(hit->prop);
+        require(item && item->model.parts.size()==1 && item->model.parts[0].size==box &&
+                std::abs(item->model.massKg-.354375f)<1e-5f,
+                "Larger torso visuals must leave the box shape and mass intact");
+        const auto& mesh=item->model.mesh;
+        const auto displayed=viewer::propItemVisual(model,transform);
+        require(!mesh.empty() && mesh.size()==displayed.size(),"Pickup lost torso geometry");
+        for (std::size_t i=0;i<mesh.size();++i)
+            require(glm::distance(center+mesh[i].position,displayed[i].position)<1e-6f &&
+                    mesh[i].color==displayed[i].color,"Pickup must preserve the rendered size and colours");
+
+        // Compare the front-facing triangle area with the old box face.
+        // A bounding box alone misses the taper and the crease between lobes.
+        float area=0;
+        for (std::size_t i=0;i<mesh.size();i+=3) {
+            const auto a=mesh[i].position;
+            const auto cross=glm::cross(mesh[i+1].position-a,mesh[i+2].position-a);
+            if (cross.z>0) area+=.5f*cross.z;
+        }
+        require(area>.8f*box.x*box.y && area<1.5f*box.x*box.y,
+                "Each torso shape should cover roughly the old box face");
+    }
+    const auto first=viewer::raycastPhysicsProp(physics,contents[0].center+glm::vec3(0,0,1),{0,0,-1},2);
+    require(first && cavities.eraseItem(first->prop),"Failed to acquire first torso piece");
+    const auto remaining=cavities.contentsForIds({0},7);
+    require(remaining.size()==6 && remaining.front()==contents[5] && remaining.back()==contents[6],
+            "Swapping the last rigid body into the empty slot must preserve its identity, shape and rope");
 }
 }
 int main() {
     try {
-        bodyLocalCaptureAndParkedMass(); exactVisuals(); cavityOwnerCleanup();
+        bodyLocalCaptureAndParkedMass(); exactVisuals(); cavityOwnerCleanup(); torsoContentsVisuals(); ropeSurface();
         std::cout<<"Physical prop item geometry, visual capture and cavity acquisition checks passed\n";
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

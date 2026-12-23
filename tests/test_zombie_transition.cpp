@@ -516,7 +516,15 @@ void escapedCavityContents() {
     geometry.region = viewer::ZombieWoundRegion::torso;
     cavities.wound(1,asset,geometry,wound,translation({5,2,0}),{});
     const auto contents = cavities.contents();
-    require(contents.size() == 7, "Cavity fixture must create head and torso contents");
+    require(contents.size() == 8, "Cavity fixture must create head and torso contents and one rope");
+    const auto rope=cavities.contentsForIds({1},7).back();
+    const auto bodies=b3World_GetCounters(physics->id());
+    require(rope.rope() && rope.owner()==1 && bodies.jointCount==4 && bodies.bodyCount==14,
+            "The loose rope must add five dynamic bodies and four joints");
+    for (std::size_t i=0;i<5;++i)
+        require(std::abs(glm::length(rope.points[i+1]-rope.points[i])-.09f)<1e-5f &&
+                std::abs(rope.points[i].y-1.84f)<1e-5f,
+                "Rope segments must start folded and connected below the other torso pieces");
     const auto hit = viewer::raycastPhysicsProp(physics,{0,2,1},{0,0,-1},2);
     require(bool(hit), "Head contents must be independently grabbable");
     auto filter = b3DefaultQueryFilter(); filter.maskBits = viewer::zombieContentsCategory;
@@ -526,14 +534,39 @@ void escapedCavityContents() {
     b3Body_SetTransform(body,{0,-32,0},b3Quat_identity);
     const auto before = b3World_GetCounters(physics->id());
     cavities.removeContentsBelow(-30);
-    require(!hit->prop.valid() && cavities.contents().size() == 6 &&
+    require(!hit->prop.valid() && cavities.contents().size() == 7 &&
             b3World_GetCounters(physics->id()).bodyCount == before.bodyCount - 1,
             "Escaped loose contents must be destroyed independently of their owner");
     require(cavities.has(0,viewer::ZombieWoundRegion::head) && cavities.has(1,viewer::ZombieWoundRegion::torso),
             "Loose contents cleanup must preserve both owner cavities");
     geometry.region = viewer::ZombieWoundRegion::head; ++wound.revision;
     cavities.wound(0,asset,geometry,wound,translation({0,2,0}),{});
-    require(cavities.contents().size() == 6, "Later wounds must not respawn cleaned-up contents");
+    require(cavities.contents().size() == 7, "Later wounds must not respawn cleaned-up contents");
+
+    const auto tail=viewer::raycastPhysicsProp(physics,{5,1.84f,1},{0,0,-1},2);
+    const auto link=b3World_CastRayClosest(physics->id(),{5,1.84f,1},{0,0,-2},filter);
+    require(tail && link.hit && !cavities.captureItem(tail->prop),
+            "The rope must be grabbable without acquiring one isolated link");
+    const auto segment=b3Shape_GetBody(link.shapeId);
+    b3JointId joint{};
+    require(b3Body_GetJoints(segment,&joint,1)==1 && b3Joint_GetType(joint)==b3_sphericalJoint,
+            "Rope contacts must use spherical joints");
+    tail->prop.applyImpulse({.03f,0,.03f},tail->prop.center());
+    for (int i=0;i<12;++i) physics->step(1.f/60);
+    const auto moving=cavities.contentsForIds({1},7).back();
+    require(glm::distance(moving.points.back(),rope.points.back())>.05f,
+            "A free rope should move under gravity and impulses");
+    for (std::size_t i=0;i<5;++i)
+        require(std::abs(glm::length(moving.points[i+1]-moving.points[i])-.09f)<.005f,
+                "A moving link separated from its neighbour");
+    b3Body_SetTransform(segment,{5,-32,0},b3Quat_identity);
+    cavities.removeContentsBelow(-30);
+    require(!tail->prop.valid() && cavities.contents().size()==6 &&
+            b3World_GetCounters(physics->id()).jointCount==0,
+            "A lost link must retire the entire rope and all four joints");
+    geometry.region=viewer::ZombieWoundRegion::torso; ++wound.revision;
+    cavities.wound(1,asset,geometry,wound,translation({5,2,0}),{});
+    require(cavities.contents().size()==6,"Opening another wound must not replace a lost rope");
 }
 void cleanupConfigurationChecksExistingCorpses() {
     auto simulation=std::make_shared<viewer::PhysicsWorld>();

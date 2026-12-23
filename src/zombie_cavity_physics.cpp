@@ -11,19 +11,59 @@
 #include <algorithm>
 #include <cmath>
 #include <array>
-#include <limits>
 #include <stdexcept>
 
 namespace viewer {
 namespace {
-const glm::vec3 contentsSize{.075f,.09f,.075f}; // Full dimensions in metres.
+using Pose = ZombieContentPose;
 constexpr auto contentsAcoustics = "zombie_contents";
+constexpr float contentsDensity = 700; // kg/m³
 b3Vec3 vec(glm::vec3 p) { return {p.x,p.y,p.z}; }
-b3WorldTransform transform(const glm::mat4& matrix) {
+glm::quat frameRotation(const glm::mat4& matrix) {
     auto x = glm::normalize(glm::vec3(matrix[0]));
     auto y = glm::normalize(glm::vec3(matrix[1])-x*glm::dot(x,glm::vec3(matrix[1])));
-    auto q = glm::normalize(glm::quat_cast(glm::mat3(x,y,glm::cross(x,y))));
+    return glm::normalize(glm::quat_cast(glm::mat3(x,y,glm::cross(x,y))));
+}
+b3WorldTransform transform(const glm::mat4& matrix) {
+    const auto q = frameRotation(matrix);
     return {{matrix[3].x,matrix[3].y,matrix[3].z}, {{q.x,q.y,q.z},q.w}};
+}
+// Fold the chain across the lower abdomen in the actor's reference axes.
+// Each joint belongs to its two bodies and is destroyed with them.
+void spawnRope(BoxLayer& segments, glm::vec3 center, glm::quat orientation, BoxSpawnMotion motion) {
+    constexpr glm::vec3 size(Pose::segmentLength,Pose::diameter,Pose::diameter);
+    motion.mass=contentsDensity*size.x*size.y*size.z;
+    constexpr float step=.024f;
+    const float width=std::sqrt(size.x*size.x-step*step);
+    const auto point=[&](std::size_t i) {
+        return glm::vec3((float(i%2)-.5f)*width,-.16f,(float(i)-Pose::segments*.5f)*step);
+    };
+    for (std::size_t i=0; i<Pose::segments; ++i) {
+        const auto start=point(i), end=point(i+1);
+        motion.rotation=orientation*glm::angleAxis(-std::atan2(step,end.x-start.x),glm::vec3(0,1,0));
+        segments.add(center+orientation*((start+end)*.5f),size,motion);
+        if (!i) continue;
+        auto joint=b3DefaultSphericalJointDef();
+        joint.base.bodyIdA=b3Shape_GetBody(segments.colliderShape(i-1,0));
+        joint.base.bodyIdB=b3Shape_GetBody(segments.colliderShape(i,0));
+        joint.base.localFrameA.p={size.x*.5f,0,0};
+        joint.base.localFrameB.p={-size.x*.5f,0,0};
+        joint.base.collideConnected=false;
+        b3CreateSphericalJoint(segments.physicsWorld()->id(),&joint);
+    }
+}
+Pose ropePose(const BoxLayer& segments, std::size_t owner) {
+    Pose pose;
+    pose.id=Pose::key(owner,Pose::ropeSlot);
+    for (std::size_t i=0; i<Pose::segments; ++i) {
+        const auto box=segments.pose(i);
+        const auto axis=box.rotation*glm::vec3(box.halfExtents.x,0,0);
+        const auto start=box.center-axis;
+        // Average the two anchors so solver tolerances never open a visible gap.
+        pose.points[i]=i ? (pose.points[i]+start)*.5f : start;
+        pose.points[i+1]=box.center+axis;
+    }
+    return pose;
 }
 struct Shell {
     std::vector<b3Vec3> vertices;
@@ -72,14 +112,17 @@ struct ZombieCavityPhysics::Impl {
         std::vector<std::unique_ptr<b3MeshData, DeleteMesh>> meshes;
         int ownerGroup = 0;
         BoxLayer objects;
-        // Scale the shared organic mesh inside each unchanged box collider.
-        // The visual transform is also the pose sent to multiplayer observers.
-        std::array<glm::vec3, torsoObjectCount> proportions{};
-        glm::mat4 visual(std::size_t index) const {
-            return glm::scale(objects.pose(index).transform(), proportions[index]);
+        std::array<std::uint32_t,Pose::torsoPieces> keys{};
+        std::unique_ptr<BoxLayer> rope;
+        void append(std::vector<Pose>& result, std::size_t owner) const {
+            for (std::size_t i=0; i<objects.count(); ++i) {
+                const auto box=objects.pose(i);
+                result.push_back({keys[i],box.center,box.rotation});
+            }
+            if (rope) result.push_back(ropePose(*rope,owner));
         }
         void remove(std::size_t index) {
-            proportions[index] = proportions[objects.count()-1];
+            keys[index] = keys[objects.count()-1];
             objects.remove(index);
         }
         glm::vec3 scale{1};
@@ -142,21 +185,26 @@ void ZombieCavityPhysics::wound(std::size_t id, const AnimatedModel& asset, cons
         BoxSpawnMotion motion;
         motion.acoustics=contentsAcoustics;
         motion.velocity=velocity; motion.continuous=true;
-        motion.mass=700*contentsSize.x*contentsSize.y*contentsSize.z;
+        motion.mass=contentsDensity*Pose::pieceSize.x*Pose::pieceSize.y*Pose::pieceSize.z;
         motion.friction=.6f; motion.linearDamping=.2f; motion.angularDamping=.4f;
         motion.filter={zombieContentsCategory,
             ordinaryBodyCategory|interiorBoxCategory|doorBodyCategory|zombieCavityCategory|zombieContentsCategory,entry.ownerGroup};
         const bool head = geometry.region == ZombieWoundRegion::head;
-        for (std::size_t i=0; i<(head ? headObjectCount : torsoObjectCount); ++i) {
+        for (std::size_t i=0; i<(head ? 1 : Pose::torsoPieces); ++i) {
             // Two columns and three rows leave gaps between the larger contents.
             const auto local=localCenter+(head ? glm::vec3(0) : glm::vec3((float(i%2)-.5f)*.09f,(float(i/2)-1)*.10f,0));
             const auto center=frame*glm::vec4(local,1);
-            static constexpr std::array<glm::vec3,3> shapes{{{1,.8f,1},{.69f,1,.76f},{.93f,.96f,.72f}}};
-            entry.proportions[i] = head ? glm::vec3(1,.86f,1) : shapes[(i+id)%shapes.size()];
-            entry.objects.add(glm::vec3(center),contentsSize,motion);
+            entry.keys[i]=Pose::key(id,head ? Pose::brainSlot : i);
+            entry.objects.add(glm::vec3(center),Pose::pieceSize,motion);
+        }
+        if (!head) {
+            entry.rope=std::make_unique<BoxLayer>(impl_->world);
+            const auto rotation=frameRotation(frame*glm::inverse(geometry.referenceFrame));
+            spawnRope(*entry.rope,glm::vec3(frame*glm::vec4(localCenter,1)),rotation,motion);
         }
     }
     entry.objects.wake();
+    if (entry.rope) entry.rope->wake();
     entry.revision=wound.revision;
 }
 void ZombieCavityPhysics::move(std::size_t id, ZombieWoundRegion region, const glm::mat4& frame, float seconds) {
@@ -170,15 +218,25 @@ bool ZombieCavityPhysics::has(std::size_t id, ZombieWoundRegion region) const {
 void ZombieCavityPhysics::prepare(PhysicsScene* scene) {
     if (!scene) return;
     for (const auto& item : impl_->entries)
-        for (const auto& entry : item.second) if (entry) scene->prepare(entry->objects,1);
+        for (const auto& entry : item.second) if (entry) {
+            scene->prepare(entry->objects,1);
+            if (entry->rope) scene->prepare(*entry->rope,1);
+        }
 }
 void ZombieCavityPhysics::removeContentsBelow(float cutoffY) {
     for (const auto& item : impl_->entries)
-        for (const auto& entry : item.second) if (entry)
+        for (const auto& entry : item.second) if (entry) {
             for (std::size_t i = 0; i < entry->objects.count();) {
                 if (entry->objects.belowHeight(i, cutoffY)) entry->remove(i);
                 else ++i;
             }
+            if (entry->rope) for (std::size_t i=0; i<entry->rope->count(); ++i) {
+                if (entry->rope->belowHeight(i,cutoffY)) {
+                    entry->rope.reset();
+                    break;
+                }
+            }
+        }
 }
 void ZombieCavityPhysics::remove(std::size_t id) { impl_->entries.erase(id); }
 std::vector<std::pair<std::size_t,ZombieWoundRegion>> ZombieCavityPhysics::ids() const {
@@ -188,24 +246,29 @@ std::vector<std::pair<std::size_t,ZombieWoundRegion>> ZombieCavityPhysics::ids()
             if (item.second[region]) result.emplace_back(item.first,ZombieWoundRegion(region));
     return result;
 }
-std::vector<glm::mat4> ZombieCavityPhysics::contents() const {
-    std::vector<glm::mat4> result;
-    for (const auto& item : impl_->entries)
-        for (const auto& entry : item.second) if (entry)
-            for (std::size_t i=0; i<entry->objects.count(); ++i)
-                result.push_back(entry->visual(i));
+std::vector<ZombieContentPose> ZombieCavityPhysics::contents() const {
+    std::vector<ZombieContentPose> result;
+    for (const auto& [id,regions] : impl_->entries)
+        for (const auto& entry : regions) if (entry) entry->append(result,id);
     return result;
 }
 std::optional<PropItemGeometry> ZombieCavityPhysics::captureItem(const PhysicsProp& prop) const {
-    for (const auto& [id,regions]:impl_->entries) {
-        (void)id;
-        for (const auto& entry:regions) if (entry)
-            if (auto result=captureBoxPropItem(entry->objects,prop,"Zombie contents",{.5f,.025f,.035f})) {
-                result->acoustics=contentsAcoustics;
-                const auto dimensions = contentsSize * entry->proportions[result->pose.index];
-                result->model.mesh = propItemVisual(zombieCavityContents(), glm::scale(glm::mat4(1), dimensions));
-                return result;
-            }
+    for (const auto& owner : impl_->entries) {
+        const auto& regions=owner.second;
+        for (std::size_t i=0; i<regions.size(); ++i) {
+            const auto& entry=regions[i];
+            if (!entry) continue;
+            // Inventory stores a rigid mesh. A live link can be grabbed, but
+            // acquiring a single segment would break its neighbours' joints.
+            const bool brain=i==std::size_t(ZombieWoundRegion::head);
+            const auto color=brain ? glm::vec3(.55f,.34f,.37f) : glm::vec3(.5f,.025f,.035f);
+            auto result=captureBoxPropItem(entry->objects,prop,"Zombie contents",color);
+            if (!result) continue;
+            result->acoustics=contentsAcoustics;
+            const Pose pose{entry->keys[result->pose.index]};
+            result->model.mesh=propItemVisual(zombieCavityContents(brain),pose.pieceTransform());
+            return result;
+        }
     }
     return {};
 }
@@ -219,19 +282,20 @@ bool ZombieCavityPhysics::eraseItem(const PhysicsProp& prop) {
     return false;
 }
 
-std::vector<glm::mat4> ZombieCavityPhysics::contentsForIds(const std::vector<std::size_t>& ids,
+std::vector<ZombieContentPose> ZombieCavityPhysics::contentsForIds(const std::vector<std::size_t>& ids,
         std::size_t maxCount) const {
-    std::vector<glm::mat4> result;
+    std::vector<ZombieContentPose> result;
     if (!maxCount || impl_->entries.empty()) return result;
-    result.reserve(maxCount);
+    result.reserve(std::min(maxCount,impl_->entries.size()*Pose::slots));
     for (const auto id : ids) {
         const auto found = impl_->entries.find(id);
         if (found == impl_->entries.end()) continue;
+        std::size_t count=0;
         for (const auto& entry : found->second) if (entry)
-            for (std::size_t i = 0; i < entry->objects.count(); ++i) {
-                result.push_back(entry->visual(i));
-                if (result.size() == maxCount) return result;
-            }
+            count+=entry->objects.count()+bool(entry->rope);
+        if (count>maxCount-result.size()) break;
+        for (const auto& entry : found->second) if (entry) entry->append(result,id);
+        if (result.size()==maxCount) break;
     }
     return result;
 }

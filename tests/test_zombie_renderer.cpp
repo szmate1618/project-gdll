@@ -1895,8 +1895,12 @@ void renderBloodSurfaces(const std::filesystem::path& path, const std::filesyste
     for (auto kind : {viewer::BloodMarkKind::smear,viewer::BloodMarkKind::pool,viewer::BloodMarkKind::splatter})
         if (std::none_of(marks.begin(),marks.end(),[&](const auto& m){return m.length > 0 && m.kind == kind;}))
             throw std::runtime_error("Controlled slide failed to generate a surface effect");
-    layer.setReplicatedWoundContents({glm::scale(glm::translate(glm::mat4(1),{.05f,.046f,.71f}),{.075f,.09f,.075f}),
-        glm::scale(glm::translate(glm::mat4(1),{.19f,.04f,.78f}),{.068f,.078f,.072f})});
+    using Content=viewer::ZombieContentPose;
+    Content rope{Content::key(0,Content::ropeSlot)};
+    rope.points={{{-.07f,.011f,.762f},{-.048f,.011f,.849f},{.036f,.011f,.881f},
+                  {.125f,.011f,.87f},{.173f,.011f,.946f},{.263f,.011f,.946f}}};
+    layer.setReplicatedWoundContents({{Content::key(0,0),{.05f,.058f,.71f}},
+        {Content::key(1,Content::brainSlot),{.19f,.04f,.78f}},rope});
     viewer::Renderer renderer(model,VIEWER_SHADER_DIR,nullptr,&layer);
     renderer.resize(1280,900); renderer.setHaze(false); renderer.setGroundFog(false);
     renderer.setFlashlight(false);

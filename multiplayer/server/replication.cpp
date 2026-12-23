@@ -13,6 +13,7 @@ Replication::SetupState* Replication::findSetup(std::size_t id) {
 
 void Replication::acknowledgeSnapshot(std::uint64_t tick) {
     vehicles_.acknowledge(tick);
+    contents_.acknowledge(tick);
     if (!tick || windowReceipts_.empty() || tick>windowReceipts_.back().first) return;
     while (!windowReceipts_.empty() && windowReceipts_.front().first<=tick) {
         const auto [sent,revision]=windowReceipts_.front();
@@ -48,6 +49,7 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
     interestedCorpses_.clear();
     s.zombies.clear();
     s.woundContents.clear();
+    s.removedWoundContents.clear();
     // Reserve for the largest (float-position escape) ordinary record. The
     // complete player/door/box lists and pending vehicle updates share the budget.
     const auto baseBytes = encode(s).size();
@@ -161,8 +163,8 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
         it = pendingSetups_.erase(it);
     }
     std::sort(interestedCorpses_.begin(), interestedCorpses_.end());
-    const auto contentsLimit = std::min<std::size_t>(256, (available - s.zombies.size() * 30) / 64);
-    s.woundContents = scene.zombies.woundContents(selected_, contentsLimit);
+    const auto contentsBudget = std::min<std::size_t>(16*1024, available - s.zombies.size()*30);
+    contents_.append(scene.zombies.woundContents(selected_,maxWoundContents),contentsBudget,s);
     return s;
 }
 

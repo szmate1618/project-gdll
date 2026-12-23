@@ -53,7 +53,7 @@ void World::prepareMission() {
         player.started=false; player.triggerNeedsRelease=true;
         if (!player.pending.empty()) player.resolved=player.pending.rbegin()->first;
         player.pending.clear(); player.held={};
-        player.replication.resetWindows();
+        player.replication.resetMission();
         player.signals.clear(); player.campaignSlot.reset();
     }
     sleepPlan_=viewer::SleepPlan{};

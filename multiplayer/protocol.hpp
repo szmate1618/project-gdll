@@ -21,6 +21,7 @@
 #include "combat_camera_feedback.hpp"
 #include "character_appearance_data.hpp"
 #include "zombie_hit.hpp"
+#include "zombie_contents.hpp"
 #include "dog_state.hpp"
 #include "voice_packet.hpp"
 #include "sleep_plan.hpp"
@@ -55,7 +56,9 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 118; // Vehicle escape routes and seated glass strikes.
+constexpr std::uint32_t protocolVersion = 119; // Acknowledged wound contents and linked torso segments.
+constexpr std::size_t maxWoundContents = 512;
+constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -342,7 +345,8 @@ struct Snapshot {
     std::vector<viewer::GrenadePose> grenades;
     std::vector<viewer::GrenadeExplosion> explosions;
     std::vector<viewer::MolotovImpact> molotovImpacts{};
-    std::vector<glm::mat4> woundContents;
+    std::vector<viewer::ZombieContentPose> woundContents;
+    std::vector<std::uint32_t> removedWoundContents;
     std::vector<viewer::BloodMistBurst> bloodMist{};
     std::vector<viewer::BloodSpurtStart> bloodSpurts{};
 

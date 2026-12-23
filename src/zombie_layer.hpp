@@ -14,6 +14,7 @@
 #include "zombie_render_updates.hpp"
 #include "zombie_bounds.hpp"
 #include "zombie_wounds.hpp"
+#include "zombie_contents.hpp"
 #include "blood_mist.hpp"
 #include "blood_spurt.hpp"
 #include "noise.hpp"
@@ -179,12 +180,12 @@ struct ZombieLayer {
     // retaining already-resident interiors. Does not activate new interiors.
     std::vector<glm::vec3> physicsSupportPositions() const;
     std::optional<std::size_t> activeAttackOwner(b3BodyId body) const;
-    std::vector<glm::mat4> woundContents() const;
-    std::vector<glm::mat4> woundContents(const std::vector<std::size_t>& ids, std::size_t maxCount) const;
+    std::vector<ZombieContentPose> woundContents() const;
+    std::vector<ZombieContentPose> woundContents(const std::vector<std::size_t>& ids, std::size_t maxCount) const;
     std::optional<PropItemGeometry> capturePropItem(const PhysicsProp&) const;
     bool erasePropItem(const PhysicsProp&);
     void setWoundMask(std::size_t zombie, const std::vector<std::uint8_t>& mask);
-    void setReplicatedWoundContents(std::vector<glm::mat4> transforms);
+    void setReplicatedWoundContents(std::vector<ZombieContentPose> poses);
     std::size_t explode(glm::vec3 origin, float radius, double animationSeconds, const CollisionWorld& world);
     const ZombieShootingStats& shootingStats() const { return shootingStats_; }
     // Silent noise at a world position, with a source level in dB at one meter.
@@ -345,7 +346,7 @@ private:
     BloodSpurts bloodSpurts_;
     bool bloodParticlesEnabled_ = true;
     mutable std::vector<ZombieWoundRegions> woundGeometry_;
-    std::optional<std::vector<glm::mat4>> replicatedWoundContents_;
+    std::optional<std::vector<ZombieContentPose>> replicatedWoundContents_;
     void updateBehaviorImpl(float seconds, const ZombiePlayer& player, const CollisionWorld& world,
                             double animationSeconds, const std::vector<ZombiePlayer>* players);
     friend class ZombieDoorCollision; // Reuse the living-body spatial index for door-local physics proxies.

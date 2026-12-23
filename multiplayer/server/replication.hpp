@@ -1,6 +1,7 @@
 #pragma once
 #include "scene.hpp"
 #include "vehicle_replication.hpp"
+#include "wound_replication.hpp"
 #include "dog_replication.hpp"
 #include <map>
 #include <deque>
@@ -24,6 +25,7 @@ public:
     std::optional<DogFrame> nextDogs(const Scene& scene, std::uint64_t tick) const { return dogs_.nextFrame(scene.dogs,tick); }
     void dogsSent(const DogFrame& frame) { dogs_.frameSent(frame); }
     void acknowledgeSnapshot(std::uint64_t tick);
+    void resetMission() { resetWindows(); contents_={}; }
     void resetWindows() { acknowledgedWindows_=0; windowReceipts_.clear(); }
     std::optional<ZombieSetups> nextSetups(const Scene& scene) const;
     void setupsSent(const ZombieSetups& setups);
@@ -34,6 +36,7 @@ public:
     std::size_t interestedCount() const { return interestedIds_.size(); }
 private:
     VehicleReplication vehicles_;
+    WoundReplication contents_;
     // A receipt confirms exactly the revision prefix sent in that snapshot.
     std::uint64_t acknowledgedWindows_=0;
     std::deque<std::pair<std::uint64_t,std::uint64_t>> windowReceipts_;

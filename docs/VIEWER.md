@@ -2227,8 +2227,9 @@ Standalone physics fixtures leave cleanup disabled until explicitly configured.
 The same whole-collider plane also removes loose wound contents, dropped
 equippable weapons and ordinary crates after physics steps. Contents are checked
 independently of the owning zombie's movement, so an escaped piece is removed
-while its owner and surviving contents remain. Later wounds do not replenish
-removed pieces. Dropped-weapon removal also releases its inventory record and
+while its owner and surviving contents remain. If any rope segment crosses
+the plane, the whole rope and all four joints are removed. Later wounds do
+not replenish removed pieces. Dropped-weapon removal also releases its inventory record and
 keeps surviving bodies paired with their weapon/ammunition metadata.
 
 Ordinary crates retain a stable slot and last pose after their physics body and
@@ -2821,9 +2822,9 @@ non-targetable shooting behavior.
 Head surfaces use the same 10 cm vertex-distance opening rule, triggered only
 by **high-caliber rounds**. Low-caliber bullets and shotgun pellets still deal
 normal doubled headshot damage, without opening or enlarging the head mesh.
-The first head opening creates **one** loose, lobed mesh inside its own hollow
-head collider. Later wounds preserve that same object. Torso openings retain
-their six objects. Neck joint hits retain dismemberment precedence. Head and
+The first head opening creates **one** loose, grey-pink brain inside its own
+hollow head collider. Later wounds preserve that same object. The first torso
+opening creates six loose pieces and a folded rope. Neck joint hits retain dismemberment precedence. Head and
 torso cavities follow their respective bones during animation and ragdoll motion,
 share one persistent wound mask, and use the same dark red interior closures.
 Their contents support the normal prop grab controls. Shadow geometry remains
@@ -2852,9 +2853,17 @@ the reference surface around its center. Its fixed shape follows the torso's
 rigid animation/ragdoll frame. Anatomical boundary loops are capped; shot
 openings are left open. The collider is partitioned below Box3D's per-contact
 triangle-cache limit and rebuilt only when damage changes. Six loose pieces
-share a faceted mesh with asymmetric lobes, dark folds and varied proportions.
-Each keeps a 7.5 × 9 × 7.5 cm box collider. The mesh follows the object when
-grabbed or picked up. The pieces collide with their own cavity and streamed
+share a faceted mesh with asymmetric lobes and dark red, plum and brown folds.
+The torso meshes use 1.62× their original linear scale to cover roughly the
+same visible area as the old boxes. Alternate pieces show the opposite side.
+The lobes can extend beyond the 7.5 × 9 × 7.5 cm box colliders. The head piece
+keeps its original size. Grabbing and pickup preserve the mesh and colours.
+
+A **45 cm rope** starts folded 16 cm below the torso centre. Four ball joints
+connect five 9 × 2 × 2 cm segments. The two ends are free. Grabbing a segment
+pulls the rest of the rope along. The articulated rope stays in the world
+during handling and cannot be stored as an inventory item. The brain, torso
+pieces and rope collide with their own cavity and streamed
 terrain and building surfaces. They ignore the solid ragdoll capsules.
 Physics determines whether they fit through an opening.
 Crates, dropped weapons and torso contents share `BoxLayer` body ownership;
@@ -2862,9 +2871,10 @@ their appearance, equipment metadata and cavity collision settings remain separa
 The shell is an approximate fit during animation; rapid motion also inherits
 Box3D's moving-mesh continuous-collision limitations. Removing a corpse releases
 its cavity, objects, wound record and GPU mask slot. Unwounded actors do not
-create these extra physics bodies. Multiplayer snapshots carry packed vertex
-masks and authoritative transforms for the contents, including their proportions.
-Clients do not simulate these bodies.
+create these extra physics bodies. Multiplayer clients receive packed vertex
+masks and [server poses](../multiplayer/README.md#cavity-contents) for the
+contents. Each acknowledged pose stays on the client until it changes or is
+removed. Clients do not simulate these bodies.
 
 Hits also build up persistent stains on the head, torso, left and right arms,
 and left and right legs. Each region has 16 saturation levels. The renderer
