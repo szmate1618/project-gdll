@@ -14,12 +14,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--map', type=Path, default=Path('output/godollo.glb'))
     parser.add_argument('--config', type=Path, default=Path('config.json'))
+    parser.add_argument('--companion', type=Path, action='append', default=[],
+                        help='Also update a matching layer such as an external forest JSON')
     args = parser.parse_args()
-    companions = [args.map.parent / name for name in (
-        'trees.instances.json', 'poles.instances.json', 'abandoned_cars.instances.json',
-        'guardrails.glb', 'osm/trees.instances.json')]
-    print(json.dumps(update_station(args.map, load_config(args.config),
-                                    [p for p in companions if p.exists()]), indent=2))
+    print(json.dumps(update_station(args.map, load_config(args.config), args.companion), indent=2))
 
 
 if __name__ == '__main__':

@@ -86,9 +86,12 @@ void SleepPlan::cancel() {
     for (auto& member : state_.participants) member.response = SleepResponse::Pending;
 }
 void SleepPlan::leave(std::uint32_t player, double now) {
+    // Players still in the mission briefing are connected but never joined the plan.
+    const auto member = std::find_if(state_.participants.begin(), state_.participants.end(),
+        [player](const auto& entry) { return entry.player == player; });
+    if (member == state_.participants.end()) return;
     if (state_.sleeping) wake(SleepWakeReason::PlayerLeft, now);
-    state_.participants.erase(std::remove_if(state_.participants.begin(), state_.participants.end(),
-        [player](const auto& member) { return member.player == player; }), state_.participants.end());
+    state_.participants.erase(member);
     if (state_.proposer == player) cancel();
 }
 bool SleepPlan::apply(std::uint32_t player, const SleepAction& action, double now) {

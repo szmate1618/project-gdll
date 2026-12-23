@@ -16,6 +16,8 @@ def main():
     parser.add_argument('--map', type=Path, default=ROOT / 'output/godollo.glb')
     parser.add_argument('--config', type=Path, default=ROOT / 'config.json')
     parser.add_argument('--osm', type=Path, help='Cached source; defaults to the map report source')
+    parser.add_argument('--companion', type=Path, action='append', default=[],
+                        help='Also update a matching layer such as an external forest JSON')
     args = parser.parse_args()
     osm = args.osm
     if osm is None:
@@ -23,12 +25,7 @@ def main():
         osm = Path(report['sources']['osm']['path'])
         if not osm.is_absolute():
             osm = ROOT / osm
-    companions = [args.map.parent / name for name in (
-        'trees.instances.json', 'poles.instances.json',
-        'abandoned_cars.instances.json', 'guardrails.glb', 'osm/trees.instances.json',
-        'osm/forest_patches.json')]
-    print(json.dumps(update_building_use(args.map, load_config(args.config), osm,
-                                        [p for p in companions if p.exists()]), indent=2))
+    print(json.dumps(update_building_use(args.map, load_config(args.config), osm, args.companion), indent=2))
 
 
 if __name__ == '__main__':

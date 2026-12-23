@@ -224,10 +224,16 @@ published map from its recorded cached OSM source without rebuilding geometry:
 ```
 
 The updater preserves binary geometry and transforms, validates the staged map,
-rebakes matching navigation, refreshes matching active tree/pole/car/guardrail
-fingerprints, backs up originals under `output/building-use-backups/`, and
-publishes with rollback. It uses `config.json` and the OSM path in `report.json`;
-`--map`, `--config` and `--osm` support other prepared inputs.
+rebakes navigation and backs up originals under `output/building-use-backups/`.
+It uses `config.json` and the OSM path in `report.json`. Use `--map`, `--config`
+and `--osm` for other prepared inputs.
+
+The building-use, palace and police-station updaters refresh matching trees,
+forests, parked cars, guardrails, poles, streetlights, water and crops beside
+the map or in its `osm/` folder. Use `--companion PATH` once per additional
+layer, such as a forest configuration outside the map directory. A stale
+fingerprint stops publication. If a replacement fails, the updater restores
+the previous files.
 
 ## Small shops and convenience stores
 

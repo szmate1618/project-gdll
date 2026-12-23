@@ -1,6 +1,7 @@
 """Publish a validated map and its generated companions with rollback on error."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 import shutil
 import tempfile
@@ -9,10 +10,12 @@ from .map_compression import compress_map, compressed_path
 from .prepared_map import BAKER, prepared_path, stage_binary_map
 
 
-def publish_files(pending: dict[Path, Path], *, map_path: Path | None = None) -> None:
+def publish_files(pending: dict[Path, Path], *, map_path: Path | None = None,
+                  check_inputs: Callable[[], None] | None = None) -> None:
     """Replace staged files, restoring previous outputs if replacement fails.
 
-    Callers finish geometry and companion validation before entering here.
+    Callers validate staged geometry before entering here. In-place updaters
+    can recheck their inputs after compression, baking and rollback copies.
     Staging and backups share the output filesystem so each replace is atomic;
     the set of replacements is not a crash-safe filesystem transaction.
     """
@@ -41,6 +44,8 @@ def publish_files(pending: dict[Path, Path], *, map_path: Path | None = None) ->
                 backup.parent.mkdir()
                 shutil.copy2(path, backup)
             backups[path] = backup
+        if check_inputs is not None:
+            check_inputs()
         published = []
         try:
             for path, staged in pending.items():

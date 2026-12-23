@@ -14,6 +14,7 @@ import trimesh
 from src.config import coordinate_frame, load_config
 from src.data import SourceError, _download_osm_query
 from src.pole_placements import make_columns, pole_query, prepare_poles
+from src.streetlight_placements import bake_lamps, prepare_streetlights
 from src.terrain import Terrain
 
 
@@ -101,6 +102,54 @@ class PolePlacementTests(unittest.TestCase):
         path = self.root / "map.glb"
         path.write_bytes(scene.export(file_type="glb"))
         return path
+
+    def streetlight_inputs(self):
+        source = self.root / "roads.json"
+        lon, lat = self.frame["center"]
+        road = {"type": "way", "id": 1, "tags": {"highway": "residential"},
+                "geometry": [{"lat": lat, "lon": lon + dx} for dx in (-.001, .001)]}
+        source.write_text(json.dumps({"elements": [road]}))
+        town = self.write_map({"path": str(source)})
+        columns = [{"id": str(i), "position": [i * 3, 10, z], "kind": "street_lamp" if i < 4 else "power_pole",
+                    "height_m": 7, "width_m": .2} for i, z in enumerate([20, 20, 20, 20, 0, 40])]
+        poles = self.root / "poles.instances.json"
+        poles.write_text(json.dumps({"schema": "godollo.pole-instances", "version": 2, "columns": columns,
+                                    "map": {"map_sha256": hashlib.sha256(town.read_bytes()).hexdigest()}}))
+        return town, poles
+
+    def test_streetlights_publish_against_the_exact_pole_manifest(self):
+        town, poles = self.streetlight_inputs()
+        path, counts = prepare_streetlights(town, poles, self.config_path, self.root)
+        original = path.read_bytes()
+        layer = json.loads(original)
+        self.assertEqual(counts, {"mapped": 4, "roadside": 1, "broken": 3, "steady": 2, "flickering": 0})
+        self.assertEqual(layer["poles_sha256"], hashlib.sha256(poles.read_bytes()).hexdigest())
+        self.assertEqual(len(layer["lamps"]), 2)
+        self.assertTrue(all(lamp["pool"] and lamp["id"] != "5" for lamp in layer["lamps"]))
+        document = json.loads(poles.read_bytes())
+        document["map"]["map_sha256"] = "an older town"
+        poles.write_text(json.dumps(document))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            prepare_streetlights(town, poles, self.config_path, self.root)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_streetlights_preserve_last_layer_if_inputs_change_during_bake(self):
+        for index in (0, 1):
+            town, poles = self.streetlight_inputs()
+            changed = (town, poles)[index]
+            output = self.root / "streetlights.instances.json"
+            output.write_bytes(b"previous layer")
+
+            def replace_input(*args):
+                lamps = bake_lamps(*args)
+                changed.write_bytes(b"concurrent replacement")
+                return lamps
+
+            with self.subTest(path=changed.name), patch("src.streetlight_placements.bake_lamps", replace_input):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    prepare_streetlights(town, poles, self.config_path, self.root)
+                self.assertEqual(output.read_bytes(), b"previous layer")
+                self.assertEqual(changed.read_bytes(), b"concurrent replacement")
 
     def test_preparation_uses_published_map_and_preserves_last_layer_on_failure(self):
         map_path = self.write_map()

@@ -25,6 +25,12 @@ ArenaRecord::ArenaRecord(std::filesystem::path character) :
 void ArenaRecord::reached(std::uint32_t wave) {
     if (wave<=best_) return;
     if (wave>100000) throw std::invalid_argument("Invalid arena wave");
+    // A different session may have improved this character's record since load.
+    const auto saved = readBest(path_);
+    if (saved >= wave) {
+        best_ = saved;
+        return;
+    }
     if (!path_.parent_path().empty()) std::filesystem::create_directories(path_.parent_path());
     auto temporary=path_; temporary+=".tmp";
     {

@@ -347,6 +347,40 @@ void heavySwing() {
     combat.update(swing,camera,2,2,h.world,nullptr,nullptr);
     require(w.state(4).broken(),"heavy swing at glass with no actor target");
 }
+void autosave(const std::filesystem::path& directory, const std::filesystem::path& map) {
+    namespace fs=std::filesystem;
+    const auto path=directory/"periodic";
+    House source;
+    auto& windows=*source.world.windows();
+    WindowSave store(&windows,path,map);
+    const auto savedAngle=[&] {
+        House restored;
+        WindowSave loaded(restored.world.windows(),path,map);
+        return restored.world.windows()->state(4).angle;
+    };
+    store.update(0);
+    require(!fs::exists(path),"Idle autosave created an empty save");
+    windows.setAngle(4,25);
+    store.update(4.99);
+    require(!fs::exists(path),"Autosave ran before five seconds");
+    store.update(5);
+    windows.setAngle(4,50);
+    store.update(9.99);
+    require(savedAngle()==2500,"Autosave did not respect its next deadline");
+    // Block the temporary file without making the previous save unreadable.
+    const auto blocked=directory/"periodic.tmp";
+    fs::create_directory(blocked);
+    bool failed=false;
+    try { store.update(10); } catch (const std::runtime_error&) { failed=true; }
+    require(failed && savedAngle()==2500,"Failed autosave lost the last good window state");
+    fs::remove(blocked);
+    store.update(10.01);
+    require(savedAngle()==5000,"Failed autosave consumed the dirty revision or delayed the retry");
+    windows.setAngle(4,0);
+    store.flush();
+    require(savedAngle()==0,"Final flush failed to remove a closed intact window");
+    fs::remove(path);
+}
 void saves() {
     namespace fs=std::filesystem;
     const auto temp=fs::temp_directory_path()/("gdll-window-test-"+std::to_string(
@@ -354,6 +388,7 @@ void saves() {
     require(fs::create_directory(temp),"create test directory");
     const auto map=temp/"map", path=temp/"glass";
     std::ofstream(map)<<"map data";
+    autosave(temp,map);
     House source;
     auto& w=*source.world.windows();
     WindowSave store(&w,path,map);
@@ -376,6 +411,12 @@ void saves() {
     rejected=false;
     try { WindowSave bad(&w,path,map); } catch (const std::runtime_error&) { rejected=true; }
     require(rejected && !w.hasCutouts(),"partial load of damaged save");
+    for (const auto* record : {"4 6000 0 0 0 0", "5 9001 0 0 0 0", "5 0 0 128 0 1", "5 0 0 256 50 0", "5 0"}) {
+        std::ofstream(path)<<"gdll-windows-1 "<<MapSource(map).sha256()<<" 2\n4 1000 0 0 0 0\n"<<record<<'\n';
+        rejected=false;
+        try { WindowSave bad(&w,path,map); } catch (const std::runtime_error&) { rejected=true; }
+        require(rejected && !w.hasCutouts(),"Bad second record partially applied a valid first window");
+    }
     fs::remove(path); fs::remove(map); fs::remove(temp);
 }
 void physics() {

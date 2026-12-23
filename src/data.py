@@ -14,6 +14,7 @@ import json
 import logging
 import math
 from pathlib import Path
+import tempfile
 import time
 
 import numpy as np
@@ -22,8 +23,10 @@ from rasterio.enums import ColorInterp
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window, from_bounds
 import requests
+from shapely.errors import ShapelyError
 from shapely.geometry import box, shape
 
+from .map_publication import publish_files
 from .osm_water import water_query
 
 LOG = logging.getLogger(__name__)
@@ -300,6 +303,26 @@ def _download_dem(config: dict, directory: Path, bounds: list[float]) -> tuple[l
     return paths, metadata_list
 
 
+def _sentinel_candidates(features, bounds, cloud_limit):
+    """Spend the download budget only on usable, full-coverage catalog entries."""
+    aoi = box(*bounds)
+    candidates = []
+    for feature in features:
+        try:
+            item_id = feature["id"]
+            url = feature["assets"]["visual"]["href"]
+            cloud = float(feature["properties"]["eo:cloud_cover"])
+            if (not isinstance(item_id, str) or not item_id or not isinstance(url, str)
+                    or not url.startswith("https://") or not 0 <= cloud <= cloud_limit):
+                continue
+            footprint = shape(feature["geometry"])
+            if footprint.is_valid and footprint.covers(aoi):
+                candidates.append((cloud, url, feature))
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError, OverflowError, ShapelyError):
+            continue  # An incomplete catalog row should not exclude later scenes.
+    return sorted(candidates, key=lambda row: row[0])[:20]
+
+
 def _download_sentinel(
     config: dict, directory: Path, bounds: list[float], session: requests.Session,
 ) -> tuple[Path, dict]:
@@ -309,9 +332,11 @@ def _download_sentinel(
     key = _key({"bounds": bounds, "datetime": date_range, "cloud_limit": cloud_limit, "version": CACHE_VERSION})
     path = directory / f"sentinel_rgb_{key}.tif"
     metadata_path = path.with_suffix(".meta.json")
-    if not config.get("refresh") and _valid_raster(path, rgb=True) and _read_json(metadata_path):
-        LOG.info("Using cached Sentinel RGB: %s", path.name)
-        return path, _read_json(metadata_path)
+    if not config.get("refresh") and _valid_raster(path, rgb=True):
+        metadata = _read_json(metadata_path)
+        if metadata:
+            LOG.info("Using cached Sentinel RGB: %s", path.name)
+            return path, metadata
     if config.get("offline"):
         raise SourceError(f"Offline mode: no valid Sentinel RGB cache at {path}. Run once with network access.")
     network = config.get("network", {})
@@ -332,36 +357,31 @@ def _download_sentinel(
     features = search.get("features", [])
     if not isinstance(features, list):
         raise SourceError(f"Sentinel catalog returned an invalid response; inspect {search_path}")
-    features.sort(key=lambda item: float(item.get("properties", {}).get("eo:cloud_cover", 100)))
-    aoi = box(*bounds)
     errors = []
-    for feature in features[:20]:
-        asset = feature.get("assets", {}).get("visual", {})
-        url = asset.get("href", "")
-        if not url.startswith("https://") or not feature.get("geometry"):
-            continue
-        if not shape(feature["geometry"]).covers(aoi):
-            continue
-        cloud = float(feature.get("properties", {}).get("eo:cloud_cover", 100))
-        if cloud > cloud_limit:
-            continue
+    selected = directory / f"selected_item_{key}.json"
+    for cloud, url, feature in _sentinel_candidates(features, bounds, cloud_limit):
         LOG.info("Downloading Sentinel RGB AOI from %s (tile clouds: %.4f%%)", feature["id"], cloud)
-        _write_json(directory / f"selected_item_{key}.json", feature)
         _write_json(path.with_suffix(".request.json"), {"url": url, "bbox": bounds, "item_id": feature["id"]})
-        try:
-            metadata = _crop_cog(url, path, bounds, network, rgb=True)
+        with tempfile.TemporaryDirectory(prefix=".sentinel-", dir=directory) as tmp:
+            staging = Path(tmp)
+            try:
+                metadata = _crop_cog(url, staging / path.name, bounds, network, rgb=True)
+            except SourceError as exc:
+                errors.append(str(exc))
+                LOG.warning("Sentinel candidate failed; trying the next scene: %s", exc)
+                continue
             metadata.update({
+                "path": str(path),
                 "source": "Sentinel-2 L2A true-colour RGB via Earth Search / AWS sentinel-cogs",
                 "item_id": feature["id"], "datetime": feature.get("properties", {}).get("datetime"),
                 "tile_cloud_cover_percent": cloud, "catalog_url": EARTH_SEARCH,
                 "attribution": "Contains modified Copernicus Sentinel data ("
                 + str(feature.get("properties", {}).get("datetime", "unknown date"))[:4] + ")",
             })
-            _write_json(metadata_path, metadata)
+            _write_json(staging / metadata_path.name, metadata)
+            _write_json(staging / selected.name, feature)
+            publish_files({p: staging / p.name for p in (path, selected, metadata_path)})
             return path, metadata
-        except SourceError as exc:
-            errors.append(str(exc))
-            LOG.warning("Sentinel candidate failed; trying the next scene: %s", exc)
     raise SourceError(
         "No usable Sentinel RGB scene fully covers the area. Increase sentinel.max_cloud_cover, "
         "widen sentinel.datetime, or choose a smaller bbox (single-tile Sentinel coverage is required). "

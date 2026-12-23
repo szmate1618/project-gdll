@@ -44,10 +44,25 @@ void recordChecks(const std::filesystem::path& directory) {
     first.reached(3); first.reached(2);
     ArenaRecord reload(profile); require(reload.best()==3,"Arena best was not persisted monotonically");
     reload.reached(4); require(ArenaRecord(profile).best()==4,"Arena record replacement failed");
+    reload.reached(9);
+    first.reached(5);
+    require(first.best()==9 && ArenaRecord(profile).best()==9,"An older session lowered the character's best wave");
+    const auto temporary = directory/"arena-records/record-player.json.tmp";
+    std::filesystem::create_directory(temporary);
+    rejects([&]{first.reached(10);});
+    require(first.best()==9 && ArenaRecord(profile).best()==9, "Failed write advanced the arena record");
+    std::filesystem::remove(temporary);
+    first.reached(10);
+    require(ArenaRecord(profile).best()==10, "Could not retry the same wave after a failed write");
     require(ArenaRecord(directory/"other-player.json").best()==0,"Arena records leaked between players");
     rejects([&]{reload.reached(100001);});
-    std::ofstream(directory/"arena-records/corrupt.json") << "{}";
-    rejects([&]{ArenaRecord corrupt(directory/"corrupt.json");});
+    const auto corrupt = directory/"arena-records/corrupt.json";
+    for (const auto* wave : {"-1", "1.5", "100001", "4294967297", "\"3\""}) {
+        std::ofstream(corrupt) << R"({"schema":"godollo.arena-record","version":1,"highest_wave":)" << wave << "}";
+        rejects([&]{ArenaRecord invalid(directory/"corrupt.json");});
+    }
+    std::ofstream(corrupt) << "{}";
+    rejects([&]{ArenaRecord invalid(directory/"corrupt.json");});
 }
 }
 int main(int argc,char** argv) {

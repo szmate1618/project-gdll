@@ -101,7 +101,13 @@ def prepare_streetlights(map_path, poles_path, config_path=ROOT / "config.json",
     if output.resolve() in (poles_path.resolve(), map_path.resolve()):
         raise ValueError("Streetlights must not replace the input map or poles")
     encoded = json.dumps(data, allow_nan=False, separators=(",", ":")) + "\n"
-    with tempfile.NamedTemporaryFile(mode="w", dir=output.parent, delete=False, encoding="utf-8") as stream:
-        stream.write(encoded)
-    Path(stream.name).replace(output)
+    with tempfile.TemporaryDirectory(prefix=".streetlights-", dir=output.parent) as tmp:
+        staged = Path(tmp) / output.name
+        staged.write_text(encoded, encoding="utf-8")
+        # Fitting the pools can outlast a concurrent map or pole update.
+        with Path(map_path).open("rb") as stream:
+            if (hashlib.file_digest(stream, "sha256").hexdigest() != metadata["map_sha256"]
+                    or poles_path.read_bytes() != raw):
+                raise ValueError("Map or poles changed during streetlight preparation")
+        staged.replace(output)
     return output, counts

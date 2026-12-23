@@ -51,6 +51,37 @@ void planning() {
     require(!plan.state().ready(), "All guards produced a sleep agreement");
     plan.leave(2); require(!plan.state().proposer && plan.state().revision == 3, "Departing proposer left an orphan proposal");
 }
+void changingPlans() {
+    using namespace viewer;
+    using Action = SleepActionKind;
+    SleepPlan plan;
+    plan.join(1); plan.join(2);
+    require(plan.apply(1, {Action::Suggest, 0, 60}), "Initial sleep proposal failed");
+    const auto revision = plan.state().revision;
+    require(!plan.apply(2, {static_cast<Action>(255), revision}) && !plan.state().ready(),
+            "An unknown response counted as agreement");
+    require(plan.apply(2, {Action::Accept, revision}) && plan.apply(2, {Action::Cancel, revision}) &&
+            plan.state().proposer == 1 && !plan.state().ready() &&
+            plan.state().response(2) == SleepResponse::Pending, "Withdrawing a vote cancelled the whole proposal");
+    require(plan.apply(1, {Action::Cancel, revision}) && !plan.state().proposer &&
+            !plan.apply(2, {Action::Accept, revision}), "Proposer cancellation left a valid vote");
+
+    require(plan.apply(1, {Action::Suggest, plan.state().revision, 120}), "Could not propose a new duration");
+    const auto active = plan.state().revision;
+    require(plan.apply(2, {Action::Accept, active}) && plan.begin(10, {12, 1200}), "Could not start sleep");
+    require(!plan.apply(1, {Action::Suggest, active, 30}, 11) &&
+            plan.apply(1, {Action::Guard, active}, 12) && plan.state().guarding(1) &&
+            plan.state().asleep(2) && plan.state().endsAt == 110, "Changing watch altered the sleep deadline");
+    require(plan.apply(2, {Action::Guard, active}, 14) && !plan.state().sleeping &&
+            plan.state().wakeReason == SleepWakeReason::Cancelled && plan.state().endedAt == 14 &&
+            plan.state().rate() == 1 && !plan.state().proposer, "All guards left sleep running");
+    require(plan.apply(1, {Action::Suggest, plan.state().revision, 30}), "Could not propose sleep again");
+    const auto retry = plan.state().revision;
+    require(plan.apply(2, {Action::Guard, retry}) && plan.begin(20, {12, 1200}) &&
+            !plan.apply(2, {Action::Cancel, active}, 21) && plan.state().sleeping &&
+            plan.apply(2, {Action::Cancel, retry}, 22) && !plan.state().sleeping && plan.state().endedAt == 22,
+            "A guard must be able to cancel only the current sleep session");
+}
 void lifecycle() {
     using namespace viewer;
     SleepPlan plan; plan.join(1); plan.join(2);
@@ -225,6 +256,28 @@ void server(const char* map) {
     require(!world.snapshot(second).sleepPlan.sleeping && world.snapshot(second).sleepPlan.wakeReason == viewer::SleepWakeReason::Threat,
         "A configured travel-horde member inside sixty metres did not wake the sleeper");
 }
+void briefingDisconnect(const char* map) {
+    using namespace multiplayer;
+    Options options; options.map = map; options.trees = options.forests = options.cars = false; options.zombieCount = 0;
+    Scene scene(options); scene.dayNight = {12, 1200};
+    World world(scene, {true, "Fixture mission", "Wait for the team", {}, {}});
+    const auto sleeper = world.join();
+    const auto revision = world.missionStatus(sleeper).revision;
+    world.missionControl(sleeper, {MissionAction::Ready, revision, true});
+    world.missionControl(sleeper, {MissionAction::Start, revision, false});
+    Command command; command.sequence = 1;
+    command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 0, 60};
+    world.submit(sleeper, Commands{{command}});
+    for (int i = 0; i < 10; ++i) world.step();
+    const auto guest = world.join();
+    const auto before = world.snapshot(sleeper).sleepPlan;
+    require(world.missionStatus(guest).briefing && before.asleep(sleeper) && before.participants.size() == 1,
+            "Late arrival joined the sleep plan before deploying");
+    world.leave(guest);
+    const auto after = world.snapshot(sleeper).sleepPlan;
+    require(after.asleep(sleeper) && after.revision == before.revision && after.endsAt == before.endsAt &&
+            world.simulationRate() == viewer::sleepAcceleration, "A briefing disconnect woke the sleeping group");
+}
 void bleedingDoesNotWake(const char* map) {
     using namespace multiplayer;
     Options options; options.map = map; options.trees = options.forests = options.cars = false; options.zombieCount = 0;
@@ -342,8 +395,9 @@ void brokenDoorWakesGroup(const char* map) {
 }
 int main(int argc, char** argv) {
     try {
-        calendar(); planning(); lifecycle(); wire(); noiseThreshold();
-        require(argc == 2, "Expected test map"); server(argv[1]); bleedingDoesNotWake(argv[1]); guardedWake(argv[1]); brokenDoorWakesGroup(argv[1]);
+        calendar(); planning(); changingPlans(); lifecycle(); wire(); noiseThreshold();
+        require(argc == 2, "Expected test map");
+        server(argv[1]); briefingDisconnect(argv[1]); bleedingDoesNotWake(argv[1]); guardedWake(argv[1]); brokenDoorWakesGroup(argv[1]);
         std::cout << "Sleep planning, calendar, protocol and server checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

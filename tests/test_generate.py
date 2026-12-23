@@ -17,8 +17,10 @@ import trimesh
 
 from src import generate
 from src import fence_scene_update
+from src.building_use_update import update_building_use
 from src.config import coordinate_frame
 from src.glb import read_glb
+from src.map_compression import compress_map, compressed_path, verify_map
 from src.terrain import Terrain
 
 
@@ -110,6 +112,95 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(files["godollo.navmesh"][96:128].hex(), navigation["source_sha256"])
         self.assertEqual(summary["navmesh"], str(self.root / "output/godollo.navmesh"))
         self.assertEqual(json.loads(files["report.json"])["navigation"], navigation)
+
+    def building_update_fixture(self):
+        self.run_generator()
+        town = self.root / "output/godollo.glb"
+        digest = hashlib.sha256(town.read_bytes()).hexdigest()
+        poles = town.with_name("poles.instances.json")
+        poles.write_text(json.dumps({"map": {"map_sha256": digest}, "columns": []}))
+        lights = town.with_name("streetlights.instances.json")
+        lights.write_text(json.dumps({"poles_sha256": hashlib.sha256(poles.read_bytes()).hexdigest(), "lamps": []}))
+        crops = town.parent / "osm/crops.json"
+        crops.parent.mkdir()
+        water = town.with_name("water.glb")
+        crops.write_text(json.dumps({"version": 2, "map_sha256": digest,
+                                     "water_sha256": hashlib.sha256(water.read_bytes()).hexdigest()}))
+        payload = json.loads(self.osm_path.read_bytes())
+        payload["elements"][0]["tags"]["building"] = "garage"
+        self.osm_path.write_text(json.dumps(payload))
+        return town, poles, lights, water, crops
+
+    def test_building_update_refreshes_water_crops_and_lights_with_the_town(self):
+        town, poles, lights, water, crops = self.building_update_fixture()
+        original = {p: p.read_bytes() for p in (town, poles, lights, water, crops, compressed_path(town))}
+        external = self.root / "forest.json"
+        external.write_text(json.dumps({"source": {"map_sha256": hashlib.sha256(original[town]).hexdigest()}}))
+        result = update_building_use(town, self.config, self.osm_path, [external])
+        digest = hashlib.sha256(town.read_bytes()).hexdigest()
+        self.assertNotEqual(town.read_bytes(), original[town])
+        self.assertEqual(read_glb(town.read_bytes())[1], read_glb(original[town])[1])
+        self.assertEqual(result["map_sha256"], digest)
+        self.assertEqual(json.loads(external.read_bytes())["source"]["map_sha256"], digest)
+        self.assertEqual(json.loads(poles.read_bytes())["map"]["map_sha256"], digest)
+        self.assertEqual(json.loads(lights.read_bytes())["poles_sha256"], hashlib.sha256(poles.read_bytes()).hexdigest())
+        self.assertEqual(read_glb(water.read_bytes())[0]["scenes"][0]["extras"]["map_sha256"], digest)
+        self.assertEqual(json.loads(crops.read_bytes()), {"version": 2, "map_sha256": digest,
+                         "water_sha256": hashlib.sha256(water.read_bytes()).hexdigest()})
+        report = json.loads(town.with_name("report.json").read_bytes())
+        self.assertEqual(report["update"], "osm_building_use")
+        self.assertEqual(report["navigation"]["map_sha256"], digest)
+        verify_map(compressed_path(town), town.stat().st_size, digest)
+        for path, data in original.items():
+            self.assertEqual((Path(result["backup"]) / path.relative_to(town.parent)).read_bytes(), data)
+        # A second identical update still checks links, including the hashes of
+        # the serialized layer files, without rewriting the existing report.
+        published = self.published_navigation()
+        self.assertFalse(update_building_use(town, self.config, self.osm_path, [external])["changed"])
+        self.assertEqual(self.published_navigation(), published)
+        poles.write_bytes(poles.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "poles_sha256"):
+            update_building_use(town, self.config, self.osm_path)
+
+    def test_stale_streetlights_block_building_update_before_publication(self):
+        town, _, lights, _, _ = self.building_update_fixture()
+        lights.write_text(json.dumps({"poles_sha256": "another pole layer"}))
+        previous = self.published_navigation()
+        with self.assertRaisesRegex(ValueError, "poles_sha256"):
+            update_building_use(town, self.config, self.osm_path)
+        self.assertEqual(self.published_navigation(), previous)
+
+    def test_building_update_rolls_back_after_late_replacement_failure(self):
+        town, poles, _, _, _ = self.building_update_fixture()
+        previous = {p: p.read_bytes() for p in town.parent.rglob("*") if p.is_file()}
+        replace = Path.replace
+
+        def fail_compressed(source, destination):
+            if destination == compressed_path(town):
+                raise OSError("cannot publish compressed town")
+            return replace(source, destination)
+
+        with patch.object(Path, "replace", fail_compressed), self.assertRaisesRegex(OSError, "compressed town"):
+            update_building_use(town, self.config, self.osm_path, [poles])
+        for path, data in previous.items():
+            self.assertEqual(path.read_bytes(), data, path.name)
+
+    def test_building_update_does_not_overwrite_a_layer_replaced_during_compression(self):
+        town, _, lights, _, _ = self.building_update_fixture()
+        previous = self.published_navigation()
+        replacement = lights.read_bytes() + b"\n"
+
+        def update_lights(source, target):
+            compress_map(source, target)
+            lights.write_bytes(replacement)
+
+        with patch("src.map_publication.compress_map", update_lights), self.assertRaisesRegex(ValueError, "changed"):
+            update_building_use(town, self.config, self.osm_path)
+        self.assertEqual(self.published_navigation(), previous)
+        self.assertEqual(lights.read_bytes(), replacement)
+        # A refused attempt must not reserve the backup name for the old layer.
+        retry = update_building_use(town, self.config, self.osm_path)
+        self.assertEqual((Path(retry["backup"]) / lights.name).read_bytes(), replacement)
 
     def test_water_uses_its_own_extract_and_the_published_roads(self):
         ox, oy = self.frame["origin"]
