@@ -33,7 +33,7 @@ void Renderer::drawCachedVegetation(const glm::mat4& projectionView, bool reuseS
         capturingVegetation_ = true;
         const auto before = cropStats_.drawCalls;
         if (cropsEnabled_) drawCropColumns(projectionView,nullptr);
-        drawTrees(projectionView,false,cameraVisibility_,nullptr,reuseSelection);
+        drawTrees(projectionView,TreePass::Camera,nullptr,reuseSelection);
         drawForests(projectionView,false,cameraVisibility_.forests);
         vegetationStats_.drawCalls = cropStats_.drawCalls-before + treeStats_.drawCalls + forestStats_.drawCalls;
         forestStats_.volumes = forestStats_.drawCalls = 0;

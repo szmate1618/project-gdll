@@ -184,8 +184,15 @@ void GpuTrees::activate(bool enabled) {
     glBindBuffer(GL_ARRAY_BUFFER,0);
 }
 
-void GpuTrees::prepare(const glm::mat4& projectionView, bool shadow) {
-    if (shadow) sunDrawn_ = true;
+GLuint GpuTrees::commandOffset(TreePass pass) const {
+    // Keep sunlight counts for readStats(). Flashlight draws finish before
+    // the camera uses its commands, so they can share the same allocation.
+    return pass == TreePass::SunShadow ? 0 : cameraOffset_;
+}
+
+void GpuTrees::prepare(const glm::mat4& projectionView, TreePass pass) {
+    const bool shadow = pass != TreePass::Camera;
+    if (pass == TreePass::SunShadow) sunDrawn_ = true;
     const Frustum frustum(projectionView);
     const auto range = r_.forestVisibilityRange();
     const auto split = shadow ? Renderer::StaticPass::All : r_.staticPass_;
@@ -230,11 +237,11 @@ void GpuTrees::prepare(const glm::mat4& projectionView, bool shadow) {
     glUniform4fv(9,1,glm::value_ptr(glm::vec4(origin,r_.distantSceneDistance_)));
     glUniform1i(10,int(split));
     glUniform1i(11,shadow);
-    glUniform1ui(12,shadow ? 0 : cameraOffset_);
+    glUniform1ui(12,commandOffset(pass));
     glUniform1ui(13,GLuint(commands_.size()));
-    for (int pass=0; pass<3; ++pass) {
-        glUniform1i(14,pass);
-        glDispatchCompute(GLuint(pass==1 ? lists_.size() : active_.size()),1,1);
+    for (int stage=0; stage<3; ++stage) {
+        glUniform1i(14,stage);
+        glDispatchCompute(GLuint(stage==1 ? lists_.size() : active_.size()),1,1);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
     }
     glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_COMMAND_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);

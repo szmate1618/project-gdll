@@ -60,7 +60,7 @@ void checkLighting() {
     const auto noon = viewer::dayNightLighting(12);
     const auto midnight = viewer::dayNightLighting(0);
     require(glm::length(noon.sun.color - day.color) < 1e-6f && noon.nightBlend == 0,
-            "Noon must retain full daylight and turn off the flashlight");
+            "Noon must retain full daylight");
     require(glm::length(noon.fogColor - atmosphere.color) < 1e-6f &&
             glm::length(noon.unlitColor - glm::vec3(1)) < 1e-6f,
             "Noon sky and unlit tree colors must retain daylight settings");
@@ -79,7 +79,10 @@ void checkLighting() {
             "The horizon must retain twilight without direct light or its shadow pass");
     require(sunset.nightBlend > 0 && sunset.nightBlend < 1 &&
             sunset.unlitColor.r > midnight.unlitColor.r && sunset.unlitColor.r < noon.unlitColor.r,
-            "Twilight must blend trees and the flashlight rather than switch them");
+            "Twilight must blend tree colors");
+    require(noon.beamExposure() > 0 && noon.beamExposure() < sunset.beamExposure() &&
+            sunset.beamExposure() < midnight.beamExposure() && midnight.beamExposure() == 1.f,
+            "Beams must stay visible through the day and reach full strength at night");
     const auto low = viewer::dayNightLighting(6.25);
     const auto fading = viewer::dayNightLighting(6.5);
     const auto high = viewer::dayNightLighting(7);
@@ -130,7 +133,8 @@ void checkContinuity() {
                 glm::length(current.sun.color - previous.sun.color) < 0.002f &&
                 glm::length(current.fogColor - previous.fogColor) < 0.002f &&
                 glm::length(current.unlitColor - previous.unlitColor) < 0.002f &&
-                std::abs(current.nightBlend - previous.nightBlend) < 0.002f,
+                std::abs(current.nightBlend - previous.nightBlend) < 0.002f &&
+                std::abs(current.beamExposure() - previous.beamExposure()) < 0.002f,
                 "Lighting must be continuous across the full day");
         previous = current;
     }

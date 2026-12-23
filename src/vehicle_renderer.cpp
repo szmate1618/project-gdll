@@ -417,11 +417,11 @@ Renderer::Headlights Renderer::vehicleHeadlights(std::size_t car) const {
     return lights;
 }
 
-void Renderer::applyVehicleLights() {
+void Renderer::applyVehicleLights(const SceneBeams& beams) {
     if (headlightCountLocation_ < 0) return;
     glUniform1i(headlightCountLocation_, static_cast<GLint>(headlightVehicles_.size()));
     for (std::size_t i = 0; i < headlightVehicles_.size(); ++i) {
-        const auto lights = vehicleHeadlights(headlightVehicles_[i]);
+        const auto& lights = beams.headlights[i];
         glUniform3fv(headlightDirections_[i], 1, glm::value_ptr(lights.direction));
         for (std::size_t lamp = 0; lamp < lights.positions.size(); ++lamp)
             glUniform4fv(headlightPositions_[i * 2 + lamp], 1,

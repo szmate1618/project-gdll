@@ -159,7 +159,7 @@ void SceneryAtlas::drawGroup(Renderer& r, const Group& group, const Capture& cap
         r.selectTreeShader();
         matrices();
         r.visibleTrees_ = group.trees;
-        r.drawTrees(capture.projection * capture.view, false, r.cameraVisibility_, nullptr, true);
+        r.drawTrees(capture.projection * capture.view, TreePass::Camera, nullptr, true);
         calls += r.treeStats_.drawCalls;
     }
     if (!group.forest.empty()) {

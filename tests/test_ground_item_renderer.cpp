@@ -33,6 +33,14 @@ void verifyItemLighting(const std::filesystem::path& root,const viewer::Model& f
     race.setGroundItems(source,models); race.render(eye); const auto daylight=pixels();
     if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
         race.writeScreenshot(capture+"-"+id+"-day.ppm");
+    // Measure sunlight before adding the car, whose lamps now work all day.
+    viewer::SunLighting sunlight;
+    sunlight.skyAmbient=sunlight.groundAmbient=glm::vec3(0);
+    sunlight.direction=glm::normalize(eye.position()-glm::vec3(0,.7f,0));
+    race.setLighting(sunlight); race.render(eye); const auto sunFacing=pixels();
+    sunlight.direction=-sunlight.direction;
+    race.setLighting(sunlight); race.render(eye); const auto sunAway=pixels();
+    race.setLighting({});
     race.setNight(true); race.render(eye); const auto night=pixels();
     if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
         race.writeScreenshot(capture+"-"+id+"-night.ppm");
@@ -44,13 +52,6 @@ void verifyItemLighting(const std::filesystem::path& root,const viewer::Model& f
     cars.add({0,.7f,5}); race.updateVehicles(cars,0); race.render(eye); const auto headlights=pixels();
     if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
         race.writeScreenshot(capture+"-"+id+"-headlights.ppm");
-    race.setNight(false);
-    viewer::SunLighting sunlight;
-    sunlight.skyAmbient=sunlight.groundAmbient=glm::vec3(0);
-    sunlight.direction=glm::normalize(eye.position()-glm::vec3(0,.7f,0));
-    race.setLighting(sunlight); race.render(eye); const auto sunFacing=pixels();
-    sunlight.direction=-sunlight.direction;
-    race.setLighting(sunlight); race.render(eye); const auto sunAway=pixels();
     double daySum=0,nightSum=0,beamSum=0,headlightSum=0,sunFacingSum=0,sunAwaySum=0; std::size_t count=0;
     for (std::size_t i=0;i<daylight.size();i+=3) {
         if (std::abs(int(daylight[i])-background[i])+std::abs(int(daylight[i+1])-background[i+1])+

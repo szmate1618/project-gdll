@@ -174,6 +174,8 @@ uniform float uHazeStart;
 uniform vec4 uGroundFog; // Base Y, inverse layer height, base density, clear distance.
 uniform float uNightBlend;
 uniform vec3 uUnlitLight;
+uniform float uBeamExposure;
+uniform vec3 uBeamRanges; // Eye distances in meters: flashlight far, headlight near and far.
 uniform int uHeadlightVehicleCount;
 uniform vec4 uHeadlightPositions[16]; // XYZ position, W enabled. Two emitters per car.
 uniform vec3 uHeadlightDirections[8];
@@ -325,11 +327,10 @@ vec3 flashlightBeam(vec3 normal, vec3 position, vec3 direction, vec3 color, bool
     float facing = uUnlit ? 1.0 : max(dot(normal, -fromLight), 0.0);
     if (cone <= 0.0 || facing <= 0.0) return vec3(0.0);
     float visibility = shadows ? flashlightVisibility(facing, distanceFromLight) : 1.0;
-    return color * (uNightBlend * cone * rangeFade * falloff * facing * visibility);
+    return color * (cone * rangeFade * falloff * facing * visibility);
 }
 
 vec3 flashlight(vec3 normal) {
-    if (uNightBlend <= 0.0) return vec3(0.0);
     vec3 light = flashlightBeam(normal, uFlashlightPosition, uFlashlightDirection, uFlashlightColor, true);
     for (int i = 0; i < uRemoteFlashlightCount; ++i)
         light += flashlightBeam(normal, uRemoteFlashlightPositions[i], uRemoteFlashlightDirections[i],
@@ -347,22 +348,47 @@ vec3 pointLight(vec3 normal, vec3 position, vec3 color, float range) {
     return color * (rangeFade * facing / (1.0 + distanceFromLight * distanceFromLight));
 }
 
-vec3 headlights(vec3 normal) {
-    if (uHeadlightVehicleCount == 0 || uNightBlend <= 0.0) return vec3(0.0);
-    vec3 light = vec3(0.0);
-    for (int i = 0; i < uHeadlightVehicleCount * 2; ++i) {
-        if (uHeadlightPositions[i].w == 0.0) continue;
-        vec3 offset = vWorldPosition - uHeadlightPositions[i].xyz;
-        float distanceSquared = dot(offset, offset);
-        if (distanceSquared >= 3600.0) continue; // Outside the 60 m beam range.
-        float distance = sqrt(distanceSquared);
-        vec3 ray = offset / max(distance, 0.001);
-        float cone = smoothstep(0.9063, 0.9781, dot(ray, uHeadlightDirections[i / 2]));
-        float facing = uUnlit ? 1.0 : max(dot(normal, -ray), 0.0);
-        float fade = 1.0 - smoothstep(45.0, 60.0, distance);
-        light += vec3(7.0, 6.7, 5.8) * (uNightBlend * cone * facing * fade / (1.0 + 0.012 * distance * distance));
+const float headlightOuter = 0.9063;
+const float headlightRange = 60.0;
+
+vec3 headlightBeam(vec3 normal, vec3 offset, float distance, vec3 direction) {
+    vec3 ray = offset / max(distance, 0.001);
+    float cone = smoothstep(headlightOuter, 0.9781, dot(ray, direction));
+    float facing = uUnlit ? 1.0 : max(dot(normal, -ray), 0.0);
+    float fade = 1.0 - smoothstep(45.0, headlightRange, distance);
+    return vec3(7.0, 6.7, 5.8) * (cone * facing * fade / (1.0 + 0.012 * distance * distance));
+}
+
+void addHeadlights(inout vec3 light, vec3 normal, int car) {
+    vec4 left = uHeadlightPositions[2 * car];
+    vec4 right = uHeadlightPositions[2 * car + 1];
+    vec3 direction = uHeadlightDirections[car];
+    vec3 a = vWorldPosition - left.xyz;
+    vec3 b = vWorldPosition - right.xyz;
+    float da = length(a), db = length(b);
+    // Both lamps face the same way. Test each cone before normalizing its ray.
+    bool litA = left.w > 0.0 && da < headlightRange && dot(a, direction) > headlightOuter * da;
+    bool litB = right.w > 0.0 && db < headlightRange && dot(b, direction) > headlightOuter * db;
+    if (litA) light += headlightBeam(normal, a, da, direction);
+    if (litB) light += headlightBeam(normal, b, db, direction);
+}
+
+vec3 beamLighting(vec3 normal, float distanceFromEye) {
+    vec3 beams = vec3(0.0);
+    // Remote beams can hit surfaces outside the camera flashlight's cone.
+    vec3 offset = vWorldPosition - uFlashlightPosition;
+    if (distanceFromEye < uBeamRanges.x && (uRemoteFlashlightCount > 0 ||
+            dot(offset, uFlashlightDirection) > uFlashlightCone.z * length(offset)))
+        beams = flashlight(normal);
+    if (distanceFromEye >= uBeamRanges.y && distanceFromEye < uBeamRanges.z) {
+        // Keep the common single car on constant uniform indices.
+        vec3 lamps = vec3(0.0);
+        addHeadlights(lamps, normal, 0);
+        for (int i = 1; i < uHeadlightVehicleCount; ++i)
+            addHeadlights(lamps, normal, i);
+        beams += lamps;
     }
-    return light;
+    return uBeamExposure * beams;
 }
 
 float alphaMaskCutoff() {
@@ -986,12 +1012,12 @@ void main() {
     float sunVisibility = uUnlit ? 1.0 : sunlightVisibility(sunFacing, distanceFromEye);
     vec3 light = uUnlit ? uUnlitLight * mix(canopyLight, 1.0, uNightBlend)
                         : ambient + uSunColor * sunFacing * sunVisibility;
+    if (distanceFromEye < max(uBeamRanges.x, uBeamRanges.z))
+        light += beamLighting(normal, distanceFromEye);
 #ifndef TOWN_DAYLIGHT
-    light += flashlight(normal);
     light += pointLight(normal, uMuzzleFlashPosition, uMuzzleFlashColor, uMuzzleFlashRange);
     for (int i = 0; i < uExplosionCount; ++i)
         light += pointLight(normal, uExplosionPositions[i], uExplosionColors[i], uExplosionRanges[i]);
-    light += headlights(normal);
 #endif
 #ifdef STREETLIGHT_RECEIVER
     light += vec3(1.15, 0.62, 0.21) * vStreetlight;

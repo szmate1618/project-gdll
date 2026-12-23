@@ -74,6 +74,7 @@ void render(const std::filesystem::path& capture) {
     viewer::FloorplanLayer layer(model, doors, collision);
     viewer::CameraOcclusion occlusion(model);
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false); // Match the bare shell after eviction.
     renderer.resize(width, height); renderer.setHaze(false); renderer.setGroundFog(false); renderer.setShadows(false);
     viewer::Camera camera;
     camera.setPosition({3, 4.4f, 3}); camera.setOrientation(50, 0);
@@ -101,7 +102,9 @@ void render(const std::filesystem::path& capture) {
     camera.setPosition({1.1f, 1.65f, 5.8f}); camera.setOrientation(-122, -5);
     renderer.setShadows(true); renderer.updateDoors(doors); renderer.render(camera);
     if (!capture.empty()) renderer.writeScreenshot(capture);
-    renderer.setNight(true); renderer.setFlashlight(true); renderer.setFlashlightShadows(true); renderer.render(camera);
+    renderer.setFlashlight(true); renderer.setFlashlightShadows(true); renderer.render(camera);
+    if (!capture.empty()) renderer.writeScreenshot(capture.string() + ".daylight-beam.ppm");
+    renderer.setNight(true); renderer.render(camera);
     if (!capture.empty()) renderer.writeScreenshot(capture.string() + ".night.ppm");
     if (!plan.stairs.empty()) {
         for (const auto& door : plan.doors) doors.setAngle(door.id, door.panel.inward ? -1.5f : 1.5f);

@@ -21,9 +21,13 @@ struct DayNightLighting {
     SunLighting sun;
     glm::vec3 fogColor{Atmosphere{}.color};
     glm::vec3 unlitColor{1.0f};
-    float nightBlend = 0.0f; // Also fades the camera flashlight and rain lighting.
+    float nightBlend = 0.0f;
     LightningStrike lightning;
     unsigned moonPhase = 0; // DayNightCycle phase, full for fixed night scenes.
+
+    // Keep beams visible in shade. Three stops less exposure in full daylight
+    // leaves room for sunlight on the same surface.
+    float beamExposure() const { return glm::mix(.125f, 1.f, nightBlend); }
 };
 
 // Stylized east-to-west sun path: sunrise at 06:00, sunset at 18:00.

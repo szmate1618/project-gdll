@@ -14,7 +14,7 @@ public:
     FlashlightDust(const FlashlightDust&) = delete;
     FlashlightDust& operator=(const FlashlightDust&) = delete;
     void draw(const Camera& camera, const glm::mat4& projection, const FlashlightView& light,
-              const NightLighting& settings, float nightBlend, double seconds, int height) const;
+              const NightLighting& settings, float exposure, double seconds, int height) const;
 
 private:
     GLuint program_ = 0, vao_ = 0;

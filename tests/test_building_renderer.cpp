@@ -71,6 +71,7 @@ void check(float distance, int zooms, bool detailVisible, bool culling) {
     camera.look(0, 200); // Default pitch is -20°, normal mode uses .1°/pixel.
     for (int i = 0; i < zooms; ++i) camera.cycleViewMode();
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false);
     renderer.setShadows(false);
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -127,6 +128,7 @@ void checkOpenings(float distance, int zooms, bool near, bool culling) {
     camera.look(0, 200);
     for (int i = 0; i < zooms; ++i) camera.cycleViewMode();
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false);
     renderer.setShadows(false);
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -165,6 +167,7 @@ void checkDoubleSidedSurfaces() {
     camera.setPosition({0, 3, -40});
     camera.look(1800, 200); // View the back of the outward-facing cards.
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false); // Check the material's own sRGB color.
     renderer.setShadows(false);
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -260,6 +263,7 @@ void checkGlassOnlyLighting() {
     model.materials.push_back(glass);
     card(model, {0, 3, -20}, {4, 4}, 0);
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false); // Only the specified ambient light should enter the blend.
     renderer.setShadows(false);
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -490,6 +494,7 @@ void checkBuildingAppearance() {
     require(textures == 3 && model.textures.size() == textures, "Facade textures must be shared and reusable");
 
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false); // Compare the same paint from two distances.
     renderer.setShadows(false);
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -546,6 +551,7 @@ void checkBuildingAppearance() {
     const auto referenceDepth = depth();
     viewer::Renderer cached(model, VIEWER_SHADER_DIR);
     cached.setWorldShadingCache(true, model);
+    cached.setFlashlight(false);
     cached.resize(width, height);
     cached.setShadows(false);
     cached.setHaze(false);
@@ -820,6 +826,7 @@ void checkHingedDoor(const std::filesystem::path& capture = {}) {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::DoorLayer doors(panels, physics);
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false); // Check the closed and moving door's material color.
     renderer.setShadows(false);
     renderer.setHaze(false);
     renderer.setGroundFog(false);

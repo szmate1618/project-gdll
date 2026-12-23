@@ -22,6 +22,48 @@ glm::vec3 pixel(const viewer::Camera& camera, glm::vec3 p) {
     glReadPixels(int((ndc.x + 1) * width / 2), int((ndc.y + 1) * height / 2), 1, 1, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
     return {rgb[0], rgb[1], rgb[2]};
 }
+void daylightBeams() {
+    // An ordinary wall under an overhang. No indoor classification or special lighting.
+    viewer::Model model;
+    model.materials.emplace_back().baseColor = {.32f, .29f, .24f, 1};
+    interior_fixture::quad(model, {-10,0,-10}, {10,0,-10}, {10,6,-10}, {-10,6,-10}, "wall");
+    interior_fixture::quad(model, {-10,6,-11}, {-10,6,2}, {10,6,2}, {10,6,-11}, "roof");
+    interior_fixture::quad(model, {-10,0,-10}, {-10,0,2}, {10,0,2}, {10,0,-10}, "floor");
+    interior_fixture::bounds(model);
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics);
+    cars.add({0, .8f, 2.5f}); // Behind the camera, so only its light can enter the view.
+    viewer::Camera camera;
+    camera.setPosition({0, 1.7f, 0});
+    camera.setOrientation(-90, 0);
+    const glm::vec3 target(0, 1.7f, -10), side(7, 1.7f, -10);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setDayNightLighting(viewer::dayNightLighting(12));
+    renderer.setGroundFog(false); // Isolate surface illumination from the low-altitude fog layer.
+    renderer.setFlashlight(false);
+    renderer.render(camera);
+    const auto dark = pixel(camera, target), outside = pixel(camera, side);
+    renderer.writeScreenshot("vehicle-noon-shade.ppm");
+    renderer.setFlashlight(true);
+    renderer.render(camera);
+    require(pixel(camera, target).r > dark.r + 25 && glm::length(pixel(camera, side) - outside) < 2,
+            "The noon flashlight must brighten the shaded wall only inside its cone");
+    renderer.writeScreenshot("vehicle-noon-flashlight.ppm");
+    renderer.setFlashlight(false);
+    renderer.updateVehicles(cars, 0);
+    renderer.render(camera);
+    const auto lit = pixel(camera, target);
+    require(lit.r > dark.r + 25 && glm::length(pixel(camera, side) - outside) < 2,
+            "Headlights must illuminate the shaded wall at noon with the flashlight off");
+    renderer.writeScreenshot("vehicle-noon-headlights.ppm");
+    renderer.setSurfaceBuffer(true);
+    renderer.render(camera);
+    require(renderer.sceneStats().surfaces.active && glm::length(pixel(camera, target) - lit) < 3,
+            "Daylight surface resolve must retain the headlight beams");
+    viewer::Renderer::checkErrors("daylight beams");
+}
+
 void remoteHeadlights(const viewer::Model& model) {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars(physics);
@@ -42,6 +84,20 @@ void remoteHeadlights(const viewer::Model& model) {
     require(glm::length(pixel(camera, localRoad) - local) < 2,
             "Remote headlights must retain the existing car's separate beam");
     renderer.writeScreenshot("vehicle-remote-headlights.ppm");
+    // Both lamps are more than 60 m from this observer. The road is still in
+    // range of the remote car and well outside the observer's flashlight.
+    viewer::Camera distant;
+    distant.setPosition({15, 40, 78});
+    distant = distant.aimed(remoteRoad - distant.position());
+    renderer.setFlashlight(true);
+    renderer.updateVehicles(cars);
+    renderer.render(distant);
+    const auto distantDark = pixel(distant, remoteRoad);
+    renderer.updateVehicles(cars, {}, {1});
+    renderer.render(distant);
+    require(glm::length(pixel(distant, remoteRoad)) > glm::length(distantDark) + 30,
+            "A distant observer must still see the road lit by the remote car");
+    renderer.setFlashlight(false);
     renderer.updateVehicles(cars, 0, {1}); renderer.render(camera);
     require(glm::length(pixel(camera, remoteRoad) - remote) < 2,
             "Drivers must also see the other car's headlights");
@@ -134,7 +190,10 @@ void floodedCabin() {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars(physics);
     cars.add({0,.68f,0});
-    cars.add({-1,.68f,-6},1.2f);
+    // Sample beyond the partially submerged camera's clear foreground.
+    // A close car in the headlight beams can match the dry ground fog color.
+    const glm::vec3 target{-1,.68f,-12};
+    cars.add(target,1.2f);
     world.setVehicles(&cars);
     viewer::Camera camera;
     viewer::VehiclePlayer driver;
@@ -151,12 +210,12 @@ void floodedCabin() {
         return renderer.cameraAtmosphere().density;
     };
     require(render() == 0, "Dry air pocket used exterior water fog");
-    const auto dry = pixel(camera,{-1,.7f,-6});
+    const auto dry = pixel(camera,target);
     renderer.writeScreenshot("vehicle-cabin-air.ppm");
     auto pose = cars.pose(0);
     pose.water = {1,true};
     cars.setPose(0,pose,{});
-    require(render() > 0 && glm::length(pixel(camera,{-1,.7f,-6})-dry) > 20,
+    require(render() > 0 && glm::length(pixel(camera,target)-dry) > 20,
             "Flooded cabin did not tint the first-person view");
     renderer.writeScreenshot("vehicle-cabin-flooded.ppm");
     require(driver.toggleThirdPerson(cars,camera,world) && camera.position().y > 2 && render() == 0,
@@ -238,6 +297,7 @@ void run() {
     GLboolean depth = GL_FALSE; glGetBooleanv(GL_DEPTH_WRITEMASK, &depth);
     require(depth == GL_TRUE, "Vehicle rendering must restore opaque depth writes");
     viewer::Renderer::checkErrors("vehicle box, tires, lights and shadow passes");
+    daylightBeams();
     remoteHeadlights(model);
     floodedCabin();
     waterParticles();

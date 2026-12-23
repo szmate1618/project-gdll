@@ -6,6 +6,7 @@
 
 namespace viewer {
 class Renderer;
+enum class TreePass;
 
 // The renderer and its indexed tree records must outlive the selector.
 class GpuTrees {
@@ -30,7 +31,8 @@ private:
     void beginFrame(bool occluded);
     bool denseForest();
     void activate(bool enabled);
-    void prepare(const glm::mat4& projectionView, bool shadow);
+    GLuint commandOffset(TreePass pass) const;
+    void prepare(const glm::mat4& projectionView, TreePass pass);
     void uploadCommands();
     void release() noexcept;
     struct Block {

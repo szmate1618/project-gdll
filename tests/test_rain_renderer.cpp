@@ -137,7 +137,9 @@ void checkRainBeams() {
     renderer.setFlashlight(true);
     require(frame() == lit, "Drivers must see the same headlight pair without a duplicate or a held flashlight");
     renderer.setNight(false);
-    require(frame() == daylight, "Night beams must have no effect on daylight rain");
+    const auto litDay = frame();
+    require(changed(litDay, daylight) > 30 && addedBrightness(litDay, daylight, 240, 400, 150, 300) > 0,
+            "Headlights must still brighten rain in daylight");
     renderer.setNight(true);
     renderer.setFlashlight(false);
     renderer.updateVehicles(cars, {}, {2});
@@ -623,9 +625,12 @@ void checkDust() {
     };
     const auto day = frame(0);
     renderer.setFlashlightDust(true);
-    require(inactive() == day, "Dust must not show in daylight");
-    renderer.setNight(true);
+    const auto dayDust = frame(.5);
+    require(changed(dayDust, day) > 10 && addedBrightness(dayDust, day, 160, 480, 80, 400) > 0,
+            "The daylight beam must still illuminate dust");
     renderer.setFlashlight(false);
+    require(inactive() == day, "Switching off the flashlight must remove daylight dust");
+    renderer.setNight(true);
     const auto dark = inactive();
     renderer.setFlashlight(true);
     const auto dust = frame(.5);

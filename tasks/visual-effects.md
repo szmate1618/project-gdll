@@ -5,11 +5,7 @@ effects, skip inactive work and check the result on the game map.
 
 - [x] **[Wind-blown leaves and debris](../docs/VIEWER.md#wind-blown-leaves-and-debris)** — Enable tumbling leaves and paper with `--wind-debris`.
 - [ ] **Illuminated windows** — Give a small, stable selection of windows a warm glow at night while keeping the view through the glass clear.
-- [ ] **Flashlight in dark buildings during daylight** — Let the player light a dark room at noon while keeping daytime ambient light. Benchmark both optimizations from the [forest visibility study](../docs/benchmarks/tree-visibility-reuse-2026-12-20.md) indoors.
-  - **Early depth for flashlight shading** — As in the nighttime forest pass, use the previous frame to estimate how much nearby geometry to draw first. Write depth from the current camera view so the GPU can skip lighting hidden surfaces.
-  - **Continuous frustum reuse** — Give the flashlight its own per-branch movement limits for static shadow casters. Retest branches as the beam moves or turns. Check moving doors and actors against the current beam.
-  - Give the flashlight its own intensity. [Shader selection and shadow casting](../src/renderer.cpp) and [beam intensity](../shaders/basic.frag) currently depend on the outdoor night blend.
-  - Check the beam and shadows while walking through a doorway, toggling the flashlight and returning to sunlight.
+- [x] **[Flashlights and headlights in daylight](../docs/VIEWER.md#flashlights-and-headlights-throughout-the-day)** — Keep both beams visible in shade. [Indoor measurements](../docs/benchmarks/daylight-beams-2026-12-23.md) cover early furniture depth, continuous flashlight frustum reuse and doorway transitions.
 - [ ] **Moths around streetlights** — Circle a few tiny particles around nearby lit bulbs and follow their flicker.
 - [ ] **Moving cloud shadows** — Let the drifting cloud pattern gently shade sunlit parts of the landscape.
 - [ ] **Road grime** — Add a subtle, muted dirt layer around wheel arches and lower panels. Preserve badges, trim and paint detail.

@@ -131,19 +131,20 @@ radius, resolution and depth convention have to match for reuse.
 
 Moving or turning returns to live drawing immediately. Close crop rows
 already hide much of the view and suppress this extra pass. Scopes, night,
-transient lights, blast bends, immersion, restricted forest range, camera
-occlusion, the atlas, the active surface buffer and disabled tree culling
-also bypass it. It is an opt-in experiment because copying two full-screen
-attachments can cost more than drawing the plants, especially in open
-fields. See [measurements and reproduction](benchmarks/crop-overdraw-2026-12-18.md).
+transient lights, beams that reach the cached vegetation, blast bends,
+immersion, restricted forest range, camera occlusion, the atlas, the active
+surface buffer and disabled tree culling also bypass it. This cache is
+opt-in because copying two full-screen attachments can cost more than
+drawing the plants, especially in open fields. See
+[measurements and reproduction](benchmarks/crop-overdraw-2026-12-18.md).
 
 ## Live terrain and buildings
 
 The viewer and multiplayer client use the opaque daylight terrain shader
 for both the single-image capture and the live foreground. The first
 opaque draw must be chunked, lit terrain without wall finishes or masks.
-Forest clipping, interior sun occlusion and local lighting keep the
-general path.
+Flashlights and headlights work on this path. Forest clipping, interior
+sun occlusion and point lights keep the general path.
 
 The foreground can write terrain depth first, draw the opaque town and
 tree cards, then apply colour only to terrain samples whose depth still matches.

@@ -12,10 +12,12 @@
 #include "opaque_scene_order.hpp"
 #include "basic_shader_uniforms.hpp"
 #include "player_eyesight.hpp"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -70,6 +72,7 @@ class OpaqueCrowdPass;
 class ZombieInstanceStream;
 class ZombieGpuCrowd;
 class GpuTrees;
+enum class TreePass { Camera, SunShadow, FlashlightShadow };
 class GpuBuildings;
 class SurfaceBuffer;
 class WorldShadingCache;
@@ -139,6 +142,7 @@ struct SceneRenderStats {
     bool terrainQueryIssued = false;
     TreeCardOrder treeCardOrder = TreeCardOrder::Normal;
     std::size_t earlyBuildingDraws = 0;
+    bool earlyItemDepth = false;
     std::size_t specializedCrowdTriangles = 0;
     struct {
         std::size_t candidates = 0, wallPages = 0;
@@ -671,7 +675,6 @@ private:
                       const std::vector<DrawInstance>* sceneDraws = nullptr);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
-    void drawRain(const Camera& camera, double seconds, float nightBlend, const FlashlightView& flashlight);
     bool drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
     void drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion = nullptr);
     std::size_t drawBuildingPrefix(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion);
@@ -714,11 +717,21 @@ private:
         std::array<bool, 2> enabled;
         glm::vec3 direction;
     };
+    struct SceneBeams {
+        FlashlightView flashlight;
+        bool handheld = false;
+        std::array<Headlights, maxHeadlightVehicles> headlights{};
+        float flashlightFar = 0.f;
+        float headlightNear = std::numeric_limits<float>::max();
+        float headlightFar = 0.f;
+        float reach() const { return std::max(flashlightFar, headlightFar); }
+    };
+    SceneBeams sceneBeams(const Camera& camera) const;
     Headlights vehicleHeadlights(std::size_t car) const;
-    void applyVehicleLights();
+    void applyVehicleLights(const SceneBeams& beams);
+    void drawRain(const Camera& camera, double seconds, const DayNightLighting& lighting, const SceneBeams& beams);
 
     void setupInstanceMatrices(ModelGPU& model, GLuint& buffer);
-    void drawDroppedWeapons(const glm::mat4& projectionView);
     void releaseDroppedWeapons() noexcept;
     // Counts GL submissions, including any preceding building ranges flushed in source order.
     std::size_t drawTownSource(std::size_t index, const glm::mat4& projectionView, bool cullChunks,
@@ -726,9 +739,9 @@ private:
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
     void uploadTreeRecords(const std::string& treeDefines);
     void selectTreeShader();
-    void drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
+    void drawTrees(const glm::mat4& projectionView, TreePass pass,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
-    void submitTreeBatches(bool indexed, bool shadowPass, std::optional<std::size_t> depthGroup = std::nullopt);
+    void submitTreeBatches(bool indexed, TreePass pass, std::optional<std::size_t> depthGroup = std::nullopt);
     void drawCropRows();
     void drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion);
     void uploadForests(const ForestLayer& forests);
@@ -773,7 +786,7 @@ private:
     DayNightLighting lightingForFrame() const;
     void applyLighting(const Camera& camera, const SunShadowView& shadowView,
                        const DayNightLighting& lighting, const Atmosphere& atmosphere,
-                       const FlashlightView& flashlight, bool flashlightCasting);
+                       const SceneBeams& beams, bool flashlightCasting);
     void releaseZombies() noexcept;
     struct MaterialState {
         glm::vec4 baseColor;
@@ -1035,6 +1048,7 @@ private:
     // Plane-order hints belong to each view; alternating camera/light volumes
     // and billboard/authored bounds must not overwrite one another's history.
     VisibilityPassState cameraVisibility_, sunShadowVisibility_, flashlightVisibility_;
+    FrustumCache flashlightSceneFrustum_;
     SceneRenderStats sceneStats_;
     bool sceneCulling_ = true;
     CameraOcclusion* cameraOcclusion_ = nullptr;
@@ -1148,6 +1162,14 @@ private:
         GLuint instances = 0;
         glm::vec3 center{0};
     };
+    struct ItemBatches {
+        struct Batch { const DroppedModelGPU* model; GLsizei count; };
+        std::vector<Batch> draws;
+        std::size_t firstOpaqueItem = 0;
+        float projectedArea = 0;
+    };
+    ItemBatches prepareDroppedWeapons(const glm::mat4& projectionView, bool estimateArea = false);
+    void drawDroppedWeapons(const ItemBatches& batches, bool depthOnly = false);
     std::array<DroppedModelGPU,weaponIds.size()+2> droppedModels_;
     std::map<std::string,DroppedModelGPU> groundItemModels_;
     const GroundItems* groundSource_ = nullptr;

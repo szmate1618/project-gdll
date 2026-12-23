@@ -41,6 +41,7 @@ struct BasicShaderUniforms {
     GLint hazeColorLocation_ = -1, hazeDensityLocation_ = -1, hazeStartLocation_ = -1;
     GLint groundFogLocation_ = -1, forestVisibilityLocation_ = -1;
     GLint nightBlendLocation_ = -1, unlitLightLocation_ = -1;
+    GLint beamExposureLocation_ = -1, beamRangesLocation_ = -1;
     static constexpr std::size_t maxHeadlightVehicles = 8; // Matches basic.frag; local car plus remote drivers.
     GLint headlightCountLocation_ = -1;
     std::array<GLint, maxHeadlightVehicles> headlightDirections_{};

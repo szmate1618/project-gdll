@@ -735,8 +735,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     updateWaterImmersion(camera.position());
     const auto lighting = lightingForFrame();
     const auto atmosphere = cameraAtmosphere();
-    // Flashlights and headlights fade to zero in full daylight. Point lights
-    // can still illuminate the town, even at noon.
+    // Both camera paths support beams. Point lights need the general shader.
     daylightTown_ = lighting.nightBlend == 0.f &&
                     explosionLightCount_ == 0 && muzzleFlash_.color == glm::vec3(0);
     // Choose before partitioning the actor lists. The atlas can populate live
@@ -779,8 +778,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
     if (sunlight) shadowView = sunShadowView(camera.position(), lighting.sun.direction,shadowMap_->resolution());
     const bool castShadows = sunlight && shadows_ && shadowPassLocation_ >= 0;
-    const auto flashlight = flashlightView(camera, nightLighting_);
-    const bool flashlightCasting = flashlightEnabled_ && !vehicleDriver_ && lighting.nightBlend > 0 && shadows_ && flashlightShadows_ &&
+    const auto beams = sceneBeams(camera);
+    const auto& flashlight = beams.flashlight;
+    const bool flashlightCasting = beams.handheld && shadows_ && flashlightShadows_ &&
         shadowPassLocation_ >= 0 && flashlightShadowsLocation_ >= 0;
     const Frustum flashlightFrustum(flashlight.projectionView());
     std::optional<SunReceiverRegion> receivers;
@@ -816,7 +816,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             glUniform1f(waterTimeLocation_, static_cast<float>(std::fmod(animationSeconds, 62.83185307179586)));
         if (groundDetail_ && groundDetailEnabled_ && groundFieldLocation_ >= 0)
             groundDetail_->bindField(*this);
-        applyLighting(camera, shadowView, lighting, atmosphere, flashlight, flashlightCasting);
+        applyLighting(camera, shadowView, lighting, atmosphere, beams, flashlightCasting);
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
     };
@@ -887,7 +887,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (streetlightFrame_ && vehicleSource_ && (!actors || eyesight))
         prepareReceiver(ActorMode::Mixed, false);
     if (activeBasicProgram_ != program_) selectBasicShader();
-    applyLighting(camera, shadowView, lighting, atmosphere, flashlight, flashlightCasting);
+    applyLighting(camera, shadowView, lighting, atmosphere, beams, flashlightCasting);
     std::optional<RainRenderer::PuddleBinding> puddleMap;
     if (wetAsphalt_ && weather_.roadWetness > 0) {
         // The general lighting pass above establishes indoor sun occlusion.
@@ -1002,7 +1002,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         // would shade even the leaves already covered by the first rows.
         const bool closeRows = cropsEnabled_ && !crops_->plantings.empty();
         if (!closeRows && camera.viewMode() == Camera::ViewMode::original && !surfaces && !useAtlas_ &&
-            !occlusion && !forestViewRange_ && treeCulling_ && daylightTown_ &&
+            !occlusion && !forestViewRange_ && treeCulling_ && daylightTown_ && beams.reach() <= vegetationCache_->distance &&
             vegetationBends_.empty() && waterImmersion_ == 0 && lighting.lightning.brightness == 0) {
             const auto background = cache ? glm::vec4(distantCache_->origin(),distantSceneDistance_) : glm::vec4(0);
             const auto action = vegetationCache_->update(projectionView,background,width_,height_,sceneDepthMode_,
@@ -1045,6 +1045,29 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const bool reuseCaptureSelection = cache && distantStats_.refreshed && !distantStats_.expanded;
     if (vegetationStats_.active)
         drawCachedVegetation(projectionView, reuseCaptureSelection);
+    // Both light passes have finished with the item instance buffers. Keep
+    // the camera batches intact through the normal colour draw below.
+    std::optional<ItemBatches> indoorItems;
+    if (!surfaces && insideSunShell_ && groundSource_ && groundSource_->count() &&
+        (beams.flashlightFar > 0.f || beams.headlightNear < nightLighting_.flashlightRange)) {
+        frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
+        indoorItems = prepareDroppedWeapons(projectionView, true);
+        // A screen's worth of projected box faces justifies a second draw.
+        // Bias depth away so the original order still decides coplanar ties.
+        if (indoorItems->projectedArea * projection[0][0] * projection[1][1] >= 1.f) {
+            sceneStats_.earlyItemDepth = true;
+            selectBasicShader();
+            glUniform1i(shadowPassLocation_, GL_TRUE);
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
+            drawDroppedWeapons(*indoorItems, true);
+            glDisable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(0, 0);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glUniform1i(shadowPassLocation_, GL_FALSE);
+        }
+    }
     std::vector<VehicleGlass> deferredGlass;
     const auto prepareSurface = [&](const SurfaceBuffer::Program& program) {
         bindBasicProgram(program.id, program.uniforms);
@@ -1092,7 +1115,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     BeforeTerrain early;
     const auto drawVegetation = [&](bool trees, bool volumes) {
-        if (trees) drawTrees(nearQuery, false, cameraVisibility_, vegetationOcclusion,
+        if (trees) drawTrees(nearQuery, TreePass::Camera, vegetationOcclusion,
                              reuseCaptureSelection && !restrictedView);
         if (volumes) drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     };
@@ -1302,7 +1325,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawFloorplans();
         drawBoxes(projectionView);
         drawDoodads(projectionView);
-        drawDroppedWeapons(projectionView);
+        if (indoorItems) drawDroppedWeapons(*indoorItems);
+        else drawDroppedWeapons(prepareDroppedWeapons(projectionView));
         drawWoundContents(projectionView);
         drawGrenades(projectionView);
 
@@ -1374,7 +1398,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (!liquids_) liquids_ = std::make_unique<LiquidRenderer>(shaderDirectory_);
         bindBasicProgram(liquids_->program(),liquids_->uniforms());
         applyBasicSamplersAndVisibility();
-        applyLighting(camera,shadowView,lighting,atmosphere,flashlight,flashlightCasting);
+        applyLighting(camera,shadowView,lighting,atmosphere,beams,flashlightCasting);
         liquids_->draw(camera,float(width_)/float(height_),groundSource_->poses(),
                        groundSource_->liquidDrops(),groundSource_->liquidStains());
         selectBasicShader();
@@ -1397,13 +1421,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (grips_ && groundSource_)
         grips_->draw(camera, float(width_) / float(height_), groundSource_->gripPreviews());
-    if (lighting.nightBlend > 0.f) {
-        if (lamps) streetlights_->draw(camera, view, gpuProjection, projectionView, atmosphere);
-        if (flashlightDustEnabled_ && flashlightEnabled_ && !vehicleDriver_) {
-            if (!flashlightDust_) flashlightDust_ = std::make_unique<FlashlightDust>(shaderDirectory_);
-            flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.nightBlend,
-                                  animationSeconds, height_);
-        }
+    if (lamps) streetlights_->draw(camera, view, gpuProjection, projectionView, atmosphere);
+    if (flashlightDustEnabled_ && beams.handheld) {
+        if (!flashlightDust_) flashlightDust_ = std::make_unique<FlashlightDust>(shaderDirectory_);
+        flashlightDust_->draw(camera, gpuProjection, flashlight, nightLighting_, lighting.beamExposure(),
+                              animationSeconds, height_);
     }
     if (groundEffects_) {
         const auto matrix = gpuProjection * view;
@@ -1417,7 +1439,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                                       animationSeconds, weather_.mist);
         }
     }
-    if (rain_ && weather_.rain > 0) drawRain(camera, animationSeconds, lighting.nightBlend, flashlight);
+    if (rain_ && weather_.rain > 0) drawRain(camera, animationSeconds, lighting, beams);
     glBindVertexArray(0);
 }
 

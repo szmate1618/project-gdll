@@ -14,6 +14,33 @@ void Renderer::setRemoteFlashlights(const std::vector<FlashlightView>& lights) {
     std::copy_n(lights.begin(), remoteFlashlightCount_, remoteFlashlights_.begin());
 }
 
+Renderer::SceneBeams Renderer::sceneBeams(const Camera& camera) const {
+    SceneBeams beams;
+    beams.flashlight = flashlightView(camera, nightLighting_);
+    beams.handheld = flashlightEnabled_ && !vehicleDriver_;
+    // Bound the distance of possible receivers from the eye once per frame.
+    // A parked car far away should cost no headlight work on nearby surfaces.
+    const auto eye = camera.position();
+    const auto includeFlashlight = [&](glm::vec3 origin) {
+        beams.flashlightFar = std::max(beams.flashlightFar, glm::distance(eye, origin) + nightLighting_.flashlightRange);
+    };
+    if (beams.handheld) includeFlashlight(beams.flashlight.position);
+    for (std::size_t i = 0; i < remoteFlashlightCount_; ++i)
+        includeFlashlight(remoteFlashlights_[i].position);
+    constexpr float headlightRange = 60.f; // Matches basic.frag and rain.frag.
+    for (std::size_t i = 0; i < headlightVehicles_.size(); ++i) {
+        auto& lights = beams.headlights[i];
+        lights = vehicleHeadlights(headlightVehicles_[i]);
+        for (std::size_t lamp = 0; lamp < lights.positions.size(); ++lamp) {
+            if (!lights.enabled[lamp]) continue;
+            const float distance = glm::distance(eye, lights.positions[lamp]);
+            beams.headlightNear = std::min(beams.headlightNear, distance - headlightRange);
+            beams.headlightFar = std::max(beams.headlightFar, distance + headlightRange);
+        }
+    }
+    return beams;
+}
+
 void Renderer::setShadowCasters(ShadowCasters level) {
     shadows_ = level != ShadowCasters::None;
     treeShadows_ = level >= ShadowCasters::Trees;
@@ -87,8 +114,15 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     // Query the light volume independently of camera visibility. The existing
     // BVH conservatively includes full transformed geometry bounds.
     auto& temporal = pass == ZombiePass::SunShadow ? sunShadowVisibility_ : flashlightVisibility_;
-    sceneVisibility_.query(projectionView, shadowScene_, forestVisibilityRange(), true, &temporal.scene);
-    if (detailedBuildings) sceneVisibility_.filterDetails(detailEye, projection, shadowScene_);
+    if (detailedBuildings) {
+        // The beam turns independently of the sun. Reuse only decisions about
+        // the static bounds, including the full swept bounds of moving doors.
+        flashlightSceneFrustum_.query(sceneVisibility_.index(), projectionView, detailEye,
+                                      shadowScene_, forestVisibilityRange());
+        sceneVisibility_.filterDetails(detailEye, projection, shadowScene_);
+    } else {
+        sceneVisibility_.query(projectionView, shadowScene_, forestVisibilityRange(), true, &temporal.scene);
+    }
     beginTownPass(detailEye, projection, nullptr, !detailedBuildings);
     for (const auto index : shadowScene_) {
         const auto& caster = sceneDraws_[index];
@@ -113,7 +147,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
             glUniform3fv(eyeLocation_, 1, glm::value_ptr(treeViewEye_));
             const auto wind = gpuTreesActive_ ? indexedTreeClippedDepth_.wind : treeWindLocation_;
             if (wind >= 0) glUniform3f(wind, float(seconds), maxTreeBend, weather_.wind);
-            drawTrees(projectionView, true, temporal);
+            drawTrees(projectionView, pass == ZombiePass::SunShadow ? TreePass::SunShadow : TreePass::FlashlightShadow);
             if (pass == ZombiePass::SunShadow) sceneStats_.sunTrees = shadowTrees_.size();
             selectBasicShader();
         }
@@ -126,7 +160,7 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     drawFloorplans();
     if (objectShadows_) {
         drawBoxes(projectionView);
-        drawDroppedWeapons(projectionView);
+        drawDroppedWeapons(prepareDroppedWeapons(projectionView));
         drawDoodads(projectionView, true);
         drawGrenades(projectionView);
         drawVehicles(projectionView, true);
@@ -173,7 +207,8 @@ Atmosphere Renderer::cameraAtmosphere() const {
 
 void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowView,
                              const DayNightLighting& lighting, const Atmosphere& atmosphere,
-                             const FlashlightView& flashlight, bool flashlightCasting) {
+                             const SceneBeams& beams, bool flashlightCasting) {
+    const auto& flashlight = beams.flashlight;
     glUniform1i(shadowPassLocation_, GL_FALSE);
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
     glUniform1i(shadowsLocation_, shadows_ && sunlight && shadowPassLocation_ >= 0);
@@ -189,6 +224,8 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
     glUniform3fv(groundAmbientLocation_, 1, glm::value_ptr(lighting.sun.groundAmbient));
     glUniform1f(nightBlendLocation_, lighting.nightBlend);
     glUniform3fv(unlitLightLocation_, 1, glm::value_ptr(lighting.unlitColor));
+    glUniform1f(beamExposureLocation_, lighting.beamExposure());
+    glUniform3f(beamRangesLocation_, beams.flashlightFar, beams.headlightNear, beams.headlightFar);
     glUniform1i(flashlightShadowsLocation_, flashlightCasting);
     glUniform1i(flashlightShadowMapLocation_, 4);
     glUniform2f(shadowHalfTexelLocation_, .5f / shadowMap_->resolution(),
@@ -210,7 +247,7 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
                 NightLighting::flashlightShadowFadeStart, NightLighting::flashlightShadowDistance);
     const auto direction = flashlight.direction;
     glUniform3fv(flashlightDirectionLocation_, 1, glm::value_ptr(direction));
-    const auto flashlightColor = flashlightEnabled_ && !vehicleDriver_ ? nightLighting_.flashlightColor : glm::vec3(0);
+    const auto flashlightColor = beams.handheld ? nightLighting_.flashlightColor : glm::vec3(0);
     glUniform3fv(flashlightColorLocation_, 1, glm::value_ptr(flashlightColor));
     glUniform1i(remoteFlashlightCountLocation_, static_cast<GLint>(remoteFlashlightCount_));
     glUniform3fv(remoteFlashlightColorLocation_, 1, glm::value_ptr(nightLighting_.flashlightColor));
@@ -218,7 +255,7 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
         glUniform3fv(remoteFlashlightPositions_[i], 1, glm::value_ptr(remoteFlashlights_[i].position));
         glUniform3fv(remoteFlashlightDirections_[i], 1, glm::value_ptr(remoteFlashlights_[i].direction));
     }
-    applyVehicleLights();
+    applyVehicleLights(beams);
     glUniform3f(flashlightConeLocation_, nightLighting_.flashlightRange,
                 std::cos(glm::radians(nightLighting_.innerAngle)),
                 std::cos(glm::radians(nightLighting_.outerAngle)));

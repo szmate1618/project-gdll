@@ -20,7 +20,7 @@ struct VisibilityBounds;
 struct RainBeams {
     static constexpr int nearbyCars = 2, nearbyFlashlights = 2;
     static constexpr int capacity = 2 * nearbyCars + nearbyFlashlights + 1;
-    std::array<glm::vec4, capacity> positions;  // xyz in world meters, w distance fade
+    std::array<glm::vec4, capacity> positions;  // xyz in world meters, w exposure times distance fade
     std::array<glm::vec4, capacity> directions; // xyz unit direction, w 1 for headlights
     int count = 0;
 };

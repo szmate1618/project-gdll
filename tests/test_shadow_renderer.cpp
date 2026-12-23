@@ -120,7 +120,7 @@ void checkMovingSun() {
     viewer::Renderer renderer(scene(false), VIEWER_SHADER_DIR);
     renderer.setHaze(false);
     renderer.setGroundFog(false);
-    renderer.setFlashlightShadows(false); // Isolate sunlight at night/horizon.
+    renderer.setFlashlight(false); // Measure only sunlight across the cycle.
     renderer.resize(width, height);
     const auto camera = cameraAt({0, 6, 6});
     const auto sample = [&](double hour, bool shadows, glm::vec3 point) {
@@ -156,6 +156,7 @@ void checkMovingSun() {
 
 void checkResolutionSwitch() {
     viewer::Renderer renderer(scene(false),VIEWER_SHADER_DIR);renderer.resize(width,height);
+    renderer.setFlashlight(false);
     renderer.setLighting(lighting());renderer.setHaze(false);renderer.setGroundFog(false);
     require(renderer.sunShadowResolution()==1024,"Sunlight map default is not 1024");
     const auto camera=cameraAt({0,4,2});
@@ -188,6 +189,7 @@ void checkScene(bool masked, bool unlit, bool blended = false) {
     require(!cameraFrustum.intersects({-2, 2, 3}, {2, 4, 3}), "Fixture caster must be outside the camera view");
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
     renderer.setLighting(lighting());
+    renderer.setFlashlight(false);
     renderer.setHaze(false); // Isolate shadow brightness from distance haze.
     renderer.setGroundFog(false);
     renderer.resize(width, height);
@@ -242,6 +244,7 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     boxes.add({0, 3, 3}, {4, 2, 1});
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
     renderer.resize(width, height); renderer.setLighting(lighting());
+    renderer.setFlashlight(false);
     renderer.setHaze(false); renderer.setGroundFog(false); renderer.updateBoxes(boxes);
     const auto view = cameraAt({0, 4, 2});
     renderer.setShadowCasters(viewer::ShadowCasters::None); renderer.render(view);
@@ -381,6 +384,7 @@ void checkTreeCaster() {
     model.primitives.pop_back();
 
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR, &trees);
+    renderer.setFlashlight(false);
     renderer.setLighting(lighting());
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -451,6 +455,7 @@ void checkTreeCaster() {
 
     // Only the shadow of this offscreen tree can move on the receiver.
     viewer::Renderer windy(model, VIEWER_SHADER_DIR, &trees, nullptr, nullptr, nullptr, true);
+    windy.setFlashlight(false);
     windy.setLighting(lighting());
     windy.setHaze(false);
     windy.setGroundFog(false);
@@ -500,6 +505,7 @@ void checkAnimatedCaster() {
     layer.instances.emplace_back();
     layer.instances.back().transform = glm::translate(glm::mat4(1), {1000, 0, 0});
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR, nullptr, &layer);
+    renderer.setFlashlight(false);
     renderer.setLighting(lighting());
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -519,6 +525,7 @@ void checkAnimatedCaster() {
         dogs.assets.push_back(layer.assets.front()); dogs.lodAssets.resize(1);
         dogs.assetBounds.push_back({{-2, 2, 3}, {8, 4, 3}}); dogs.instances.resize(1);
         viewer::Renderer dogRenderer(model, VIEWER_SHADER_DIR, nullptr, nullptr, nullptr, &dogs);
+        dogRenderer.setFlashlight(false);
         dogRenderer.resize(width, height); dogRenderer.setLighting(lighting());
         dogRenderer.setHaze(false); dogRenderer.setGroundFog(false);
         dogRenderer.setShadowCasters(viewer::ShadowCasters::Trees); dogRenderer.render(camera, 0);
@@ -723,6 +730,17 @@ void checkFlashlight(FlashlightCaster kind, bool unlit = false, const std::strin
     GLint viewport[4]{};
     glGetIntegerv(GL_VIEWPORT, viewport);
     require(viewport[2] == width && viewport[3] == height, "Flashlight must restore the color viewport");
+    if (kind == FlashlightCaster::Opaque) {
+        renderer.setDayNightLighting(viewer::dayNightLighting(12));
+        renderer.setShadows(true);
+        renderer.setFlashlightShadows(true);
+        renderer.render(camera);
+        const auto blocked = brightness(camera, opaque);
+        renderer.setFlashlightShadows(false);
+        renderer.render(camera);
+        require(brightness(camera, opaque) - blocked > 15,
+                "Daylight flashlight shadows must block the beam on the receiver");
+    }
     viewer::Renderer::checkErrors("flashlight shadow regression");
 }
 
@@ -798,10 +816,11 @@ void checkRemoteFlashlights(const std::string& capture) {
     renderer.render(observer);
     require(std::abs(brightness(observer, target) - dark) < 3, "Remote beam must stop beyond its 40 m range");
     renderer.setRemoteFlashlights({first});
-    renderer.setNight(false); renderer.render(observer);
+    renderer.setDayNightLighting(viewer::dayNightLighting(12)); renderer.render(observer);
     const float day = brightness(observer, target);
+    if (!capture.empty()) renderer.writeScreenshot(capture + "-remote-noon.ppm");
     renderer.setRemoteFlashlights({}); renderer.render(observer);
-    require(std::abs(brightness(observer, target) - day) < 3, "Remote beams must use the same daylight fade as the local light");
+    require(day - brightness(observer, target) > 15, "Remote flashlights must illuminate the target at noon");
     renderer.setNight(true); renderer.render(observer);
     require(std::abs(brightness(observer, target) - dark) < 3, "Removing remote players must clear their lighting uniforms");
     viewer::Renderer::checkErrors("remote flashlight regression");

@@ -29,8 +29,9 @@ void Renderer::setGroundItems(const GroundItems& items, const std::array<Model,w
     }
     groundSource_ = &items;
 }
-void Renderer::drawDroppedWeapons(const glm::mat4& projectionView) {
-    if ((!droppedSource_ || !droppedSource_->count()) && (!groundSource_ || !groundSource_->count())) return;
+Renderer::ItemBatches Renderer::prepareDroppedWeapons(const glm::mat4& projectionView, bool estimateArea) {
+    ItemBatches batches;
+    if ((!droppedSource_ || !droppedSource_->count()) && (!groundSource_ || !groundSource_->count())) return batches;
     const Frustum frustum(projectionView);
     std::array<std::vector<glm::mat4>,weaponIds.size()+2> visible;
     std::map<std::string,std::vector<glm::mat4>> primitiveItems;
@@ -52,6 +53,13 @@ void Renderer::drawDroppedWeapons(const glm::mat4& projectionView) {
         if (!frustum.intersects(pose.body.center - half, pose.body.center + half)) continue;
         const auto& definition = pose.entry.item.inventory().model;
         if (!definition.parts.empty()) {
+            if (estimateArea) {
+                // Sum projected box face areas, counting overlaps. This is a
+                // workload estimate only. Visibility uses the current frustum.
+                const auto h = pose.body.halfExtents;
+                const auto delta = pose.body.center - treeViewEye_;
+                batches.projectedArea += (h.x*h.y + h.y*h.z + h.z*h.x) / std::max(.25f, glm::dot(delta, delta));
+            }
             const auto key = itemModelGeometryKey(definition);
             auto found = groundItemModels_.find(key);
             if (found == groundItemModels_.end()) {
@@ -73,25 +81,36 @@ void Renderer::drawDroppedWeapons(const glm::mat4& projectionView) {
                 glm::translate(glm::mat4(1), -groundSource_->centers()[slot]) : pose.body.transform();
         visible[slot].push_back(transform);
     }
-    glUniform1i(instancedLocation_,GL_TRUE);
-    glUniform1i(animatedLocation_,GL_FALSE);
-    glUniform1i(treeCanopyLocation_,GL_FALSE);
-    const auto drawInstances = [&](const DroppedModelGPU& gpu, const std::vector<glm::mat4>& transforms) {
+    const auto upload = [&](const DroppedModelGPU& gpu, const std::vector<glm::mat4>& transforms) {
         if (transforms.empty()) return;
         glBindBuffer(GL_ARRAY_BUFFER,gpu.instances);
         glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(transforms.size()*sizeof(glm::mat4)),transforms.data(),GL_STREAM_DRAW);
+        batches.draws.push_back({&gpu, GLsizei(transforms.size())});
+    };
+    for (std::size_t i=0; i<visible.size(); ++i) upload(droppedModels_[i], visible[i]);
+    // Only the generated solid item parts are eligible for early depth.
+    batches.firstOpaqueItem = batches.draws.size();
+    for (const auto& [key, transforms] : primitiveItems) upload(groundItemModels_.at(key), transforms);
+    glBindBuffer(GL_ARRAY_BUFFER,0);
+    return batches;
+}
+
+void Renderer::drawDroppedWeapons(const ItemBatches& batches, bool depthOnly) {
+    if (batches.draws.empty()) return;
+    glUniform1i(instancedLocation_,GL_TRUE);
+    glUniform1i(animatedLocation_,GL_FALSE);
+    glUniform1i(treeCanopyLocation_,GL_FALSE);
+    for (std::size_t i = depthOnly ? batches.firstOpaqueItem : 0; i < batches.draws.size(); ++i) {
+        const auto& gpu = *batches.draws[i].model;
         for (const auto& draw : gpu.draws) {
             const auto& mesh = gpu.model.meshes.at(draw.primitive);
             applyMaterial(gpu.model,mesh.material,glm::determinant(glm::mat3(draw.transform))<0);
             glUniformMatrix4fv(modelLocation_,1,GL_FALSE,glm::value_ptr(draw.transform));
             glBindVertexArray(mesh.vao);
-            glDrawElementsInstanced(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr,GLsizei(transforms.size()));
+            glDrawElementsInstanced(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr,batches.draws[i].count);
         }
-    };
-    for (std::size_t i=0; i<visible.size(); ++i) drawInstances(droppedModels_[i], visible[i]);
-    for (const auto& [key, transforms] : primitiveItems) drawInstances(groundItemModels_.at(key), transforms);
+    }
     glUniform1i(instancedLocation_,GL_FALSE);
-    glBindBuffer(GL_ARRAY_BUFFER,0);
     glFrontFace(GL_CCW);
 }
 void Renderer::releaseDroppedWeapons() noexcept {

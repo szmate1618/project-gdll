@@ -22,7 +22,7 @@ int main(int argc,char** argv) {
             auto model=argc>3 ? interior_preview::buildingModel(argv[2],argv[3]) :
                 industrial_fixture::building(kind==Kind::Garage ? 8 : 16,kind==Kind::Garage ? 10 : 20,glm::mat4(1),use);
             const auto destination=prefix.empty() ? prefix : std::filesystem::path(prefix.string()+"-"+name);
-            interior_preview::captureFurnishedInterior(destination,std::move(model),kind);
+            interior_preview::captureFurnishedInterior(destination,std::move(model),kind,argc<=3 && kind==Kind::Warehouse);
         }
     } catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; result=1; }
     glfwDestroyWindow(window); glfwTerminate(); return result;

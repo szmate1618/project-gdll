@@ -25,7 +25,7 @@ FlashlightDust::~FlashlightDust() {
 }
 
 void FlashlightDust::draw(const Camera& camera, const glm::mat4& projection, const FlashlightView& light,
-                          const NightLighting& settings, float nightBlend, double seconds, int height) const {
+                          const NightLighting& settings, float exposure, double seconds, int height) const {
     ParticleDrawState state;
     const auto pointSize = glIsEnabled(GL_PROGRAM_POINT_SIZE);
     glEnable(GL_PROGRAM_POINT_SIZE);
@@ -45,7 +45,7 @@ void FlashlightDust::draw(const Camera& camera, const glm::mat4& projection, con
     glUniform3fv(lightDirection_, 1, glm::value_ptr(light.direction));
     glUniform2f(cone_, std::cos(glm::radians(settings.outerAngle)), std::cos(glm::radians(settings.innerAngle)));
     glUniform1f(pixelScale_, .5f * height * projection[1][1]);
-    glUniform3fv(intensity_, 1, glm::value_ptr(settings.flashlightColor * (.042f * nightBlend)));
+    glUniform3fv(intensity_, 1, glm::value_ptr(settings.flashlightColor * (.042f * exposure)));
     glDrawArrays(GL_POINTS, 0, 3072);
     if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
 }

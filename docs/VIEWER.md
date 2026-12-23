@@ -977,10 +977,14 @@ layer exceeds the device's texture buffer limit, the renderer streams the
 full records as it does for twilight, night and blast motion. Direct
 rendering and distant captures use the same selection.
 
-Flashlight and headlight illumination follows the global day/night blend.
-It fades to zero as the sun reaches 15° above the horizon, even indoors.
-A muzzle flash or explosion still lights the scene at noon. Its point
-light switches the renderer to the general lighting shader for that frame.
+Flashlights and headlights work in the daylight shader. The renderer
+computes the nearest and farthest distances from the camera that the
+headlights can illuminate. A distant parked car therefore costs no
+headlight shading on nearby surfaces. Each lamp keeps its own cone
+and damage state. The shader also skips the local flashlight outside
+its cone when no other player is using a flashlight.
+A muzzle flash or explosion switches the renderer to the general lighting
+shader for that frame.
 
 For the normal CPU camera view, each branch of the tree index keeps a
 limit on how far the camera can move or turn before its visibility needs
@@ -1031,13 +1035,14 @@ The standalone viewer has an experimental `--gpu-trees` option for dense
 daylight forests. The default OpenGL 3.3 path selects trees on the CPU.
 With a 4.3 or newer context, the option allocates extra buffers at startup.
 The GPU selects and orders individual cards and writes indirect draw counts
-for the camera and sun. The title shows `Trees GPU` while this path is active.
-The viewer reads back counts only for the final summary.
+for the camera, sun shadows and optional flashlight shadows. The title
+shows `Trees GPU` while this path is active. The viewer reads back counts
+only for the final summary.
 
 The switch counts instances in detailed forest patches whose bounds overlap
 a 96 m cube centered on the camera. GPU selection starts at 160 instances
 and stops below 128. Looking around in place keeps the same density.
-Scopes, night, local lights, blast motion, indoor occlusion, the scenery
+Scopes, night, point lights, blast motion, indoor occlusion, the scenery
 atlas, the vegetation cache and disabling tree culling, ordering or
 billboards retain CPU selection. Older contexts or insufficient buffer
 capacity also retain CPU selection. See the [dense forest measurements](benchmarks/dense-forest-gpu-2026-12-20.md)
@@ -1506,7 +1511,7 @@ into one multi-draw per mesh. This preserves road junctions and terrain overlays
 with equal depth. Use `--no-town-culling` for a same-camera comparison with full
 mesh draws. Both shadow passes keep their own chunk selection in either mode.
 
-In full daylight outdoors, town geometry skips inactive local lights and
+In full daylight outdoors, town geometry skips inactive point lights and
 interior shadow checks. With the cache off, the first opaque terrain draw
 also skips alpha and forest clipping tests when neither can discard a pixel.
 It retains sunlight, shadows, fog and the same ground detail. A camera inside
@@ -3276,12 +3281,12 @@ and authoritative multiplayer server use the same capture/resolve sequence.
 The original approximate slow-push response is restored; it is not a full
 Box3D crowd-pressure solver.
 
-At night, two warm cones originate just ahead of the front of the box, aimed
-about three degrees downward and fading out at 60 m. They follow the chassis,
-including while parked, and fade with the day/night lighting. While driving they
-replace the camera flashlight. Headlights currently have no separate shadow
-maps or rain illumination; the usual sun and flashlight shadow passes include
-the car. The multiplayer server uses the same swept chassis response and
+Two warm headlight beams originate just ahead of the front of the box, aimed
+about three degrees downward and fading out at 60 m. They follow the chassis
+day and night, including while parked. While driving they replace the camera
+flashlight. Headlights illuminate rain and have no separate shadow maps.
+The sun and flashlight shadow passes include the car.
+The multiplayer server uses the same swept chassis response and
 replicates accepted zombie transforms and ragdoll poses; clients do not run
 car/crowd collision response. Cars and driver occupancy are also
 replicated; see [multiplayer controls and ownership](../multiplayer/README.md).
@@ -4934,7 +4939,7 @@ hour with `--time-of-day H` in `[0, 24)` and the duration of a full day with
 The stylized sun rises in the east at 06:00, passes to the south at noon, and
 sets in the west at 18:00. It is an artistic cycle, not a date/location-based
 solar calculation. Sun color, sky and ground ambient light, unlit tree colors,
-sky/fog color, camera flashlight strength, and rain lighting blend smoothly.
+sky/fog color, beam exposure, and rain lighting blend smoothly.
 The cycle uses the same clamped simulation time as physics and remains independent
 of `--animation-time`; freeze the day separately for repeatable captures.
 
@@ -5065,6 +5070,13 @@ weak blue ambient light, and changes the sky and fog to a
 dark matching color. Fog density, height, and start distances keep their current
 settings; `--no-haze` and `--no-ground-fog` still work.
 
+### Flashlights and headlights throughout the day
+
+Both lights work outdoors and inside buildings at any hour. A beam is
+easier to see on a shaded wall than in direct sun. The same exposure
+applies everywhere, blending from one eighth of nighttime strength in
+full daylight to full strength at night.
+
 A warm flashlight is held 25 cm right, 15 cm below, and 10 cm ahead of the
 camera eyes. It follows mouse look and walking and aims at the reticle's
 ten-meter target. The small offset makes cast shadows visible beside objects.
@@ -5074,10 +5086,10 @@ Its bright core extends 12 degrees from the viewing axis, fading to zero at
 Tree cards retain their alpha masks and bypass normal-based shading, but receive
 night dimming and the flashlight's cone/distance attenuation.
 
-Press **L** to toggle the flashlight in either control mode. It starts enabled;
-turning it off removes the beam, its optional shadows, and its illumination of
-rain, while preserving the night palette and weapon muzzle flashes. The setting
-persists through the day/night cycle; daylight still fades the beam out normally.
+Press **L** to toggle the flashlight in either control mode. It starts enabled
+and keeps its setting through the day/night cycle. Turning it off removes the
+beam, its optional shadows and its illumination of rain and dust. Weapon muzzle
+flashes and the night palette are independent.
 **End** frames the whole scene; **Home** releases/captures the mouse.
 
 Flashlight shadows are disabled by default. Enable them with
@@ -5089,13 +5101,26 @@ Flashlight shadows are disabled by default. Enable them with
 
 They use one 1024×1024 perspective depth map, with a 5 cm near
 plane and 25 m coverage. Shadows fade out between 20 and 25 m; illumination
-still reaches 40 m. The map is allocated lazily and rendered only while night
-lighting contributes, including twilight. Its cone is independent of scope
-zoom. Town, tree, forest, and zombie casters are culled against this light volume
+still reaches 40 m. The renderer allocates the map on first use and draws it
+at any hour while the local beam and its shadows are enabled. Its cone is
+independent of scope zoom. Town, tree, forest, and zombie casters are culled against this light volume
 independently of the camera, so offscreen objects can still cast onto visible
-surfaces. Nearby building details and moving doors cast their actual silhouettes,
-rather than the original closed building shell. Alpha-mask holes remain open;
-blended glass does not cast. Tree/photo-card shadows are approximate.
+surfaces. Nearby building details and moving doors cast their actual silhouettes.
+Alpha-mask holes remain open. Blended glass does not cast. Tree/photo-card
+shadows are approximate.
+
+The flashlight has its own [continuous frustum cache](benchmarks/frustum-reuse-2026-12-21.md)
+for the town's static bounds. Each branch has a safe motion limit. Turning
+or moving past that limit triggers a fresh test. The renderer still selects
+building details at the current light position, draws doors at their current
+angles and checks moving actors separately.
+
+In furnished interiors the forward renderer estimates how much of the
+screen nearby items cover, counting overlapping faces. With active lighting
+and at least one screen of estimated coverage, it draws the solid item parts
+into camera depth first so hidden surfaces can skip lighting. Both draws
+use the same current transforms and instance buffers. This also works with
+shadows disabled.
 
 The color pass applies four filtered depth comparisons only to surfaces inside
 the beam and shadow range. This shadows the flashlight contribution, including
@@ -5105,16 +5130,16 @@ camera's animation pose where visible. Camera, sun, and flashlight share one
 persistent ragdoll palette cache; settled palettes do not upload again.
 
 Use `--no-flashlight-shadows` for a direct cost comparison. `--no-shadows`
-disables both lights' shadows; `--no-tree-shadows` and `--no-zombie-shadows`
+disables sunlight and flashlight shadows. `--no-tree-shadows` and `--no-zombie-shadows`
 disable their respective casters for both lights. The asynchronous GPU timer
-includes this extra pass. Its cost depends on nearby geometry and caster density;
-large terrain/road primitives remain whole draw calls when intersecting the cone.
+includes this extra pass. Its cost depends on nearby geometry and caster density.
+Terrain and road chunks are culled against the cone.
 Rain streaks follow the same offset light but do not sample the shadow map.
 The viewer and multiplayer client show sparse dust in the local flashlight
 beam. The GPU drifts 3,072 candidate motes in a 10 m cube and fades them
 out by 5 m. The cone follows the offset light and the scene depth buffer
 hides motes behind opaque surfaces. This works independently of rain.
-Daylight, switching the beam off and driving skip the effect entirely.
+Switching the beam off or driving skips the effect entirely.
 Use `--no-flashlight-dust` in the viewer to disable it. The renderer creates
 the shader on first use and does no per-particle simulation on the CPU.
 Night colors, cone angles, ranges, and shadow resolution are configured in
@@ -5202,7 +5227,7 @@ writes. Buildings and opaque tree texels hide rain behind them; alpha-mask holes
 remain open. Rain does not cast shadows or collide with surfaces.
 `--animation-time` freezes rain as well as character animation for repeatable captures.
 
-At dusk and night, car headlights and handheld flashlights brighten falling
+Car headlights and handheld flashlights brighten falling
 streaks, roof drips, ground splashes and tire spray. The beams follow the same positions,
 directions and falloff as the scene lights. The local flashlight switches
 off in a vehicle. Rain lighting uses up to two pairs of headlights, giving
@@ -5213,8 +5238,8 @@ fade out from 24 to 30 m. This cutoff only affects rain.
 
 All three particle draws share one light list. Rain lighting adds no draw
 calls or shadow maps. A visible drop can still appear lit when a wall
-blocks the beam. Dry frames and full daylight skip the
-rain light selection and beam uploads.
+blocks the beam. Dry frames skip rain lighting. With no active beams, the
+renderer skips light selection and uploads only a zero beam count.
 
 Rain remains visible through windows and open doors. The vertex shader skips
 streaks below nearby roofs and other fixed building exteriors, including balcony
@@ -5463,6 +5488,10 @@ flashlight cone edges, camera tracking, range cutoff, and daylight restoration.
 cone without a GPU. `viewer_shadow_renderer` also checks flashlight shadows
 from opaque/alpha-mask geometry, moving doors, trees, and live ragdolls,
 including palette sharing during twilight, fade/cutoff, and restored GL state.
+It checks daylight shadows and remote beams at noon. `viewer_vehicle_renderer`
+compares a shaded wall at noon with both lights off, the flashlight on and
+headlights on, including a check with the surface buffer enabled. It
+also checks that a distant observer sees the road lit by a remote car.
 For synthetic flashlight captures, run
 `./build/test_shadow_renderer build/flashlight-check`; it writes `.on.ppm` and
 `.off.ppm` comparisons.

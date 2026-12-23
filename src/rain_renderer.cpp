@@ -204,15 +204,13 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
         glUniform3fv(pass.eye, 1, glm::value_ptr(eye));
         glUniform1f(pass.time, static_cast<float>(seconds));
         glUniform1f(pass.nightBlend, nightBlend);
-        if (nightBlend > 0.f) {
-            glUniform1i(pass.beamCount, beams.count);
-            if (beams.count) {
-                glUniform4fv(pass.positions, beams.count, glm::value_ptr(beams.positions[0]));
-                glUniform4fv(pass.directions, beams.count, glm::value_ptr(beams.directions[0]));
-                glUniform3fv(pass.color, 1, glm::value_ptr(lighting.flashlightColor));
-                glUniform3f(pass.cone, lighting.flashlightRange,
-                            std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
-            }
+        glUniform1i(pass.beamCount, beams.count);
+        if (beams.count) {
+            glUniform4fv(pass.positions, beams.count, glm::value_ptr(beams.positions[0]));
+            glUniform4fv(pass.directions, beams.count, glm::value_ptr(beams.directions[0]));
+            glUniform3fv(pass.color, 1, glm::value_ptr(lighting.flashlightColor));
+            glUniform3f(pass.cone, lighting.flashlightRange,
+                        std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));
         }
     };
     prepare(streaks_);

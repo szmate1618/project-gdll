@@ -194,8 +194,9 @@ void Renderer::updateVegetationBlasts(const std::vector<GrenadeExplosion>& explo
         treeRecords_[bend.instance].transform = bend.transform;
 }
 
-void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, VisibilityPassState& temporal,
+void Renderer::drawTrees(const glm::mat4& projectionView, TreePass pass,
                          const OcclusionView* occlusion, bool reuseCaptureSelection) {
+    const bool shadowPass = pass != TreePass::Camera;
     if (!shadowPass) {
         treeStats_.visible = 0;
         treeStats_.drawCalls = 0;
@@ -214,9 +215,11 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
             !treeCulling_ || !treeDepthOrdering_ || !treeBillboardsForFrame_)
             throw std::logic_error("GPU tree comparison needs indexed daylight trees and standard visibility");
         selected.clear();
-        gpuTrees_->prepare(projectionView, shadowPass);
+        gpuTrees_->prepare(projectionView, pass);
     } else if (!reuseCaptureSelection) {
         const auto& visibilityIndex = billboards ? treeVisibility_ : treeAuthoredVisibility_;
+        auto& temporal = pass == TreePass::Camera ? cameraVisibility_ :
+                         pass == TreePass::SunShadow ? sunShadowVisibility_ : flashlightVisibility_;
         auto& treeTemporal = billboards ? temporal.billboardTrees : temporal.authoredTrees;
         // Between refreshes the foreground only needs trees intersecting the
         // capture radius. The billboard BVH uses the same conservative bounds
@@ -331,8 +334,8 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
         if (groupedDepth) {
             // Finish every nearby asset and card before the next slice.
             for (std::size_t group = 0; group < TreeBatch::depthGroupCount; ++group)
-                submitTreeBatches(indexed, false, group);
-        } else submitTreeBatches(indexed, false);
+                submitTreeBatches(indexed, pass, group);
+        } else submitTreeBatches(indexed, pass);
         treeStats_.depthTriangles = treeStats_.triangles;
         glDisable(GL_POLYGON_OFFSET_FILL);
         glPolygonOffset(0, 0);
@@ -342,7 +345,7 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     if (!shadowPass) selectTreeShader();
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(treeCanopyLocation_, !shadowPass && treeCanopyShading_);
-    submitTreeBatches(indexed, shadowPass);
+    submitTreeBatches(indexed, pass);
     glUniform1i(treeBillboardModeLocation_, 0);
     glUniform1i(instancedLocation_, GL_FALSE);
     glUniform1i(treeCanopyLocation_, GL_FALSE);
@@ -357,14 +360,15 @@ void Renderer::drawTrees(const glm::mat4& projectionView, bool shadowPass, Visib
     if (!shadowPass) selectBasicShader();
 }
 
-void Renderer::submitTreeBatches(bool indexed, bool shadowPass, std::optional<std::size_t> depthGroup) {
+void Renderer::submitTreeBatches(bool indexed, TreePass pass, std::optional<std::size_t> depthGroup) {
+    const bool shadowPass = pass != TreePass::Camera;
     GLint previous = 0;
     GLuint nextCommand = 0;
     if (gpuTreesActive_) {
         glGetIntegerv(GL_DRAW_INDIRECT_BUFFER_BINDING, &previous);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, gpuTrees_->buffers_[GpuTrees::Commands]);
         const auto depth = !shadowPass && activeBasicProgram_ == indexedTreeDepth_.program;
-        nextCommand = shadowPass ? 0 : gpuTrees_->cameraOffset_ +
+        nextCommand = gpuTrees_->commandOffset(pass) +
             (depth ? GLuint(gpuTrees_->commands_.size()) : 0);
     }
     for (const auto& batch : treeBatches_) {

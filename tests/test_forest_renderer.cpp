@@ -58,6 +58,7 @@ void checkSwitching(bool textured = false, bool matchCanopy = true) {
         }
     }
     viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees,nullptr,&forest);
+    renderer.setFlashlight(false); // Measure the canopy texture without beam illumination.
     require(!textured || trees.assets[0].model.materials[0].baseColor == glm::vec4(1),
             "Renderer tint mutated the source tree asset");
     renderer.setShadows(false); renderer.setHaze(false); renderer.setGroundFog(false); renderer.resize(640,480);
@@ -170,6 +171,7 @@ void checkDenseTrees() {
     viewer::ForestLayer forest;
     forest.patches.push_back({"dense",{{-12,0,-59},{12,10,-39}},0,trees.instances.size(),0,0,{}});
     viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees,nullptr,&forest);
+    renderer.setFlashlight(false); // The camera crosses the beam's range while changing selection paths.
     renderer.resize(640,480);
     renderer.setShadows(false);
     renderer.setHaze(false);
@@ -208,6 +210,16 @@ void checkDenseTrees() {
         check(0,false);
         require(renderer.treeStats().depthTriangles==368,"Local density missed the nearby CPU batch");
         check(-12,true);
+        // All trees are beyond the flashlight shadow map but within the sun map.
+        renderer.setShadows(true);
+        renderer.setFlashlight(true);
+        renderer.setFlashlightShadows(true);
+        renderer.render(camera);
+        selector.readStats();
+        require(selector.active() && renderer.sceneStats().sunTrees == trees.instances.size(),
+                "Daylight flashlight shadows overwrote the GPU sunlight caster count");
+        renderer.setFlashlight(false);
+        renderer.setShadows(false);
         check(0,true);
         camera.setOrientation(90,0);
         renderer.render(camera);
@@ -255,6 +267,7 @@ void checkVegetationCache() {
     plant({2,4,-6},.2f); // This one must remain live.
     for (int i=0;i<2100;++i) plant({float(i%50-25),0,-60.f-i/50},.1f);
     viewer::Renderer renderer({},VIEWER_SHADER_DIR,&trees);
+    renderer.setFlashlight(false);
     renderer.setShadows(false);
     renderer.setHaze(false);
     renderer.setGroundFog(false);
@@ -292,6 +305,13 @@ void checkVegetationCache() {
     draw(.26);
     draw(.27);
     require(renderer.vegetationCacheStats().active,"Cache did not resume after turning");
+    renderer.setFlashlight(true);
+    draw(.275);
+    require(!renderer.vegetationCacheStats().active, "Daylight flashlight must reach cards inside the cached region");
+    renderer.setFlashlight(false);
+    draw(.276);
+    draw(.277);
+    require(renderer.vegetationCacheStats().active, "Vegetation reuse must resume when the beam is off");
     camera.cycleViewMode();
     draw(.28);
     require(!renderer.vegetationCacheStats().active,"Scope reused the wide field of view");

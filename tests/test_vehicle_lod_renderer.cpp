@@ -261,6 +261,7 @@ void rollingChecks(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const s
     renderer.setVehicleDistanceDetail(true);
 }
 void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::filesystem::path& output) {
+    renderer.setFlashlight(false); // Isolate lamp emission on the close, rear-facing surface.
     const auto& type = car.config(0);
     viewer::Camera camera;
     lookAt(camera,{0,1.3f,type.dimensions.z*.5f+3.1f},{0,1,0});
@@ -288,7 +289,6 @@ void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::
     }
     for (int side : {0,1})
         require(stops[side]>10 && reversing[side]>10,"Missing brake or reverse light on a fitted body");
-    renderer.setFlashlight(false);
     renderer.setNight(true);
     const auto both = show(true,true);
     renderer.writeScreenshot(output/(type.id+"-lights.ppm"));
@@ -381,7 +381,8 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.render(camera);
         const auto emptyStreet=pixels();
         viewer::VehicleLayer behind(physics,types);
-        behind.add({0,.8f,0});
+        // Face away so the offscreen car cannot shine its lights into view.
+        behind.add({0,.8f,0},glm::radians(180.f));
         renderer.updateVehicles(behind);
         renderer.render(camera);
         const auto& stats=renderer.vehicleStats();

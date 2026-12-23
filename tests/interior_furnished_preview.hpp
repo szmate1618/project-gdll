@@ -20,7 +20,8 @@
 namespace interior_preview {
 inline void requireFurnished(bool ok,const char* message) { if (!ok) throw std::runtime_error(message); }
 inline void captureFurnishedInterior(const std::filesystem::path& prefix,viewer::Model model,
-    viewer::HouseFloorplan::IndustrialKind expected=viewer::HouseFloorplan::IndustrialKind::None) {
+    viewer::HouseFloorplan::IndustrialKind expected=viewer::HouseFloorplan::IndustrialKind::None,
+    bool checkBeamDepth=false) {
     auto physics=std::make_shared<viewer::PhysicsWorld>();
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model),physics);
     requireFurnished(doors.count()>0,"Interior capture needs a mapped exterior door");
@@ -69,6 +70,26 @@ inline void captureFurnishedInterior(const std::filesystem::path& prefix,viewer:
     camera=camera.aimed(glm::vec3(center.x,plan.floorHeight(0)+1.1f,center.y)-camera.position());
     renderer.render(camera);
     if (!prefix.empty()) renderer.writeScreenshot(prefix.string()+"-inside.ppm");
+    if (checkBeamDepth) {
+        const auto depth = [&] {
+            std::vector<float> pixels(1100*850);
+            glReadPixels(0,0,1100,850,GL_DEPTH_COMPONENT,GL_FLOAT,pixels.data());
+            return pixels;
+        };
+        renderer.setDayNightLighting(viewer::dayNightLighting(12));
+        renderer.setFlashlight(false);
+        renderer.render(camera);
+        requireFurnished(!renderer.sceneStats().earlyItemDepth, "Unlit warehouse submitted early item depth");
+        const auto reference=depth();
+        renderer.setFlashlight(true);
+        renderer.render(camera);
+        requireFurnished(renderer.sceneStats().earlyItemDepth && depth()==reference,
+            "Early furniture depth must preserve the camera's final depth at noon");
+        GLboolean mask[4]{};
+        glGetBooleanv(GL_COLOR_WRITEMASK,mask);
+        requireFurnished(mask[0] && mask[1] && mask[2] && mask[3] && !glIsEnabled(GL_POLYGON_OFFSET_FILL),
+            "Early furniture depth leaked draw state");
+    }
 
     auto visual=model; viewer::appendStaticModel(visual,viewer::Model(plan.structure));
     auto cutaway=interior_preview::floorCutaway(std::move(visual),plan.floorHeight(0));

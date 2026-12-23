@@ -432,10 +432,10 @@ a host setting. [Thunder](../docs/AUDIO.md#thunder) follows each strike after
 Use `--rain` for [constant rain, ground splashes and wet roads](../docs/VIEWER.md#rain).
 Exposed asphalt shows puddles with expanding ripples. Nearby roofs drip
 and moving cars throw spray behind their wheels. Disable these effects locally
-with `--no-puddles`, `--no-roof-runoff` or `--no-tire-spray`. At night your flashlight, nearby players'
-flashlights and car headlights illuminate the rain and spray. Rain audio
-softens indoors. Rain skips the enclosed arena. Use `--no-weather --rain`
-for fixed rain without storm flashes.
+with `--no-puddles`, `--no-roof-runoff` or `--no-tire-spray`. Your flashlight,
+nearby players' flashlights and car headlights illuminate rain and spray
+at any hour. Rain audio softens indoors. Rain skips the enclosed arena.
+Use `--no-weather --rain` for fixed rain without storm flashes.
 
 Use `--clouds` for [drifting clouds](../docs/VIEWER.md#sky), `--tree-wind`
 for nearby tree and shrub movement, `--wind-debris` for
@@ -890,7 +890,7 @@ Scene options:
 - `--seconds N`: end a session after N seconds, useful for checks.
 - `--time-of-day H --day-length S`: shared day/night clock, starting at noon
   with a 1,200-second day by default. Zero day length freezes time. Use
-  `--time-of-day 0 --day-length 0` on both peers for fixed night and headlights.
+  `--time-of-day 0 --day-length 0` on both peers for fixed night.
 - `--lag-ms N --loss-percent N`: simulate outgoing packet delay and loss through
   GameNetworkingSockets. These testing options may differ between peers.
 
@@ -930,9 +930,9 @@ after 12 pixels of travel. Hold **B** to guard while standing or crouching.
 The server checks facing, guard timing and [stamina costs](../docs/VIEWER.md#prototype-weapons-and-inventory).
 With other items, left click fires or throws and
 right click cycles the scope. R reloads and L toggles the flashlight.
-Other players' flashlights illuminate the scene at night, following their aim and
-stance. Each player's L toggle is replicated independently; switching off your own
-light leaves theirs visible. Remote beams use the same 40 m range and night fade
+Other players' flashlights illuminate the scene day and night, following their aim and
+stance. Each player's L toggle is replicated independently. Switching off your own
+light leaves theirs visible. Remote beams use the same 40 m range and exposure
 as the local light, without additional shadow maps. Flashlights are suppressed
 while seated in a vehicle. Protocol 63 requires matching client and server builds.
 Holding **Alt** on foot temporarily enables Object handling without changing the
@@ -1331,8 +1331,8 @@ runs at 60 Hz and snapshots arrive at 20 Hz. Throttle, steering and braking
 remain server-authoritative, so their response still includes network and
 server-update delays. Mouse look remains local. Driving commands are
 retained/resubmitted normally but never replayed as walking movement. Lighting
-uses the shared server tick and matching day/night settings, including parked
-headlights at night. Other drivers' paired headlights illuminate the scene for
+uses the shared server tick and matching day/night settings. Headlights work at
+any hour, including while parked. Other drivers' paired headlights illuminate the scene for
 on-foot observers, passengers and drivers alike. Beams follow each car's
 displayed chassis pose and configured lamp positions, independently of players'
 held-flashlight toggles. Driver-seat occupancy selects the additional remote
