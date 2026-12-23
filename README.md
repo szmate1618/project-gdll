@@ -572,11 +572,19 @@ regenerating the town:
 
 This uses the cached OSM extract recorded in the map and verifies matching
 railway positions, indices, and source IDs. It preserves the original geometry
-and backs up the map and adjacent companions under
-`output/railway-texture-backups/<original-map-sha256>/`. After validating the
-new GLB, it refreshes the tree manifest's map fingerprint while preserving all
-tree transforms and asset fingerprints. Restart the viewer to load the texture;
-no C++ rebuild is needed. Future generator runs embed the texture automatically.
+and backs up the map and its companions under
+`output/railway-texture-backups/<original-map-sha256>/`. The update refreshes
+the default and OSM trees, forests beside the map or in `osm/`, poles,
+streetlights, parked cars, guardrails, water and crops when present. It also
+updates the compressed map and rebakes installed navigation and prepared
+scenes. If a `.glb.gdmap` exists, build `prepare_map` before updating.
+
+Use `--companion PATH` for each additional runtime layer, such as a forest
+configuration outside the output directory or an orthophoto layer stored in
+`trees.original.instances.json`. Historical tree backups are otherwise left
+alone. Stale layer fingerprints stop publication. A failed replacement rolls
+the set back. Restart the viewer to load the texture. Future generator runs
+embed the texture automatically.
 
 ## Verification and limits
 

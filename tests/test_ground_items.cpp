@@ -229,6 +229,32 @@ void spareWeaponTransfers() {
             ground.poses().at(0).entry.weapon.value().loaded == 12,
             "Dropping a stowed pistol changed the active copy");
 }
+void interruptedPistolDraw() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = inventory_fixture::crowdedBackpack(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld clear(viewer::Model{});
+    const auto spare = inventory.find("pistol")->renamed("pistol_backup");
+    const viewer::ItemPlacement pocket{"backpack/tactical_backpack/top_quick_access",0,0,0};
+    require(inventory.insert(spare, 0, pocket) && weapons.storeWeapon(spare, {0, 3, 42}), "Stowed spare fixture");
+    viewer::InventoryDrag drag(inventory);
+    viewer::WeaponSwitch draw;
+    require(draw.begin(weapons, inventory, 0, 0, spare.id()) &&
+            drag.pickUp(spare.id()) && ground.drop(inventory, drag, weapons, {}, {0,0,-1}, clear),
+            "Could not drop the intended pistol during a draw");
+    require(!draw.update(weapons, inventory, .01) && !draw.pending() && weapons.equipped().itemId == "pistol",
+            "The original pistol kept a draw of the missing spare pending");
+    const auto dropped = ground.poses().at(0);
+    require(ground.take(dropped.entry.id, inventory, weapons, pocket, dropped.body.center) &&
+            !draw.update(weapons, inventory, 10) && weapons.equipped().itemId == "pistol",
+            "Recovering a dropped target revived a cancelled draw");
+    require(draw.begin(weapons, inventory, 1, 11) && drag.pickUp("pistol") &&
+            ground.drop(inventory, drag, weapons, {}, {0,0,-1}, clear), "Could not replace the source pistol");
+    require(!draw.update(weapons, inventory, 11.01) && !draw.pending() && !draw.update(weapons, inventory, 20) &&
+            weapons.equipped().itemId == spare.id() && weapons.equipped().loaded == 3 && weapons.equipped().readyAt == 42,
+            "A different source pistol in the same slot completed the interrupted draw");
+}
 void interruptedKnifeDraw() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     auto inventory = inventory_fixture::crowdedBackpack(root);
@@ -280,7 +306,7 @@ void stackMergeConservesMass() {
 int main() {
     try {
         compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
-        spareWeaponTransfers(); interruptedKnifeDraw();
+        spareWeaponTransfers(); interruptedPistolDraw(); interruptedKnifeDraw();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);

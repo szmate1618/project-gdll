@@ -29,19 +29,6 @@ Numbers are stable identifiers for review follow-ups.
   [1.5, 1.5, 0.5]]` over east/north bounds `(-6, -5, 24, 25)`, with a primary road from
   `(0, 4)` to `(24, 4)`; check clearance at `(2, 2)` as a regression.
 
-- [ ] **5. Refresh every matching companion when applying railway textures.**
-  [railway_texture_apply.py](../src/railway_texture_apply.py) changes the map
-  hash and refreshes trees, but leaves pole, guardrail, and forest fingerprints
-  stale. Their loaders reject the updated map, so layers disappear or multiplayer
-  startup fails. Extend validated staging, backups, and rollback to these
-  companions; reuse the checked fingerprint refresh in
-  [road_scene_update.py](../src/road_scene_update.py) where practical. Preserve
-  provenance validation and reject unrelated/stale companions before publishing.
-  Acceptance: matching companions retain their content with the new map hash,
-  stale companions prevent publication, and injected replacement failures restore
-  the map and every affected companion. Include an explicitly supplied forest
-  configuration, which may live outside the map directory.
-
 - [ ] **6. [P2] Enforce self-contained multiplayer model assets.**
   [scene.cpp](../multiplayer/scene.cpp) fingerprints selected files, but
   [the model loader](../src/model.cpp) follows external buffer/image references

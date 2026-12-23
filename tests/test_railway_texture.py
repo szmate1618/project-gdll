@@ -16,7 +16,11 @@ from trimesh.visual.material import PBRMaterial
 from trimesh.visual.texture import TextureVisuals
 
 from src.config import coordinate_frame, load_config
+from src.glb import pack_glb
+from src.map_compression import compressed_path, prepare_map, verify_map
+from src.navmesh_preparation import prepare_navmesh
 from src.osm import parse_railways
+from src.prepared_map import prepared_path
 from src.railways import add_railways
 from src.railway_texture import TEXTURE_PATH, configure_track_sampler, track_phases, track_uv
 from src.railway_texture_apply import _read_glb, apply_railway_texture, prepare_texture_patch
@@ -141,6 +145,128 @@ class TexturePublicationTests(unittest.TestCase):
         report = json.loads(self.report.read_text())
         self.assertTrue(report["verification"]["valid"])
         self.assertEqual(report["verification"]["embedded_images"], 2)
+
+    def layer(self, name, document):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document))
+        return path
+
+    def test_texture_keeps_runtime_layers_and_compressed_map_in_sync(self):
+        old = self.manifest["map"]["map_sha256"]
+        packed = prepare_map(self.map)
+        archived = self.layer("trees.original.instances.json", {"map": {"map_sha256": "a previous town"}})
+        placements = [self.layer(name, {"map": {"map_sha256": old}, "instances": [[1, 2, 3]]})
+                      for name in ("poles.instances.json", "abandoned_cars.instances.json", "osm/trees.instances.json")]
+        lights = self.layer("streetlights.instances.json",
+                            {"poles_sha256": hashlib.sha256(placements[0].read_bytes()).hexdigest()})
+        forest = self.layer("osm/forest_patches.json", {"source": {"map_sha256": old}, "patches": [1]})
+        with tempfile.TemporaryDirectory(dir=self.root.parent) as directory:
+            external = Path(directory) / "forest_patches.json"
+            external.write_text(json.dumps({"source": {"map_sha256": old}, "patches": [2]}))
+            for name in ("guardrails.glb", "water.glb"):
+                (self.root / name).write_bytes(pack_glb({
+                    "asset": {"version": "2.0"}, "scenes": [{"extras": {"map_sha256": old}}],
+                    "buffers": [{"byteLength": 5}]}, b"12345"))
+            water = self.root / "water.glb"
+            crops = self.layer("osm/crops.json", {"version": 2, "map_sha256": old,
+                               "water_sha256": hashlib.sha256(water.read_bytes()).hexdigest()})
+            previous = {p: p.read_bytes() for p in (self.tree, *placements, forest, external, packed)}
+            result = apply_railway_texture(self.map, self.config, [external])
+            digest = hashlib.sha256(self.map.read_bytes()).hexdigest()
+            self.assertNotEqual(digest, old)
+            self.assertEqual(json.loads(archived.read_text())["map"]["map_sha256"], "a previous town")
+            verify_map(packed, self.map.stat().st_size, digest)
+            for path in placements:
+                self.assertEqual(json.loads(path.read_text()), {"map": {"map_sha256": digest}, "instances": [[1, 2, 3]]})
+            for index, path in enumerate((forest, external), 1):
+                self.assertEqual(json.loads(path.read_text()), {"source": {"map_sha256": digest}, "patches": [index]})
+            for path in (water, self.root / "guardrails.glb"):
+                document, binary = _read_glb(path.read_bytes())
+                self.assertEqual(binary, b"12345")
+                self.assertEqual(document["scenes"][0]["extras"]["map_sha256"], digest)
+            self.assertEqual(json.loads(lights.read_text())["poles_sha256"], hashlib.sha256(placements[0].read_bytes()).hexdigest())
+            self.assertEqual(json.loads(crops.read_text()), {"version": 2, "map_sha256": digest,
+                             "water_sha256": hashlib.sha256(water.read_bytes()).hexdigest()})
+            backups = {p.read_bytes() for p in Path(result["backup"]).rglob("*") if p.is_file()}
+            for data in previous.values():
+                self.assertIn(data, backups)
+
+    def test_navigation_provenance_matches_updated_map(self):
+        nav = self.map.with_suffix(".navmesh")
+        previous = prepare_navmesh(self.map, nav)
+        self.report.write_text(json.dumps({"navigation": previous}))
+        apply_railway_texture(self.map, self.config)
+        digest = hashlib.sha256(self.map.read_bytes()).hexdigest()
+        source = self.map.with_suffix(".navigation.json").read_bytes()
+        metadata = json.loads(self.map.with_suffix(".navmesh.json").read_text())
+        self.assertEqual(json.loads(source)["map_sha256"], digest)
+        self.assertEqual(metadata["map_sha256"], digest)
+        self.assertEqual(metadata["model_bytes"], self.map.stat().st_size)
+        self.assertEqual(metadata["source_sha256"], hashlib.sha256(source).hexdigest())
+        self.assertEqual(nav.read_bytes()[96:128], hashlib.sha256(source).digest())
+        self.assertEqual(metadata["output_sha256"], hashlib.sha256(nav.read_bytes()).hexdigest())
+        self.assertEqual(json.loads(self.report.read_text())["navigation"]["map_sha256"], digest)
+
+    def test_stale_layer_or_dependency_prevents_rebinding(self):
+        poles = self.layer("poles.instances.json", {"map": {"map_sha256": "wrong"}})
+        with self.assertRaisesRegex(ValueError, "stale"):
+            apply_railway_texture(self.map, self.config)
+        poles.write_text(json.dumps({"map": self.manifest["map"]}))
+        self.layer("streetlights.instances.json", {"poles_sha256": "wrong"})
+        with self.assertRaisesRegex(ValueError, "stale"):
+            apply_railway_texture(self.map, self.config)
+        self.assertEqual(self.map.read_bytes(), self.original)
+        self.assertEqual(json.loads(self.tree.read_text()), self.manifest)
+        self.assertFalse(compressed_path(self.map).exists())
+
+    def test_conflicting_guardrail_fingerprints_are_not_rebound(self):
+        guardrails = self.root / "guardrails.glb"
+        extras = {"map_sha256": self.manifest["map"]["map_sha256"], "map": {"map_sha256": "another map"}}
+        original = pack_glb({"asset": {"version": "2.0"}, "scenes": [{"extras": extras}],
+                             "buffers": [{"byteLength": 0}]}, b"")
+        guardrails.write_bytes(original)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            apply_railway_texture(self.map, self.config)
+        self.assertEqual(guardrails.read_bytes(), original)
+        self.assertEqual(self.map.read_bytes(), self.original)
+
+    def test_unrelated_explicit_forest_prevents_publication(self):
+        forest = self.layer("custom.json", {"source": {"map_sha256": "unrelated"}})
+        with self.assertRaisesRegex(ValueError, "stale"):
+            apply_railway_texture(self.map, self.config, [forest])
+        self.assertEqual(self.map.read_bytes(), self.original)
+        self.assertEqual(json.loads(forest.read_text())["source"]["map_sha256"], "unrelated")
+
+    def test_late_publication_failure_restores_every_file(self):
+        packed = prepare_map(self.map)
+        binary = prepared_path(self.map)
+        binary.write_bytes(b"old prepared map")
+        poles = self.layer("poles.instances.json", {"map": self.manifest["map"]})
+        forest = self.layer("osm/forest_patches.json", {"source": self.manifest["map"]})
+        external = tempfile.TemporaryDirectory(dir=self.root.parent)
+        self.addCleanup(external.cleanup)
+        other = Path(external.name) / "forest_patches.json"
+        other.write_text(json.dumps({"source": self.manifest["map"], "patches": [1]}))
+        nav = self.map.with_suffix(".navmesh")
+        prepare_navmesh(self.map, nav)
+        previous = {p: p.read_bytes() for p in (self.map, self.tree, poles, forest, other, self.report, packed,
+                    binary, nav, nav.with_suffix(".navigation.json"), nav.with_suffix(".navmesh.json"))}
+        replace = Path.replace
+
+        def fail_binary(source, destination):
+            if destination == binary:
+                raise OSError("simulated binary publication failure")
+            return replace(source, destination)
+
+        with patch("src.map_publication.BAKER", self.map), \
+                patch("src.map_publication.stage_binary_map",
+                      side_effect=lambda source, target, tool: target.write_bytes(b"new binary")), \
+                patch.object(Path, "replace", fail_binary), self.assertRaisesRegex(OSError, "binary publication"):
+            apply_railway_texture(self.map, self.config, [other])
+        for path, data in previous.items():
+            self.assertEqual(path.read_bytes(), data, path.name)
+        self.assertFalse(list(self.root.glob(".railway-texture-*")))
 
     def test_stale_manifest_and_failed_validation_preserve_published_outputs(self):
         self.manifest["map"]["map_sha256"] = "0" * 64

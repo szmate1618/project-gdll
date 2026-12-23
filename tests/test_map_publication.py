@@ -61,6 +61,19 @@ class MapPublicationTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), original)
             self.assertEqual(packed.read_bytes(), frame)
 
+    def test_existing_binary_cannot_be_left_stale_without_baker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target, staged = root / "level.glb", root / "pending.glb"
+            target.write_bytes(b"old map")
+            prepared_path(target).write_bytes(b"old scene")
+            staged.write_bytes(b"glTF" + bytes(range(32)))
+            with patch("src.map_publication.BAKER", root / "absent"), self.assertRaisesRegex(ValueError, "prepare_map"):
+                publish_files({target: staged}, map_path=target)
+            self.assertEqual(target.read_bytes(), b"old map")
+            self.assertEqual(prepared_path(target).read_bytes(), b"old scene")
+            self.assertFalse(compressed_path(target).exists())
+
     def test_incomplete_rollback_retains_backups_and_restores_other_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -157,7 +157,13 @@ std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars, const Camera& vi
     auto aim = view;
     aim.setPosition(eyePosition(cars));
     const auto action = seatAction(aim,world,place,false);
-    if (action.kind == VehicleUse::lower) return status+"Enter to lower window / F to punch";
+    if (action.kind == VehicleUse::lower) {
+        // The window control extends beyond the glass a fist can reach.
+        auto preview = *this;
+        const bool canPunch = preview.punchWindow(cars, world, aim.direction()) &&
+                              preview.access_.strike->pane == action.part;
+        return status + (canPunch ? "Enter to lower window / F to punch" : "Enter to lower window");
+    }
     if (action.kind == VehicleUse::raise) return status+"Enter to raise window";
     if (action.kind == VehicleUse::exit && seat_ != vehicleTrunk) return status+"Enter to climb out and close door";
     if (action.toggleDriving) status += "Enter to drive / ";

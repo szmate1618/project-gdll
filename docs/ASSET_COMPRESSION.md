@@ -41,7 +41,9 @@ without a graphics context.
   separately. Use the same `--zombies PATH` for custom models and packaging.
 * Full map generation publishes a verified `.glb.zst` alongside the GLB.
   When `prepare_map` is built it also publishes a `.glb.gdmap` binary scene.
-  In-place map updates refresh an existing binary scene when the tool is available.
+  The shared map publisher refreshes an existing binary scene. If the tool
+  is missing, it stops before replacing the map. Build it with
+  `cmake --build build --target prepare_map`.
   [Tree preparation](TREES.md) also bakes textures when the native tool is
   built. Rerun the explicit preparation command after editing existing assets.
 * The [packager](../tools/package_multiplayer_assets.py) checks each selected

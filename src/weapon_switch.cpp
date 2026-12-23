@@ -60,8 +60,17 @@ bool WeaponSwitch::begin(Weapons& weapons, const PlayerInventory& inventory, std
 }
 bool WeaponSwitch::update(Weapons& weapons, const PlayerInventory& inventory, double seconds) {
     if (!pending_) return false;
+    // A second copy can keep the slot owned after the requested item was dropped.
+    const auto& to = weapons.state(pending_->to);
+    bool targetPresent = to.owned && to.itemId == pending_->toItem;
+    if (pending_->storedGrip) {
+        targetPresent = inventory.owns(pending_->toItem);
+    } else if (!targetPresent && pending_->to < weaponIds.size()) {
+        const auto spare = weapons.carriedWeapon(pending_->toItem);
+        targetPresent = spare && spare->slot == pending_->to;
+    }
     if (weapons.slot() != pending_->from || weapons.equipped().itemId != pending_->fromItem ||
-        !weapons.equipped().owned || (!pending_->storedGrip && !weapons.state(pending_->to).owned)) {
+        !weapons.equipped().owned || !targetPresent) {
         pending_.reset(); return false;
     }
     weapons.cancelTrigger(); // Held clicks during the transition cannot fire at completion.

@@ -47,6 +47,9 @@ bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
         return true;
     };
     if (occupied == occupants_.end()) {
+        // Assisted entry can complete without movement input. Cancel it too,
+        // while allowing a door to finish closing after a successful exit.
+        if (!allowEntry && use.kind == viewer::VehicleUse::enter) use = {};
         const auto place = motion.board(dt,cars,*scene_.collision,controller,
             allowEntry ? command.movement : viewer::FPSInput{},available,&use);
         if (!place) return false;

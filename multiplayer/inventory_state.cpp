@@ -42,6 +42,12 @@ viewer::Item restore(const viewer::PlayerInventory& catalog,const std::string& i
     if (!definition) throw std::runtime_error("Unknown item prototype");
     return definition->renamed(id);
 }
+bool validMagazine(const viewer::Item& item, const InventoryEntryState& entry) {
+    const auto& magazine = *entry.weapon;
+    return !entry.quantity && viewer::nativeWeaponSlot(item) == magazine.slot &&
+        magazine.loaded >= 0 && magazine.loaded <= item.gameplay().magazineCapacity &&
+        std::isfinite(magazine.readyAt) && magazine.readyAt >= 0;
+}
 }
 std::optional<glm::vec2> takeInventoryActions(Command& command, std::vector<viewer::InventoryDragAction>& queued) {
     auto& actions=command.inventoryActions;
@@ -81,19 +87,29 @@ InventoryState captureInventory(const viewer::PlayerInventory& inventory, const 
     return state;
 }
 void applyCarriedWeapons(viewer::Weapons& weapons, const viewer::PlayerInventory& inventory, const PlayerState& player) {
+    // Validate the entire loadout before synchronizeOwnership clears the old
+    // magazines. Its defaults for local setup must never fill a missing replica.
+    if (!player.inventoryState || player.inventoryState->items.size() != inventory.items().size() ||
+        player.slot >= viewer::equipmentSlotCount || weapons.reloading())
+        throw std::runtime_error("Invalid inventory weapon snapshot");
     std::map<std::string, viewer::WeaponItem> magazines;
-    for (const auto& entry : player.inventoryState.value().items) {
+    for (const auto& entry : player.inventoryState->items) {
         const auto* item = inventory.find(entry.id);
-        if (!item || viewer::nativeWeaponSlot(*item).has_value() != entry.weapon.has_value())
+        if (!item) throw std::runtime_error("Unknown inventory item in weapon snapshot");
+        if (entry.weapon && (!validMagazine(*item, entry) || !magazines.emplace(entry.id, *entry.weapon).second))
+            throw std::runtime_error("Invalid or duplicate carried weapon");
+    }
+    for (const auto& [id, item] : inventory.items()) {
+        if (viewer::nativeWeaponSlot(item) && !magazines.count(id))
             throw std::runtime_error("Carried weapon missing from inventory snapshot");
-        if (entry.weapon) magazines.emplace(entry.id, *entry.weapon);
     }
     if (player.slot < viewer::weaponIds.size()) {
         const auto equipped = magazines.find(player.equippedItem);
         if (equipped == magazines.end() || equipped->second.slot != player.slot ||
             static_cast<std::uint32_t>(equipped->second.loaded) != player.loaded)
             throw std::runtime_error("Equipped weapon disagrees with inventory snapshot");
-    }
+    } else if (!weapons.state(player.slot).owned || weapons.state(player.slot).itemId != player.equippedItem)
+        throw std::runtime_error("Equipped item disagrees with inventory snapshot");
     weapons.synchronizeOwnership(inventory, player.slot, static_cast<int>(player.loaded), player.equippedItem, magazines);
 }
 bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInventory& catalog, const InventoryState& state, bool* layoutChanged) {
@@ -128,9 +144,7 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
         }
         catch (const std::exception&) { return false; }
         if (entry.quantity>static_cast<std::uint32_t>(item->inventory().maxStack) || (entry.crafted && entry.quantity!=0)) return false;
-        if (entry.weapon && (entry.quantity || viewer::nativeWeaponSlot(*item) != entry.weapon->slot ||
-            entry.weapon->loaded < 0 || entry.weapon->loaded > item->gameplay().magazineCapacity ||
-            !std::isfinite(entry.weapon->readyAt) || entry.weapon->readyAt < 0)) return false;
+        if (entry.weapon && !validMagazine(*item, entry)) return false;
         contents.owned.emplace(entry.id,*item);
         contents.placements.emplace(entry.id, entry.placement);
         if (item->inventory().stackable || item->inventory().type=="ammo") contents.quantities.emplace(entry.id, static_cast<int>(entry.quantity));

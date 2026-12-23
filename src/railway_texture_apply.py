@@ -5,7 +5,6 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import tempfile
 
 import numpy as np
@@ -13,6 +12,7 @@ import trimesh
 
 from .glb import read_glb as _read_glb, pack_glb as _pack_glb
 from .osm import parse_railways
+from .railway_publication import publish_railway_texture
 from .railways import add_railways
 from .railway_texture import GAUGE_M, TIE_SPACING_M, TEXTURE_PATH, configure_track_sampler
 from .tree_map import load_tree_map
@@ -95,13 +95,8 @@ def prepare_texture_patch(original: bytes, generated: trimesh.Trimesh) -> bytes:
     return _pack_glb(document, bytes(binary))
 
 
-def apply_railway_texture(map_path: Path, config: dict) -> dict:
-    """Offline material/UV update, with validated temporary files and backups.
-
-    Refresh an adjacent tree manifest hash only after proving all geometry and
-    original binary bytes are unchanged. A stale manifest is rejected, never
-    re-bound. Backups also support rollback if companion publication fails.
-    """
+def apply_railway_texture(map_path: Path, config: dict, companions=()) -> dict:
+    """Refresh runtime layers only after proving geometry and binary bytes are unchanged."""
     map_path = Path(map_path).resolve()
     original = map_path.read_bytes()
     old_hash = hashlib.sha256(original).hexdigest()
@@ -125,58 +120,11 @@ def apply_railway_texture(map_path: Path, config: dict) -> dict:
         raise ValueError("The cached OSM extract contains no usable railway beds")
     patched = prepare_texture_patch(original, scene.geometry["railways_ballast"])
     new_hash = hashlib.sha256(patched).hexdigest()
-    companions = {}
-    tree_path = map_path.with_name("trees.instances.json")
-    if tree_path.exists():
-        tree_bytes = tree_path.read_bytes()
-        tree = json.loads(tree_bytes)
-        if tree["map"]["map_sha256"] != old_hash:
-            raise ValueError("Tree manifest does not match the current map; refusing to refresh its fingerprint")
-        tree["map"]["map_sha256"] = new_hash
-        companions[tree_path] = (tree_bytes, (json.dumps(tree, indent=2, ensure_ascii=False) + "\n").encode())
-    pending = {}
-    backup = map_path.parent / "railway-texture-backups" / old_hash
-
-    def stage(path, data):
-        with tempfile.NamedTemporaryFile(prefix=".railway-texture-", suffix=path.suffix,
-                                         dir=path.parent, delete=False) as stream:
-            stream.write(data)
-            return Path(stream.name)
-
-    try:
-        pending[map_path] = stage(map_path, patched)
-        verification = inspect_glb(pending[map_path])
-        report_path = map_path.with_name("report.json")
-        if report_path.exists():
-            report_bytes = report_path.read_bytes()
-            report = json.loads(report_bytes)
-            report["verification"] = verification
-            report.setdefault("railways", {})["track_texture"] = {"gauge_m": GAUGE_M, "tie_spacing_m": TIE_SPACING_M}
-            companions[report_path] = (report_bytes, (json.dumps(report, indent=2, ensure_ascii=False) + "\n").encode())
-        for path, (_, replacement) in companions.items():
-            pending[path] = stage(path, replacement)
-        originals = {map_path: original, **{path: pair[0] for path, pair in companions.items()}}
-        if any(path.read_bytes() != data for path, data in originals.items()):
-            raise ValueError("Map or companion changed during preparation; retry after that work completes")
-        backup.mkdir(parents=True, exist_ok=True)
-        for path, data in originals.items():
-            saved = backup / path.name
-            if saved.exists() and saved.read_bytes() != data:
-                raise ValueError("An existing backup differs; refusing to overwrite it")
-            if not saved.exists():
-                shutil.copy2(path, saved)
-        published = []
-        try:
-            for path, temporary in pending.items():
-                temporary.replace(path)
-                published.append(path)
-        except Exception:
-            for path in reversed(published):
-                stage(path, originals[path]).replace(path)
-            raise
-    finally:
-        for temporary in pending.values():
-            temporary.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".railway-texture-", dir=map_path.parent) as scratch:
+        candidate = Path(scratch) / map_path.name
+        candidate.write_bytes(patched)
+        verification = inspect_glb(candidate)
+        backup, trees = publish_railway_texture(map_path, candidate, old_hash, new_hash, verification, companions)
     return {"map": str(map_path), "backup": str(backup), "gauge_m": GAUGE_M,
             "tie_spacing_m": TIE_SPACING_M, "railway_vertices": len(scene.geometry["railways_ballast"].vertices),
-            "map_sha256": new_hash, "tree_fingerprint_refreshed": tree_path in companions}
+            "map_sha256": new_hash, "tree_fingerprint_refreshed": trees}

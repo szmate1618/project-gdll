@@ -22,6 +22,56 @@ multiplayer::Snapshot roundTrip(const multiplayer::Snapshot& snapshot) {
     const auto bytes=multiplayer::encode(snapshot);
     return std::get<multiplayer::Snapshot>(multiplayer::decode(bytes.data(),bytes.size()));
 }
+void carriedWeaponSnapshots(const viewer::PlayerInventory& catalog, const std::filesystem::path& root) {
+    viewer::InventoryContents empty;
+    viewer::PlayerInventory owner(catalog.storage(), empty);
+    const auto pack = viewer::backpackStorageReference(catalog.storage().backpack->id);
+    const auto pistol = *catalog.find("pistol");
+    const auto spare = pistol.renamed("pistol_2");
+    viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
+    require(owner.insert(pistol, 0, {pack, 0, 0, 0}) && owner.insert(spare, 0, {pack, 0, 3, 0}) &&
+            owner.insert(*catalog.find("pistol_rounds_1"), 7, {pack, 0, 6, 0}) &&
+            owner.assignShortcut(2, pistol.id()) && owner.assignShortcut(7, spare.id()) &&
+            weapons.storeWeapon(spare, {0, 3, 42}) && weapons.equip(0, spare.id()), "Two-pistol fixture");
+    multiplayer::PlayerState player;
+    player.id = 1;
+    player.equippedItem = spare.id();
+    player.loaded = 3;
+    player.inventoryState = multiplayer::captureInventory(owner, &weapons);
+    multiplayer::Snapshot packet;
+    packet.players.push_back(player);
+    const auto valid = roundTrip(packet).players.front();
+    auto inventory = catalog;
+    require(multiplayer::applyInventory(inventory, catalog, *valid.inventoryState), "Replica rejected pistol placements");
+    require(inventory.hotbar()[2] == pistol.id() && inventory.hotbar()[7] == spare.id() &&
+            inventory.placements().at(pistol.id()).y == 0 && inventory.placements().at(spare.id()).y == 3,
+            "The two pistols lost their separate inventory positions or shortcuts");
+    viewer::Weapons replica(root / "storage/weapons", root / "inventory.toml", true);
+    multiplayer::applyCarriedWeapons(replica, inventory, valid);
+    const auto intact = [&] {
+        return replica.equipped().itemId == spare.id() && replica.equipped().loaded == 3 &&
+               replica.equipped().readyAt == 42 && replica.carriedWeapon("pistol").value().loaded == 12;
+    };
+    require(intact(), "Round trip swapped the selected and stowed magazines");
+    const auto reject = [&](auto change, const char* message) {
+        auto state = valid;
+        change(state, state.inventoryState->items);
+        rejects([&] { multiplayer::applyCarriedWeapons(replica, inventory, state); }, message);
+        require(intact(), "Rejected weapon snapshot partially replaced the current loadout");
+    };
+    reject([](auto& state, auto&) { state.equippedItem = "missing"; }, "Unknown equipped instance accepted");
+    reject([](auto& state, auto&) { state.equippedItem = "pistol"; }, "Wrong equipped copy accepted");
+    reject([](auto& state, auto&) { state.slot = 1; }, "Pistol equipped in the SMG slot");
+    reject([](auto& state, auto&) { state.slot = viewer::punchSlot; }, "Pistol selected while unarmed");
+    reject([](auto& state, auto&) { ++state.loaded; }, "Equipped round count disagrees with magazine");
+    reject([](auto&, auto& entries) { entries.front().weapon.reset(); }, "Missing stowed magazine accepted");
+    reject([](auto&, auto& entries) { entries.front().weapon->loaded = 13; }, "Overfilled stowed magazine accepted");
+    reject([](auto&, auto& entries) { entries.front().weapon->readyAt = std::numeric_limits<double>::quiet_NaN(); },
+           "Invalid stowed cooldown accepted");
+    reject([](auto&, auto& entries) { entries.erase(entries.begin()); }, "Invented a magazine for an omitted pistol");
+    reject([](auto&, auto& entries) { entries.front() = entries.at(1); }, "Duplicate weapon instance accepted");
+    reject([](auto&, auto& entries) { entries.front() = entries.back(); }, "Duplicate ammo hid an omitted pistol");
+}
 void ungrippedTransfers(const viewer::PlayerInventory& catalog,const std::filesystem::path& root) {
     viewer::ItemInventoryConfig config; config.name="Imported crate"; config.type="equipment";
     config.width=2; config.height=3; config.acoustics="crate";
@@ -205,6 +255,7 @@ int main() {
     try {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         const auto catalog=viewer::loadPlayerInventory(root);
+        carriedWeaponSnapshots(catalog, root);
         liquidTransfers(catalog);
         soakingTransfers(catalog);
         ungrippedTransfers(catalog,root);

@@ -370,6 +370,51 @@ void contextBoarding(const Options& o) {
     require(world.snapshot(luggage).players.back().vehicle==noVehicle && !cars.panels(0).changed(),
             "Enter in the trunk must climb out and close the lid");
 }
+void seatReservations(const Options& o) {
+    using Use = viewer::VehicleUse;
+    Scene scene(o);
+    openGround(scene);
+    auto& cars = *scene.vehicles;
+    cars.add({0, viewer::vehiclePivotHeight, 0});
+    const auto enter = vehicle_fixture::approach(scene, 0);
+    viewer::FPSController passenger, visitor;
+    viewer::Camera passengerView, visitorView;
+    require(visitor.spawn(scene.spawnEye, *scene.collision), "Driver door spawn");
+    VehicleSeats seats(scene);
+    seats.assign(1, 0, 1, passenger, passengerView);
+    Command across;
+    across.movement.yawDegrees = -90;
+    across.movement.right = -1;
+    Use motion;
+    for (int i = 0; i < 16; ++i)
+        seats.move(1, tickSeconds, across, passenger, passengerView, true, motion);
+    require(seats.seat(1) == 1 && seats.access(1).climb &&
+            seats.access(1).climb->route == viewer::VehicleRoute::across, "Missing in-flight seat change");
+    for (const auto seat : {0, 1})
+        rejects([&] { seats.assign(2, 0, seat, visitor, visitorView); }, "Assigned a reserved seat");
+    const Use board{Use::enter, {0, 0}, viewer::VehiclePart::FrontLeft};
+    auto use = board;
+    require(!seats.move(2, tickSeconds, enter, visitor, visitorView, true, use) &&
+            seats.car(2) == noVehicle && use.kind == Use::none, "Boarding stole a seat during a transfer");
+    seats.leave(1);
+    require(!seats.occupied(0), "Disconnect during a transfer retained a reservation");
+    use = board;
+    require(seats.move(2, tickSeconds, enter, visitor, visitorView, true, use) && seats.access(2).climb,
+            "Released destination seat was unavailable");
+    // Close the door before the visitor crosses the sill.
+    cars.movePanel(0, viewer::VehiclePart::FrontLeft, 0);
+    require(seats.move(2, tickSeconds, {}, visitor, visitorView, true, use) &&
+            seats.car(2) == noVehicle && !seats.occupied(0) && visitor.grounded() && use.kind == Use::none,
+            "Interrupted entry did not release the seat and return the player to the ground");
+    seats.assign(3, 0, 1, passenger, passengerView);
+    require(seats.seat(3) == 1, "Disconnected player retained the original seat");
+    cars.movePanel(0, viewer::VehiclePart::FrontLeft, 255);
+    use = board;
+    require(!seats.move(2, tickSeconds, enter, visitor, visitorView, false, use) &&
+            seats.car(2) == noVehicle && use.kind == Use::none, "Queued Enter bypassed disabled boarding");
+    require(!seats.move(2, tickSeconds, {}, visitor, visitorView, true, use),
+            "Cancelled boarding restarted without another request");
+}
 void seatedExertion(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0, .8f, 0});
     viewer::FPSController controller;
@@ -999,7 +1044,8 @@ int main(int argc, char** argv) {
             std::cout << "Multiplayer kei truck entry, two-seat limit, driving and late-join checks passed\n";
             return 0;
         }
-        protocolChecks(); floodedPassenger(o); panelInteractions(o); contextBoarding(o); luggage(o); emergencyExit(o); upperWindow(o);
+        protocolChecks(); floodedPassenger(o); panelInteractions(o); contextBoarding(o); seatReservations(o);
+        luggage(o); emergencyExit(o); upperWindow(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";

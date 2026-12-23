@@ -223,6 +223,66 @@ void roundTrip(const VehicleConfig& type, std::size_t seat, float distance) {
     require(!c.player.occupied() && c.rig.walking() && !c.travel(part),name+" failed to exit and close");
 }
 
+void seatPromptsAndPrediction(const VehicleConfig& type) {
+    Car c(type);
+    auto& player = c.player;
+    auto& camera = c.rig.camera();
+    const auto prompt = [&] { return player.exitPrompt(c.cars, camera, c.world); };
+    const auto mentions = [&](const char* text) { return prompt().find(text) != std::string::npos; };
+    player.followCar(0, c.cars, camera, 0, {}, true);
+    const auto glass = c.point(Part::LeftGlass, .5f, .65f);
+    c.aim(glass);
+    require(mentions("stop driving") && !mentions("window"), "Glass took priority over releasing the wheel");
+    player.followCar(0, c.cars, camera);
+    require(mentions("lower window") && mentions("F to punch"), "Missing closed-window actions");
+    c.aim(c.point(Part::RightGlass, .5f, .65f));
+    require(mentions("lower window") && !player.punchWindow(c.cars, c.world, camera.direction()),
+            "Expected opposite glass to be operable but out of punching reach");
+    require(!mentions("F to punch"), "Window across the cabin advertised an unreachable strike");
+    c.aim(glass);
+    c.cars.movePanel(0, Part::LeftGlass, 255);
+    require(mentions("raise window") && !mentions("punch"), "Lowered pane advertised a punch");
+    c.cars.movePanel(0, Part::LeftGlass, 0);
+    c.aim(c.point(Part::FrontLeft, .68f, .75f));
+    require(mentions("climb out") && !mentions("drive"), "Painted door did not offer to exit");
+
+    camera.setOrientation(camera.yawDegrees(), 12);
+    require(player.toggleThirdPerson(c.cars, camera, c.world) && player.thirdPerson(), "Chase camera unavailable");
+    const VehicleClimb crossing{{}, .25f, false, VehicleRoute::across};
+    player.followCar(0, c.cars, camera, 0, crossing);
+    player.updateCamera(c.cars, camera, c.world);
+    require(!player.thirdPerson() && std::abs(camera.pitchDegrees() - 12) < .001f &&
+            glm::distance(camera.position(), player.eyePosition(c.cars)) < .001f &&
+            !player.toggleThirdPerson(c.cars, camera, c.world) && mentions("across"),
+            "Seat transfer must restore first person and temporarily lock the camera mode");
+    player.predictClimb(.25f * crossing.duration());
+    require(std::abs(player.access().climb->progress - .5f) < .001f, "Wrong predicted seat transfer duration");
+    player.predictClimb(3);
+    require(player.access().climb->progress == 1 && player.seat() == 0 &&
+            glm::distance(player.eyePosition(c.cars), vehicleSeat(c.cars, 0, 1)) < .001f,
+            "Prediction must stop at the destination and wait for server ownership");
+    player.followCar(0, c.cars, camera, 1);
+    require(!player.busy() && player.seat() == 1 && !player.driving(), "Seat confirmation left a crossing active");
+    const VehicleStrike strike{{}, Part::RightGlass, .25f};
+    player.followCar(0, c.cars, camera, 1, {}, false, strike);
+    player.predictClimb(VehicleStrike::seconds * .25f);
+    require(mentions("Striking") && std::abs(player.access().strike->progress - .5f) < .001f,
+            "Strike prediction used the climb clock");
+    player.predictClimb(3);
+    require(player.access().strike->progress == 1 && !c.cars.panels(0).brokenPane(Part::RightGlass),
+            "Prediction broke glass before authoritative contact");
+    player.followCar({}, c.cars, camera);
+    require(!player.occupied() && !player.busy() && !player.thirdPerson(), "Dismount retained a camera or strike");
+
+    player.followCar(0, c.cars, camera);
+    c.aim(glass);
+    const auto yaw = camera.yawDegrees();
+    require(player.toggleThirdPerson(c.cars, camera, c.world), "Could not return to chase view");
+    camera.setOrientation(yaw, -5);
+    player.updateCamera(c.cars, camera, c.world);
+    require(mentions("lower window") && !mentions("F to punch"), "Chase camera offered a first-person-only strike");
+}
+
 void blockedExit(const VehicleConfig& type) {
     Car c(type);
     const auto box = c.cars.pose(0).chassis;
@@ -247,8 +307,14 @@ int main(int argc,char** argv) {
         if (argc!=2) return 1;
         doors();
         windows();
-        for (const auto& type : loadVehicleConfigs(argv[1])) {
-            if (type.id=="toyota_corolla_1999") blockedExit(type);
+        const auto types = loadVehicleConfigs(argv[1]);
+        const auto sedan = std::find_if(types.begin(), types.end(), [](const auto& type) {
+            return type.id == "toyota_corolla_1999";
+        });
+        require(sedan != types.end(), "Missing sedan fixture");
+        blockedExit(*sedan);
+        seatPromptsAndPrediction(*sedan);
+        for (const auto& type : types) {
             for (float distance : {1.1f,.65f}) {
                 for (std::size_t i=0;i<type.seats.size();++i) roundTrip(type,i,distance);
                 if (!type.cabin) roundTrip(type,vehicleTrunk,distance);

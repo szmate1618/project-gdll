@@ -26,7 +26,9 @@ def publish_files(pending: dict[Path, Path], *, map_path: Path | None = None) ->
             pending = {**pending, compressed_path(map_path): packed}
             # In-place geometry updates must refresh an existing binary scene too.
             binary = prepared_path(map_path)
-            if binary not in pending and binary.is_file() and BAKER.is_file():
+            if binary not in pending and binary.is_file():
+                if not BAKER.is_file():
+                    raise ValueError(f"Build prepare_map to refresh the existing binary scene: {binary}")
                 staged = scratch / binary.name
                 stage_binary_map(pending[map_path], staged, BAKER)
                 pending[binary] = staged
