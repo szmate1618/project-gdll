@@ -380,7 +380,7 @@ void World::step() {
         std::uint8_t scope = 0;
     };
     std::vector<Shot> shots;
-    std::vector<viewer::PlayerBody*> bodies;
+    std::vector<viewer::MeleePlayer> bodies;
     bodies.reserve(players_.size());
     targets.reserve(players_.size());
     const auto grabDoorFeedback = [&](std::uint32_t id, ServerPlayer& player, std::optional<std::size_t> previous) {
@@ -404,7 +404,7 @@ void World::step() {
         const auto previousDoor = player.interaction.grabbedDoor();
         applyInventoryActions(player, scene_, player.held, vehicleSeats_.car(id) == noVehicle);
         grabDoorFeedback(id, player, previousDoor);
-        bodies.push_back(&player.body);
+        bodies.push_back({player.body, id});
         if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
                            id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
                            sleepPlan_.state().guarding(id), player.controller.leanOffset()});
@@ -790,7 +790,7 @@ void World::step() {
         }
         zombieDoors_.prepare(*scene_.doors, scene_.zombies);
         melee_.prepare(bodies.data(),bodies.size(),&scene_.zombies,now);
-        for (auto* body : bodies) body->beforeStep(seconds);
+        for (const auto& player : bodies) player.body.beforeStep(seconds);
         vehicleZombies_.capture(*scene_.vehicles);
     }, [&](float seconds) {
         scene_.dogs.updateRagdolls(scene_.model.boundsMin.y-10.f);

@@ -16,7 +16,6 @@ void ZombieLayer::rebuildSpatialIndex() {
     invalidateRenderData();
     rebuildRagdollIndex();
     spatialIndex_.reset(instances.size());
-    springRagdollIndex_.reset(instances.size());
     replicationIndex_.reset(instances.size());
     replicationWorldBounds_.resize(instances.size());
     replicationAssetBounds_.clear();
@@ -52,13 +51,10 @@ void ZombieLayer::updateSpatialMembership(std::size_t id) {
     zombie_profile::Timer timer(zombie_profile::Stage::spatial);
     const auto& instance = instances[id];
     updateReplicationMembership(id);
-    springRagdollIndex_.erase(id);
     if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) {
         spatialIndex_.erase(id);
         behaviors.hearingIndex_.erase(id);
         crowd_.erase(id);
-        if (!instance.removed && instance.springRagdoll && instance.physicsRagdoll && instance.asset < assets.size())
-            springRagdollIndex_.update(id, glm::vec3(instance.transform[3]));
         return;
     }
     const auto feet = glm::vec3(instance.restRoot[3]);

@@ -67,9 +67,22 @@ void compactMotion() {
         z.walking = true;
         rejects([&] { encode(attack); }, "Walking and attacking were accepted together");
     }
+    auto stagger = snapshot;
+    auto& held = stagger.zombies[0];
+    held.walking = held.running = held.dead = false;
+    held.activeAttackRevision = 42;
+    const auto reaction = roundTrip(stagger).zombies[0];
+    require(!reaction.dead && !reaction.attackClip && reaction.activeAttackRevision == 42 &&
+            encode(stagger).size() == emptySize + 23,
+            "Stagger must carry a living pose revision without a swing clock");
+    auto missingRevision = encode(stagger);
+    for (std::size_t i = 0; i < 4; ++i) missingRevision[firstRecord + 19 + i] = 0;
+    rejects([&] { decode(missingRevision.data(), missingRevision.size()); }, "Zero stagger revision was accepted");
+    held.dead = true;
+    rejects([&] { encode(stagger); }, "A corpse cannot be staggering");
     auto malformed = bytes;
     malformed[firstRecord + 4] |= 0xc0;
-    rejects([&] { decode(malformed.data(), malformed.size()); }, "Unknown zombie flags were accepted");
+    rejects([&] { decode(malformed.data(), malformed.size()); }, "Walking during a stagger was accepted");
     malformed = bytes;
     malformed[firstRecord + 4] |= 0x30;
     rejects([&] { decode(malformed.data(), malformed.size()); }, "Unknown zombie cadence was accepted");

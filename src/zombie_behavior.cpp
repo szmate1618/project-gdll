@@ -370,8 +370,8 @@ void ZombieLayer::setPerceptionEnabled(bool enabled) {
         auto& instance = instances[entry.zombie];
         if (instance.removed || instance.ragdoll) continue;
         if (instance.walking || instance.attackClip) markRenderChanged(entry.zombie, false);
+        if (instance.attackClip) stopLivingRig(entry.zombie);
         instance.attackClip = 0;
-        stopActiveAttack(entry.zombie);
         stopZombieLocomotion(instance);
     }
     behaviors = ZombieBehaviorPool{};
@@ -415,6 +415,43 @@ void ZombieLayer::reactToDamage(std::size_t id, glm::vec3 incomingDirection) {
     if (length < 1e-4f) return; // A vertical hit wakes dormancy without inventing a heading.
     behavior->lookDirection = towardSource / length;
     changeState(*behavior, ZombieState::looking, now);
+}
+
+void ZombieLayer::interruptForPunch(std::size_t id, std::uint32_t attacker, glm::vec3 impulse) {
+    auto& instance = instances[id];
+    instance.attackClip = 0;
+    instance.attackSeconds = 0;
+    stopZombieLocomotion(instance);
+    instance.running = false;
+
+    // A hook's impulse can point sideways. Remember the actual striker's last
+    // position, then require a fresh observation before committing another hit.
+    const auto source = std::find_if(collisionPlayers_.begin(), collisionPlayers_.end(),
+        [attacker](const ZombiePlayer& player) { return player.id == attacker; });
+    const auto feet = glm::vec3(instance.restRoot[3]);
+    reactToDamage(id, source != collisionPlayers_.end() ? feet - source->feet : impulse);
+    if (!perceptionEnabled_) return;
+    const double now = SimulationClock::instance().seconds();
+    auto& behavior = *behaviors.find(id);
+    const bool nextRight = behavior.lunge.nextRight;
+    behavior.lunge = {};
+    behavior.lunge.nextRight = nextRight;
+    behavior.holdingAttackPosition = behavior.attackVisible = false;
+    behavior.attackClock = {};
+    behavior.perception = {};
+    behavior.sight = ZombieSight::none;
+    behavior.flanking.cancel();
+    if (behavior.state == ZombieState::attacking) changeState(behavior, ZombieState::chasing, now);
+    if (source == collisionPlayers_.end()) return;
+
+    behavior.targetPlayer = attacker;
+    behavior.target = source->feet;
+    behavior.targetVelocity = {};
+    behavior.targetObservedSeconds = now;
+    const glm::vec2 towardPlayer(source->feet.x - feet.x, source->feet.z - feet.z);
+    if (glm::length(towardPlayer) >= 1e-4f) behavior.lookDirection = glm::normalize(towardPlayer);
+    if (!zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), source->feet))
+        changeState(behavior, ZombieState::looking, now);
 }
 
 void ZombieLayer::makeNoise(const NoiseEvent& noise) {
@@ -487,6 +524,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     attackHits_.clear();
     attackNoises_.clear();
     if (!std::isfinite(seconds) || seconds <= 0) return;
+    advanceStaggers(seconds);
     if (players) collisionPlayers_ = *players;
     else collisionPlayers_.assign(1, player);
     if (!perceptionEnabled_) {
@@ -523,6 +561,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             if (behavior.lunge.phase == ZombieLunge::Phase::ready) continue;
             if (entry.zombie < instances.size()) {
                 cancelZombieLunge(behavior.lunge, now, &instances[entry.zombie]);
+                stopLivingRig(entry.zombie);
                 stopZombieLocomotion(instances[entry.zombie]);
                 markRenderChanged(entry.zombie, false);
             }
@@ -573,6 +612,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     std::sort(behaviorOrder_.begin(), behaviorOrder_.end());
     for (const auto id : behaviorOrder_) {
         auto& behavior = *behaviors.find(id);
+        if (id < instances.size() && instances[id].staggered()) continue;
         if (sleepTravel_ && scenarioDestination(id)) continue;
         const bool scenarioFallback = scenarioDestination(id) && !scenarioFinished(id);
         const bool wasWalking = id < instances.size() && instances[id].walking;

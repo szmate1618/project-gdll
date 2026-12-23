@@ -60,7 +60,7 @@ void thresholdAndPublication() {
             require(ids==std::vector<std::size_t>{0},"Pushing left the spatial membership behind");
             require(f.cars.velocity(0).z>-speed,"A pushed zombie supplied no reaction impulse to the car");
         } else {
-            require(f.zombies.ragdollCount()==1 && !f.zombies.instances[0].springRagdoll,
+            require(f.zombies.ragdollCount()==1 && !f.zombies.instances[0].activeRagdoll,
                     "A fast chassis hit must create an ordinary loose ragdoll");
             require(f.zombies.instances[0].vehicleImpactRagdoll, "A car knockdown must retain its replication cause");
             f.zombies.queryLivingNear({0,0,-2.12f},3,ids);

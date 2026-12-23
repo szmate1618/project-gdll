@@ -4,10 +4,10 @@
 #include "zombie_cavity_physics.hpp"
 #include "physics_world.hpp"
 
-#include <unordered_set>
+#include <unordered_map>
 
 namespace viewer {
-// Shared by the corpse and living attack owners; neither steps the world itself.
+// Shared by corpse and living rigs. The application steps the world.
 struct ZombieLayer::Physics {
     Physics() : Physics(std::make_shared<PhysicsWorld>()) {}
     explicit Physics(std::shared_ptr<PhysicsWorld> shared)
@@ -15,6 +15,7 @@ struct ZombieLayer::Physics {
     std::shared_ptr<PhysicsWorld> simulation;
     ZombieRagdollWorld world;
     ZombieCavityPhysics cavities;
-    std::unordered_set<std::size_t> attacks;
+    // Seconds of stagger remaining. Zero denotes an animation-driven attack.
+    std::unordered_map<std::size_t, float> livingRigs;
 };
 } // namespace viewer

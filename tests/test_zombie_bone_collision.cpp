@@ -1,4 +1,5 @@
 #include "zombie_bone_collision.hpp"
+#include "collision_world.hpp"
 #include "melee_combat.hpp"
 #include "physics_world.hpp"
 #include "player_body.hpp"
@@ -133,6 +134,8 @@ void cacheSurvivesHandoffAndUnequipping() {
     melee.prepare(player, &zombies, 0);
     require(melee.contactStats().activeBoneBodies == 3 && melee.contactStats().cachedBoneMeshes == 3,
             "Reequipping must reuse the original asset cache");
+    require(zombies.knockDown(0, {}, 0) && !zombies.meleeHit(0, {0, 0, -3}, {0, 1, 0}, 0),
+            "A lethal hit must end the stagger and prevent further punches");
     zombies.removeRagdoll(0); melee.prepare(player, &zombies, 0);
     require(melee.contactStats().activeBoneBodies == 0, "Removed zombies must not retain contact bodies");
 }
@@ -149,9 +152,12 @@ void punchesHitBoneSurfacesAndReuseTheSpringRagdoll() {
     auto& zombie = zombies.instances[0];
     zombie.restRoot = zombie.restTransform = zombie.transform = glm::translate(glm::mat4(1), {0, 0, -.78f});
     zombies.attachPhysics(world); zombies.rebuildSpatialIndex();
+    zombies.setPerceptionEnabled(false);
+    const viewer::CollisionWorld scene(viewer::Model{});
     viewer::PlayerBody player(world, 1.7f); viewer::MeleeCombat melee(world);
     player.follow({0, 1.7f, 0}, {0, 0, -1}, true);
     const auto step = [&](bool& contacted) {
+        zombies.updateBehavior(1.f / 60, {}, scene, 0);
         world->step(1.f / 60, [&](float dt) { player.beforeStep(dt); melee.prepare(player, &zombies, 0); }, [&](float) {
             for (auto part : {viewer::PlayerBodyPart::leftFist, viewer::PlayerBodyPart::rightFist}) {
                 if (!player.punching(part)) continue;
@@ -172,16 +178,19 @@ void punchesHitBoneSurfacesAndReuseTheSpringRagdoll() {
     };
     bool ignored = false;
     for (int f = 0; f < 3; ++f) step(ignored);
-    require(!zombie.ragdoll, "An idle bone surface contact must not activate a ragdoll");
+    require(!zombie.hasPhysicalPose(), "An idle bone surface contact must not activate a ragdoll");
     for (int punch = 0; punch < 2; ++punch) {
         bool contacted = false;
-        player.punch({0, 0, -1});
-        for (int f = 0; f < 90; ++f) step(contacted);
-        require(contacted && zombie.springRagdoll && zombies.ragdollCount() == 1,
+        require(player.punch({0, 0, -1}), "The alternating fist was not ready");
+        for (int f = 0; f < 27; ++f) step(contacted);
+        require(contacted && zombie.staggered() && zombie.attackRevision == 1 && zombies.ragdollCount() == 0,
                 "Both fists must hit bone surfaces and transfer repeat impacts into the same spring rig");
         require(melee.contactStats().cachedBoneMeshes == 1 && melee.contactStats().activeBoneBodies == 1 &&
                 melee.contactStats().deformingMeshes == 0, "Repeated hits must keep the single immutable bone mesh");
     }
+    for (int f = 0; f < 40; ++f) step(ignored);
+    require(!zombie.hasPhysicalPose() && melee.contactStats().activeBoneBodies == 1,
+            "The living bone surface must remain available after the stagger expires");
 }
 }
 int main() {

@@ -128,13 +128,13 @@ ZombieBoneContacts::~ZombieBoneContacts() {
     for (const auto body : bodies_) if (b3Body_IsValid(body)) b3DestroyBody(body);
 }
 void ZombieBoneContacts::update(const AnimatedModel& asset, const ZombieInstance& instance, double seconds) {
-    const auto pose = instance.ragdoll ? std::vector<glm::mat4>{} : sampleZombiePose(asset, instance, seconds);
-    const auto& root = instance.ragdoll ? instance.transform : instance.restTransform;
+    const auto pose = instance.hasPhysicalPose() ? std::vector<glm::mat4>{} : sampleZombiePose(asset, instance, seconds);
+    const auto& root = instance.hasPhysicalPose() ? instance.transform : instance.restTransform;
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
         const auto& part = geometry_->pieces()[i];
         auto transform = root;
         if (part.bone >= 0)
-            transform *= instance.ragdoll ? instance.ragdollBones.at(part.bone) * part.bindWorld : pose.at(part.bone);
+            transform *= instance.hasPhysicalPose() ? instance.ragdollBones.at(part.bone) * part.bindWorld : pose.at(part.bone);
         if (initialized_[i] && transform == previousTransforms_[i]) continue;
         const auto q = rigidRotation(transform);
         const auto p = glm::vec3(transform[3]);

@@ -256,6 +256,37 @@ void behaviorEventsAndLifetime() {
         "Disabling perception must stop pending attacks and publish no hits");
 }
 
+void punchInterruptsAndRetargetsLunge() {
+    auto& clock = viewer::SimulationClock::instance();
+    clock.reset();
+    const viewer::CollisionWorld world(floor());
+    viewer::ZombieLayer layer;
+    layer.assets.emplace_back();
+    layer.instances.emplace_back();
+    const std::vector<viewer::ZombiePlayer> players{
+        {{0, 0, .8f}, 1.7f, 1.8f, 5}, {{.6f, 0, .7f}, 1.7f, 1.8f, 7}};
+    const auto step = [&] {
+        clock.advance(1.0 / 60);
+        layer.updateBehaviorForPlayers(1.f / 60, players, world, 0); // Frozen animation clock.
+    };
+    step();
+    const auto* behavior = layer.behaviors.find(0);
+    require(behavior && behavior->lunge.phase == viewer::ZombieLunge::Phase::windup &&
+            behavior->lunge.targetPlayer == 5, "Lunge must initially target the nearer player");
+    const auto root = layer.instances[0].restRoot;
+    require(layer.meleeHit(0, {-4, 0, 0}, {.1f, 1.3f, 0}, 0, 7), "The second player's punch was ignored");
+    for (int tick = 0; tick < 30; ++tick) {
+        step();
+        require(layer.attackHits().empty() && layer.instances[0].restRoot == root &&
+                layer.instances[0].staggered(), "The interrupted lunge kept moving or dealt damage");
+    }
+    for (int tick = 0; tick < 10; ++tick) step();
+    behavior = layer.behaviors.find(0);
+    require(behavior && behavior->lunge.phase == viewer::ZombieLunge::Phase::windup &&
+            behavior->lunge.targetPlayer == 7 && !layer.instances[0].hasPhysicalPose(),
+            "The recovered zombie must start a fresh lunge against the visible puncher");
+}
+
 void disconnectCancelsCommittedAttack() {
     auto& clock = viewer::SimulationClock::instance();
     clock.reset();
@@ -296,6 +327,7 @@ int main() {
         supportedContactAndSlopeDamage();
         phaseTimingAndDeadAttackers();
         behaviorEventsAndLifetime();
+        punchInterruptsAndRetargetsLunge();
         disconnectCancelsCommittedAttack();
         std::cout << "Zombie lunge tests passed\n";
         return 0;

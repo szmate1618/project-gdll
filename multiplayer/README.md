@@ -795,7 +795,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 115. Rebuild both client and server together.
+The current wire protocol is version 116. Rebuild both client and server together.
 Vehicle updates include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit this extra payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -1412,17 +1412,19 @@ changes to its motion wire fields or server movement simulation.
 Authored zombie attacks replicate a left/right variant and elapsed clip time in
 ordinary motion samples. Clients advance that non-looping clock on the estimated
 server timeline; only the server resolves swept hand contacts and health damage.
-Attack mode changes are urgent updates, and ordinary non-attacking records keep
-their existing size. Assets without authored attacks retain the lunge fallback.
+Attack and stagger mode changes are urgent updates. A stagger uses the fourth
+mode in the two high flag bits and adds a four-byte living pose revision to the
+ordinary record. It has no attack clip or clock. Assets without authored
+attacks retain the lunge fallback.
 
 Corpse poses carry independently versioned roots and palettes on a separate
 reliable transport lane. All ragdoll poses update uniformly at **20 Hz**,
 including ordinary corpses, explosion and car knockdowns, and living
-active-ragdoll attacks, at every observer distance. Palettes remain compressed
-and immediate prediction for living attacks is limited to 100 ms.
+attacks and punch staggers, at every observer distance. Palettes remain compressed
+and immediate prediction for living physical poses is limited to 100 ms.
 Acknowledgements and the existing bulk budget still bound delivery.
-An attack revision in motion and pose messages prevents late poses from an old
-swing or a living attack from being applied to a corpse. Playback history resets
+A shared revision in motion and pose messages prevents delayed poses from
+replacing a later swing, stagger or corpse. Playback history resets
 on revision changes. Clients render these authoritative physical poses without
 creating another local attack rig; baked playback covers the initial wait for a
 matching pose. Recovery returns to ordinary animation. Damage stays server-owned.
@@ -1501,8 +1503,9 @@ Positions, quaternion orientations and dimensions
 keep the maximum fleet, interested zombies, doors, boxes and eight melee players
 inside the existing 256 KiB message limit. Invalid/non-rigid or oversized poses
 are rejected. Remote body rotations interpolate as quaternions without changing
-box dimensions. Zombie hit reactions use the existing complete, independently
-versioned corpse-pose lane, including repeat impacts and late joins. Clients
+box dimensions. Punches interrupt attacks and stagger living zombies for
+0.6 seconds. Repeated impacts restart the timer. The server sends the physical
+reaction over the reliable pose channel, including to late joiners. Clients
 preview their own arm movement in isolation. Only the server resolves hits,
 blocks, stamina charges and positional punch sounds.
 

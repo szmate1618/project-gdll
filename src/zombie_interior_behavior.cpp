@@ -51,7 +51,7 @@ void ZombieLayer::setInteriorSleeping(std::size_t id, bool sleeping) {
     if (instance.ragdoll || instance.removed == sleeping) return;
     ensureSpatialIndex();
     if (sleeping) {
-        stopActiveAttack(id); behaviors.remove(id);
+        stopLivingRig(id); behaviors.remove(id);
         houseInvestigations_.erase(id);
         instance.attackClip = 0;
         instance.attackSeconds = 0;

@@ -54,7 +54,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 115; // Traversal contacts, arm strength and jump timing.
+constexpr std::uint32_t protocolVersion = 116; // Living punch staggers in compact zombie motion.
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -253,12 +253,12 @@ struct ZombieState {
     bool walking = false, running = false, dead = false;
     std::vector<std::uint8_t> woundMask{};
     // The wire carries only ID, packed flags/cadence, root position/yaw and
-    // walkSeconds, plus clock/revision during attacks. Asset, phase,
+    // walkSeconds, plus a revision for staggers or clock/revision for attacks. Asset, phase,
     // normalization and wounds arrive via setup.
     std::uint8_t updatePeriodTicks = 3; // 3/12/60 authoritative ticks: 20/5/1 Hz.
     std::uint8_t attackClip = 0; // 0 none, 1 left, 2 right.
     float attackSeconds = 0;
-    std::uint32_t activeAttackRevision = 0; // Zero selects the baked/fallback presentation.
+    std::uint32_t activeAttackRevision = 0; // Nonzero with no attack clip denotes a living stagger.
 };
 struct ZombieSetup {
     std::uint32_t id = 0, asset = 0;
@@ -296,7 +296,7 @@ struct CorpsePose {
     // Wire-only alternative to bones. Expanded against the shared skeleton
     // before prediction; roots remain full precision in both encodings.
     std::optional<CompactRagdollPose> compact{};
-    std::uint32_t activeAttackRevision = 0; // Zero is a corpse; otherwise a living attack epoch.
+    std::uint32_t activeAttackRevision = 0; // Zero is a corpse. Living attacks and staggers have distinct revisions.
 };
 struct PoseAck { std::uint32_t id = 0; std::uint64_t version = 0; };
 struct DoorState {

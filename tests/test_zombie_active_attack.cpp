@@ -120,12 +120,73 @@ void impulsesDeflectLivingArms() {
     Fixture reference, struck;
     for (int tick = 0; tick < 20; ++tick) { reference.step(); struck.step(); }
     const auto point = struck.hand();
-    require(struck.zombies.meleeHit(0, {0, 0, -8}, point, 20./60), "Living attack rejected a physical impulse");
+    const auto& z = struck.zombies.instances[0];
+    const auto swing = z.attackRevision;
+    const auto handle = z.ragdollHandle;
+    require(struck.zombies.meleeHit(0, {0, 0, -8}, point, 20./60, struck.player.id),
+        "Living attack rejected a physical impulse");
     reference.step(); struck.step();
     require(glm::distance(reference.hand(), struck.hand()) > .005f,
         "A driven arm ignored a physical impulse and snapped directly to animation");
-    require(struck.zombies.instances[0].activeRagdoll && !struck.zombies.instances[0].ragdoll,
-        "Deflecting an attack arm killed the living zombie");
+    require(z.staggered() && !z.ragdoll && z.ragdollHandle == handle && z.attackRevision > swing,
+        "Punching during a swing must interrupt it on the existing physical body");
+    const int hits = struck.hits;
+    for (int tick = 0; tick < 28; ++tick) struck.step();
+    require(z.staggered() && struck.hits == hits, "The interrupted swing still damaged the player");
+    for (int tick = 0; tick < 65 && hits == struck.hits; ++tick) struck.step();
+    require(struck.hits > hits && z.attackClip == 2, "A fresh swing must hit after the stagger");
+}
+void staggerThenPursue() {
+    Fixture f;
+    f.player.feet.z = 2.5f;
+    f.step();
+    const auto& z = f.zombies.instances[0];
+    require(z.walking && !z.activeRagdoll, "Punch fixture needs a moving pursuer");
+    const auto root = z.restRoot;
+    const auto chest = glm::vec3(root[3]) + glm::vec3(0, 1.35f, 0);
+    require(f.zombies.applyBluntHit({}, chest, {0, 0, -1}, .25f, 0, f.collision), "Fixture injury failed");
+    require(f.zombies.meleeHit(0, {0, 0, -10}, chest, 0, f.player.id), "A moving zombie ignored the punch");
+    std::vector<std::size_t> living;
+    f.zombies.queryLivingNear(glm::vec3(root[3]), .1f, living);
+    require(living == std::vector<std::size_t>{0} && f.zombies.ragdollCount() == 0 &&
+            f.zombies.behaviors.contains(0) && !z.ragdoll && z.staggered() && !z.walking && !z.running,
+        "The punch must preserve living membership and pause pursuit");
+    const auto hand = f.hand();
+    const auto revision = z.attackRevision;
+    float recoil = 0;
+    for (int tick = 0; tick < 24; ++tick) {
+        f.step();
+        recoil = std::max(recoil, glm::distance(hand, f.hand()));
+    }
+    require(recoil > .001f && z.restRoot == root, "The punch must physically deflect the planted rig");
+    require(f.zombies.meleeHit(0, {0, 0, -4}, chest, 0, f.player.id), "A second punch was ignored");
+    for (int tick = 0; tick < 30; ++tick) f.step();
+    require(z.staggered() && z.attackRevision == revision && z.restRoot == root && !f.hits,
+        "A second punch should extend the stagger without replacing the body");
+    for (int tick = 0; tick < 12; ++tick) f.step();
+    require(z.walking && z.restRoot[3].z > root[3].z + .1f && !z.hasPhysicalPose() &&
+            !z.physicsRagdoll && z.ragdollBones.empty() && z.activationPose.empty(),
+        "Recovery must release the rig and restart pursuit");
+    const auto* injury = f.zombies.damage().injury(0);
+    require(injury && injury->health == .75f, "Staggering changed the existing injury");
+    f.player.feet.z = z.restRoot[3].z + .85f;
+    for (int tick = 0; tick < 60 && !f.hits; ++tick) f.step();
+    require(f.hits == 1 && z.attackRevision > revision, "The recovered zombie must attack again in reach");
+}
+void lethalHitDuringStagger() {
+    Fixture f;
+    const auto& z = f.zombies.instances[0];
+    require(f.zombies.meleeHit(0, {0, 0, -8}, {0, 1.35f, 0}, 0), "Failed to start stagger");
+    f.step();
+    const auto handle = z.ragdollHandle;
+    const auto hand = f.hand();
+    require(f.zombies.applyBluntHit({}, {0, 1.2f, 0}, {0, 0, -1}, 1, 0, f.collision),
+        "A staggered zombie must remain vulnerable to lethal damage");
+    require(z.ragdoll && !z.activeRagdoll && z.ragdollHandle == handle && glm::distance(hand, f.hand()) < .0002f,
+        "A lethal hit must preserve the solved pose and release the supports");
+    for (int tick = 0; tick < 60; ++tick) f.step();
+    require(z.ragdoll && f.zombies.ragdollCount() == 1 && !f.zombies.behaviors.contains(0) && !f.hits,
+        "A stale recovery timer revived a corpse");
 }
 void preparedAssets(const std::filesystem::path& directory) {
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
@@ -154,6 +215,7 @@ void preparedAssets(const std::filesystem::path& directory) {
 int main(int argc, char** argv) {
     try { enterFromLocomotionPose(false); enterFromLocomotionPose(true);
         movingTargetsAndLifecycle(); physicalObstacleAndDeath(); impulsesDeflectLivingArms();
+        staggerThenPursue(); lethalHitDuringStagger();
         if (argc > 1) preparedAssets(argv[1]);
         std::cout << "Living active ragdoll drives, physical contacts, damage, cancellation and death passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

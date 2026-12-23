@@ -616,7 +616,7 @@ void returningArmCannotRagdoll() {
             contacted |= player.returning(viewer::PlayerBodyPart::rightFist) && solvedContact(player.body(viewer::PlayerBodyPart::rightFist));
             melee.finish(player, &zombies, 0); player.afterStep();
         });
-        require(!zombie.ragdoll, "Contact with a returning arm must not ragdoll a zombie");
+        require(!zombie.hasPhysicalPose(), "Contact with a returning arm must not stagger a zombie");
     }
     require(contacted, "The returning fist must make a real solved zombie contact");
 }
@@ -650,15 +650,15 @@ void meshContact(bool blocked, bool distant, int publishedFrame = -1,
     melee.prepare(player, &zombies, 0);
     const auto fist = viewer::punchRight(style, true) ? viewer::PlayerBodyPart::rightFist : viewer::PlayerBodyPart::leftFist;
     require(melee.punch(player, {0, 1.7f, 0}, {0, -.3f, -1}, scene, style), "Punch was not accepted");
-    require(!z.ragdoll, "Aiming ray must never damage a zombie");
+    require(!z.hasPhysicalPose(), "Aiming ray must never stagger a zombie");
     bool recoveredOnContact = false;
     for (int frame = 0; frame < 120; ++frame) {
         world->step(1.f / 60, [&](float s) {
             player.beforeStep(s); melee.prepare(player, &zombies, 0);
         }, [&](float) {
-            const bool wasRagdoll = z.ragdoll;
+            const bool wasStaggered = z.staggered();
             melee.finish(player, &zombies, 0); player.afterStep();
-            if (!wasRagdoll && z.ragdoll) {
+            if (!wasStaggered && z.staggered()) {
                 require(!player.punching(fist) && player.returning(fist),
                         "A zombie hit must start non-damaging recovery immediately");
                 recoveredOnContact = true;
@@ -666,17 +666,16 @@ void meshContact(bool blocked, bool distant, int publishedFrame = -1,
         });
         zombies.synchronizePhysics();
     }
-    std::cout << "mesh blocked=" << blocked << " distant=" << distant << " ragdoll=" << z.ragdoll << "\n";
-    require(z.ragdoll == (!blocked && !distant && publishedFrame != 0),
-            "Only real, unoccluded contact with the published animated mesh may create a ragdoll");
-    require(player.hitEvents() == (z.ragdoll ? 1u : 0u),
+    const bool hit = !blocked && !distant && publishedFrame != 0;
+    require(!z.ragdoll && recoveredOnContact == hit && zombies.ragdollCount() == 0,
+            "Only real, unoccluded contact with the published animated mesh may stagger a living zombie");
+    require(player.hitEvents() == (hit ? 1u : 0u),
             "Punch feedback must require one real zombie contact, excluding blocked or missed punches");
-    const auto expected = z.ragdoll ? viewer::PunchOutcome::hit :
+    const auto expected = hit ? viewer::PunchOutcome::hit :
         blocked ? viewer::PunchOutcome::obstacle : viewer::PunchOutcome::miss;
     require(player.outcomeEvents() == 1 && player.outcome() == expected,
             "A solved punch must report exactly one hit, obstacle or miss");
     require(!player.punching(fist), "Hit or missed punches must recover to guard");
-    require(!z.ragdoll || recoveredOnContact, "Every punch handoff must recover its arm on the contact step");
 }
 
 void reachableForeheadContact() {
@@ -714,7 +713,7 @@ void reachableForeheadContact() {
         viewer::CollisionWorld scene(empty);
         melee.prepare(player, &zombies, 0);
         require(melee.punch(player, player.eyePosition(), direction, scene), "A reachable forehead punch must start");
-        require(!zombie.ragdoll, "Selecting a forehead aim point must not cause damage");
+        require(!zombie.hasPhysicalPose(), "Selecting a forehead aim point must not cause a stagger");
         const auto fist = right ? viewer::PlayerBodyPart::rightFist : viewer::PlayerBodyPart::leftFist;
         for (int frame = 0; frame < 30 && player.punching(fist); ++frame)
             world->step(1.f / 60, [&](float s) {
@@ -722,7 +721,7 @@ void reachableForeheadContact() {
             }, [&](float) {
                 melee.finish(player, &zombies, 0); player.afterStep();
             });
-        require(zombie.ragdoll, "A reachable forehead contact must resolve before the strike safety timeout");
+        require(zombie.staggered() && !zombie.ragdoll, "A reachable forehead contact must stagger before the strike safety timeout");
         require(!player.punching(fist) && player.returning(fist), "The forehead impact must end the strike immediately");
     }
 }
@@ -759,7 +758,7 @@ void idleArmContactCannotRagdoll() {
             }
             melee.finish(player, &zombies, 0); player.afterStep();
         });
-        require(!zombie.ragdoll, "Guard-arm contact must not ragdoll a zombie while the other arm punches");
+        require(!zombie.hasPhysicalPose(), "Guard-arm contact must not stagger a zombie while the other arm punches");
     }
     require(leftContact && contactDuringOtherPunch, "The fixture must physically contact the idle arm during the other punch");
 }

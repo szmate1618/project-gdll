@@ -2504,10 +2504,11 @@ passive joint-limit and anchor reactions remain independent of the muscle caps.
 Other existing spring-held rigs retain unlimited spring torque. The living attack
 category imports nearby scene collision independently of the unchanged corpse floors.
 
-Only attacking zombies allocate these rigs. They stay alive, indexed and
-shootable, retain behavior and wounds, and release the bodies, hand colliders and
-local floor on cancellation/recovery. Death releases the same rig's supports and
-springs, preserving its solved pose and velocity for the corpse handoff.
+Attacking and [staggered zombies](#punch-physics) use temporary physical rigs.
+They stay alive, indexed and shootable, retain behavior and wounds, and release
+the bodies, hand colliders and local floor on cancellation or recovery. Death
+releases the same rig's supports and springs, preserving its solved pose and
+velocity for the corpse handoff.
 
 Each lower arm carries a **10 cm hand sphere**. During the forward swing
 (25–55% of the clip), the solved hand path from successive physics steps is
@@ -3934,9 +3935,16 @@ the same interpolation between solved steps, while mouse aim stays immediate.
 Nearby zombie contact surfaces are refreshed before aiming, and multiplayer
 advances living zombies before contacts so snapshots retain the solved roots.
 
-Box3D contact between the currently punching arm/fist and the zombie's bone-local triangles creates
-a ragdoll, transfers the solved impact impulse to the nearest body part, and adds
-damped rotational springs targeting every joint's captured relative pose.
+A punch that makes physical contact staggers a living zombie for **0.6 seconds**
+of simulation time. It interrupts a swipe or lunge and pauses movement. The
+zombie keeps its injuries and remains vulnerable to other attacks. On recovery
+it checks sight and range again, pursues the puncher if visible and starts a
+fresh attack when in reach. Another punch restarts the stagger timer.
+
+When the punching arm hits the zombie's bone-local triangles, the game transfers
+the solved impulse to the nearest body part. During a physical swipe the
+dynamic body already received that impulse. The same rig switches from the
+moving attack to damped springs targeting the captured joint rotations.
 Arm springs use approximately 6.71 Hz (five times the stiffness of the original
 3 Hz springs). Neck springs use approximately 3.35 Hz, one quarter of the arm
 spring stiffness. Both hip and knee joints use approximately 33.54 Hz, giving
@@ -3960,14 +3968,14 @@ Scale is captured from the reference pose; animated scale/shear is ignored.
 Joint regions can develop gaps, overlap, or differ from the rendered skin, which
 keeps its original animation. No deforming seam strips are generated.
 
-Further punches transfer solved impulses into the existing spring rig without
+Further punches during a stagger transfer solved impulses into the existing rig without
 resetting its spring targets. Internal capsules handle world/prop physics and
 exclude player contacts, avoiding duplicate capsule and bone-mesh impacts.
 This Box3D version does not support mesh-to-mesh contact, so world physics still
 uses the internal bodies. Non-skinned animated assets retain the old posed-mesh
 refit fallback; the weighted zombie models do not use that fallback.
 Firearm hits retain their ordinary loose ragdolls.
-Contact from an arm held in guard never ragdolls a zombie, including while the
+Contact from an arm held in guard never staggers a zombie, including while the
 other arm is punching. A collision, full elbow extension, or the strike safety
 timeout immediately ends the strike. In every case the arm holds zero relative
 joint velocities for 0.1 s before beginning a gradual return to guard.
@@ -5446,7 +5454,7 @@ forward/sideways bend resistance with compliant twist,
 recovery on extension/contact, self-contact suppression,
 wall blocking, and contact against the published animated mesh. It also checks
 three-times-slower continuous recovery and that idle/returning arms cannot
-ragdoll a zombie, including while the opposite arm punches.
+stagger a zombie, including while the opposite arm punches.
 `viewer_melee_timing` replays both hands while stationary, running forward or
 backward, and strafing across 30/60/120/144 Hz and irregular render intervals.
 It checks matching physical poses and contact steps, clicks between solves,

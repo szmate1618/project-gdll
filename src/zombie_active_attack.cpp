@@ -10,15 +10,60 @@
 #include <stdexcept>
 
 namespace viewer {
+void ZombieLayer::startLivingPose(std::size_t id) {
+    auto& instance = instances.at(id);
+    if (instance.attackRevision == std::numeric_limits<std::uint32_t>::max())
+        throw std::overflow_error("Zombie living pose revision exhausted");
+    if (!physics_) physics_ = std::make_unique<Physics>();
+    const auto& asset = assets.at(instance.asset);
+    if (instance.activeRagdoll) {
+        // Interrupt a swing on the same bodies, retaining the solved deflection.
+        // Give the stagger a new revision so late swing poses cannot replace it.
+        physics_->world.releasePose(instance.ragdollHandle);
+    } else {
+        const auto feet = glm::vec3(instance.restRoot[3]);
+        const float yaw = std::atan2(instance.restRoot[2].x, instance.restRoot[0].x);
+        RagdollPose reference, initial;
+        const auto handle = makeZombieRagdollPoses(instance, asset, reference, initial) ?
+            physics_->world.create(feet, yaw, {}, reference, initial) : physics_->world.create(feet, yaw, {});
+        try { physics_->livingRigs.emplace(id, 0.f); }
+        catch (...) { physics_->world.destroy(handle); throw; }
+        instance.ragdollHandle = handle;
+    }
+    instance.activeRagdoll = instance.physicsRagdoll = true;
+    instance.ragdollSleeping = false;
+    instance.displayedAnimationFrame = -1;
+    publishAnimationBlend(id, {});
+    ++instance.attackRevision;
+    updateZombieRagdollSkin(instance, asset, physics_->world);
+    instance.physicsPoseRevision = physics_->world.poseRevision(instance.ragdollHandle);
+    ++instance.ragdollPoseVersion;
+    updateSpatialMembership(id);
+    markRenderChanged(id);
+}
+
+void ZombieLayer::advanceStaggers(float seconds) {
+    if (!physics_) return;
+    // Only the simulation advances recovery, even with no observers or AI disabled.
+    auto it = physics_->livingRigs.begin();
+    while (it != physics_->livingRigs.end()) {
+        auto& [id, remaining] = *it++;
+        if (remaining <= 0) continue;
+        remaining -= seconds;
+        if (remaining <= 1e-6f) stopLivingRig(id);
+    }
+}
+
 void ZombieLayer::updateActiveAttacks(float seconds) {
     if (physics_) {
         // Cancellations, disconnected targets and normal clip completion all
         // release their rig before the next shared solve.
-        auto it = physics_->attacks.begin();
-        while (it != physics_->attacks.end()) {
-            const auto id = *it++;
+        auto it = physics_->livingRigs.begin();
+        while (it != physics_->livingRigs.end()) {
+            const auto [id, remaining] = *it++;
             const auto& instance = instances.at(id);
-            if (instance.removed || !instance.attackClip || instance.ragdoll) stopActiveAttack(id);
+            if (instance.removed || instance.ragdoll || (!instance.attackClip && remaining == 0))
+                stopLivingRig(id);
         }
     }
     for (const auto& behavior : behaviors.entries()) {
@@ -37,36 +82,17 @@ void ZombieLayer::updateActiveAttacks(float seconds) {
         RagdollPose reference, desired;
         if (!makeZombieRagdollPoses(target, asset, reference, desired)) continue;
         if (!instance.activeRagdoll) {
-            if (!physics_) physics_ = std::make_unique<Physics>();
-            if (instance.attackRevision == std::numeric_limits<std::uint32_t>::max())
-                throw std::overflow_error("Zombie attack revision exhausted");
             // Start from the displayed locomotion pose (or simulation pose on
             // a headless server), then ease the drive target into the windup.
-            target.activationPose = instance.activationPose.empty() ?
-                sampleAnimatedPose(asset, 0, 0, &*clip) : instance.activationPose;
-            RagdollPose initialReference, initial;
-            makeZombieRagdollPoses(target, asset, initialReference, initial);
-            const auto feet = glm::vec3(instance.restRoot[3]);
-            const float yaw = std::atan2(instance.restRoot[2].x, instance.restRoot[0].x);
-            const auto handle = physics_->world.create(feet, yaw, {}, initialReference, initial);
-            try { physics_->attacks.insert(id); }
-            catch (...) { physics_->world.destroy(handle); throw; }
-            instance.ragdollHandle = handle;
-            instance.activationPose = std::move(target.activationPose);
-            instance.activeRagdoll = instance.physicsRagdoll = true;
-            instance.ragdollSleeping = false;
-            instance.displayedAnimationFrame = -1;
-            ++instance.attackRevision;
-            updateZombieRagdollSkin(instance, asset, physics_->world);
-            ++instance.ragdollPoseVersion;
-            markRenderChanged(id);
+            if (instance.activationPose.empty()) instance.activationPose = sampleAnimatedPose(asset, 0, 0, &*clip);
+            startLivingPose(id);
         }
         physics_->world.drivePose(instance.ragdollHandle, desired, seconds);
     }
 }
 
-void ZombieLayer::stopActiveAttack(std::size_t id) {
-    if (!physics_ || !physics_->attacks.erase(id)) return;
+void ZombieLayer::stopLivingRig(std::size_t id) {
+    if (!physics_ || !physics_->livingRigs.erase(id)) return;
     auto& instance = instances.at(id);
     physics_->world.destroy(instance.ragdollHandle);
     instance.activeRagdoll = instance.physicsRagdoll = false;
@@ -81,7 +107,7 @@ void ZombieLayer::stopActiveAttack(std::size_t id) {
 
 void ZombieLayer::prepareAttackPhysics(PhysicsScene& scene) {
     if (!physics_) return;
-    for (const auto id : physics_->attacks) {
+    for (const auto& [id, remaining] : physics_->livingRigs) {
         physics_->world.prepareScenePhysics(instances.at(id).ragdollHandle, scene);
         const auto feet = glm::vec3(instances.at(id).restRoot[3]);
         // Supported rigs cannot travel away from their root. Include floor
@@ -92,8 +118,8 @@ void ZombieLayer::prepareAttackPhysics(PhysicsScene& scene) {
 
 std::optional<std::size_t> ZombieLayer::activeAttackOwner(b3BodyId body) const {
     if (physics_)
-        for (const auto id : physics_->attacks)
-            if (physics_->world.ownsBody(instances.at(id).ragdollHandle, body)) return id;
+        for (const auto& [id, remaining] : physics_->livingRigs)
+            if (remaining == 0 && physics_->world.ownsBody(instances.at(id).ragdollHandle, body)) return id;
     return std::nullopt;
 }
 } // namespace viewer

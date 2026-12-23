@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
             if (agitate && tick % 60 == 0) {
                 player.punch({0, 0, -1});
                 for (int i = 0; i < population; ++i)
-                    zombies.applyRagdollImpulse(i, viewer::RagdollPart::torso, {0, 0, tick % 120 ? 6.f : -6.f});
+                    zombies.meleeHit(i, {0, 0, tick % 120 ? 6.f : -6.f}, positions[i] + glm::vec3(0, 1.4f, 0), tick / 60.);
             }
             const auto start = Clock::now();
             world->step(1.f / 60, [&](float dt) {
@@ -106,7 +106,8 @@ int main(int argc, char** argv) {
         measure("living", true, false);
         for (int i = 0; i < population; ++i)
             zombies.meleeHit(i, {0, 0, -8}, positions[i] + glm::vec3(0, 1.4f, 0), tick / 60.);
-        // Exclude the one-time living-to-ragdoll handoff construction.
+        // Physics-only benchmark. Leave the behavior clock paused to measure
+        // the same stagger rig through motion and settling.
         step(false, true, ignored);
         measure("moving_ragdoll", false, true);
         for (int f = 0; f < 900; ++f) step(false, false, ignored);

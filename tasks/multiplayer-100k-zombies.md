@@ -179,8 +179,8 @@ versioned full-3D pose channel. A one-byte yaw cannot describe their independent
 limb motion. Protocol 27 uses three-byte joint rotations and sparse millimetre
 translation deltas against shared skeleton metadata, with full float32 roots
 and a matrix fallback for unsupported changing affine bases. The `CorpsePose`
-name and snapshot `dead` flag also cover melee spring ragdolls; the compact flag
-therefore denotes physics-pose mode, including those active hit reactions.
+message also carries living attacks and punch staggers. These use a nonzero
+pose revision in the motion record and keep the snapshot `dead` flag clear.
 
 ## Acceptance and performance evaluation
 

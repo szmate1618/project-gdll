@@ -143,13 +143,18 @@ void authoritativeHits(const Options& options) {
     }
     require(world.players().at(first).shots==1 && world.players().at(second).shots==1,
             "Holding or resending a punch generated duplicate actions");
-    require(scene.zombies.ragdollCount()==2 && scene.zombies.instances[0].springRagdoll && scene.zombies.instances[1].springRagdoll,
-            "Two clients did not hit their zombies through shared physical contacts");
+    const auto& a = scene.zombies.instances[0];
+    const auto& b = scene.zombies.instances[1];
+    require(scene.zombies.ragdollCount()==0 && a.attackRevision==1 && b.attackRevision==1 &&
+            !a.hasPhysicalPose() && !b.hasPhysicalPose(),
+            "Both clients' zombies must recover from one hit even with perception disabled");
     auto snapshot=wire(test_replication::readySnapshot(world, first));
     require(snapshot.players[0].combatFeedback.meleeHits==1 && snapshot.players[1].combatFeedback.meleeHits==1,
             "Confirmed punch feedback must be owned independently and must not replay retransmitted inputs");
-    require(snapshot.players[0].melee.enabled && snapshot.players[1].melee.enabled && snapshot.zombies[0].dead && snapshot.zombies[1].dead,
-            "Physical player poses or hit outcomes were absent from the observer snapshot");
+    require(snapshot.players[0].melee.enabled && snapshot.players[1].melee.enabled && snapshot.zombies.size()==2 &&
+            !snapshot.zombies[0].dead && !snapshot.zombies[1].dead &&
+            !snapshot.zombies[0].activeAttackRevision && !snapshot.zombies[1].activeAttackRevision,
+            "Recovered zombies must resume ordinary living snapshots");
     for (auto id : {first,second}) world.submit(id,Commands{{fists(92)}});
     world.step();
     for (auto id : {first,second}) world.submit(id,Commands{{fists(93,true)}});
@@ -157,18 +162,25 @@ void authoritativeHits(const Options& options) {
     for (int n=0;n<8 && (world.players().at(first).resolved<93 || world.players().at(second).resolved<93);++n) world.step();
     snapshot=wire(world.snapshot(second));
     require(world.players().at(first).shots==2 && world.players().at(second).shots==2 && (snapshot.players[0].melee.striking|snapshot.players[0].melee.returning)==1 &&
-            (snapshot.players[1].melee.striking|snapshot.players[1].melee.returning)==1 && scene.zombies.ragdollCount()==2,
-            "Fresh punches must alternate hands and reuse the held ragdolls");
+            (snapshot.players[1].melee.striking|snapshot.players[1].melee.returning)==1 && scene.zombies.ragdollCount()==0,
+            "Fresh punches must alternate hands without killing either target");
+    for (int n=0;n<24 && (!a.staggered() || !b.staggered());++n) world.step();
+    require(a.staggered() && b.staggered() && a.attackRevision==2 && b.attackRevision==2,
+            "A second punch after recovery must start a fresh stagger");
     const auto late=world.join();
     Scene client(options); openScene(client); Snapshots playback;
     test_replication::installSetups(playback, client, scene);
-    playback.push(wire(test_replication::readySnapshot(world, late)),0);
+    const auto during = wire(test_replication::readySnapshot(world, late));
+    require(during.zombies.size()==2 && !during.zombies[0].dead && !during.zombies[0].attackClip &&
+            during.zombies[0].activeAttackRevision==2, "The late joiner received a corpse or a swing for a stagger");
+    playback.push(during,0);
     for (int n=0;n<2;++n) {
         const auto pose=world.nextPose(late); require(pose.has_value(),"Late join lost a melee zombie pose");
         playback.pushPose(client,*pose,0); world.poseSent(late,*pose); world.acknowledgePose(late,{pose->id,pose->version});
     }
     playback.apply(client,0);
-    require(playback.players()[0].melee.enabled && !client.zombies.instances[0].removed && client.zombies.instances[0].ragdoll,
+    require(playback.players()[0].melee.enabled && !client.zombies.instances[0].removed &&
+            client.zombies.instances[0].staggered() && client.zombies.ragdollCount()==0,
             "Late client could not render a physical player and its struck zombie");
     const auto before=b3World_GetCounters(scene.physics->id()).bodyCount;
     world.leave(second);
@@ -180,6 +192,11 @@ void authoritativeHits(const Options& options) {
             "Interaction mode left the physical fists enabled or punched");
     auto gun=fists(95); gun.slot=0; world.submit(first,Commands{{gun}}); world.step();
     require(!wire(world.snapshot(first)).players[0].melee.enabled,"Equipping a gun retained the fists body");
+    for (int n=0;n<45;++n) world.step();
+    playback.push(wire(world.snapshot(late)),1);
+    playback.apply(client,1);
+    for (const auto& z : client.zombies.instances)
+        require(!z.removed && !z.hasPhysicalPose(), "A replica retained the punch pose after recovery");
 }
 void rejectedPunches(const Options& options) {
     Scene scene(options); openScene(scene);
@@ -290,16 +307,17 @@ void simultaneousSharedImpact(const Options& options) {
     viewer::PlayerBody first(scene.physics,1.7f),second(scene.physics,1.7f);
     first.follow({0,1.7f,0},{0,0,-1},true); second.follow({0,1.7f,0},{0,0,-1},true);
     first.punch({0,0,-1}); second.punch({0,0,-1});
-    viewer::PlayerBody* bodies[]={&first,&second}; viewer::MeleeCombat melee(scene.physics);
+    viewer::MeleePlayer bodies[]={{first,1},{second,2}}; viewer::MeleeCombat melee(scene.physics);
     melee.prepare(bodies,2,&scene.zombies,0);
     require(melee.contactStats().deformingMeshes==2,"Two players duplicated one zombie's two-sided contact surface");
-    for(int n=0;n<30 && !scene.zombies.instances[0].ragdoll;++n)
+    for(int n=0;n<30 && !scene.zombies.instances[0].staggered();++n)
         scene.physics->step(tickSeconds,[&](float step) {
             first.beforeStep(step); second.beforeStep(step); melee.prepare(bodies,2,&scene.zombies,0);
         },[&](float) {
             melee.finish(bodies,2,&scene.zombies,0); first.afterStep(); second.afterStep();
         });
-    require(scene.zombies.ragdollCount()==1 && first.returning(viewer::PlayerBodyPart::rightFist) &&
+    require(scene.zombies.ragdollCount()==0 && scene.zombies.instances[0].staggered() &&
+            scene.zombies.instances[0].attackRevision==1 && first.returning(viewer::PlayerBodyPart::rightFist) &&
             second.returning(viewer::PlayerBodyPart::rightFist),
             "The first hit invalidated another player's solved contact before handoff");
 }

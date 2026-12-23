@@ -99,7 +99,7 @@ Replay replay(const std::vector<float>& frameSeconds, glm::vec2 movement, bool r
             melee.finish(body, &zombies, 0);
             body.afterStep();
             zombies.synchronizePhysics();
-            if (result.hitStep < 0 && !zombies.instances.empty() && zombies.instances[0].ragdoll)
+            if (result.hitStep < 0 && !zombies.instances.empty() && zombies.instances[0].staggered())
                 result.hitStep = stepIndex;
             result.poses.push_back(body.pose());
             result.eyes.push_back(controller.eyePosition());

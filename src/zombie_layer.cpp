@@ -155,17 +155,6 @@ void ZombieLayer::queryScenarioTravelersNear(glm::vec3 center, float radius, std
     }), ids.end());
 }
 
-void ZombieLayer::queryMeleeNear(glm::vec3 center, float radius, std::vector<std::size_t>& ids) {
-    queryLivingNear(center, radius, ids);
-    if (!finite(center) || !std::isfinite(radius) || radius < 0) return;
-    std::vector<std::size_t> corpses;
-    // Feet stay planted during spring simulation. This membership only needs
-    // refreshing on activation, explicit owner translation, or removal.
-    springRagdollIndex_.query(center, radius, corpses);
-    ids.insert(ids.end(), corpses.begin(), corpses.end());
-    std::sort(ids.begin(), ids.end());
-}
-
 void ZombieLayer::publishMovement(std::size_t id, bool moved, bool rootChanged, bool clipChanged, bool clockChanged) {
     const auto& instance = instances[id];
     // Spatial membership already refreshes replication bounds for a moved body.
@@ -394,21 +383,25 @@ bool ZombieLayer::knockDown(std::size_t id, glm::vec3 velocity, double seconds) 
     return true;
 }
 
-bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, double seconds) {
+bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, double seconds,
+                           std::uint32_t attacker) {
+    constexpr float staggerSeconds = .6f;
     if (!finite(impulse) || !finite(point)) return false;
     ensureSpatialIndex();
     if (id >= instances.size()) return false;
     auto& instance = instances[id];
-    if (instance.removed || instance.asset >= assets.size()) return false;
-    if (instance.ragdoll) {
-        if (!instance.springRagdoll || !instance.physicsRagdoll || !physics_) return false;
-    } else if (!instance.activeRagdoll) {
-        if (!knockDown(id, {}, seconds)) return false;
+    if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) return false;
+    if (instance.activeRagdoll && (!instance.physicsRagdoll || !physics_)) return false;
+    if (!instance.staggered()) {
+        if (!instance.activeRagdoll) instance.activationPose = sampleZombiePose(assets[instance.asset], instance, seconds);
+        startLivingPose(id);
         physics_->world.holdPose(instance.ragdollHandle);
-        instance.springRagdoll = true;
-        updateSpatialMembership(id);
     }
-    const auto handle = instances[id].ragdollHandle;
+    physics_->livingRigs.at(id) = staggerSeconds;
+    interruptForPunch(id, attacker, impulse);
+    // The dynamic attack bodies already received their impulse in the solve.
+    if (impulse == glm::vec3(0)) return true;
+    const auto handle = instance.ragdollHandle;
     const auto transforms = physics_->world.bodyTransforms(handle);
     std::size_t nearest = 0;
     for (std::size_t i = 1; i < transforms.size(); ++i)
@@ -445,10 +438,10 @@ void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> s
     const auto& asset = assets[instance.asset];
     constexpr float motionSampleSeconds = 1.0f / 30;
     const auto previousPose = sampleZombiePose(asset, instance, animationSeconds, -motionSampleSeconds);
-    const bool promotedAttack = instance.activeRagdoll;
+    const bool promotedRig = instance.activeRagdoll;
     RagdollPose reference, current;
     bool mappedRig = false;
-    if (!promotedAttack) {
+    if (!promotedRig) {
         instance.activationPose = std::move(selectedPose);
         mappedRig = makeZombieRagdollPoses(instance, asset, reference, current);
         if (mappedRig)
@@ -459,12 +452,12 @@ void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> s
     try {
         registerRagdoll(selected);
     } catch (...) {
-        if (!promotedAttack) physics_->world.destroy(instance.ragdollHandle);
+        if (!promotedRig) physics_->world.destroy(instance.ragdollHandle);
         throw;
     }
-    if (promotedAttack) {
+    if (promotedRig) {
         physics_->world.releasePose(instance.ragdollHandle);
-        physics_->attacks.erase(selected);
+        physics_->livingRigs.erase(selected);
         instance.activeRagdoll = false;
         physics_->world.addLinearVelocity(instance.ragdollHandle, RagdollPart::pelvis, velocity * .7f);
     }
@@ -494,7 +487,7 @@ void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> s
 }
 
 void ZombieLayer::attachPhysics(std::shared_ptr<PhysicsWorld> world) {
-    if (ragdollCount() != 0 || (physics_ && !physics_->attacks.empty()))
+    if (ragdollCount() != 0 || (physics_ && !physics_->livingRigs.empty()))
         throw std::logic_error("Attach physics before creating ragdolls");
     auto replacement = std::make_unique<Physics>(std::move(world));
     physics_ = std::move(replacement);
@@ -584,7 +577,7 @@ void ZombieLayer::synchronizePhysics() {
     if (!physics_) return;
     // Loose contents move independently, even when their owning corpse sleeps.
     if (ragdollCleanupY_) physics_->cavities.removeContentsBelow(*ragdollCleanupY_);
-    for (const auto id : physics_->attacks) synchronizePhysics(id);
+    for (const auto& [id, remaining] : physics_->livingRigs) synchronizePhysics(id);
     for (std::size_t slot = 0; slot < ragdollIds_.size();) {
         const auto id = ragdollIds_[slot];
         synchronizePhysics(id);
@@ -605,7 +598,9 @@ void ZombieLayer::synchronizePhysics(std::size_t id) {
         removeRagdoll(id);
         return;
     }
-    instance.transform = instance.activeRagdoll ? instance.restTransform :
+    // Swing roots follow animation. Held poses also carry the solved pelvis
+    // offset, so models without a complete bone mapping still recoil.
+    instance.transform = instance.activeRagdoll && instance.attackClip ? instance.restTransform :
         physics_->world.rootTransform(instance.ragdollHandle) * glm::inverse(instance.restRoot) * instance.restTransform;
     if (instance.asset < assets.size()) updateZombieRagdollSkin(instance, assets[instance.asset], physics_->world);
     instance.physicsPoseRevision = revision;
@@ -638,14 +633,13 @@ void ZombieLayer::removeRagdoll(std::size_t zombie) {
     instance.bodyStains = 0;
     unregisterRagdoll(zombie);
     instance.removed = true;
-    instance.ragdoll = instance.physicsRagdoll = instance.springRagdoll = instance.walking = false;
+    instance.ragdoll = instance.physicsRagdoll = instance.walking = false;
     instance.blastRagdoll = false;
     instance.vehicleImpactRagdoll = false;
     instance.ragdollBones.clear();
     instance.activationPose.clear();
     ++instance.ragdollPoseVersion;
     spatialIndex_.erase(zombie);
-    springRagdollIndex_.erase(zombie);
     behaviors.remove(zombie);
     interiorBehaviors_.erase(zombie);
     houseInvestigations_.erase(zombie);

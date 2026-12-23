@@ -40,10 +40,10 @@ struct ZombieInstance {
     // keeps the first 96 bytes within two 64-byte cache lines.
     std::size_t asset = 0;
     std::uint8_t attackClip = 0; // 0 none, 1 left, 2 right; simulation-owned presentation.
-    bool activeRagdoll = false; // Living attack driven by physics; never a corpse/death flag.
+    bool activeRagdoll = false; // Living physical attack or punch reaction.
     bool walking = false;
     bool running = false; // Select the authored run clip during pursuit.
-    std::uint32_t attackRevision = 0; // Distinguishes repeated physical attacks on the wire.
+    std::uint32_t attackRevision = 0; // Distinguishes successive living physical poses on the wire.
     glm::mat4 transform{1};
     double walkSeconds = 0; // Locomotion clip time; advances only while travelling.
     // Presentation-only idle clock override in seconds; negative uses the shared render clock.
@@ -81,7 +81,6 @@ struct ZombieInstance {
     bool vehicleImpactRagdoll = false; // Car knockdown; eligible for nearby 20 Hz pose updates.
     std::uint32_t bodyStains = 0; // Six 4-bit intensities, independent of geometry and health.
     int severedJoint = -1; // Index in the original asset's joint manifest; persists on corpses.
-    bool springRagdoll = false; // Melee pose springs and persistent rigid bone-mesh contacts.
     std::uint64_t physicsPoseRevision = 0;
     std::uint64_t ragdollPoseVersion = 0;
     // Skeleton world pose captured from the displayed frame, in asset space.
@@ -90,6 +89,7 @@ struct ZombieInstance {
     // layer's owning API so bounds and persistent GPU palettes are invalidated.
     std::vector<glm::mat4> ragdollBones;
     bool hasPhysicalPose() const { return ragdoll || activeRagdoll; }
+    bool staggered() const { return activeRagdoll && !attackClip; }
 };
 
 struct ZombieBehaviorStats {
@@ -171,7 +171,7 @@ struct ZombieLayer {
     }
     // Sparse wounded actors only. Call before advancing the shared physics world.
     void prepareWoundPhysics(float seconds, double animationSeconds, PhysicsScene* scene = nullptr);
-    // Stream contacts for living attack rigs. Standalone fixtures keep fallback floors.
+    // Stream contacts for living attacks and staggers. Standalone fixtures keep fallback floors.
     void prepareAttackPhysics(PhysicsScene& scene);
     // Prepare shared ground/building contacts for corpses before each fixed step.
     void prepareScenePhysics(PhysicsScene& scene);
@@ -211,8 +211,6 @@ struct ZombieLayer {
     void visitReplicationBuckets(glm::vec3 center, float radius,
                                  const std::function<bool(const std::vector<std::size_t>&)>& visitor);
     const VisibilityBounds& replicationBounds(std::size_t id) const { return replicationWorldBounds_.at(id); }
-    // Living zombies plus spring-held ragdolls; both use spatial acceleration.
-    void queryMeleeNear(glm::vec3 center, float radius, std::vector<std::size_t>& ids);
     // Disable only for comparison/tests of the original every-step perception.
     void setPerceptionStaggering(bool enabled);
     // Disabling clears active behaviors and bypasses activation/sight/hearing
@@ -280,7 +278,10 @@ struct ZombieLayer {
     void setRagdollCleanupHeight(float cutoffY);
     void synchronizePhysics();
     void synchronizePhysics(std::size_t zombie);
-    bool meleeHit(std::size_t zombie, glm::vec3 impulse, glm::vec3 point, double animationSeconds);
+    // A punch interrupts locomotion and attacks without removing the living actor.
+    // Only pass impulse still owed by a kinematic contact surface.
+    bool meleeHit(std::size_t zombie, glm::vec3 impulse, glm::vec3 point, double animationSeconds,
+                  std::uint32_t attacker = 0);
     void translateRagdoll(std::size_t zombie, glm::vec3 displacement);
     bool knockDown(std::size_t zombie, glm::vec3 velocity, double animationSeconds);
     // Scene/crowd-constrained push; publishes spatial and render changes.
@@ -311,7 +312,10 @@ struct ZombieLayer {
 
 private:
     void updateActiveAttacks(float seconds);
-    void stopActiveAttack(std::size_t id);
+    void startLivingPose(std::size_t id);
+    void stopLivingRig(std::size_t id);
+    void advanceStaggers(float seconds);
+    void interruptForPunch(std::size_t id, std::uint32_t attacker, glm::vec3 impulse);
     void recordReaction(std::size_t id, double now, bool chase);
     void reactToDamage(std::size_t id, glm::vec3 incomingDirection);
     std::deque<ZombieReactionEvent> reactionEvents_;
@@ -391,7 +395,6 @@ private:
     std::optional<ZombieShotTrace> traceShot(std::size_t id, const ZombieInstance& displayed,
         glm::vec3 origin, glm::vec3 direction, double seconds, const ZombieWound* wound, bool includeJoints) const;
     ZombieSpatialIndex spatialIndex_;
-    ZombieSpatialIndex springRagdollIndex_;
     ZombieSpatialIndex replicationIndex_;
     std::vector<std::array<VisibilityBounds, 2>> replicationAssetBounds_;
     std::vector<VisibilityBounds> replicationWorldBounds_;

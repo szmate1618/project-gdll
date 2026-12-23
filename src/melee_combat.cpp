@@ -50,10 +50,10 @@ MeleeCombat::MeleeCombat(std::shared_ptr<PhysicsWorld> world) : impl_(std::make_
 }
 MeleeCombat::~MeleeCombat() = default;
 void MeleeCombat::prepare(PlayerBody& player, ZombieLayer* zombies, double seconds) {
-    auto* body = &player;
+    const MeleePlayer body{player};
     prepare(&body, 1, zombies, seconds);
 }
-void MeleeCombat::prepare(PlayerBody* const* players, std::size_t count, ZombieLayer* zombies, double seconds) {
+void MeleeCombat::prepare(const MeleePlayer* players, std::size_t count, ZombieLayer* zombies, double seconds) {
     auto& d = *impl_;
     auto previous = std::move(d.meshes);
     d.meshes.clear();
@@ -61,9 +61,9 @@ void MeleeCombat::prepare(PlayerBody* const* players, std::size_t count, ZombieL
     ++d.generation;
     d.nearby.clear();
     std::vector<std::size_t> nearby;
-    for (std::size_t p=0; p<count; ++p) if (players[p]->enabled()) {
-        const auto center = glm::vec3(players[p]->transform(PlayerBodyPart::hip)[3]);
-        zombies->queryMeleeNear(center, 3, nearby);
+    for (std::size_t p=0; p<count; ++p) if (players[p].body.enabled()) {
+        const auto center = glm::vec3(players[p].body.transform(PlayerBodyPart::hip)[3]);
+        zombies->queryLivingNear(center, 3, nearby);
         d.nearby.insert(d.nearby.end(), nearby.begin(), nearby.end());
     }
     std::sort(d.nearby.begin(),d.nearby.end());
@@ -71,19 +71,19 @@ void MeleeCombat::prepare(PlayerBody* const* players, std::size_t count, ZombieL
     for (const auto id : d.nearby) {
         // Catch up only nearby rigs before positioning their bone surfaces,
         // including when one render frame advances several physics steps.
-        if (zombies->instances[id].springRagdoll || zombies->instances[id].activeRagdoll) zombies->synchronizePhysics(id);
+        if (zombies->instances[id].activeRagdoll) zombies->synchronizePhysics(id);
         const auto& instance = zombies->instances[id];
-        if (instance.removed || (instance.ragdoll && !instance.springRagdoll) || instance.asset >= zombies->assets.size()) continue;
+        if (instance.removed || instance.ragdoll || instance.asset >= zombies->assets.size()) continue;
         const auto& asset = zombies->assets[instance.asset];
         // The dynamic rig already supplies its own contact capsules and hands.
         // A kinematic mesh proxy here would stop fists before they reach it.
-        if (instance.activeRagdoll) continue;
+        if (instance.activeRagdoll && instance.attackClip) continue;
         if (ZombieBoneCollisionAsset::supported(asset)) {
             auto& rig = d.boneRigs[id];
             if (rig.asset != &asset) {
                 auto& geometry = d.boneAssets[&asset];
                 if (!geometry) geometry = std::make_shared<ZombieBoneCollisionAsset>(asset);
-                const auto& root = instance.ragdoll ? instance.transform : instance.restTransform;
+                const auto& root = instance.staggered() ? instance.transform : instance.restTransform;
                 rig.contacts = std::make_unique<ZombieBoneContacts>(d.world->id(), geometry, root);
                 rig.asset = &asset;
             }
@@ -91,7 +91,7 @@ void MeleeCombat::prepare(PlayerBody* const* players, std::size_t count, ZombieL
             rig.contacts->update(asset, instance, seconds);
             continue;
         }
-        const bool ragdoll = instance.ragdoll;
+        const bool ragdoll = instance.staggered();
         const auto& transform = ragdoll ? instance.transform : instance.restTransform;
         const auto poseRevision = ragdoll ? instance.ragdollPoseVersion : 0;
         const auto* clip = instance.displayedAnimationFrame >= 0 ?
@@ -187,16 +187,21 @@ MeleeContactStats MeleeCombat::contactStats() const {
     return stats;
 }
 void MeleeCombat::finish(PlayerBody& player, ZombieLayer* zombies, double seconds) {
-    auto* body = &player;
+    const MeleePlayer body{player};
     finish(&body, 1, zombies, seconds);
 }
-void MeleeCombat::finish(PlayerBody* const* players, std::size_t count, ZombieLayer* zombies, double seconds) {
+void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLayer* zombies, double seconds) {
     if (!zombies) return;
     auto& d = *impl_;
-    struct Hit { glm::vec3 impulse{0}, point{0}; float weight = 0; };
+    struct Hit {
+        glm::vec3 impulse{0}, point{0};
+        float weight = 0, strongest = 0;
+        std::uint32_t attacker = 0;
+    };
     std::map<std::size_t, Hit> hits;
     for (std::size_t p=0; p<count; ++p) {
-        auto& player = *players[p];
+        auto& player = players[p].body;
+        const auto attacker = players[p].id;
         if (!player.enabled()) continue;
         for (const auto part : arms) {
             if (!player.punching(part)) continue;
@@ -223,11 +228,15 @@ void MeleeCombat::finish(PlayerBody* const* players, std::size_t count, ZombieLa
                         const auto& point = manifold.points[p];
                         if (point.totalNormalImpulse <= .001f) continue;
                         player.recordZombieContact(part);
-                        // Box3D already applied this impulse to the dynamic
-                        // attack body. Do not apply it again or kill the owner.
-                        if (physicalAttack) continue;
                         auto& hit = hits[zombie];
-                        hit.impulse += glm::vec3(normal.x, normal.y, normal.z) * (armIsA ? 1.f : -1.f) * point.totalNormalImpulse;
+                        if (point.totalNormalImpulse > hit.strongest) {
+                            hit.strongest = point.totalNormalImpulse;
+                            hit.attacker = attacker;
+                        }
+                        // Dynamic attack bodies already received the impulse.
+                        // Still interrupt the swing after collecting all contacts.
+                        if (!physicalAttack)
+                            hit.impulse += glm::vec3(normal.x, normal.y, normal.z) * (armIsA ? 1.f : -1.f) * point.totalNormalImpulse;
                         const auto center = b3Body_GetWorldCenter(body);
                         const auto anchor = armIsA ? point.anchorA : point.anchorB;
                         hit.point += (glm::vec3(center.x, center.y, center.z) + glm::vec3(anchor.x, anchor.y, anchor.z)) * point.totalNormalImpulse;
@@ -237,16 +246,17 @@ void MeleeCombat::finish(PlayerBody* const* players, std::size_t count, ZombieLa
             }
         }
     }
-    for (const auto& [id, hit] : hits) zombies->meleeHit(id, hit.impulse, hit.point / hit.weight, seconds);
+    for (const auto& [id, hit] : hits)
+        zombies->meleeHit(id, hit.impulse, hit.point / hit.weight, seconds, hit.attacker);
     // Bone proxies survive the handoff; the next prepare only moves their bodies.
     // Replace non-skinned living fallback surfaces before the next solve.
     d.meshes.erase(std::remove_if(d.meshes.begin(), d.meshes.end(), [&](const auto& mesh) {
         const auto& instance = zombies->instances[mesh->id];
-        return instance.removed || (instance.ragdoll && (!instance.springRagdoll || !mesh->ragdoll));
+        return instance.removed || instance.ragdoll || instance.staggered() != mesh->ragdoll;
     }), d.meshes.end());
     for (auto it = d.boneRigs.begin(); it != d.boneRigs.end();) {
         const auto& instance = zombies->instances[it->first];
-        if (instance.removed || (instance.ragdoll && !instance.springRagdoll)) it = d.boneRigs.erase(it);
+        if (instance.removed || instance.ragdoll) it = d.boneRigs.erase(it);
         else ++it;
     }
 }

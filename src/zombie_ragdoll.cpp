@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -339,6 +340,8 @@ public:
         }
         for (const auto j : joints_) {
             if (!b3Joint_IsValid(j) || b3Joint_GetType(j) != b3_sphericalJoint) continue;
+            // A punch may recapture a rig that was using capped attack drives.
+            b3SphericalJoint_SetMaxSpringTorque(j, std::numeric_limits<float>::max());
             // Loose corpses use static joint friction. In a held pose that
             // brake can stop recovery short of the spring's target rotation.
             b3SphericalJoint_EnableMotor(j, false);
@@ -358,6 +361,7 @@ public:
         }
         for (const auto j : joints_) {
             if (!b3Joint_IsValid(j) || b3Joint_GetType(j) != b3_revoluteJoint) continue;
+            b3RevoluteJoint_SetMaxSpringTorque(j, std::numeric_limits<float>::max());
             b3RevoluteJoint_EnableMotor(j, false);
             b3RevoluteJoint_SetTargetAngle(j, b3RevoluteJoint_GetAngle(j));
             const auto parent = b3Joint_GetBodyA(j);
