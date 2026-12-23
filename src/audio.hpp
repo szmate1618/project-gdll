@@ -29,7 +29,7 @@ struct AudioOptions {
     bool ambience = true; // Wind, rain and thunder, independent of world effects.
     bool hrtf = true;
     float gain = 0.6f;
-    std::size_t effectVoices = 24, zombieVoices = 8;
+    std::size_t effectVoices = 24, zombieVoices = 8; // Zero both to load only ambience.
     // Optional app-thread query, borrowed captures must outlive playback.
     // Sampled only while rain or thunder is playing.
     std::function<bool()> rainIndoors{};

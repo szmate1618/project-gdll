@@ -42,9 +42,15 @@ def check_credits(package):
     for name in ("hud-backdrop.vert", "hud-backdrop.frag", "hud-backdrop-update.vert", "hud-backdrop-update.frag"):
         if not (package / "ui" / name).is_file():
             raise RuntimeError("Package is missing adaptive HUD resource " + name)
-    for name in ("main-menu.rml", "main-menu.rcss", "main-menu-classic.rcss", "main-menu-modern.rcss", "fonts/menu-pixel.ttf", "character-editor.rcss", "character-clothes.rcss", "host-game.rcss"):
+    for name in ("main-menu.rml", "main-menu.rcss", "main-menu-classic.rcss", "main-menu-modern.rcss",
+                 "above-town.jpg", "above-town.m1v", "fonts/menu-pixel.ttf", "character-editor.rcss", "character-clothes.rcss", "host-game.rcss"):
         if not (package / "ui" / name).is_file():
             raise RuntimeError("Package is missing main menu resource " + name)
+    if "Dominic Szablewski" not in (package / "licenses/pl_mpeg.txt").read_text(encoding="utf-8"):
+        raise RuntimeError("Missing PL_MPEG attribution")
+    for name in ("rain.wav", "wind.wav", "thunder_distant.wav", "thunder_distant2.wav"):
+        if not (package / "assets/audio" / name).is_file():
+            raise RuntimeError("Package is missing title ambience " + name)
     for name in ("IBMPlexSans-Regular.ttf", "IBMPlexSansCondensed-Medium.ttf", "IBMPlexMono-Regular.ttf"):
         if not (package / "ui/fonts/plex" / name).is_file():
             raise RuntimeError("Package is missing bundled UI font " + name)

@@ -1,5 +1,6 @@
 #include "menu_view.hpp"
 #include "menu_rain.hpp"
+#include "menu_video.hpp"
 #include "character_editor.hpp"
 #include "character_preview.hpp"
 #include "host_setup_view.hpp"
@@ -55,6 +56,7 @@ struct MenuView::Impl final : Rml::EventListener {
     std::shared_ptr<viewer::UiRuntime> runtime;
     Rml::Context* context = nullptr;
     Rml::ElementDocument* document = nullptr;
+    MenuVideo* video = nullptr;
     Rml::ElementFormControlInput *port = nullptr, *address = nullptr;
     std::unique_ptr<CharacterEditor> editor;
     std::unique_ptr<HostSetupView> host;
@@ -78,8 +80,12 @@ struct MenuView::Impl final : Rml::EventListener {
         try {
             registerCharacterPreview();
             registerMenuRain();
+            MenuVideo::registerElement();
             document = context->LoadDocument((directory / "main-menu.rml").generic_string());
             if (!document) throw std::runtime_error("Cannot load main menu layout");
+            video = dynamic_cast<MenuVideo*>(&element("above-town"));
+            if (!video) throw std::runtime_error("Missing main menu video element");
+            video->configure(directory, runtime->renderer());
             port = dynamic_cast<Rml::ElementFormControlInput*>(&element("setup-port"));
             address = dynamic_cast<Rml::ElementFormControlInput*>(&element("join-address"));
             if (!port || !address) throw std::runtime_error("Missing main menu connection inputs");
@@ -356,7 +362,8 @@ void MenuView::connection(const std::string& port, const std::string& address) {
 }
 std::string MenuView::port() const { return impl_->port->GetValue(); }
 std::string MenuView::address() const { return impl_->address->GetValue(); }
-void MenuView::draw(MenuScreen screen, const std::string& message, const std::string& face, int width, int height) {
+void MenuView::stopBackground() { impl_->video->stop(); }
+MenuWeather MenuView::draw(MenuScreen screen, const std::string& message, const std::string& face, int width, int height) {
     auto& self = *impl_;
     const bool setup = screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer;
     const bool enteringSetup = self.screen != screen && setup;
@@ -396,6 +403,11 @@ void MenuView::draw(MenuScreen screen, const std::string& message, const std::st
         setText(self.element("host-start"), self.host ? self.host->startLabel(screen == MenuScreen::SinglePlayer) :
             screen == MenuScreen::SinglePlayer ? "START PLAYING" : "START HOSTING");
     });
+    if (!self.video->IsVisible(true)) {
+        stopBackground();
+        return MenuWeather::Silent;
+    }
+    return self.video->lightning() ? MenuWeather::Lightning : MenuWeather::Rain;
 }
 void MenuView::key(int key, int action, int modifiers) { impl_->inputs.push_back({Impl::Input::Key, key, action, modifiers}); }
 void MenuView::character(unsigned int codepoint) {

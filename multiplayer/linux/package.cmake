@@ -79,6 +79,7 @@ foreach(library IN LISTS libraries)
 endforeach()
 
 file(COPY "${source_root}/credits/software/nlohmann-json.txt" "${source_root}/credits/software/stb.txt"
+    "${source_root}/credits/software/pl_mpeg.txt"
     "${source_root}/credits/software/zstd.txt"
     "${source_root}/credits/software/recastnavigation.txt"
     DESTINATION "${package}/licenses")

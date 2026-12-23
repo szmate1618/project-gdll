@@ -182,6 +182,17 @@ int main(int argc, char** argv) {
             require(alGetError() == AL_NO_ERROR, "Playback, voice stealing and streaming produce no AL errors");
         }
         require(alcGetCurrentContext() == nullptr, "Audio destruction restores the previous context");
+        {
+            auto title = options;
+            title.effectVoices = title.zombieVoices = 0;
+            viewer::AudioSystem audio(title);
+            audio.playLocal(viewer::AudioEffect::pistol);
+            audio.update();
+            const auto stats = audio.stats();
+            require(stats.playingStreams == 2 && !stats.effects && !stats.impactBuffers && stats.zombies.empty(),
+                    "The title needs weather ambience without gameplay voice pools");
+        }
+        require(alcGetCurrentContext() == nullptr, "Title ambience must release its context before gameplay");
         writeAudioFixture(options.directory / "footstep.wav", 1, samples);
         options.hrtf = true;
         {

@@ -52,10 +52,36 @@ gdk-pixbuf-thumbnailer -s 1800 gui/health-body.svg ui/health-body.png
 
 ## Modern menu artwork
 
-The [evening street](../ui/menu-evening.jpg) is an illustration generated
+**Above Town** uses a fixed view of the Gödöllő map. The scene was rendered
+offline with the game renderer at twice the output resolution on each axis.
+The shot uses warm window lights, darker zombie silhouettes, the game's walk
+animations and forked lightning. Walkers travel in groups at different depths
+and speeds. The extra forest layer was omitted to leave the skyline clear.
+
+The [title video](../ui/above-town.m1v) contains 510 frames at 1280×720 and
+30 fps. The last frame leads into the first without a duplicate endpoint.
+The [opening still](../ui/above-town.jpg) covers startup, loading and video
+failure. Keep the [rain](../multiplayer/client/menu_rain.cpp), shade, text and
+audio out of the video. The [RmlUi element](../multiplayer/client/menu_video.cpp)
+uses a single texture and crops it to cover the viewport. The
+[decoder](../multiplayer/client/menu_movie.cpp) verifies the shipped file,
+decodes on a worker and cues one thunder event at frame 114 (3.8 seconds).
+The client uses the existing OpenAL recordings. No system video player is required.
+
+For a replacement capture, start with a clean 30 fps sequence, use BT.601
+limited-range YUV and encode an MPEG-1 elementary video stream without B-frames.
+
+```sh
+ffmpeg -framerate 30 -i 'frame-%04d.ppm' -frames:v 510 -vf 'scale=1280:720:out_color_matrix=bt601:out_range=tv,format=yuv420p' -c:v mpeg1video -q:v 3 -g 60 -bf 0 -f mpeg1video above-town.m1v
+```
+
+Update the still and the SHA-256 in the decoder together. Check the strike
+timing and loop boundary with `multiplayer_menu_movie` and `multiplayer_main_menu`.
+
+### Previous artwork
+
+The archived [evening street](menu-evening.jpg) is an illustration generated
 with the built-in Imagegen tool and saved as a JPEG at quality 94.
-[The menu](../multiplayer/client/menu_rain.cpp) draws moving rain over it.
-The sky lighting comes from [the Modern stylesheet](../ui/main-menu-modern.rcss).
 The original generation prompt follows.
 
 > A wide 16:9 full-bleed atmospheric environment painting for a survival game's title screen, Gödöllő, Hungary. No lettering or UI. A deserted, rain-soaked Hungarian suburban street at blue hour receding toward the right third of the frame. On the right, a single warmly glowing streetlamp, red tiled houses with stucco walls, utility poles with overhead wires, and beyond them twin baroque church towers rising from misty wooded hills. Wet asphalt reflects muted amber and a small streak of coral red. Distant layered slate blue storm clouds with a faint band of pale evening light near the horizon. Painterly, slightly stylized, cinematic video game key art with crisp architectural silhouettes and fine atmospheric depth. The entire left 42 percent must be very dark, subdued, low detail, framed by a deeply shadowed foreground tree canopy and hedge, naturally fading into the open street on the right. Keep all focal detail between 55 and 82 percent across and in the central vertical band. Ominous stillness after a summer storm. No humans, no weapons, no visible text, no signage, no watermarks, no borders.

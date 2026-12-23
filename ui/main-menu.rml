@@ -11,7 +11,7 @@
 </head>
 <body class="main-menu modern">
     <div id="menu-scene">
-        <div id="menu-sky"></div>
+        <menu-video id="above-town"></menu-video>
         <menu-rain></menu-rain>
         <div id="menu-shade"></div>
     </div>

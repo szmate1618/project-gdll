@@ -15,9 +15,14 @@ Windows rendering still needs validation on Windows hardware.
 
 The client main menu uses one RmlUi document with **Classic** and **Modern**
 styles. Classic retains the original blue/green colors, layout and 5×7 pixel
-lettering. Modern is the default. Its title and loading screens show an
-[illustrated evening street](../gui/README.md#modern-menu-artwork) with
-animated rain and changing sky light. Controls share the in-game charcoal
+lettering. Modern is the default. Its title screen plays
+[Above Town](../gui/README.md#modern-menu-artwork), a 17-second loop of
+zombies crossing a ridge in Gödöllő. A lightning strike reveals the crowd.
+The rain and wind use the game audio settings, with distant thunder arriving
+about 3.5 seconds after the flash. Use `--no-audio` for silence. The menu
+draws rain at the window resolution over the video or its opening still.
+Loading uses the still and leaves the audio device available for gameplay.
+Controls share the in-game charcoal
 surfaces, off-white text and coral selection accent. Click either
 style at the top right, including in the character preview and loading screen.
 The choice and connection fields survive menu/gameplay transitions during this

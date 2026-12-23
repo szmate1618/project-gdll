@@ -94,14 +94,25 @@ if(GD_VIEWER)
     target_compile_definitions(player_punch_timing PRIVATE VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}")
     viewer_warnings(player_punch_timing)
 
+    FetchContent_Declare(pl_mpeg
+        URL https://codeload.github.com/phoboslab/pl_mpeg/tar.gz/c871f2be022ece7ef4f64230b4fb8e1fb9eb6023
+        URL_HASH SHA256=7caee5a96118afde256146556f3f207b41d85b8c4f55fa5fb6b4759b06470fd1
+        DOWNLOAD_DIR "${CMAKE_BINARY_DIR}/_archives" DOWNLOAD_NAME pl_mpeg-c871f2be.tar.gz)
+    FetchContent_MakeAvailable(pl_mpeg)
+    add_library(multiplayer_menu_movie STATIC client/menu_movie.cpp)
+    target_include_directories(multiplayer_menu_movie SYSTEM PRIVATE "${pl_mpeg_SOURCE_DIR}")
+    target_include_directories(multiplayer_menu_movie PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(multiplayer_menu_movie PRIVATE viewer_fingerprints Threads::Threads)
+    viewer_warnings(multiplayer_menu_movie)
+
     set(character_creation_sources client/character_creation.cpp client/character_clothes.cpp)
-    set(menu_view_sources client/menu_view.cpp client/menu_rain.cpp client/host_setup_view.cpp
+    set(menu_view_sources client/menu_view.cpp client/menu_video.cpp client/menu_rain.cpp client/host_setup_view.cpp
         client/campaign_run_view.cpp client/briefing_view.cpp client/character_editor.cpp
         client/clothes_view.cpp client/character_preview.cpp ${character_creation_sources})
     target_sources(godollo_client PRIVATE client/menu.cpp ${menu_view_sources} client/window.cpp
         client/audio_playback.cpp "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
     target_include_directories(godollo_client SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
-    target_link_libraries(godollo_client PRIVATE multiplayer_player_renderer RmlUi::Core multiplayer_character_canvas viewer_renderer viewer_hud viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
+    target_link_libraries(godollo_client PRIVATE multiplayer_menu_movie multiplayer_player_renderer RmlUi::Core multiplayer_character_canvas viewer_renderer viewer_hud viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
     target_compile_definitions(godollo_client PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
     add_dependencies(godollo_client viewer_weapon_assets viewer_audio_assets grip_hand_assets)
     if(WIN32)
@@ -371,8 +382,13 @@ if(BUILD_TESTING)
     viewer_warnings(test_multiplayer_assets)
     add_test(NAME multiplayer_assets COMMAND test_multiplayer_assets "${CMAKE_CURRENT_BINARY_DIR}/asset-fixture")
     if(GD_VIEWER)
+        add_executable(test_menu_movie tests/test_menu_movie.cpp)
+        target_link_libraries(test_menu_movie PRIVATE multiplayer_menu_movie)
+        viewer_warnings(test_menu_movie)
+        add_test(NAME multiplayer_menu_movie COMMAND test_menu_movie "${PROJECT_SOURCE_DIR}/ui")
+        set_tests_properties(multiplayer_menu_movie PROPERTIES TIMEOUT 30)
         add_executable(test_main_menu tests/test_main_menu.cpp ${menu_view_sources})
-        target_link_libraries(test_main_menu PRIVATE multiplayer_character_canvas multiplayer_player_renderer viewer_hud RmlUi::Core glfw)
+        target_link_libraries(test_main_menu PRIVATE multiplayer_menu_movie multiplayer_character_canvas multiplayer_player_renderer viewer_hud RmlUi::Core glfw)
         target_include_directories(test_main_menu SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
         target_include_directories(test_main_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         target_compile_definitions(test_main_menu PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)

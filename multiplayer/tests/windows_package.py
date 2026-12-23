@@ -25,6 +25,8 @@ def check_contents(package):
         "shaders/crop.vert", "shaders/scrub_depth.frag",
         "assets/audio/rustle.wav", "assets/audio/rustle2.wav", "assets/audio/rustle3.wav",
         "ui/main-menu.rml", "ui/main-menu.rcss", "ui/main-menu-classic.rcss", "ui/main-menu-modern.rcss",
+        "ui/above-town.jpg", "ui/above-town.m1v", "licenses/pl_mpeg.txt",
+        "assets/audio/rain.wav", "assets/audio/wind.wav", "assets/audio/thunder_distant.wav", "assets/audio/thunder_distant2.wav",
         "ui/fonts/menu-pixel.ttf", "ui/character-editor.rcss", "ui/character-clothes.rcss", "ui/host-game.rcss",
         "ui/fonts/plex/IBMPlexSans-Regular.ttf", "ui/fonts/plex/IBMPlexSansCondensed-Medium.ttf",
         "ui/fonts/plex/IBMPlexMono-Regular.ttf", "licenses/IBM-Plex.txt",

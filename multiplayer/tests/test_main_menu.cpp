@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
         const auto campaignDirectory = directory / "campaigns";
         menu.configureHost(hostDefaults, {directory / "scenarios"}, campaignDirectory);
         const auto draw = [&](multiplayer::MenuScreen screen = multiplayer::MenuScreen::Choose) {
-            menu.draw(screen, "Status <&> stays literal", "TEST FACE", 960, 600);
+            return menu.draw(screen, "Status <&> stays literal", "TEST FACE", 960, 600);
         };
         const auto key = [&](int code, int mods = 0) {
             menu.key(code, GLFW_PRESS, mods); menu.key(code, GLFW_RELEASE, mods);
@@ -77,23 +77,33 @@ int main(int argc, char** argv) {
             menu.pointer((modern ? 860.f : 775.f) / 960, 65.f / 600);
             menu.button(0, true, 0); menu.button(0, false, 0);
         };
-        draw();
+        require(draw() == multiplayer::MenuWeather::Rain, "Modern title must start rain on the fallback frame");
         require(!Rml::GetContext("main-menu")->GetDocument(0)->GetElementById("continue-run")->IsVisible(true),
                 "Continue must stay hidden until an incomplete run has actually been played");
         auto* menuDocument = Rml::GetContext("main-menu")->GetDocument(0);
-        const auto streetVisible = [&] {
+        const auto ridgeVisible = [&] {
             return menuDocument->GetElementById("menu-scene")->IsVisible(true) &&
+                menuDocument->GetElementById("above-town")->IsVisible(true) &&
                 !near(color(5,5), {43,45,47}) && color(650,120)[2] > color(650,120)[0] + 15;
         };
-        require(streetVisible() && !menuDocument->GetElementById("connection-panel")->IsVisible(true),
-                "Modern must show the evening scene with the address tucked away");
+        require(ridgeVisible() && !menuDocument->GetElementById("connection-panel")->IsVisible(true),
+                "Modern must show the ridge with the address tucked away");
+        const auto dark = color(650, 120);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (draw() != multiplayer::MenuWeather::Lightning) {
+            require(std::chrono::steady_clock::now() < deadline, "Modern title never displayed the lightning frame");
+            std::this_thread::sleep_for(std::chrono::milliseconds(12));
+        }
+        require(color(650,120)[2] > dark[2] + 38 && glGetError() == GL_NO_ERROR,
+                "The RmlUi video must brighten the rendered sky in sync with thunder");
         menu.pointer(110.f/960, 278.f/600); draw();
         require(menuDocument->GetElementById("connection-panel")->IsVisible(true),
                 "Hovering Join must reveal the address without connecting");
         menu.pointer(110.f/960, 160.f/600); draw();
         key(GLFW_KEY_F6); draw();
-        require(streetVisible(), "F6 must leave the theme unchanged");
-        theme(false); draw();
+        require(ridgeVisible(), "F6 must leave the theme unchanged");
+        theme(false);
+        require(draw() == multiplayer::MenuWeather::Silent, "Classic must stop menu ambience");
         require(near(color(5, 5), {6, 10, 14}), "Clicking Classic must select the classic theme");
         // Original G at four pixels per cell. Validate the rendered font against
         // its visible pattern, independently of the font writer and JSON table.
@@ -266,7 +276,8 @@ int main(int argc, char** argv) {
         for (int session = 0; session < 2; ++session) {
             viewer::Hud hud(ui, inventory);
             hud.draw(viewer::HudState{}, 960, 600);
-            draw(multiplayer::MenuScreen::Loading);
+            require(draw(multiplayer::MenuScreen::Loading) == multiplayer::MenuWeather::Silent,
+                    "Loading must leave the session's audio context alone");
             key(GLFW_KEY_ESCAPE); draw(multiplayer::MenuScreen::Loading);
             require(menu.takeCommand() == multiplayer::MenuCommand::Cancel, "Loading must remain cancellable beside the HUD");
         }
@@ -279,7 +290,7 @@ int main(int argc, char** argv) {
         key(GLFW_KEY_ESCAPE); draw(multiplayer::MenuScreen::HostingOnly);
         require(menu.takeCommand() == multiplayer::MenuCommand::Cancel, "The host must be able to explicitly end hosting");
         draw();
-        require(streetVisible(), "Returning from gameplay must retain the modern theme");
+        require(ridgeVisible(), "Returning from gameplay must retain the modern theme");
         require(menu.address() == "127.0.0.1:12345", "HUD teardown must preserve menu fields");
         menu.pointer(100.f / 960, 160.f / 600); menu.button(0, true, 0); menu.button(0, false, 0); draw();
         require(menu.takeCommand() == multiplayer::MenuCommand::SinglePlayer, "RmlUi buttons must handle pointer clicks");

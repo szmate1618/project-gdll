@@ -4,6 +4,8 @@
 #include "character_creation.hpp"
 #include "window.hpp"
 #include "resources.hpp"
+#include "audio.hpp"
+#include "day_night.hpp"
 #include "opengl.hpp"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -123,6 +125,10 @@ GameMode GameMenu::choose(const std::string& message, const Options& defaults, S
     choice_ = GameMode::Menu; cancelled_ = false;
     view_->connection(port, address); callbacks();
     status_ = message;
+    // Keep the title's OpenAL context strictly inside this visit. A session
+    // creates its own audio and can still ask us for loading-screen draws.
+    std::unique_ptr<viewer::AudioSystem> ambience;
+    std::uint32_t strike = 0;
     glfwSetWindowTitle(window_, setupMode_ == GameMode::SinglePlayer ? "Godollo | Single player" :
         setupMode_ == GameMode::Host ? "Godollo | Host game" : "Godollo | Choose a game mode");
     while (!closed() && choice_ == GameMode::Menu) {
@@ -137,7 +143,22 @@ GameMode GameMenu::choose(const std::string& message, const Options& defaults, S
                 leaveCharacterCreation();
             }
         }
-        draw(status_);
+        const auto weather = draw(status_);
+        if (weather == MenuWeather::Silent) ambience.reset();
+        else if (defaults.audio && defaults.audioSettings.volume > 0) {
+            if (!ambience) {
+                viewer::AudioOptions options;
+                options.directory = audioDirectory();
+                options.rain = true;
+                options.gain = defaults.audioSettings.volume;
+                options.effectVoices = options.zombieVoices = 0;
+                ambience = std::make_unique<viewer::AudioSystem>(options);
+            }
+            // Distant thunder arrives about 3.5 s after the displayed strike.
+            if (weather == MenuWeather::Lightning)
+                ambience->lightning({0x80000000u | (++strike & 0xffffu), 1.f});
+            ambience->update();
+        }
         handleCommand();
         if (choice_ == GameMode::Menu && !closed()) {
             // The first frame is already on screen. Never resolve a host draft
@@ -150,6 +171,7 @@ GameMode GameMenu::choose(const std::string& message, const Options& defaults, S
         }
         glfwWaitEventsTimeout(.016);
     }
+    view_->stopBackground();
     return closed() ? GameMode::Quit : choice_;
 }
 bool GameMenu::progress(const std::string& message) {
@@ -170,9 +192,9 @@ bool GameMenu::waitWhileHosting(const std::string& message, const std::function<
     }
     return false;
 }
-void GameMenu::draw(const std::string& message, std::optional<MenuScreen> screen) {
+MenuWeather GameMenu::draw(const std::string& message, std::optional<MenuScreen> screen) {
     int width = 0, height = 0; glfwGetFramebufferSize(window_, &width, &height);
-    if (width <= 0 || height <= 0) return;
+    if (width <= 0 || height <= 0) return MenuWeather::Silent;
     const bool depth = glIsEnabled(GL_DEPTH_TEST), cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     // A session may have deleted its still-current shader. Unbind it before
@@ -185,11 +207,12 @@ void GameMenu::draw(const std::string& message, std::optional<MenuScreen> screen
     glClearColor(.025f,.04f,.055f,1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (!screen) screen = creating_ ? MenuScreen::Character : setupMode_ == GameMode::SinglePlayer ?
         MenuScreen::SinglePlayer : setupMode_ == GameMode::Host ? MenuScreen::Host : MenuScreen::Choose;
-    view_->draw(*screen, message, characterCreation_ ? characterCreation_->faceName() : "", width, height);
+    const auto weather = view_->draw(*screen, message, characterCreation_ ? characterCreation_->faceName() : "", width, height);
     port = view_->port(); address = view_->address();
     glfwSwapBuffers(window_);
     if (depth) glEnable(GL_DEPTH_TEST);
     if (cull) glEnable(GL_CULL_FACE);
     if (blend) glEnable(GL_BLEND);
+    return weather;
 }
 } // namespace multiplayer

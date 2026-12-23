@@ -107,13 +107,13 @@ jobs:
       - name: Build Windows game and session checks
         run: >-
           cmake --build build --config Release --parallel 2
-          --target godollo_client godollo_server viewer_test_asset prepare_vegetation test_multiplayer_assets test_scene_fingerprint test_game_sessions test_boid_simulation test_multiplayer_birds test_procedural_race test_procedural_race_terrain test_procedural_race_codec test_multiplayer_procedural_racing
+          --target godollo_client godollo_server viewer_test_asset prepare_vegetation test_menu_movie test_multiplayer_assets test_scene_fingerprint test_game_sessions test_boid_simulation test_multiplayer_birds test_procedural_race test_procedural_race_terrain test_procedural_race_codec test_multiplayer_procedural_racing
       - name: Bake and verify every mip of a Windows shrub texture
         run: ./build/Release/prepare_vegetation.exe forest_shrub assets/forests/shrub.png build/baked-shrub
       - name: Check Windows sessions and cross-platform scene fingerprint
         run: >-
           ctest --test-dir build -C Release
-          -R '^(viewer_(boid_simulation|procedural_race|procedural_race_terrain)|multiplayer_(assets|fingerprint|game_sessions|game_modes|loopback|birds|procedural_race_codec|procedural_racing))$'
+          -R '^(viewer_(boid_simulation|procedural_race|procedural_race_terrain)|multiplayer_(assets|menu_movie|fingerprint|game_sessions|game_modes|loopback|birds|procedural_race_codec|procedural_racing))$'
           --output-on-failure --no-tests=error
       - name: Check executable startup
         run: ./build/multiplayer/Release/godollo_client.exe --help
@@ -167,7 +167,7 @@ jobs:
             Copy-Item build/_deps/freetype-src/LICENSE.TXT "$package/licenses/FreeType-licenses.txt"
           }
           Copy-Item build/_deps/openal_soft-src/fmt-11.1.1/LICENSE "$package/licenses/OpenAL-fmt.txt"
-          Copy-Item credits/software/nlohmann-json.txt, credits/software/stb.txt, credits/software/recastnavigation.txt "$package/licenses"
+          Copy-Item credits/software/nlohmann-json.txt, credits/software/stb.txt, credits/software/recastnavigation.txt, credits/software/pl_mpeg.txt "$package/licenses"
           Compress-Archive -Path "$package/*" -DestinationPath build/godollo-client-windows-x86_64.zip
       - name: Check relocated Windows game package
         run: >-

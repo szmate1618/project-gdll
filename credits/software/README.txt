@@ -19,6 +19,8 @@ GLFW 3.4 — Marcus Geelnard, Camilla Löwy and contributors; zlib/libpng licens
 RmlUi 6.3 — RmlUi Team and contributors; MIT, including bundled container notices.
   Used by the shared viewer/client HUD; not linked into headless servers.
   https://github.com/mikke89/RmlUi/tree/6.3
+PL_MPEG c871f2be — Dominic Szablewski, MIT license.
+  Graphical client title video. See pl_mpeg.txt and https://github.com/phoboslab/pl_mpeg
 FreeType — The FreeType Project; FreeType License (FTL).
   Platform-selected, or pinned 2.13.3 when development files are unavailable.
   Portions of this software are copyright © 2024 The FreeType Project

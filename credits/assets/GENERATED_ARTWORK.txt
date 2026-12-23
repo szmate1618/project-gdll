@@ -1,5 +1,11 @@
 PROJECT-GENERATED ARTWORK AND GEOMETRY
 
+Above Town (ui/above-town.m1v and ui/above-town.jpg)
+  The Gödöllő renderer produced the title sequence and its opening frame.
+  Map data © OpenStreetMap contributors. See OPENSTREETMAP.txt, SENTINEL.txt
+  and COPERNICUS_DEM.txt for the town and terrain, ZOMBIES.txt for the walkers
+  and AUDIO.txt for the live storm sounds.
+
 Tree and pine impostors:
   assets/tree_impostor.glb and assets/pine_impostor.glb embed four foliage PNG
   views each. The source images were generated with the built-in imagegen tool

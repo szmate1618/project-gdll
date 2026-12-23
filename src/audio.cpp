@@ -261,6 +261,32 @@ struct AudioSystem::Impl {
         }
     }
 
+    void initializeEffects(const AudioOptions& options) {
+        for (std::size_t i = 0; i < effectFiles.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
+        loadPunchAir();
+        loadSplash();
+        for (auto effect : {AudioEffect::birdCall, AudioEffect::birdWings, AudioEffect::birdPass, AudioEffect::birdImpact}) {
+            const auto samples = birdSound(effect);
+            auto& sound = sounds[static_cast<std::size_t>(effect)];
+            alGenBuffers(1, &sound.buffer);
+            alBufferData(sound.buffer, AL_FORMAT_MONO16, samples.data(),
+                         static_cast<ALsizei>(samples.size() * sizeof(samples[0])), birdSoundRate);
+            checkAudio("Create bird effect");
+            sound.seconds = double(samples.size()) / birdSoundRate;
+        }
+        impacts = std::make_unique<ImpactAudio>(options.directory);
+        effects.resize(options.effectVoices);
+        zombies.resize(options.zombieVoices);
+        for (auto* pool : {&effects, &zombies}) {
+            for (auto& voice : *pool) {
+                alGenSources(1, &voice.source);
+                checkAudio("Create voice pool");
+                alSourcef(voice.source, AL_REFERENCE_DISTANCE, 3);
+                alSourcef(voice.source, AL_MAX_DISTANCE, 40);
+            }
+        }
+    }
+
     void initialize(const AudioOptions& options) {
         previousContext = alcGetCurrentContext();
         device = alcOpenDevice(nullptr);
@@ -293,29 +319,7 @@ struct AudioSystem::Impl {
                 waterFilter = 0;
             }
         }
-        for (std::size_t i = 0; i < effectFiles.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
-        loadPunchAir();
-        loadSplash();
-        for (auto effect : {AudioEffect::birdCall, AudioEffect::birdWings, AudioEffect::birdPass, AudioEffect::birdImpact}) {
-            const auto samples = birdSound(effect);
-            auto& sound = sounds[static_cast<std::size_t>(effect)];
-            alGenBuffers(1, &sound.buffer);
-            alBufferData(sound.buffer, AL_FORMAT_MONO16, samples.data(),
-                         static_cast<ALsizei>(samples.size() * sizeof(samples[0])), birdSoundRate);
-            checkAudio("Create bird effect");
-            sound.seconds = double(samples.size()) / birdSoundRate;
-        }
-        impacts = std::make_unique<ImpactAudio>(options.directory);
-        effects.resize(options.effectVoices);
-        zombies.resize(options.zombieVoices);
-        for (auto* pool : {&effects, &zombies}) {
-            for (auto& voice : *pool) {
-                alGenSources(1, &voice.source);
-                checkAudio("Create voice pool");
-                alSourcef(voice.source, AL_REFERENCE_DISTANCE, 3);
-                alSourcef(voice.source, AL_MAX_DISTANCE, 40);
-            }
-        }
+        if (options.effectVoices || options.zombieVoices) initializeEffects(options);
         if (options.ambience) {
             startStream(wind, options.directory / "wind.wav", [](Stream& stream) {
                 alSourcef(stream.source, AL_GAIN, .25f);
@@ -373,7 +377,7 @@ struct AudioSystem::Impl {
             startEffect(*voice, sounds[index].buffer, position, gain, pitch, local);
     }
     void impact(const ImpactSound& sound) {
-        if (!ready || !validImpactSound(sound) || sound.gain <= 0) return;
+        if (!ready || !impacts || !validImpactSound(sound) || sound.gain <= 0) return;
         auto* voice = selectEffect(sound.position, false);
         if (!voice) return;
         std::vector<std::uint32_t> attached;
@@ -528,7 +532,7 @@ bool AudioSystem::playZombie(std::size_t id, AudioEffect effect, int priority, f
 
 void AudioSystem::update() {
     if (!enabled()) return;
-    impl_->impacts->service();
+    if (impl_->impacts) impl_->impacts->service();
     const auto service = [](auto& stream) {
         if (!stream) return;
         try { stream->update(); }
@@ -551,12 +555,14 @@ void AudioSystem::update() {
 AudioStats AudioSystem::stats() const {
     AudioStats result;
     if (!enabled()) return result;
-    const auto impacts = impl_->impacts->stats();
-    result.impactBuffers = impacts.cached;
-    result.impactGenerations = impacts.generated;
-    result.impactCacheHits = impacts.cacheHits;
-    result.impactFallbacks = impacts.fallbacks;
-    result.impactMaxGenerationMs = impacts.maxGenerationMs;
+    if (impl_->impacts) {
+        const auto impacts = impl_->impacts->stats();
+        result.impactBuffers = impacts.cached;
+        result.impactGenerations = impacts.generated;
+        result.impactCacheHits = impacts.cacheHits;
+        result.impactFallbacks = impacts.fallbacks;
+        result.impactMaxGenerationMs = impacts.maxGenerationMs;
+    }
     for (const auto& voice : impl_->effects) if (sourceState(voice.source) == AL_PLAYING) ++result.effects;
     for (const auto& voice : impl_->zombies) {
         if (!voice.zombie) continue;

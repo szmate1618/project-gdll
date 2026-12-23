@@ -40,6 +40,8 @@ public:
     void ReleaseGeometry(Rml::CompiledGeometryHandle geometry) override;
     Rml::TextureHandle LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) override;
     Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> pixels, Rml::Vector2i dimensions) override;
+    // Replace a same-size RGBA8 frame during render(), under the UI's GL state guard.
+    void updateTexture(Rml::TextureHandle texture, Rml::Span<const Rml::byte> pixels, Rml::Vector2i dimensions);
     void ReleaseTexture(Rml::TextureHandle texture) override;
     void EnableScissorRegion(bool enable) override;
     void SetScissorRegion(Rml::Rectanglei region) override;

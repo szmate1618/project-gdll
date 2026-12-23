@@ -10,6 +10,7 @@ namespace multiplayer {
 class CharacterCreation;
 class MenuView;
 enum class MenuScreen;
+enum class MenuWeather;
 // Owns the application window and RmlUi menu. Gameplay borrows
 // its context; all GLFW and GL work remains on the application thread.
 class GameMenu {
@@ -31,7 +32,7 @@ private:
     void handleCommand();
     bool prepareCharacter();
     void leaveCharacterCreation();
-    void draw(const std::string& message, std::optional<MenuScreen> screen = {});
+    MenuWeather draw(const std::string& message, std::optional<MenuScreen> screen = {});
     static void key(GLFWwindow*, int, int, int, int);
     static void character(GLFWwindow*, unsigned int);
     static void click(GLFWwindow*, int, int, int);

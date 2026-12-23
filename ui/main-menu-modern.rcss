@@ -8,22 +8,16 @@ body.modern { font-size: 14dp; background-color: #2b2d2f; }
 .modern .theme-button { background-color: #383a3c; color: #f5f6f299; border-bottom-width: 1dp; border-color: #f5f6f226; }
 .modern .theme-button.active { color: #f5f6f2; border-color: #ec6962; }
 .modern .theme-button:hover { color: #f5f6f2; background-color: #f5f6f21a; }
-/* Keep the street visible until a player needs the connection form. */
+/* The first frame doubles as the loading screen and decoder fallback. */
 #town-name, #menu-scene { display: none; }
 .modern.choosing #menu-scene, .modern.loading #menu-scene {
     display: block; position: absolute; width: 100%; height: 100%; pointer-events: none;
-    decorator: image(menu-evening.jpg cover);
+    decorator: image(above-town.jpg cover);
 }
-#menu-scene menu-rain, #menu-shade, #menu-sky { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+#menu-scene menu-video, #menu-scene menu-rain, #menu-shade { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+.modern.loading #above-town { display: none; }
 #menu-shade { decorator: horizontal-gradient(#10161b99 #10161b0a); }
 .modern.loading #menu-shade { background-color: #11191f99; }
-#menu-sky { height: 64%; decorator: vertical-gradient(#bad9ff33 #bad9ff00); animation: sky-light 17s infinite; }
-@keyframes sky-light {
-    0%, 62%, 72%, 100% { opacity: 0.05; }
-    65% { opacity: 0.55; }
-    67% { opacity: 0.28; }
-    68% { opacity: 0.68; }
-}
 .modern.choosing #town-name {
     display: block; position: absolute; top: 33dp; left: 60dp;
     font-family: plex-heading; font-size: 58dp; letter-spacing: 4dp;

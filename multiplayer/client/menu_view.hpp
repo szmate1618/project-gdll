@@ -9,6 +9,7 @@
 namespace multiplayer {
 class CharacterCreation;
 enum class MenuScreen { Choose, SinglePlayer, Host, Character, Loading, HostingOnly };
+enum class MenuWeather { Silent, Rain, Lightning };
 enum class MenuCommand { None, SinglePlayer, Host, ContinueSinglePlayer, ContinueHost, StartHost, Join, Character, Quit, Back, Cancel };
 
 // RmlUi layout, themes and local interaction. GameMenu owns window/session work.
@@ -24,7 +25,8 @@ public:
     void editCharacter(CharacterCreation& creation); // Borrows the menu-owned preview until view destruction.
     std::string port() const;
     std::string address() const;
-    void draw(MenuScreen screen, const std::string& message, const std::string& face, int width, int height);
+    MenuWeather draw(MenuScreen screen, const std::string& message, const std::string& face, int width, int height);
+    void stopBackground();
     void key(int key, int action, int modifiers);
     void character(unsigned int codepoint);
     void pointer(float normalizedX, float normalizedY);
