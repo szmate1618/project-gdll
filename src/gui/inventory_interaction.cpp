@@ -11,6 +11,23 @@
 #include <utility>
 
 namespace viewer {
+namespace {
+// The wheel rotates a held item. Let the player reach off-screen equipment
+// by pausing over the panel's heading or footer without moving a target cell.
+void scrollBodyStorage(Rml::ElementDocument& document, float x, float y, double elapsed) {
+    auto* slots = document.GetElementById("body-storage-slots");
+    if (slots->GetScrollHeight() <= slots->GetClientHeight()) return;
+    const auto origin = slots->GetAbsoluteOffset(Rml::BoxArea::Content);
+    if (x < origin.x || x >= origin.x + slots->GetClientWidth()) return;
+    const auto scale = document.GetContext()->GetDensityIndependentPixelRatio();
+    const float top = origin.y, bottom = top + slots->GetClientHeight();
+    // RmlUi rounds the scroll position to integer pixels on each update.
+    const float step = std::max(1.f, 320 * scale * float(std::min(elapsed, .1)));
+    if (y >= top - 32 * scale && y < top) slots->SetScrollTop(slots->GetScrollTop() - step);
+    if (y >= bottom && y < bottom + 32 * scale) slots->SetScrollTop(slots->GetScrollTop() + step);
+}
+} // namespace
+
 InventoryInteraction::InventoryInteraction(Rml::ElementDocument& document, PlayerInventory& inventory)
     : document_(document), inventory_(inventory), drag_(inventory_) {
     auto element = document_.CreateElement("div");
@@ -91,6 +108,8 @@ void InventoryInteraction::refreshGround() {
     }
 }
 void InventoryInteraction::details() {
+    const auto hovered = hit();
+    describeBodySlot(document_, inventory_, hovered.storage);
     if (drag_.held()) {
         populateInventoryDetails(document_, inventory_, drag_.held()->item, nullptr, weapons_);
         return;
@@ -99,7 +118,6 @@ void InventoryInteraction::details() {
         populateInventoryDetails(document_, inventory_, "", &*groundHeld_, weapons_, groundRotation_);
         return;
     }
-    const auto hovered = hit();
     const auto found = std::find_if(nearby_.begin(), nearby_.end(), [&](const auto& entry) { return entry.id == hovered.ground; });
     populateInventoryDetails(document_, inventory_, hovered.item, found == nearby_.end() ? nullptr : &*found, weapons_);
 }
@@ -248,6 +266,8 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
                     rotate(turn); wheel_ -= turn;
                 }
             } else {
+                // Keep the placement preview attached to a visible destination.
+                if (drag_.pending() && document_.GetElementById("body-storage-slots")->IsPointWithinElement({x_, y_})) break;
                 document_.GetContext()->ProcessMouseMove(static_cast<int>(x_), static_cast<int>(y_), 0);
                 document_.GetContext()->ProcessMouseWheel(-event.x, 0);
             }
@@ -310,6 +330,8 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
             break; // Storage transfers continue to follow the cursor between clicks.
         }
     }
+    if (elapsed > 0 && !drag_.pending() && (drag_.held() || groundHeld_))
+        scrollBodyStorage(document_, x_, y_, elapsed);
     if (advancePending && drag_.advance(elapsed)) {
         if (drag_.held()) anchorX_ = anchorY_ = 0;
         refresh();

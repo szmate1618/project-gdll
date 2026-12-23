@@ -21,9 +21,19 @@ body.loadout { pointer-events: auto; }
 #backpack { left: 408dp; width: 428dp; }
 .details-panel { left: 856dp; width: 354dp; }
 .backpack-size { font-size: 14dp; top: 14dp; }
-/* Slot coordinates use this inner rectangle of each panel, in design dp. */
+/* BodyStorageLayout reserves 348dp for the figure and cards, plus a scrollbar. */
 .storage-area { position: absolute; left: 20dp; top: 62dp; height: 344dp; }
-#body-storage-slots { width: 348dp; }
+#body-storage-slots { top: 42dp; width: 364dp; height: 376dp; overflow-y: auto; overflow-x: hidden; clip: always; }
+.body-chart { position: relative; width: 348dp; }
+.body-figure { position: absolute; width: 100%; height: 100%; pointer-events: none; }
+.body-figure img { position: absolute; image-color: #f5f6f255; pointer-events: none; }
+.body-card { position: absolute; text-align: center; overflow: hidden; background-color: #2b2d2fbf; }
+.body-heading { position: absolute; display: flex; align-items: center; left: 2dp; right: 2dp; height: 30dp; }
+.body-heading .storage-label { width: 100%; height: auto; max-height: 26dp; font-size: 11dp; line-height: 13dp; text-transform: uppercase; word-break: break-word; }
+.body-card .storage-occupants, .body-card .storage-time { position: absolute; left: 2dp; right: 2dp; padding-top: 0dp; line-height: 13dp; height: 13dp; bottom: 16dp; }
+.body-card .storage-time { bottom: 2dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.body-pocket { position: absolute; text-align: left; }
+#body-storage-caption { position: absolute; left: 12dp; right: 12dp; bottom: 8dp; text-align: center; font-size: 11dp; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #c9cfce; }
 #backpack-storage { width: 388dp; }
 .storage-slot { position: absolute; }
 .storage-label { height: 28dp; font-family: plex-heading; font-size: 12dp; line-height: 13dp; overflow: hidden; }
@@ -39,12 +49,8 @@ body.loadout { pointer-events: auto; }
 .storage-cell:last-child { border-right-width: 1dp; }
 .storage-row.last .storage-cell { border-bottom-width: 1dp; }
 .storage-time { padding-top: 7dp; font-size: 10dp; }
-/* Narrow vertical equipment and edge pockets keep their labels off the cells. */
-.tall-slot .storage-label, .tall-slot .storage-time, .tall-slot .storage-occupants,
-.pocket-end .storage-label, .pocket-end .storage-time, .pocket-end .storage-occupants { position: absolute; left: 44dp; right: 0dp; }
-.tall-slot .storage-label { top: 0dp; height: 42dp; }
-.tall-slot .storage-time { top: 43dp; white-space: normal; font-size: 10dp; }
-.tall-slot .storage-occupants { left: 0dp; top: 90dp; }
+/* End pockets keep their labels beside the cells. */
+.pocket-end .storage-label, .pocket-end .storage-time, .pocket-end .storage-occupants { position: absolute; right: 0dp; }
 .pocket-end .storage-grid { position: absolute; left: 76dp; top: 0dp; }
 .pocket-end .storage-label, .pocket-end .storage-time, .pocket-end .storage-occupants { left: 161dp; }
 .pocket-end .storage-time { top: 9dp; }
@@ -110,7 +116,7 @@ body.loadout { pointer-events: auto; }
 #ground-panel { left: 856dp; top: 298dp; width: 354dp; height: 220dp; }
 #ground-scroll { position: absolute; left: 16dp; right: 12dp; top: 48dp; bottom: 12dp; overflow-y: auto; overflow-x: hidden; }
 #ground-storage { width: 288dp; }
-#ground-scroll scrollbarvertical { width: 8dp; margin-left: 8dp; }
-#ground-scroll scrollbarvertical slidertrack { background-color: #2b2d2f; }
-#ground-scroll scrollbarvertical sliderbar { min-height: 20dp; background-color: #f5f6f280; }
-#ground-scroll scrollbarvertical sliderarrowdec, #ground-scroll scrollbarvertical sliderarrowinc { height: 0dp; }
+.inventory scrollbarvertical { width: 8dp; margin-left: 8dp; }
+.inventory scrollbarvertical slidertrack { background-color: #2b2d2f; }
+.inventory scrollbarvertical sliderbar { min-height: 20dp; background-color: #f5f6f280; }
+.inventory scrollbarvertical sliderarrowdec, .inventory scrollbarvertical sliderarrowinc { height: 0dp; }

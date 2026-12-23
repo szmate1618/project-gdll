@@ -4,6 +4,7 @@
     <div id="body-storage" class="panel main-panel">
         <div class="panel-heading">BODY STORAGE</div><div id="body-storage-count" class="panel-meta"></div>
         <div id="body-storage-slots" class="storage-area"></div>
+        <div id="body-storage-caption"></div>
     </div>
     <div id="backpack" class="panel main-panel">
         <div id="backpack-name" class="panel-heading">BACKPACK</div><div id="backpack-size" class="panel-meta backpack-size"></div>

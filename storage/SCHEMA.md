@@ -10,7 +10,7 @@ See [impact acoustics](../docs/AUDIO.md#physical-impact-sounds) for the controls
 ```toml
 schema_version = 1
 backpack = "tactical_backpack"
-equipment = ["hip_holster", "tactical_vest", "left_shoulder_sling", "right_shoulder_sling"]
+equipment = ["hip_holster", "tactical_vest", "left_shoulder_sling", "right_shoulder_sling", "utility_belt"]
 ```
 
 The starter bag is the **8×10 tactical backpack**, large enough for the
@@ -34,7 +34,8 @@ Each compartment has:
 | Field | Meaning |
 | --- | --- |
 | `id`, `name` | ID unique within its parent, and display label |
-| `x`, `y` | Finite normalized panel coordinates in `[-1, 1]` |
+| `body_anchor` | Optional body position `[x, y]` on equipment or one of its slots. A slot overrides its parent. |
+| `x`, `y` | Finite pair in `[-1, 1]` for local pocket order or legacy panel position. Anchored slots may omit both, defaulting to `0, 0`. |
 | `width`, `height` | Integer grid dimensions, 1–16 cells per axis |
 | `access_time` | Finite nonnegative compartment access time in seconds |
 
@@ -86,7 +87,7 @@ run, including time progression, while inventory is open.
 
 `left_shoulder_sling` and `right_shoulder_sling` each define a vertical **2×5**
 `carry` compartment, with a prototype access time of 0.7 seconds. Both are
-equipped in the starter loadout and appear at the top corners of Body Storage.
+equipped in the starter loadout and appear on either side of the chest.
 Their references are `body/left_shoulder_sling/carry` and
 `body/right_shoulder_sling/carry`.
 
@@ -104,8 +105,15 @@ pouches in two rows of three: `upper_left`, `upper_center`, `upper_right`,
 
 All twelve vest cells start occupied: two pistol-ammo stacks, five SMG-ammo
 stacks, two shotgun-shell stacks, one sniper-ammo stack, one grenade stack, and
-the ready grenade. The pistol remains in the hip holster. The holster is centered
-between the slings, above the two vest rows.
+the ready grenade. The pistol remains in the holster on the player's right hip,
+below the vest.
+
+## Utility belt
+
+The starter `utility_belt` has four empty **1×1** slots at the waist. Each
+accepts any item that fits and takes 0.60 seconds to access. From the wearer's
+left to right the slots are `outer_left`, `inner_left`, `inner_right` and
+`outer_right`. Use `body/utility_belt/<slot-id>` for placements.
 
 ## Item tag restrictions
 
@@ -122,7 +130,7 @@ replaces the legacy `<id>.tags.txt` source; an absent inline field retains
 the sidecar parser and its validation.
 
 The hip holster accepts `handgun`; both shoulder slings accept `long_gun`.
-The vest, chest pouch and backpacks remain unrestricted. Both startup placement
+The vest, belt, chest pouch and backpacks remain unrestricted. Both startup placement
 validation and drag/drop previews enforce the rule, including swaps and rotated
 items. Rotation never changes item tags. The item must also fit the grid.
 
@@ -172,20 +180,60 @@ retrieval and tip placement.
 
 ## Coordinates and layout
 
-Coordinates position the compartment card's **center within the inner storage
-rectangle of the Body Storage panel or Backpack panel**. They are independent of
-the main backpack grid. X increases rightward; Y
-increases downward. `(0, 0)` is the rectangle's center, `(-1, -1)` its top left,
-and `(1, 1)` its bottom right.
+### Body storage
 
-The inner rectangle excludes the heading and footer: its origin is `(20, 62)`
-design dp from the panel's top left, with a height of 344dp. Body Storage is
-348dp wide inside; Backpack is 388dp wide inside. The whole UI scales with the
-viewport. Cards are clamped at the rectangle's edges to keep their label, grid,
-and access time inside. Authors must choose coordinates that avoid overlaps;
-there is no automatic packing. The main backpack grid is centered and its cell
-size adapts to its dimensions. External compartments use the whole inner panel,
-not coordinates relative to that central grid.
+Set `body_anchor = [x, y]` on `[[equipment]]` in [equipment.toml](equipment.toml).
+The anchor is the preferred center on the same standing figure as Health.
+Both numbers must be finite. X ranges from the wearer's left hand (`-1`) through
+the centerline (`0`) to the right hand (`1`). The front view puts the player's
+right on screen left. Y measures down from the crown (`0`) to the soles (`1`).
+Useful heights are shoulders `0.19`, chest `0.28`, waist `0.40`, hips `0.47`
+and ankles `0.93`.
+
+Slots of one piece of equipment that share an anchor stay together. Within the
+group, equal `y` values form a row, ordered by `x` from the player's left to
+right. Smaller `y` comes first. The numbers specify order, so grid dimensions
+can change without retuning offsets. Matching positions use slot ID as a
+tie-breaker. Give a slot its own `body_anchor` to place it separately, as on
+the jacket.
+
+The [starter belt](equipment.toml) anchors all four slots at the waist. Its
+first slot inherits the belt's anchor as shown below. The other three use
+the same `y` with `x` values of `-0.25`, `0.25` and `0.75` to complete the row.
+
+```toml
+[[equipment]]
+id = "utility_belt"
+name = "Utility belt"
+body_anchor = [0, 0.40]
+
+[[equipment.slots]]
+id = "outer_left"
+name = "BELT / OUTER LEFT"
+x = -0.75
+y = 0
+width = 1
+height = 1
+access_time = 0.60
+```
+
+The [layout engine](../src/gui/body_storage_layout.cpp) wraps wide rows and
+reserves room for headings, grids and summaries. It places larger groups first,
+then finds the nearest clear space for each remaining group. It tries smaller
+cells down to 18 design dp before allowing the torso layout to scroll. Leg and
+foot anchors extend the figure below the initial view. Only equipped storage
+affects layout, so picking up an item leaves its grid in place. Hover a cell
+to see its slot name, size, access time and contents, including during a drag.
+
+### Panel coordinates and backpacks
+
+Older body slots without an anchor still use their `x`, `y` pair as a preferred
+panel position. Each participates in collision avoidance independently.
+External backpack pockets keep their original panel layout. For both, `(0, 0)`
+is the inner panel center, `(-1, -1)` the top left and `(1, 1)` the bottom right.
+The backpack's inner rectangle is 388×344 design dp. Its main grid is centered
+and scales to fit. Authors still position external pockets clear of that grid
+and of one another.
 
 ## Prototype boundary
 
@@ -201,7 +249,8 @@ Dragging supports rotation, free-space placement and exchange with one overlappi
 item. Right-click, closing Inventory or losing focus restores the entire unfinished
 swap chain; placing into free space completes it. Moves last for the session only.
 Optional placement `rotation` is 0, 90, 180 or 270 degrees, clockwise.
-Automatic packing is not implemented. Item details follow the selected item.
+The interface arranges compartments only. Items keep their assigned cells.
+Item details follow the selected item.
 The shared hotbar reads owned item IDs and `skill:<ID>` shortcuts from root
 `inventory.toml`; skills are registered in `skills.toml`. Gameplay previews
 these slots and confirms a timed weapon switch with left click. Unknown extra catalog fields are ignored, so tags from an older

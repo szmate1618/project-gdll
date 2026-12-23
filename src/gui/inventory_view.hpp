@@ -10,6 +10,7 @@ struct StorageLoadout;
 std::string storageName(const StorageLoadout& storage, const std::string& reference);
 // Rebuilds storage markup after a placement changes; the held item is omitted.
 void populateInventory(Rml::ElementDocument& document, const PlayerInventory& inventory);
+void describeBodySlot(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& reference);
 // Updates quantities in place so gameplay consumption keeps selection/drag DOM valid.
 void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInventory& inventory, const Weapons* weapons = nullptr);
 void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& selected,

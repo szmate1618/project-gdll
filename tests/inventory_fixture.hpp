@@ -7,6 +7,9 @@ namespace inventory_fixture {
 // scenarios independent of changes to the player's starting loadout.
 inline viewer::StorageLoadout storage(const std::filesystem::path& root) {
     auto result = viewer::loadStorageLoadout(root / "storage");
+    result.equipment.resize(4); // Holster, pouch and both slings, without spare belt space.
+    // Keep this legacy panel-coordinate fixture independent of body anchors.
+    result.equipment.at(0).slots.at(0).bodyAnchor.reset();
     result.equipment.at(0).slots.at(0).x = -.8;
     result.equipment.at(0).slots.at(0).y = .45;
     result.equipment.at(1) = {"chest_pouch", "Chest pouch",

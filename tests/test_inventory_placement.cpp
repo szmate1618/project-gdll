@@ -42,6 +42,9 @@ void placements() {
                 (inventory.owned.at(item.item).inventory().type == "ammo" || item.item == "he_grenade"),
                 "Vest must contain only ammo stacks and grenades");
     }
+    for (const auto& slot : storage.equipment.at(4).slots)
+        require(layout.at(viewer::bodyStorageReference("utility_belt", slot.id)).items.empty(),
+            "Utility belt slots must start empty");
     const auto& backpack = layout.at("backpack/tactical_backpack/main");
     const auto sniper = std::find_if(backpack.items.begin(),backpack.items.end(),[](const auto& item) { return item.item=="sniper"; });
     require(sniper!=backpack.items.end() &&

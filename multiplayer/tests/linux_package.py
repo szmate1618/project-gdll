@@ -32,7 +32,9 @@ def check_credits(package):
         "TERRAIN_GRASS.txt": "Lennart Demes / ambientCG",
         "IBM_PLEX_OFL.txt": "SIL OPEN FONT LICENSE Version 1.1",
     }
-    for name in ("hud.rml", "hud.rcss", "command-wheel.rcss", "palette.rcss", "hud-icons.rcss", "hud.vert", "hud.frag", "inventory.rml", "skills.rml", "skills.rcss", "health.rml", "map.rml", "settings.rml", "settings.rcss", "loadout.rml", "loadout.rcss"):
+    for name in ("hud.rml", "hud.rcss", "command-wheel.rcss", "palette.rcss", "hud-icons.rcss", "hud.vert", "hud.frag",
+                 "inventory.rml", "skills.rml", "skills.rcss", "health.rml", "health-body.png", "map.rml",
+                 "settings.rml", "settings.rcss", "loadout.rml", "loadout.rcss"):
         if not (package / "ui" / name).is_file():
             raise RuntimeError("Package is missing HUD resource " + name)
     for name in ("hud-backdrop.vert", "hud-backdrop.frag", "hud-backdrop-update.vert", "hud-backdrop-update.frag"):

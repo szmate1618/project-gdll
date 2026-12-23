@@ -41,17 +41,19 @@ struct Fixture {
 };
 void selectedStorage() {
     const auto loadout = viewer::loadStorageLoadout(VIEWER_STORAGE_DIR);
-    require(loadout.equipment.size() == 4 && loadout.equipment[0].id == "hip_holster" &&
+    require(loadout.equipment.size() == 5 && loadout.equipment[0].id == "hip_holster" &&
         loadout.equipment[1].id == "tactical_vest" &&
-        loadout.equipment[2].id == "left_shoulder_sling" && loadout.equipment[3].id == "right_shoulder_sling",
+        loadout.equipment[2].id == "left_shoulder_sling" && loadout.equipment[3].id == "right_shoulder_sling" &&
+        loadout.equipment[4].id == "utility_belt",
         "Selection must resolve only equipped equipment, in order");
     for (std::size_t index = 2; index < 4; ++index) {
         const auto& sling = loadout.equipment[index].slots.at(0);
         require(sling.grid.width == 2 && sling.grid.height == 5 && sling.id == "carry",
             "Shoulder slings must be vertical 2x5 compartments");
         require(sling.grid.allowedTags == std::vector<std::string>{"long_gun"}, "Each sling must only accept long guns");
-        require(sling.y == -1 && sling.x == (index == 2 ? -1 : 1),
-            "Shoulder slings must use the top corners of the body storage panel");
+        require(sling.bodyAnchor && sling.bodyAnchor->y < .25 &&
+                (index == 2 ? sling.bodyAnchor->x < 0 : sling.bodyAnchor->x > 0),
+            "Shoulder slings must be anchored on opposite shoulders");
     }
     const auto& vest = loadout.equipment[1];
     require(vest.slots.size() == 6, "Vest must have six pouches");
@@ -62,11 +64,22 @@ void selectedStorage() {
         require(slot.x == static_cast<double>(index % 3) - 1 &&
             slot.y == vest.slots[(index / 3) * 3].y && vest.slots[0].y < vest.slots[3].y,
             "Vest pouches must form two rows of three");
+        require(slot.bodyAnchor && slot.bodyAnchor->x == 0 && slot.bodyAnchor->y == .28,
+            "Each vest pouch must inherit the vest's chest position");
+    }
+    const auto& belt = loadout.equipment[4];
+    require(belt.slots.size() == 4, "Utility belt must have four slots");
+    for (const auto& slot : belt.slots) {
+        require(slot.grid.width == 1 && slot.grid.height == 1 && slot.grid.accessTime == .6 &&
+            slot.grid.allowedTags.empty(), "Belt slots must accept any single-cell item with 0.60s access");
+        require(slot.bodyAnchor && slot.bodyAnchor->x == 0 && slot.bodyAnchor->y == .4,
+            "Each belt slot must inherit the waist position");
     }
     const auto& holster = loadout.equipment[0].slots.at(0);
     require(holster.grid.width == 2 && holster.grid.height == 1 && holster.grid.accessTime == .35,
         "Holster dimensions and timing were lost");
-    require(holster.x == 0 && holster.y == -1, "Panel-relative coordinates were changed");
+    require(holster.bodyAnchor && holster.bodyAnchor->x > 0 && holster.bodyAnchor->y > .4,
+        "The holster belongs on the wearer's right hip");
     require(holster.grid.allowedTags == std::vector<std::string>{"handgun"}, "Holster must only accept handguns");
     require(loadout.equipment[1].slots.at(0).grid.allowedTags.empty(), "Omitted restrictions must allow any tag");
     require(loadout.backpack && loadout.backpack->id == "tactical_backpack" &&
@@ -85,7 +98,8 @@ void selectedStorage() {
     require(alternative.backpack->grid.width == 10 && alternative.backpack->grid.height == 14 &&
         alternative.backpack->slots.size() == 3 && alternative.equipment[0].slots.size() == 2,
         "Alternate catalog selection must change storage capacity and compartments");
-    require(alternative.backpack->slots[0].x == -1 && alternative.backpack->slots[1].x == 1 &&
+    require(!alternative.backpack->slots[0].bodyAnchor &&
+        alternative.backpack->slots[0].x == -1 && alternative.backpack->slots[1].x == 1 &&
         alternative.backpack->slots[2].y == -1, "Edge coordinates must remain panel-relative");
     fixture.write("loadout.toml", "schema_version=1\nbackpack='small_sling_bag'\nequipment=[]\n");
     require(viewer::loadStorageLoadout(fixture.directory).backpack->grid.accessTime == 1.22,
@@ -93,6 +107,45 @@ void selectedStorage() {
     fixture.write("loadout.toml", "schema_version=1\nequipment=[]\n");
     const auto empty = viewer::loadStorageLoadout(fixture.directory);
     require(empty.equipment.empty() && !empty.backpack, "Unequipped loadout must not invent storage");
+}
+void anchorDescriptions() {
+    Fixture fixture;
+    fixture.write("loadout.toml", "schema_version=1\nequipment=['belt']\n");
+    fixture.write("equipment.toml", R"(schema_version=1
+[[equipment]]
+id="belt"
+name="Utility belt"
+body_anchor=[0, 0.4]
+[[equipment.slots]]
+id="center"
+name="Center"
+width=2
+height=1
+access_time=0.5
+[[equipment.slots]]
+id="side"
+name="Side"
+body_anchor=[-1, 0.46]
+width=1
+height=1
+access_time=1
+)");
+    const auto gear = viewer::loadStorageLoadout(fixture.directory).equipment.at(0);
+    require(gear.slots[0].bodyAnchor && gear.slots[0].bodyAnchor->y == .4 &&
+        gear.slots[0].x == 0 && gear.slots[0].y == 0, "Anchored gear must support default local coordinates");
+    require(gear.slots[1].bodyAnchor && gear.slots[1].bodyAnchor->x == -1 && gear.slots[1].bodyAnchor->y == .46,
+        "A compartment must be able to override its gear's anchor");
+    fixture.replace("equipment.toml", "body_anchor=[-1, 0.46]", "body_anchor=[0, inf]");
+    fixture.rejects("equipment.toml", "belt.side.body_anchor");
+    for (const auto* pair : {"true", "[]", "[1]", "[0,0,0]", "[1.1,0]", "[0,-0.1]", "[0,1.1]", "[nan,0]", "['left',0]"}) {
+        Fixture invalid;
+        invalid.replace("equipment.toml", "body_anchor = [0.42, 0.47]", std::string("body_anchor = ") + pair);
+        invalid.rejects("equipment.toml", "hip_holster.body_anchor");
+    }
+    Fixture legacy;
+    legacy.replace("equipment.toml", "body_anchor = [0.42, 0.47]", "");
+    require(!viewer::loadStorageLoadout(legacy.directory).equipment[0].slots[0].bodyAnchor,
+        "Old panel-coordinate slots must load without inventing a body anchor");
 }
 void invalidReferences() {
     Fixture fixture;
@@ -172,7 +225,7 @@ void invalidCatalogs() {
 } // namespace
 int main() {
     try {
-        selectedStorage(); invalidReferences(); invalidCatalogs();
+        selectedStorage(); anchorDescriptions(); invalidReferences(); invalidCatalogs();
         std::cout << "Storage configuration checks passed\n";
         return 0;
     } catch (const std::exception& error) {

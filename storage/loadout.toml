@@ -1,5 +1,5 @@
 schema_version = 1
 
-# Catalog IDs, not saved item contents. Read on first opening Inventory.
+# Read when creating the player inventory.
 backpack = "tactical_backpack"
-equipment = ["hip_holster", "tactical_vest", "left_shoulder_sling", "right_shoulder_sling"]
+equipment = ["hip_holster", "tactical_vest", "left_shoulder_sling", "right_shoulder_sling", "utility_belt"]

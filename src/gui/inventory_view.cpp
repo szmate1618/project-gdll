@@ -1,4 +1,6 @@
 #include "inventory_view.hpp"
+#include "body_diagram.hpp"
+#include "body_storage_layout.hpp"
 #include "item_previews.hpp"
 #include "inventory/storage_config.hpp"
 #include "inventory/player_inventory.hpp"
@@ -72,33 +74,78 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
 std::string gridMarkup(const InventoryContainer& container, double cell, const PlayerInventory& inventory, const std::string& reference) {
     return gridMarkup(container, cell, inventory.items(), [&](const auto& id) { return inventory.quantity(id); }, reference, false, &inventory.placements());
 }
-// Coordinates refer to the whole inner panel, including space around the main
-// grid. Clamp the complete card at edges so its label and timing stay readable.
-std::string slotMarkup(const StorageSlot& slot, const InventoryContainer& container, const PlayerInventory& inventory,
-                       double panelWidth, double panelHeight, const std::string& reference, bool backpack) {
+std::string occupants(const InventoryContainer& container, const PlayerInventory& inventory) {
+    if (container.items.empty()) return {};
+    if (container.items.size() == 1)
+        return inventory.items().at(container.items.front().item).inventory().name;
+    return std::to_string(container.items.size()) + " items";
+}
+
+std::string timing(const StorageGrid& grid) {
+    return size(grid) + " / " + number(grid.accessTime) + "s";
+}
+
+std::string backpackPocket(const StorageSlot& slot, const InventoryContainer& container, const PlayerInventory& inventory,
+                           const std::string& reference) {
     // Top and bottom pockets put their labels beside the grid. Side pockets
     // use the narrow gutters to either side of the main compartment.
-    const bool endPocket = backpack && std::abs(slot.y) == 1;
-    const bool tall = !backpack && slot.grid.height > 2;
-    const double width = endPocket ? 260 : backpack ? 90 : 108;
-    const double gridWidth = endPocket ? 80 : tall ? 38 : width;
-    const double cell = std::min({24.0, gridWidth / slot.grid.width, (tall ? 90.0 : 48.0) / slot.grid.height});
-    const double height = endPocket ? 48 : tall ? 104 : 64 + slot.grid.height * cell;
+    const bool endPocket = std::abs(slot.y) == 1;
+    const double width = endPocket ? 260 : 90;
+    const double cell = std::min({24.0, (endPocket ? 80.0 : width) / slot.grid.width, 48.0 / slot.grid.height});
+    const double height = endPocket ? 48 : 64 + slot.grid.height * cell;
+    constexpr double panelWidth = 388, panelHeight = 344;
     const double left = std::clamp((slot.x + 1) * panelWidth / 2 - width / 2, 0.0, panelWidth - width);
     const double top = std::clamp((slot.y + 1) * panelHeight / 2 - height / 2, 0.0, panelHeight - height);
-    std::string names;
-    if (container.items.size() == 1)
-        names = Rml::StringUtilities::EncodeRml(inventory.items().at(container.items.front().item).inventory().name);
-    else if (!container.items.empty())
-        names = std::to_string(container.items.size()) + " items";
-    const std::string style = endPocket ? " pocket-end" : tall ? " tall-slot" : "";
+    const std::string style = endPocket ? " pocket-end" : "";
     return "<div class='storage-slot" + style + "' style='" + position(left, top) + "width:" + number(width) + "dp'>"
         "<div class='storage-label'>" + Rml::StringUtilities::EncodeRml(slot.name) + "</div>" +
         gridMarkup(container, cell, inventory, reference) +
-        "<div class='storage-occupants'>" + names + "</div>" +
-        "<div class='storage-time'>" + size(slot.grid) + " / " +
-        number(slot.grid.accessTime) + "s</div></div>";
+        "<div class='storage-occupants'>" + Rml::StringUtilities::EncodeRml(occupants(container, inventory)) + "</div>" +
+        "<div class='storage-time'>" + timing(slot.grid) + "</div></div>";
 }
+
+std::string bodyFigure(int height) {
+    constexpr double scale = BodyStorageLayout::figureScale;
+    std::string result = "<div class='body-figure'>";
+    for (std::size_t i = 0; i < bodyDiagram::body.size(); ++i) {
+        const auto& part = bodyDiagram::body[i];
+        if (part.y * scale >= height) continue;
+        const double left = BodyStorageLayout::width / 2 + (part.x - bodyDiagram::centerX) * scale;
+        result += "<img src='health-body.png' rect='" + bodyDiagram::crop(i) + "' style='" +
+            position(left, part.y * scale) + "width:" + number(part.width * scale) +
+            "dp;height:" + number(part.height * scale) + "dp' />";
+    }
+    return result + "</div>";
+}
+
+std::string bodyCard(const BodyStorageCard& card, int cell, const PlayerInventory& inventory) {
+    const auto& gear = inventory.storage().equipment[card.equipment];
+    const auto& first = gear.slots[card.pockets.front().slot];
+    const bool single = card.pockets.size() == 1;
+    std::string result = "<div class='body-card' style='" + position(card.left, card.top) +
+        "width:" + std::to_string(card.width) + "dp;height:" + std::to_string(card.height) + "dp'>" +
+        "<div class='body-heading'><div class='storage-label'>" +
+        Rml::StringUtilities::EncodeRml(single ? first.name : gear.name) + "</div></div>";
+    std::string contents;
+    bool uniform = true;
+    std::size_t count = 0;
+    for (const auto& pocket : card.pockets) {
+        const auto& slot = gear.slots[pocket.slot];
+        const auto reference = bodyStorageReference(gear.id, slot.id);
+        const auto& container = inventory.layout().at(reference);
+        result += "<div class='body-pocket' style='" + position(pocket.left, pocket.top) + "'>" +
+            gridMarkup(container, cell, inventory, reference) + "</div>";
+        count += container.items.size();
+        if (single) contents = occupants(container, inventory);
+        if (slot.grid.width != first.grid.width || slot.grid.height != first.grid.height ||
+            slot.grid.accessTime != first.grid.accessTime) uniform = false;
+    }
+    if (!single) contents = std::to_string(card.pockets.size()) + " slots · " + std::to_string(count) +
+        (count == 1 ? " item" : " items");
+    return result + "<div class='storage-occupants'>" + Rml::StringUtilities::EncodeRml(contents) + "</div>" +
+        "<div class='storage-time'>" + (uniform ? timing(first.grid) : "Varies by slot") + "</div></div>";
+}
+
 void set(Rml::ElementDocument& document, const char* id, const std::string& markup) {
     auto* element = document.GetElementById(id);
     if (!element) throw std::runtime_error(std::string("Missing inventory element: ") + id);
@@ -121,13 +168,18 @@ std::string storageName(const StorageLoadout& storage, const std::string& refere
 void populateInventory(Rml::ElementDocument& document, const PlayerInventory& inventory) {
     const auto& loadout = inventory.storage();
     const auto& layout = inventory.layout();
-    std::string body;
-    // Compact tall body grids leave room for two pouch rows below the slings.
-    for (const auto& equipment : loadout.equipment)
-        for (const auto& slot : equipment.slots)
-            body += slotMarkup(slot, layout.at(bodyStorageReference(equipment.id, slot.id)), inventory, 348, 344, bodyStorageReference(equipment.id, slot.id), false);
-    if (body.empty()) body = "<div class='storage-empty'>NO BODY STORAGE EQUIPPED</div>";
-    set(document, "body-storage-slots", body);
+    const auto diagram = layoutBodyStorage(loadout.equipment);
+    std::string body = "<div class='body-chart' style='height:" + std::to_string(diagram.height) +
+        "dp'>" + bodyFigure(diagram.height);
+    for (const auto& card : diagram.cards) body += bodyCard(card, diagram.cell, inventory);
+    if (diagram.cards.empty()) body += "<div class='storage-empty'>NO BODY STORAGE EQUIPPED</div>";
+    set(document, "body-storage-slots", body + "</div>");
+    const std::string hint = diagram.height > diagram.viewportHeight ?
+        "Front view · Hold an item at the top or bottom to scroll" : "FRONT VIEW";
+    set(document, "body-storage-caption", hint);
+    auto* caption = document.GetElementById("body-storage-caption");
+    caption->SetAttribute("data-default", hint);
+    caption->RemoveAttribute("data-pocket");
     set(document, "body-storage-count", std::to_string(loadout.equipment.size()) + " EQUIPPED");
 
     if (!loadout.backpack) {
@@ -146,7 +198,8 @@ void populateInventory(Rml::ElementDocument& document, const PlayerInventory& in
         position((388 - grid.width * cell) / 2, top) + "'>" +
         gridMarkup(layout.at(backpackStorageReference(backpack.id)), cell, inventory, backpackStorageReference(backpack.id)) + "</div>";
     for (const auto& slot : backpack.slots)
-        contents += slotMarkup(slot, layout.at(backpackStorageReference(backpack.id, slot.id)), inventory, 388, 344, backpackStorageReference(backpack.id, slot.id), true);
+        contents += backpackPocket(slot, layout.at(backpackStorageReference(backpack.id, slot.id)), inventory,
+                                   backpackStorageReference(backpack.id, slot.id));
     set(document, "backpack-storage", contents);
     set(document, "backpack-name", Rml::StringUtilities::EncodeRml(backpack.name));
     set(document, "backpack-size", size(grid));
@@ -154,6 +207,21 @@ void populateInventory(Rml::ElementDocument& document, const PlayerInventory& in
     set(document, "backpack-access", "ACCESS / " + number(range.best) + "–" + number(range.worst) + "s");
     set(document, "backpack-caption", std::to_string(grid.width * grid.height) +
         " internal cells · " + std::to_string(backpack.slots.size()) + " external compartments");
+}
+
+void describeBodySlot(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& reference) {
+    auto* caption = document.GetElementById("body-storage-caption");
+    const auto body = reference.compare(0, 5, "body/") == 0 ? reference : "";
+    if (caption->GetAttribute<Rml::String>("data-pocket", "") == body) return;
+    caption->SetAttribute("data-pocket", body);
+    if (body.empty()) {
+        caption->SetInnerRML(caption->GetAttribute<Rml::String>("data-default", ""));
+        return;
+    }
+    const auto& container = inventory.layout().at(body);
+    const auto contents = occupants(container, inventory);
+    caption->SetInnerRML(Rml::StringUtilities::EncodeRml(storageName(inventory.storage(), body) +
+        " · " + timing(container.grid) + " · " + (contents.empty() ? "Empty" : contents)));
 }
 
 void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInventory& inventory, const Weapons* weapons) {

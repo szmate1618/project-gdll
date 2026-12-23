@@ -21,14 +21,21 @@ struct StorageGrid {
     std::optional<BackpackAccessConfig> backpackAccess{};
 };
 
+// Position on the standing wearer. X runs from their left hand (-1) to
+// their right (+1), Y from crown (0) to soles (1).
+struct StorageBodyAnchor {
+    double x, y;
+};
+
 struct StorageSlot {
     std::string id;
     std::string name;
-    // Normalized center in the panel's inner storage rectangle, not the body
-    // placeholder or main backpack grid. X grows right; Y grows down.
+    // At a body anchor these order the pockets across and down the gear.
+    // Otherwise they are normalized panel coordinates (right and down).
     double x = 0;
     double y = 0;
     StorageGrid grid;
+    std::optional<StorageBodyAnchor> bodyAnchor{}; // Resolved from gear or slot.
 };
 
 struct StorageEquipment {

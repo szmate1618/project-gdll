@@ -292,13 +292,20 @@ The gameplay hotbar selector marks the selected slot with a small coral bar.
 
 [inventory.rml](../ui/inventory.rml) builds body storage and the backpack from
 [storage/loadout.toml](../storage/loadout.toml) and the equipment/backpack catalogs
-in that folder. The starter selection is an 8×10 tactical backpack, hip holster
-and a tactical vest with six 1×2 pouches in two rows of three, plus left and right
-shoulder slings with vertical 2×5 grids. The SMG starts vertically in the right
-sling and the shotgun vertically in the left. The 4×5 sling bag remains
-available in the catalog. Slot
-coordinates are normalized within each panel's inner storage rectangle. Capacity, pocket placement and access times come from those files;
-see [the storage schema](../storage/SCHEMA.md) for editing and validation rules.
+in that folder. The player starts with an 8×10 tactical backpack, a hip holster,
+a tactical vest with six 1×2 pouches in two rows of three, a utility belt with
+four empty 1×1 slots and two shoulder slings with vertical 2×5 grids.
+The SMG starts vertically in the right sling and the shotgun vertically
+in the left. The 4×5 sling bag remains
+available in the catalog. Body Storage shows the player from the front, with
+the player's right on screen left. The vest pouches sit together over the chest,
+the belt runs across the waist and the holster sits by the right hip.
+Hover any grid to check the pocket's name, dimensions and access time.
+If gear extends beyond the panel, scroll
+with the wheel. While carrying an item, hold the pointer over the panel heading
+or footer to scroll and use the wheel to rotate. See
+[body anchors and backpack coordinates](../storage/SCHEMA.md#coordinates-and-layout)
+for editing and validation rules.
 The application reads the files once when creating the player inventory at startup;
 restart to reload changes. The GUI borrows that model. See
 [inventory code and queries](INVENTORY.md) for the ownership and module boundaries.

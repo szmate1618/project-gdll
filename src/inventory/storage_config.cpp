@@ -79,10 +79,23 @@ const toml::array& array(const toml::table& table, const char* key, const Path& 
     return *result;
 }
 
-StorageEquipment equipment(const toml::table& table, const Path& file) {
+StorageBodyAnchor bodyAnchor(const toml::table& table, const Path& file, const std::string& id) {
+    const auto* pair = table["body_anchor"].as_array();
+    if (!pair || pair->size() != 2)
+        invalid(file, id + ".body_anchor", "must be an [x, y] pair");
+    const auto x = pair->at(0).value<double>(), y = pair->at(1).value<double>();
+    if (!x || !y || !std::isfinite(*x) || !std::isfinite(*y) ||
+        std::abs(*x) > 1 || *y < 0 || *y > 1)
+        invalid(file, id + ".body_anchor", "requires finite x in [-1, 1] and y in [0, 1]");
+    return {*x, *y};
+}
+
+StorageEquipment equipment(const toml::table& table, const Path& file, bool body) {
     StorageEquipment result;
     result.id = label(table, "id", file);
     result.name = label(table, "name", file);
+    std::optional<StorageBodyAnchor> anchor;
+    if (body && table.contains("body_anchor")) anchor = bodyAnchor(table, file, result.id);
     std::unordered_set<std::string> ids;
     for (const auto& node : array(table, "slots", file)) {
         const auto* slot = node.as_table();
@@ -91,8 +104,13 @@ StorageEquipment equipment(const toml::table& table, const Path& file) {
         entry.id = label(*slot, "id", file);
         entry.name = label(*slot, "name", file);
         if (!ids.insert(entry.id).second) invalid(file, result.id + ".slots", "contains duplicate id " + entry.id);
-        entry.x = required<double>(*slot, "x", file);
-        entry.y = required<double>(*slot, "y", file);
+        entry.bodyAnchor = anchor;
+        if (body && slot->contains("body_anchor"))
+            entry.bodyAnchor = bodyAnchor(*slot, file, result.id + "." + entry.id);
+        if (!entry.bodyAnchor || slot->contains("x") || slot->contains("y")) {
+            entry.x = required<double>(*slot, "x", file);
+            entry.y = required<double>(*slot, "y", file);
+        }
         if (!std::isfinite(entry.x) || !std::isfinite(entry.y) ||
             std::abs(entry.x) > 1 || std::abs(entry.y) > 1)
             invalid(file, result.id + "." + entry.id, "coordinates must be finite and within [-1, 1]");
@@ -126,11 +144,12 @@ const T& resolve(const std::vector<T>& definitions, const std::string& id, const
 } // namespace
 
 StorageLoadout loadStorageLoadout(const Path& directory) {
-    const auto equipmentTypes = catalog<StorageEquipment>(directory / "equipment.toml", "equipment", equipment);
+    const auto equipmentTypes = catalog<StorageEquipment>(directory / "equipment.toml", "equipment",
+        [](const toml::table& table, const Path& file) { return equipment(table, file, true); });
     const auto backpackTypes = catalog<StorageBackpack>(directory / "backpacks.toml", "backpacks",
         [](const toml::table& table, const Path& file) {
             StorageBackpack result;
-            static_cast<StorageEquipment&>(result) = equipment(table, file);
+            static_cast<StorageEquipment&>(result) = equipment(table, file, false);
             const auto* main = table["grid"].as_table();
             if (!main) invalid(file, result.id + ".grid", "must be a table");
             result.grid = grid(*main, file);

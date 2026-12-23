@@ -21,6 +21,7 @@ targets are defined in `cmake/Inventory.cmake` for graphical and headless builds
 | Acquire lifted world props atomically and calibrate inferred footprints | `src/ground_item_acquisition.cpp` |
 | Estimate oriented dimensions and storage cells from existing items | `src/inventory/item_footprint.hpp/.cpp` |
 | Serialize dynamic inventory ownership and ground replicas | `multiplayer/inventory_state.hpp/.cpp` |
+| Group and place equipped pockets on the [body diagram](../storage/SCHEMA.md#body-storage) | `src/gui/body_storage_layout.hpp/.cpp`, `src/gui/body_diagram.hpp` |
 | Draw storage grids and item details | `src/gui/inventory_view.hpp/.cpp` |
 | Render/cache authored and runtime item photographs | `src/item_preview.hpp`, `src/item_preview.cpp`, `src/item_preview_cache.cpp`, `src/gui/item_previews.hpp/.cpp` |
 | Convert pointer/wheel input and hit tests into inventory operations | `src/gui/inventory_interaction.hpp/.cpp` |
