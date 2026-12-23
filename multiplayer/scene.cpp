@@ -381,10 +381,12 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         content.push_back(adjacent("osm/crops.json"));
         for (const auto& mask : layout.masks)
             if (!mask.empty()) content.push_back(mask);
-        if (role == SceneRole::Authority && count)
-            collision->setCropCover(viewer::makeCropCover(std::move(layout)));
-        else if (role == SceneRole::Replica && !o.headless)
+        if (role == SceneRole::Authority)
+            viewer::setCropGameplay(std::move(layout),undergrowth,count ? collision.get() : nullptr);
+        else if (!o.headless) {
+            if (o.audio) viewer::setCropGameplay(layout,undergrowth,nullptr);
             crops = std::move(layout);
+        }
     }
     // Reserve once for the session; do not classify/generate every house here.
     const auto dormant = role == SceneRole::Authority && count && doors->count() && !campaignMode ? viewer::interiorZombieReserve : 0;

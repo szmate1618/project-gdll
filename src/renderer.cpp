@@ -835,6 +835,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             bindBasicProgram(program.id, program.uniforms);
             prepareCameraProgram();
             if (program.wind>=0) glUniform2f(program.wind, float(std::fmod(animationSeconds, 4096.)), weather_.wind);
+            const auto count = GLsizei(crops_->blasts.size());
+            glUniform1i(program.blastCount,count);
+            if (count) glUniform4fv(program.blasts,count,glm::value_ptr(crops_->blasts.front()));
         };
         prepareCrop(crops_->columns);
         prepareCrop(daylightTown_ ? crops_->daylightRows : crops_->rows);
@@ -1012,7 +1015,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const bool closeRows = cropsEnabled_ && !crops_->plantings.empty();
         if (!closeRows && camera.viewMode() == Camera::ViewMode::original && !surfaces && !useAtlas_ &&
             !occlusion && !forestViewRange_ && treeCulling_ && daylightTown_ && beams.reach() <= vegetationCache_->distance &&
-            vegetationBends_.empty() && waterImmersion_ == 0 && lighting.lightning.brightness == 0) {
+            vegetationBends_.empty() && (!cropsEnabled_ || crops_->blasts.empty()) &&
+            waterImmersion_ == 0 && lighting.lightning.brightness == 0) {
             const auto background = cache ? glm::vec4(distantCache_->origin(),distantSceneDistance_) : glm::vec4(0);
             const auto action = vegetationCache_->update(projectionView,background,width_,height_,sceneDepthMode_,
                 cacheSeconds,previousTrees,treeWindLocation_>=0 && weather_.wind>0.f);

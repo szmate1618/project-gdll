@@ -23,7 +23,7 @@ struct CropCell {
     ForestPolygon footprint;
     std::array<CropRange, 2> volume; // canopy and exterior sides
 };
-// Validated map placements shared by rendering and authoritative sight.
+// Validated map placements shared by rendering, sight and movement noise.
 // Only the side masks (the shrub atlas for scrub) affect perception.
 struct CropField {
     Crop crop{};
@@ -57,6 +57,9 @@ struct CropLayer {
     VisibilityIndex index;
     ForestGround ground;
     Model columns; // Two primitives per crop, released after static upload.
+    // Per-vertex bend centre (XYZ) and metres above the root (W). Only
+    // irregular scrub needs this stream. Rows and walls have known heights.
+    std::array<std::vector<glm::vec4>,2> scrubAnchors;
 };
 
 struct PreparedVegetation;

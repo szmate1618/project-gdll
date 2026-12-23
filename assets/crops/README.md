@@ -100,7 +100,7 @@ to force that shader in daylight too. See the [close scrub
 comparison](../../docs/benchmarks/near-scrub-2026-12-19.md).
 
 Hedges, reeds and scrub share the optional layer's culling, vegetation cache and draw
-order. These plants cast no shadows and produce no foliage sounds.
+order. These plants cast no shadows.
 At shallow angles the reedbed can show straight
 edges and the top texture can repeat. The [eight cameras](../../tests/cover_views.txt)
 and [benchmark](../../docs/benchmarks/plant-cover-2026-12-18.md) cover the
@@ -121,6 +121,21 @@ masks. Wind, camera position, texture compression and distant
 scrub clumps do not change the result. A spatial index selects 8 m cells
 along the ray. Detailed rows are generated on demand and the host keeps
 up to 1,024 cells for subsequent checks.
+
+## Movement and explosions
+
+Brushing against maize, sunflowers, wheat, reeds, hedges or scrub makes
+the same [rustle](../../docs/AUDIO.md#undergrowth-contact) as a leafy forest
+bush. Zombies can hear it even with audio muted. The detector sweeps the
+player's body through the planted rows, dense wheat and hedge bases, and
+individual scrub bushes. A clear path stays quiet if the player's body fits.
+Sight and movement share the cell index and cached terrain samples.
+
+Grenades push nearby plants outward, followed by a short rebound. The
+[vertex shader](../../shaders/crop.vert) uses the forest shrub pulse, with
+a 12 m radius and a 0.9 s duration. Roots stay fixed. All cards in a scrub
+bush bend together, including in the depth pass. Movement noise and sight
+continue to use the resting plants.
 
 ## Boundaries and crop choices
 

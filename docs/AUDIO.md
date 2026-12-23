@@ -106,7 +106,7 @@ Use `--audio-dir DIR` to replace the sound directory. Supply these names:
 | `door_latch.wav` | Successful grab of a fully closed door |
 | `door_slam.wav` | Fast closure of a previously opened door |
 | `impact_<material>_{hard,soft}.wav` | [Physical impacts](#physical-impact-sounds) by object material and landing surface |
-| `rustle.wav`, `rustle2.wav`, `rustle3.wav` | Movement through leafy shrubs |
+| `rustle.wav`, `rustle2.wav`, `rustle3.wav` | Movement through leafy shrubs, crops, reeds and hedges |
 | `dry_rustle.wav`, `dry_rustle2.wav`, `twig_snap.wav` | Dry shrub movement and occasional running cracks |
 | `wind.wav` | Continuous background ambience |
 | `rain.wav` | Continuous ambience with `--rain` or during showers and storms with `--weather` |
@@ -382,18 +382,20 @@ hearing; replicated door state never originates authoritative noise.
 
 ### Undergrowth contact
 
-Only walking-mode players produce shrub contact events. The immutable
-`UndergrowthIndex` builds once from explicitly marked shrubs; trees and bare
-dry-tree assets are excluded. Gameplay contact uses an ellipse occupying 85%
+Only walking-mode players produce foliage contact events. The
+`UndergrowthIndex` includes marked forest shrubs and individual mapped
+scrub bushes. Trees and bare dry-tree assets are excluded. Shrub contact
+uses an ellipse occupying 85%
 of the local card width/depth and the shrub's vertical extent, transformed into
-world space. The player radius and stance height expand contact conservatively.
-This approximate foliage volume ignores billboard padding, rendering LoD,
-visibility cutoffs and cosmetic blast deformation. It adds no rigid bodies,
-mesh triangles or GPU queries.
+world space. For [mapped fields, reeds and hedges](../assets/crops/README.md#movement-and-explosions),
+the player brushes terrain-fitted strips and the dense bases of wheat and
+hedges. This uses the same bounded cell cache as zombie sight. The player
+radius and stance height expand contact conservatively. Contact is independent
+of camera distance, wind and cosmetic blast deformation.
 
 Each player's emitter batches actual swept movement at 20 Hz. Straight segments
 coalesce; turns retain their separate sweeps so a shortcut cannot cut a corner
-through foliage. BVH queries visit only nearby volumes. Overlapping shrubs share
+through foliage. BVH queries visit only nearby volumes. Overlapping plants share
 one cadence, with at least 0.65 m of foliage travel between continuing bursts
 and at least 0.25 s between any bursts. Initial contact requires 5 cm of travel.
 There are no catch-up bursts: jumps, teleports, discontinuous corrections and
@@ -407,20 +409,20 @@ or leaving schedules no new sounds; the current one-shot finishes naturally.
 No per-shrub loop or per-contact file decoding is created. Existing fixed effect
 voice limits apply.
 
-A stable 25% subset of generated shrubs is tagged dry independently of position,
-size or forest visibility. Leafy walk/run noise is 45/52 dB at one meter; dry
-walk/run rustle is 47/55 dB. Every third running dry contact, offset by player ID
+Mapped plants use the leafy walk/run levels of 45/52 dB at one meter.
+A stable 25% subset of generated forest shrubs is tagged dry independently of
+position, size or forest visibility. Dry walk/run rustle is 47/55 dB.
+Every third running dry contact, offset by player ID
 in multiplayer, produces a 58 dB twig snap. Crouching reduces noise by 6 dB and
 prone movement by 10 dB. These are game tuning values, separate from audio gain.
 
 Single player routes each event independently to playback and zombie hearing.
 Multiplayer servers calculate contact and AI noise from authoritative movement.
-Graphical clients play their own predicted movement contacts; reconciliation
-replays are silent and never submit noise to the server. Remote-player shrub
-audio is not replicated yet. `--no-audio` disables client playback without
-changing hearing. Multiplayer packages include the runtime WAVs, their credits,
-and the dynamically linked OpenAL library; other multiplayer sounds remain
-outside this initial audio integration.
+Graphical clients play contacts from fresh local prediction and interpolated
+remote movement. Reconciliation replays stay silent. Clients send no rustle
+events to the server. `--no-audio` disables playback without changing hearing.
+Multiplayer packages include the runtime WAVs, their credits and the
+dynamically linked OpenAL library.
 
 Build `benchmark_undergrowth` explicitly to measure the CPU detector without
 audio mixing, AI hearing, physics or rendering. With no arguments it uses
@@ -480,8 +482,8 @@ prediction may already have been heard. The same local decision also starts
 firearm recoil, muzzle light and predicted bullet mist, even when audio is muted;
 damage, wounds and ragdolls remain authoritative.
 
-Own footsteps, landings, door latches and shrub contacts also play locally.
-Other players' footsteps/landings and shrub contacts are reconstructed from
+Own footsteps, landings, door latches and foliage contacts also play locally.
+Other players' footsteps/landings and foliage contacts are reconstructed from
 interpolated movement, with initial baselines and teleport/vehicle resets.
 No movement-sound packets are sent.
 

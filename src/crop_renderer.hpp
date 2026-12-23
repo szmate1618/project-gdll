@@ -6,13 +6,18 @@
 #include <unordered_map>
 
 namespace viewer {
+struct GrenadeExplosion;
 struct CropRenderer {
     CropLayer layer;
     std::array<GLuint,cropCount> vao{}, instances{};
+    std::array<GLuint,2> scrubAnchors{};
+    std::vector<glm::vec4> blasts;
+    void updateBlasts(const std::vector<GrenadeExplosion>& explosions);
     struct Program {
         GLuint id = 0;
         BasicShaderUniforms uniforms;
         GLint wind = -1;
+        GLint blastCount = -1, blasts = -1, heights = -1;
         void load(const std::filesystem::path& directory, const std::string& flags,
                   const char* fragment = "basic.frag");
     };

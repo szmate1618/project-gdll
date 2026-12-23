@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "crop_layer.hpp"
 #include "file_fingerprint.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -78,7 +79,60 @@ std::vector<float> depth() {
     return values;
 }
 
-void checkScrubDepth() {
+void checkPlantBlast(viewer::Renderer& renderer, const viewer::Camera& camera, glm::vec3 source,
+                     const std::filesystem::path& output, const std::string& name) {
+    // On radeonsi the first few stationary frames can differ by one RGB
+    // level during shader warm-up. Compare settled frames exactly.
+    for (int i=0; i<6; ++i) capture(renderer,camera,false);
+    const auto rest = capture(renderer,camera,false);
+    const auto restDepth = depth();
+    if (!output.empty()) renderer.writeScreenshot(output/(name+"-rest.ppm"));
+    renderer.updateVegetationBlasts({{1,source,.1f}});
+    const auto pushed = capture(renderer,camera,false);
+    require(pushed!=rest && depth()!=restDepth,"Blast must move plant geometry");
+    if (!output.empty()) renderer.writeScreenshot(output/(name+"-blast.ppm"));
+    renderer.updateVegetationBlasts({{1,source,.35f}});
+    const auto rebound = capture(renderer,camera,false);
+    require(rebound!=pushed && rebound!=rest,"Plant motion must rebound");
+    renderer.updateVegetationBlasts({{1,source,viewer::VegetationBlastMotion::duration}});
+    require(capture(renderer,camera,false)==rest && depth()==restDepth,"Plant did not return to rest");
+    renderer.updateVegetationBlasts({{2,source+glm::vec3(0,20,0),.1f}});
+    require(capture(renderer,camera,false)==rest,"High blast moved plants outside its range");
+    renderer.updateVegetationBlasts({});
+    viewer::Renderer::checkErrors("crop blast motion");
+}
+
+void checkFieldBlasts(const std::filesystem::path& output) {
+    using viewer::Crop;
+    const std::pair<Crop,std::string> fields[] = {
+        {Crop::Maize,"maize"}, {Crop::Sunflower,"sunflower"}, {Crop::Wheat,"wheat"},
+        {Crop::Reedbed,"reedbed"}, {Crop::Hedge,"hedge"}
+    };
+    for (const auto& [crop,name] : fields) {
+        viewer::CropLayout layout;
+        layout.ground = [](glm::dvec2) { return 0.f; };
+        layout.masks[std::size_t(crop)] = std::filesystem::path(VIEWER_SHADER_DIR).parent_path()/"assets/crops"/(name+".png");
+        auto& field = layout.fields.emplace_back();
+        field.crop = crop;
+        auto& cell = field.cells.emplace_back();
+        cell.grid = {0,0};
+        cell.full = true;
+        cell.footprint.exterior = {{0,0},{8,0},{8,8},{0,8},{0,0}};
+        const auto model = scene();
+        viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+        renderer.loadCrops(std::move(layout),{});
+        renderer.resize(width,height);
+        renderer.setShadows(false);
+        viewer::Camera camera;
+        camera.setPosition({4,1.65f,3});
+        camera.setOrientation(-90,-8);
+        checkPlantBlast(renderer,camera,{2,1,-1},output,name);
+        require(crop==Crop::Hedge ? renderer.cropStats().columns>0 : renderer.cropStats().strips>0,
+                "Missing test field");
+    }
+}
+
+void checkScrubDepth(const std::filesystem::path& output) {
     // Two overlapping shrubs on a swatch of grass. Use the actual atlas so
     // both the solid centres and the gaps between leaves exercise depth.
     const auto dir = std::filesystem::current_path() /
@@ -103,6 +157,8 @@ void checkScrubDepth() {
     renderer.setShadows(false);
     viewer::Camera camera;
     camera.setOrientation(-90,-12);
+    camera.setPosition({0,1.65f,3});
+    checkPlantBlast(renderer,camera,{-2,1,-2},output,"scrub");
     const auto compare = [&](std::size_t draws) {
         renderer.setFastScrub(false);
         const auto color = capture(renderer,camera,false);
@@ -126,11 +182,16 @@ void checkScrubDepth() {
         require(bare!=capture(renderer,camera,false) && renderer.cropStats().drawCalls==2,
                 "Expected depth-first daytime shrubs by default");
         compare(2);
+        renderer.updateVegetationBlasts({{1,{-2,1,-2},.1f}});
+        compare(2);
+        renderer.updateVegetationBlasts({});
         renderer.setNight(true);
         compare(1);
         renderer.setNight(false);
         renderer.setExplosionLights({{{0,2,-1},glm::vec3(1),5}});
+        renderer.updateVegetationBlasts({{1,{-2,1,-2},.1f}});
         compare(1);
+        renderer.updateVegetationBlasts({});
         renderer.setExplosionLights({});
         camera.setPosition({0,10,50});
         compare(1);
@@ -441,7 +502,8 @@ int main(int argc, char** argv) {
         checkGround(output);
         checkDeferredTerrain();
         checkAdaptiveCoverage();
-        checkScrubDepth();
+        checkScrubDepth(output);
+        checkFieldBlasts(output);
         checkLakeTerrain();
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

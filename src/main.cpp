@@ -2243,7 +2243,7 @@ int run(const Options& options) {
 #endif
     viewer::WindowSave windowSave(collision.windows(),options.windowSave,options.model);
     if (trees) viewer::setForestShrubCover(collision, *trees);
-    const auto undergrowth = trees ? viewer::UndergrowthIndex(*trees) : viewer::UndergrowthIndex{};
+    auto undergrowth = trees ? viewer::UndergrowthIndex(*trees) : viewer::UndergrowthIndex{};
     viewer::UndergrowthEmitter undergrowthEmitter;
     collision.setBoxes(&boxes);
     viewer::PhysicsScene physicsScene(physics, collision, model.boundsMin, model.boundsMax);
@@ -2494,7 +2494,7 @@ int run(const Options& options) {
     if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None) {
         const auto textures = std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops";
         auto layout = viewer::loadCropLayout(options.model, textures, model);
-        if (zombies) collision.setCropCover(viewer::makeCropCover(layout));
+        viewer::setCropGameplay(layout,undergrowth,zombies ? &collision : nullptr);
         renderer.loadCrops(std::move(layout), options.cropOptions);
     }
     app.renderer = &renderer;

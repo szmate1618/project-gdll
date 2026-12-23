@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "crop_renderer.hpp"
 #include "gpu_trees.hpp"
 #include "scenery_atlas.hpp"
 #include "tree_color.hpp"
@@ -187,6 +188,7 @@ void Renderer::setTreeNearestFiltering(bool enabled) {
 }
 
 void Renderer::updateVegetationBlasts(const std::vector<GrenadeExplosion>& explosions) {
+    if (crops_) crops_->updateBlasts(explosions);
     for (const auto& bend : vegetationBends_)
         treeRecords_[bend.instance].transform = bend.rest;
     vegetationBends_ = vegetationBlastMotion_.sample(explosions);

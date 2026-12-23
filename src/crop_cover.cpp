@@ -1,5 +1,7 @@
 #include "crop_cover.hpp"
 #include "crop_layer.hpp"
+#include "collision_world.hpp"
+#include "undergrowth.hpp"
 #include "forest_shrub.hpp"
 #include "prepared_vegetation.hpp"
 #include "shrub_cover.hpp"
@@ -53,14 +55,19 @@ struct Panel {
     }
 };
 
-// Restrict a sight segment to the part inside a set of half-spaces.
+// Restrict a swept segment to the part inside a set of half-spaces.
 struct Interval {
     float first = 0, last = 1;
+    float span() const { return last-first; }
     bool clip(float distance, float slope) {
         if (slope==0) return distance>=0;
         if (slope>0) first = std::max(first,-distance/slope);
         else last = std::min(last,-distance/slope);
         return first<=last;
+    }
+
+    bool between(float value, float slope, float low, float high) {
+        return clip(value-low,slope) && clip(high-value,-slope);
     }
 
     bool crosses(const VisibilityBounds& box, glm::vec3 origin, glm::vec3 delta) {
@@ -75,17 +82,34 @@ struct Interval {
 // segment against each terrain-following triangular prism of the canopy.
 // This handles rays starting inside, vertical rays and holes in the field.
 using Triangle = std::array<glm::vec3,3>;
-bool crossesBase(const Triangle& top, float height, glm::vec3 origin, glm::vec3 delta) {
-    Interval interval;
-    const auto clip = [&](glm::vec3 normal, glm::vec3 point) {
-        return interval.clip(glm::dot(normal,origin-point),glm::dot(normal,delta));
-    };
+bool crossesBase(const Triangle& top, float height, glm::vec3 origin, glm::vec3 delta,
+                 Interval& interval, float radius = 0, float playerHeight = 0) {
     const glm::vec3 up(0,1,0);
     const auto normal = glm::cross(top[1]-top[0],top[2]-top[0]);
-    if (normal.y<=0 || !clip(-normal,top[0]) || !clip(normal,top[0]-height*up)) return false;
-    for (int i=0; i<3; ++i)
-        if (!clip(glm::cross(up,top[(i+1)%3]-top[i]),top[i])) return false;
+    if (normal.y<=0 || !interval.between(glm::dot(normal,origin-top[0]),glm::dot(normal,delta),
+                                         -(height+playerHeight)*normal.y,0)) return false;
+    for (int i=0; i<3; ++i) {
+        const auto side = glm::cross(up,top[(i+1)%3]-top[i]);
+        const float margin = radius>0 ? radius*glm::length(side) : 0;
+        if (!interval.clip(glm::dot(side,origin-top[i])+margin,glm::dot(side,delta))) return false;
+    }
     return true;
+}
+
+// Sweep the player against a strip in along-row, across-row and vertical
+// coordinates. The base follows the slope between the two planted endpoints.
+bool brushes(const Panel& panel, glm::vec3 feet, glm::vec3 delta, float radius,
+             float height, Interval& interval) {
+    const auto edge = glm::vec3(panel.b-panel.a);
+    const float length = glm::length(glm::vec2(edge.x,edge.z));
+    if (length==0) return false;
+    const glm::vec3 along = glm::vec3(edge.x,0,edge.z)/length;
+    const glm::vec3 across(-along.z,0,along.x);
+    const auto offset = feet-glm::vec3(panel.a);
+    const float start = glm::dot(offset,along), step = glm::dot(delta,along);
+    return interval.between(glm::dot(offset,across),glm::dot(delta,across),-radius,radius)
+        && interval.between(start,step,-radius,length+radius)
+        && interval.between(offset.y-start*edge.y/length,delta.y-step*edge.y/length,-height,panel.height);
 }
 
 struct CellCover {
@@ -131,19 +155,41 @@ struct CellCover {
     bool blocks(glm::vec3 origin, glm::vec3 delta, Interval interval, Crop crop, const Mask& mask) const {
         // A ray to the feet can still pass well above wheat in earlier cells.
         if (origin.y+delta.y*(delta.y<0 ? interval.last : interval.first)>highest) return false;
-        for (const auto& triangle : base)
-            if (crossesBase(triangle,cropCanopy(crop)+forestWallDepth,origin,delta)) return true;
+        for (const auto& triangle : base) {
+            Interval hit;
+            if (crossesBase(triangle,cropCanopy(crop)+forestWallDepth,origin,delta,hit)) return true;
+        }
         for (const auto& panel : panels)
             if (panel.blocks(origin,delta,mask)) return true;
         return false;
     }
+
+    void brush(glm::vec3 feet, glm::vec3 delta, float radius, float height, Crop crop,
+               Interval& longest) const {
+        if (feet.y+std::min(delta.y,0.f)>highest) return;
+        for (const auto& triangle : base) {
+            Interval hit;
+            if (crossesBase(triangle,cropCanopy(crop)+forestWallDepth,feet,delta,hit,radius,height)
+                && hit.span()>longest.span()) longest = hit;
+        }
+        for (const auto& panel : panels) {
+            Interval hit;
+            if (brushes(panel,feet,delta,radius,height,hit) && hit.span()>longest.span()) longest = hit;
+        }
+    }
 };
 
-std::unique_ptr<ShrubCover> scrubCover(const CropLayout& layout) {
-    const auto& atlas = layout.masks[std::size_t(Crop::Scrub)];
-    if (atlas.empty()) return {};
+TreeLayer scrubTrees(const CropLayout& layout, bool sight) {
     TreeLayer trees;
-    trees.assets.emplace_back().model = forestShrubModel(loadVegetationTexture(atlas));
+    const auto& atlas = layout.masks[std::size_t(Crop::Scrub)];
+    if (std::none_of(layout.fields.begin(),layout.fields.end(),
+                     [](const auto& field) { return !field.shrubs.empty(); })) return trees;
+    auto& model = trees.assets.emplace_back().model;
+    if (sight) model = forestShrubModel(loadVegetationTexture(atlas));
+    else {
+        model.boundsMin = forestShrubMin;
+        model.boundsMax = forestShrubMax;
+    }
     for (const auto& field : layout.fields) for (const auto& plant : field.shrubs) {
         auto& shrub = trees.instances.emplace_back();
         shrub.undergrowth = UndergrowthKind::leafy;
@@ -151,13 +197,13 @@ std::unique_ptr<ShrubCover> scrubCover(const CropLayout& layout) {
         shrub.transform = {{rotation[0]*plant.scale,0},{0,plant.height,0,0},
                            {rotation[2]*plant.scale,0},{plant.root,1}};
     }
-    return std::make_unique<ShrubCover>(trees);
+    return trees;
 }
 
-class MappedCover final : public CropCover {
+using Masks = std::array<Mask,cropCount>;
+class MappedPlants final : public CropContacts {
     CropLayout layout_;
-    std::unique_ptr<ShrubCover> scrub_;
-    std::array<Mask,cropCount> masks_;
+    UndergrowthIndex scrub_;
     std::vector<CropEdges> hedgeEdges_;
     struct Cell { std::size_t field, cell; };
     std::vector<Cell> cells_;
@@ -169,10 +215,22 @@ class MappedCover final : public CropCover {
     mutable std::unordered_map<std::size_t,CellCover> cache_;
     mutable std::deque<std::size_t> order_;
 
+    const CellCover& cover(std::size_t id) const {
+        const auto [i,j] = cells_[id];
+        const auto& field = layout_.fields[i];
+        const auto [it,inserted] = cache_.try_emplace(id,field,field.cells[j],layout_.ground,hedgeEdges_[i]);
+        if (inserted) {
+            order_.push_back(id);
+            if (order_.size()>1024) {
+                cache_.erase(order_.front());
+                order_.pop_front();
+            }
+        }
+        return it->second;
+    }
+
 public:
-    explicit MappedCover(CropLayout layout) : layout_(std::move(layout)), scrub_(scrubCover(layout_)) {
-        for (std::size_t i=0; i<cropCount; ++i)
-            if (i!=std::size_t(Crop::Scrub) && !layout_.masks[i].empty()) masks_[i].load(layout_.masks[i]);
+    MappedPlants(CropLayout layout, const TreeLayer& scrub) : layout_(std::move(layout)), scrub_(scrub) {
         std::vector<VisibilityBounds> bounds;
         hedgeEdges_.resize(layout_.fields.size());
         for (std::size_t i=0; i<layout_.fields.size(); ++i) {
@@ -189,8 +247,37 @@ public:
         index_ = VisibilityIndex(bounds);
     }
 
-    bool blocksSight(glm::vec3 origin, glm::vec3 target) const override {
-        if (scrub_ && scrub_->blocksSight(origin,target)) return true;
+    std::size_t size() const override { return cells_.size()+scrub_.size(); }
+
+    UndergrowthContact contact(const UndergrowthMotion& before, const UndergrowthMotion& after,
+                               std::vector<std::size_t>& scratch) const override {
+        auto result = scrub_.contact(before,after,scratch);
+        const float radius = std::max(before.radius,after.radius);
+        const float height = std::max(before.height,after.height);
+        auto lo = glm::min(before.feet,after.feet)-radius, hi = glm::max(before.feet,after.feet)+radius;
+        lo.y = hi.y = 0;
+        UndergrowthContact rows;
+        rows.stats = index_.query({lo,hi},scratch);
+        const auto delta = after.feet-before.feet;
+        Interval longest{1,0};
+        if (!scratch.empty()) {
+            std::lock_guard lock(cacheMutex_);
+            for (auto id : scratch) {
+                const auto crop = layout_.fields[cells_[id].field].crop;
+                cover(id).brush(before.feet,delta,radius,height,crop,longest);
+            }
+        }
+        if (longest.span()>=0) {
+            rows.touched = true;
+            rows.distance = glm::length(glm::vec2(delta.x,delta.z))*longest.span();
+            rows.position = before.feet+delta*((longest.first+longest.last)*.5f)
+                          + glm::vec3(0,std::min(height*.5f,.8f),0);
+        }
+        result.include(rows);
+        return result;
+    }
+
+    bool blocksSight(glm::vec3 origin, glm::vec3 target, const Masks& masks) const {
         auto delta = target-origin;
         const float length = glm::length(delta);
         if (!std::isfinite(length) || length<=.002f) return false;
@@ -207,24 +294,46 @@ public:
         for (auto id : candidates) {
             Interval interval;
             if (!interval.crosses(index_.bounds(id),origin,delta)) continue;
-            const auto [i,j] = cells_[id];
-            const auto& field = layout_.fields[i];
-            const auto [it,inserted] = cache_.try_emplace(id,field,field.cells[j],layout_.ground,hedgeEdges_[i]);
-            if (inserted) {
-                order_.push_back(id);
-                if (order_.size()>1024) {
-                    cache_.erase(order_.front());
-                    order_.pop_front();
-                }
-            }
-            if (it->second.blocks(origin,delta,interval,field.crop,masks_[std::size_t(field.crop)])) return true;
+            const auto crop = layout_.fields[cells_[id].field].crop;
+            if (cover(id).blocks(origin,delta,interval,crop,masks[std::size_t(crop)])) return true;
         }
         return false;
+    }
+};
+
+class MappedCover final : public CropCover {
+    std::shared_ptr<const MappedPlants> plants_;
+    std::unique_ptr<ShrubCover> scrub_;
+    Masks masks_;
+public:
+    explicit MappedCover(CropLayout layout) {
+        const auto trees = scrubTrees(layout,true);
+        if (!trees.instances.empty()) scrub_ = std::make_unique<ShrubCover>(trees);
+        for (std::size_t i=0; i<cropCount; ++i)
+            if (i!=std::size_t(Crop::Scrub) && !layout.masks[i].empty()) masks_[i].load(layout.masks[i]);
+        plants_ = std::make_shared<MappedPlants>(std::move(layout),trees);
+    }
+
+    std::shared_ptr<const CropContacts> contacts() const { return plants_; }
+
+    bool blocksSight(glm::vec3 origin, glm::vec3 target) const override {
+        return (scrub_ && scrub_->blocksSight(origin,target)) || plants_->blocksSight(origin,target,masks_);
     }
 };
 } // namespace
 
 std::unique_ptr<CropCover> makeCropCover(CropLayout layout) {
     return std::make_unique<MappedCover>(std::move(layout));
+}
+
+void setCropGameplay(CropLayout layout, UndergrowthIndex& undergrowth, CollisionWorld* sight) {
+    if (sight) {
+        auto cover = std::make_unique<MappedCover>(std::move(layout));
+        undergrowth.setCrops(cover->contacts());
+        sight->setCropCover(std::move(cover));
+    } else {
+        const auto trees = scrubTrees(layout,false);
+        undergrowth.setCrops(std::make_shared<MappedPlants>(std::move(layout),trees));
+    }
 }
 } // namespace viewer

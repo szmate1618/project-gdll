@@ -31,6 +31,17 @@ bool overlap(glm::vec3 a, glm::vec3 b, glm::vec3 half, float& first, float& last
 }
 } // namespace
 
+void UndergrowthContact::include(const UndergrowthContact& other) {
+    stats.testedNodes += other.stats.testedNodes;
+    stats.testedInstances += other.stats.testedInstances;
+    if (!other.touched) return;
+    if (!touched || (other.dry && !dry)) position = other.position;
+    touched = true;
+    dry |= other.dry;
+    // Overlapping plants cannot multiply the emitter cadence.
+    distance = std::max(distance,other.distance);
+}
+
 UndergrowthIndex::UndergrowthIndex(const TreeLayer& trees) {
     std::vector<VisibilityBounds> bounds;
     for (const auto& instance:trees.instances) {
@@ -79,6 +90,7 @@ UndergrowthContact UndergrowthIndex::contact(const UndergrowthMotion& before,
         // is a conservative distance estimate when several shrubs are crossed.
         result.distance=std::max(result.distance,distance*std::max(0.f,last-first));
     }
+    if (crops_) result.include(crops_->contact(before,after,scratch));
     return result;
 }
 

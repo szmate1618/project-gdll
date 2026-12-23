@@ -121,11 +121,18 @@ void checkPlantCover(const std::filesystem::path& root, multiplayer::Options opt
         {"crs","EPSG:32634"},{"origin_projected_m",{0,0}},{"cell_m",8},
         {"fields",Json::array({{{"crop","hedge"},{"row_radians",0},{"cells",{{0,0}}}}})}};
     std::ofstream(path)<<layer.dump();
-    const multiplayer::Scene server(options), client(options,{},std::nullopt,multiplayer::SceneRole::Replica);
+    const multiplayer::Scene server(options);
+    multiplayer::Scene client(options,{},std::nullopt,multiplayer::SceneRole::Replica);
     const glm::vec3 from(4,1,1), to(4,1,-9);
     require(server.fingerprint==client.fingerprint && client.crops && !server.crops &&
             !server.collision->perceptionLineOfSight(from,to) && client.collision->perceptionLineOfSight(from,to) &&
             server.collision->lineOfSight(from,to),"Only the authority should simulate mapped cover without forests");
+    client.crops.reset(); // The renderer consumes this at startup.
+    const auto rustles = [](const multiplayer::Scene& scene) {
+        viewer::UndergrowthEmitter emitter;
+        return emitter.update(.05f,{{4,0,-1}},{{4,0,-1.15f}},scene.undergrowth).has_value();
+    };
+    require(rustles(server) && rustles(client),"Server hearing and replica audio must share mapped placement");
     options.headless = true;
     layer["fields"][0]["cells"] = {{1,0}};
     std::ofstream(path)<<layer.dump();
@@ -134,7 +141,8 @@ void checkPlantCover(const std::filesystem::path& root, multiplayer::Options opt
     std::ofstream(path)<<"unused";
     options.vegetation.select("none");
     const multiplayer::Scene disabled(options);
-    require(disabled.collision->perceptionLineOfSight(from,to),"Disabled vegetation must skip plant cover");
+    require(disabled.collision->perceptionLineOfSight(from,to) && !rustles(disabled),
+            "Disabled vegetation must skip plant cover and rustling");
 }
 
 void compressFixture(const std::filesystem::path& original, const std::filesystem::path& packed) {

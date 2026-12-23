@@ -6,6 +6,16 @@
 
 namespace viewer {
 
+float vegetationBlastPulse(const GrenadeExplosion& explosion) {
+    const float age = explosion.age;
+    if (!std::isfinite(age) || age <= 0 || age >= VegetationBlastMotion::duration ||
+        !std::isfinite(explosion.position.x) || !std::isfinite(explosion.position.y) ||
+        !std::isfinite(explosion.position.z)) return 0;
+    const float remaining = 1 - age / VegetationBlastMotion::duration;
+    return VegetationBlastMotion::maxSlope * std::sin(12 * age) *
+           std::exp(-3 * age) * remaining * remaining;
+}
+
 VisibilityBounds vegetationBlastBounds(const TreeInstance& instance) {
     VisibilityBounds bounds{instance.boundsMin, instance.boundsMax};
     if (instance.blastResponsive) {
@@ -37,12 +47,8 @@ std::vector<VegetationBend> VegetationBlastMotion::sample(
     std::unordered_map<std::size_t, glm::vec2> slopes;
     std::vector<std::size_t> nearby;
     for (const auto& explosion : explosions) {
-        if (!std::isfinite(explosion.age) || explosion.age <= 0 || explosion.age >= duration ||
-            !std::isfinite(explosion.position.x) || !std::isfinite(explosion.position.y) ||
-            !std::isfinite(explosion.position.z)) continue;
-        const float remaining = 1 - explosion.age / duration;
-        const float pulse = maxSlope * std::sin(12 * explosion.age) *
-            std::exp(-3 * explosion.age) * remaining * remaining;
+        const float pulse = vegetationBlastPulse(explosion);
+        if (pulse == 0) continue;
         index_.query(VisibilityBounds{explosion.position - glm::vec3(radius),
                                      explosion.position + glm::vec3(radius)}, nearby);
         for (const auto index : nearby) {

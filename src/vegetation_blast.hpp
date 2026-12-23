@@ -11,6 +11,10 @@ struct VegetationBend {
     glm::mat4 rest{1}, transform{1};
 };
 
+// Signed shear at the blast centre, shared by forest transforms and the
+// crop vertex shader. Invalid and expired events have no effect.
+float vegetationBlastPulse(const GrenadeExplosion& explosion);
+
 // Cosmetic world-space shear about the root; collision and source matrices stay
 // unchanged. Every card in a shrub shares the same transform, including shadows.
 class VegetationBlastMotion {

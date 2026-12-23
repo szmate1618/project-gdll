@@ -68,7 +68,7 @@ Model forestShrubModel(ImageData atlas, Primitive mesh) {
     model.materials.push_back(material);
     model.primitives.push_back(std::move(mesh));
     model.draws.push_back({0,glm::mat4(1),"forest_shrub"});
-    model.boundsMin={-2,0,-2}; model.boundsMax={2,1,2};
+    model.boundsMin=forestShrubMin; model.boundsMax=forestShrubMax;
     model.images.push_back(std::move(atlas));
     return model;
 }

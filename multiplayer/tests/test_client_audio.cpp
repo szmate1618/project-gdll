@@ -1,6 +1,7 @@
 #include "client/audio_playback.hpp"
 #include "client/sound_cues.hpp"
 #include "client/weapon_feedback.hpp"
+#include "crop_cover.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -118,14 +119,34 @@ int main(int argc, char** argv) {
         auto remote = next.players.front(); remote.id = 2;
         remote.movement.feet += glm::vec3(2, 0, 0);
         next.players.push_back(remote); next.sounds.clear(); next.explosions.clear();
+        viewer::CropLayout layout;
+        auto& scrub = layout.fields.emplace_back();
+        scrub.crop = viewer::Crop::Scrub;
+        scrub.shrubs.push_back({self.movement.feet,1,1,0});
+        scrub.shrubs.push_back({remote.movement.feet,1,1,0});
+        viewer::setCropGameplay(std::move(layout),scene.undergrowth,nullptr);
+        viewer::FPSController controller;
+        auto predicted = self.movement;
+        for (int tick=0; tick<3; ++tick) {
+            const viewer::UndergrowthMotion before{predicted.feet};
+            predicted.feet.x += .05f;
+            controller.restoreMovement(predicted);
+            audio.localMovement(controller,before,scene.undergrowth,false,self.id);
+        }
+        require(audio.stats().effects==5,"Fresh movement in scrub must play one local rustle");
         for (int frame = 1; frame <= 60; ++frame) {
             next.tick = 110 + frame;
             next.players[1].movement.feet.x += .05f;
             const double now = .064 + frame / 60.;
             snapshots.push(next, now); snapshots.apply(scene, now);
             audio.update(camera, scene, snapshots, 1, 1.f/60, now);
+            if (frame==14) {
+                require(audio.stats().effects==6,
+                        "Expected one remote rustle before the first footstep with no duplicate local sound");
+                scene.undergrowth = {}; // Only footsteps can contribute for the rest of the walk.
+            }
         }
-        require(audio.stats().effects > 4, "Remote movement did not synthesize local footsteps without sound events");
+        require(audio.stats().effects > 6, "Remote movement did not synthesize local footsteps without sound events");
         scene.zombies.assets.emplace_back().skeleton.resize(1);
         scene.zombies.instances.emplace_back().removed = true;
         multiplayer::ZombieSetup setup; setup.version = 1;

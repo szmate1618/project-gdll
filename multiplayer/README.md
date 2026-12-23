@@ -528,6 +528,9 @@ Levels without the file still work. Both `--no-trees` and `--vegetation none`
 disable the layer. With `--no-forests`, mapped scrub still uses the shared
 shrub and canopy textures. The host checks [zombie sight](../assets/crops/README.md#zombie-sight)
 against the mapped plants, including when deciding whether to start an attack.
+The host also generates audible rustles from players brushing through these
+plants. Clients play the rustles from movement and animate nearby foliage
+using the age and position of replicated grenade blasts.
 The session fingerprint includes the placement file and the original side
 images or shrub atlas used for sight. Distant clumps and GPU formats remain
 local rendering choices.
@@ -1570,9 +1573,9 @@ This is a first playable networking foundation, with eight-player admission and
 512 interior boxes per session. Capacity/performance at those limits is not a
 benchmark claim. Audio uses the viewer's OpenAL backend and sound assets;
 `--no-audio` disables playback. Own gunfire, reloads, empty clicks, footsteps,
-landings and shrub rustles play from fresh local prediction, without waiting for
+landings and foliage rustles play from fresh local prediction, without waiting for
 server confirmation or replaying during reconciliation. Other players' footsteps,
-landings and shrub sounds are synthesized from their interpolated movement.
+landings and foliage sounds are synthesized from their interpolated movement.
 Ordinary zombie moans/steps are scheduled locally for a small random sample of
 audible tracked zombies; no moan or footstep events are transmitted. Wind ambience
 is local too.

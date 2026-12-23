@@ -955,8 +955,9 @@ For the optional [fields, hedges, reedbeds and scrub](../assets/crops/README.md)
 to walk in the southeast maize. Try `--spawn -1734 -2329` for Úrréti-nád
 or `--spawn 1818.780 575.473` for a roadside hedge. Rebuild the layer
 after adding or replacing `water.glb` so stream widths match the map.
-The standalone viewer enables both rendering and [zombie sight cover](../assets/crops/README.md#zombie-sight)
-with any active vegetation preset. Both `--vegetation none` and `--no-trees` suppress it.
+The standalone viewer enables rendering, [zombie sight cover](../assets/crops/README.md#zombie-sight)
+and [movement noise](AUDIO.md#undergrowth-contact) with any active vegetation
+preset. Both `--vegetation none` and `--no-trees` suppress the layer.
 Try `--spawn 303.76 1873.19` for scrub along the stream. In daylight the
 renderer draws nearby shrub depth before colour by default. Add
 `--no-fast-scrub` to compare with the original shader. The optional
@@ -1167,13 +1168,12 @@ since the detector does not measure trunks. The textured canopy cards never
 enter the town collision world, and trees add no walkable canopy surfaces.
 F10 displays nearby trunk colliders; `--no-tree-collisions` disables them.
 
-Walking through runtime forest shrubs produces short recorded rustles. Running
-is louder; a stable dry subset can also crack twigs and alert nearby zombies.
-Crouching and prone movement are quieter. Stopping or leaving stops new bursts;
-the current short sound finishes. These are nonblocking contact volumes, separate
-from walking collision, tree rendering and explosion animation. Detection uses
-a spatial index rather than scanning the forest; muting does not suppress AI
-hearing. See [undergrowth audio](AUDIO.md#undergrowth-contact) for timing and tuning.
+Walking through forest shrubs, mapped crops, hedges, reeds or scrub produces
+short rustles that can alert nearby zombies. Running is louder, and dry forest
+shrubs can also crack twigs. Crouching and prone movement are quieter.
+Stopping or leaving lets the current sound finish without starting another.
+The plants allow free movement. Muting audio leaves AI hearing active.
+See [undergrowth audio](AUDIO.md#undergrowth-contact) for timing and tuning.
 
 The tree layer supports static instances of the supplied double-sided,
 alpha-masked impostors. There is no tree animation or occlusion culling.
@@ -4238,9 +4238,10 @@ targets. Explosions currently affect zombies, cars and props; they do not apply
 player damage. A warm explosion point light uses the same pulse code as gun
 muzzles, with a 12 m range and 180 ms quadratic fade. Up to eight
 explosion lights can coexist with the gun muzzle light, including with **F** off.
-Nearby old-forest shrubs bend outward and settle with a short rebound within
-0.9 seconds, using their existing cards and matching shadow poses. The visual
-response fades over 12 m and creates no particles or extra mesh vertices.
+Nearby forest shrubs, mapped crops, hedges, reeds and scrub bend outward
+and settle with a short rebound within 0.9 seconds. The visual response
+fades over 12 m. Forest shrub shadows follow the bend. Zombie sight and
+movement noise use the plants' resting positions throughout.
 Multiplayer throws, collisions, fuses and blasts run on the server; clients
 interpolate the replicated bodies and fade explosion events by their age.
 

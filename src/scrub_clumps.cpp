@@ -64,7 +64,7 @@ bool appendVolume(const ScrubPlant& center, const std::vector<const ScrubPlant*>
 } // namespace
 
 ScrubClumps appendScrubClumps(const std::vector<ScrubPlant>& shrubs, const ForestGround& ground,
-                             Primitive& mesh) {
+                             Primitive& mesh, std::vector<glm::vec4>& anchors) {
     // Work once at upload within the existing 64 m visibility blocks.
     ScrubClumps result;
     result.merged.resize(shrubs.size());
@@ -87,6 +87,8 @@ ScrubClumps appendScrubClumps(const std::vector<ScrubPlant>& shrubs, const Fores
         for (const auto j : neighbours[i])
             if (!result.merged[j]) group.push_back(&shrubs[j]);
         if (group.size()<2 || !appendVolume(shrubs[i],group,ground,mesh)) continue;
+        anchors.insert(anchors.end(),sides,glm::vec4(shrubs[i].center(),0));
+        anchors.emplace_back(shrubs[i].center(),shrubs[i].height);
         result.merged[i] = true;
         for (const auto j : neighbours[i]) result.merged[j] = true;
         ++result.count;

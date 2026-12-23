@@ -4,6 +4,7 @@
 #include "client/prediction.hpp"
 #include "client/snapshots.hpp"
 #include "server/world.hpp"
+#include "crop_cover.hpp"
 #include "zombie_animation.hpp"
 #include "simulation_clock.hpp"
 #include "binding_placement.hpp"
@@ -1505,7 +1506,7 @@ void queuedInputTimeout(const std::filesystem::path& asset) {
 }
 void serverUndergrowth(const std::filesystem::path& asset) {
     using namespace multiplayer;
-    for(const bool shrubs:{false,true}) {
+    for (const bool running : {false,true}) for (const bool shrubs : {false,true}) {
         Options options; options.map=asset; options.trees=options.forests=false; options.zombieCount=0;
         Scene scene(options); scene.model=ground();
         scene.collision=std::make_unique<viewer::CollisionWorld>(scene.model,std::vector<viewer::TrunkCollider>{},scene.doors.get());
@@ -1513,22 +1514,34 @@ void serverUndergrowth(const std::filesystem::path& asset) {
         viewer::TreeLayer trees;
         viewer::TreeAsset shrub; shrub.model.boundsMin={-2,0,-2}; shrub.model.boundsMax={2,1,2};
         trees.assets.push_back(shrub);
-        if(shrubs) {
+        if (shrubs && running) {
             viewer::TreeInstance instance; instance.undergrowth=viewer::UndergrowthKind::dry;
             trees.instances.push_back(instance);
         }
         scene.undergrowth=viewer::UndergrowthIndex(trees);
+        if (shrubs && !running) {
+            viewer::CropLayout layout;
+            layout.ground = [](glm::dvec2) { return 0.f; };
+            auto& field = layout.fields.emplace_back();
+            field.crop = viewer::Crop::Hedge;
+            auto& cell = field.cells.emplace_back();
+            cell.grid = {0,0};
+            cell.footprint.exterior = {{0,0},{1,0},{1,5},{0,5},{0,0}};
+            viewer::setCropGameplay(std::move(layout),scene.undergrowth,nullptr);
+        }
         scene.zombies=crowd(); scene.zombies.instances.resize(1);
         auto& model=scene.zombies.assets.front();
         model.skeleton.resize(1); model.boneFrames={glm::mat4(1),glm::mat4(1)}; model.frameCount=2; model.duration=1;
         auto& zombie=scene.zombies.instances.front();
-        // Beyond ordinary running hearing, perpendicular to the zombie's view.
-        zombie.transform=zombie.restTransform=zombie.restRoot=glm::translate(glm::mat4(1),glm::vec3(40,0,0));
+        // Outside footstep range but inside the dry running or leafy walking
+        // rustle radius, perpendicular to the zombie's view.
+        const float distance = running ? 40.f : 14.f;
+        zombie.transform=zombie.restTransform=zombie.restRoot=glm::translate(glm::mat4(1),glm::vec3(distance,0,0));
         scene.zombies.rebuildSpatialIndex();
         World world(scene); const auto id=world.join();
         for(std::uint64_t tick=1;tick<=40;++tick) { // Include enough accelerated travel to trigger shrub contact.
             Command command; command.sequence=tick; command.movement.forward=1;
-            command.movement.run=true; command.movement.yawDegrees=-90;
+            command.movement.run=running; command.movement.yawDegrees=-90;
             world.submit(id,Commands{{command}}); world.step();
         }
         require((zombie.heardNoiseRevision>0)==shrubs,

@@ -5,13 +5,42 @@ out vec3 vNormal;
 out vec2 vUV;
 out vec4 vColor;
 out vec3 vWorldPosition;
+uniform int uCropBlastCount;
+uniform vec4 uCropBlasts[CROP_MAX_BLASTS]; // World XYZ and signed pulse
+
+// Same radial shear as forest bushes. Sample the rest pose so neighbouring
+// vertices on a stem and the separate scrub depth pass stay together.
+vec2 blastSlope(vec3 center) {
+    vec2 slope = vec2(0.);
+    for (int i=0; i<uCropBlastCount; ++i) {
+        vec3 offset = center-uCropBlasts[i].xyz;
+        float distance2 = dot(offset,offset);
+        if (distance2 >= CROP_BLAST_RADIUS*CROP_BLAST_RADIUS) continue;
+        float falloff = 1.-sqrt(distance2)/CROP_BLAST_RADIUS;
+        float span = length(offset.xz);
+        vec2 direction = span>.001 ? offset.xz/span : vec2(1.,0.);
+        slope += direction*(uCropBlasts[i].w*falloff*falloff);
+    }
+    return slope*(CROP_MAX_SLOPE/max(CROP_MAX_SLOPE,length(slope)));
+}
+
 #ifdef CROP_COLUMN
 layout(location=0) in vec3 aPosition;
 layout(location=1) in vec3 aNormal;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aColor;
+layout(location=4) in vec4 aScrubAnchor;
+uniform vec2 uCropHeights; // Full plant, canopy (zero for walls). Scrub uses its own anchors.
 void main() {
     vWorldPosition = aPosition;
+    if (uCropBlastCount>0) {
+        vec4 anchor = aScrubAnchor;
+        if (uCropHeights.x>0.) {
+            float high = uCropHeights.y>0. ? uCropHeights.y : uCropHeights.x*(1.-aUV.y);
+            anchor = vec4(aPosition+vec3(0.,.5*uCropHeights.x-high,0.),high);
+        }
+        vWorldPosition.xz += anchor.w*blastSlope(anchor.xyz);
+    }
     vNormal = aNormal;
     vUV = aUV;
     vColor = aColor;
@@ -54,12 +83,15 @@ void main() {
     // protrude through the roof, cutting the shaded area per strip.
     if (aShape.y<1.3) high = mix(.49,1.,high);
     if (!seal && high>0.) {
+        vec2 bend = vec2(0.);
+        if (uCropBlastCount>0) bend = blastSlope(p.xyz+vec3(0.,.5*aShape.y,0.));
         float lean = sin(dot(p.xz,vec2(1.81,2.77)));
         p.xz += across*(.15*aShape.y*high*lean);
         p.y += .06*high*aShape.y*sin(dot(p.xz,vec2(.92,-2.62)));
         float gust = sin(1.48*uCropWind.x-dot(p.xz,vec2(.155,.071)));
         float flutter = sin(2.93*uCropWind.x+dot(p.xz,vec2(1.27,-.83)));
         p.xz += vec2(.85,.38)*uCropWind.y*aShape.y*(.033*gust+.012*flutter);
+        p.xz += bend*(high*aShape.y);
     }
     p.y += high*aShape.y;
     vWorldPosition = p.xyz;

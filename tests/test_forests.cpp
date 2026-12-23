@@ -461,6 +461,9 @@ void checkCropColumns() {
     const auto& volume = trial.columns.primitives.at(2*std::size_t(viewer::Crop::Scrub));
     const auto& cards = trial.columns.primitives.at(2*std::size_t(viewer::Crop::Scrub)+1);
     require(group.clumps==2 && !volume.indices.empty(),"Failed to separate overlapping shrub groups");
+    require(trial.scrubAnchors[0].size()==volume.vertices.size() &&
+            trial.scrubAnchors[1].size()==cards.vertices.size(),
+            "Each scrub vertex needs a blast anchor in both levels of detail");
     const auto close = viewer::selectScrub(group,{12,6,-18},true);
     require(close.cards.count==7*18 && close.clumps.count==0,"Clumping changed nearby shrubs");
     for (int axis=0; axis<3; ++axis) {
@@ -478,6 +481,9 @@ void checkCropColumns() {
         const auto a = volume.vertices.at(volume.indices[i]).position;
         const auto b = volume.vertices.at(volume.indices[i+1]).position;
         const auto c = volume.vertices.at(volume.indices[i+2]).position;
+        const auto& anchors = trial.scrubAnchors[0];
+        require(anchors[volume.indices[i]].w==0 && anchors[volume.indices[i+1]].w==0 &&
+                anchors[volume.indices[i+2]].w==1,"Only the crown of the one-metre clump should bend");
         require(glm::cross(b-a,c-a).y>0,"Clump would be culled from above");
         const float left = std::min({a.x,b.x,c.x}), right = std::max({a.x,b.x,c.x});
         require((left>=8 && right<=16) || (left>=26 && right<=34),"Clump filled a clearing");

@@ -4,6 +4,7 @@
 #include "visibility.hpp"
 #include "noise.hpp"
 #include <array>
+#include <memory>
 #include <optional>
 
 namespace viewer {
@@ -24,6 +25,18 @@ struct UndergrowthContact {
     float distance = 0;
     glm::vec3 position{0};
     VisibilityStats stats;
+
+    void include(const UndergrowthContact& other);
+};
+
+// The field layer supplies swept contact without making forest shrubs or
+// the movement emitter depend on terrain sampling and crop placement.
+class CropContacts {
+public:
+    virtual ~CropContacts() = default;
+    virtual std::size_t size() const = 0;
+    virtual UndergrowthContact contact(const UndergrowthMotion& before, const UndergrowthMotion& after,
+                                      std::vector<std::size_t>& scratch) const = 0;
 };
 
 // Immutable gameplay index, independent of render culling/LoD/blast animation.
@@ -33,13 +46,15 @@ class UndergrowthIndex {
 public:
     UndergrowthIndex() = default;
     explicit UndergrowthIndex(const TreeLayer& trees);
-    std::size_t size() const { return shrubs_.size(); }
+    void setCrops(std::shared_ptr<const CropContacts> crops) { crops_ = std::move(crops); }
+    std::size_t size() const { return shrubs_.size() + (crops_ ? crops_->size() : 0); }
     UndergrowthContact contact(const UndergrowthMotion& before, const UndergrowthMotion& after,
                               std::vector<std::size_t>& scratch) const;
 private:
     struct Shrub { glm::mat4 inverse; glm::vec3 center, half; bool dry; };
     std::vector<Shrub> shrubs_;
     VisibilityIndex index_;
+    std::shared_ptr<const CropContacts> crops_;
 };
 
 // One emitter per player. Accept actual movement only, never prediction replays.

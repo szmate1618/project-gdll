@@ -3,6 +3,7 @@
 #include "forest_layer.hpp"
 #include "prepared_vegetation.hpp"
 #include "scrub_clumps.hpp"
+#include "vegetation_blast.hpp"
 
 #include <json.hpp>
 #include <algorithm>
@@ -72,7 +73,8 @@ void addColumn(CropBlock& block, CropCell& cell, const ForestGround& ground,
                             .065f*std::sin(v.position.z*.27f-v.position.x*.09f);
         v.color = {tone,tone,tone,1};
         canopy.vertices.push_back(v);
-        const float reach = reeds ? .65f : .3f;
+        // Include the tallest varied strip and its buried root in the shear.
+        const float reach = (reeds ? .65f : .3f) + VegetationBlastMotion::maxSlope*(height+.5f);
         block.bounds.minimum = glm::min(block.bounds.minimum, v.position - glm::vec3(reach,height+.5f,reach));
         block.bounds.maximum = glm::max(block.bounds.maximum, v.position + glm::vec3(reach,reeds ? 1.1f : .8f,reach));
     }
@@ -162,7 +164,7 @@ void addScrub(CropLayer& layer, const std::vector<ScrubPlant>& shrubs, const Pri
         ScrubClumps clumps;
         if (prepareClumps) {
             const auto first = volumes.indices.size(), v = volumes.vertices.size();
-            clumps = appendScrubClumps(group.second,layer.ground,volumes);
+            clumps = appendScrubClumps(group.second,layer.ground,volumes,layer.scrubAnchors[0]);
             block.clumps = clumps.count;
             block.volume[0] = {first,volumes.indices.size()-first};
             for (auto k=v; k<volumes.vertices.size(); ++k) {
@@ -177,13 +179,16 @@ void addScrub(CropLayer& layer, const std::vector<ScrubPlant>& shrubs, const Pri
             const float c = rotation[0].x, s = rotation[0].z;
             const glm::vec3 size(bush.scale,bush.height,bush.scale);
             const auto first = static_cast<std::uint32_t>(batch.vertices.size());
+            const float reach = VegetationBlastMotion::maxSlope*bush.height;
+            const glm::vec3 pad(reach,0,reach);
             for (auto v : cards.vertices) {
+                layer.scrubAnchors[1].emplace_back(bush.center(),v.position.y*bush.height);
                 const float tone = (.8f+.17f*c)*(.53f+.52f*v.position.y);
                 v.color = {tone,tone,tone,1};
                 v.position = bush.root+rotation*(v.position*size);
                 v.normal = rotation*v.normal;
-                block.bounds.minimum = glm::min(block.bounds.minimum,v.position);
-                block.bounds.maximum = glm::max(block.bounds.maximum,v.position);
+                block.bounds.minimum = glm::min(block.bounds.minimum,v.position-pad);
+                block.bounds.maximum = glm::max(block.bounds.maximum,v.position+pad);
                 batch.vertices.push_back(v);
             }
             // Group whole quads by the nearest world axis after rotation.

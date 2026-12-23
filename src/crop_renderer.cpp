@@ -18,9 +18,29 @@ const std::string dayFlags = cropFlags+"\n#define TOWN_DAYLIGHT 1";
 void CropRenderer::Program::load(const std::filesystem::path& directory, const std::string& flags,
                                  const char* fragment) {
     if (id) return;
-    id = createShaderProgram(directory/"crop.vert",directory/fragment,flags);
+    const auto definitions = flags +
+        "\n#define CROP_MAX_BLASTS " + std::to_string(Grenades::maxEvents) +
+        "\n#define CROP_BLAST_RADIUS " + std::to_string(VegetationBlastMotion::radius) +
+        "\n#define CROP_MAX_SLOPE " + std::to_string(VegetationBlastMotion::maxSlope);
+    id = createShaderProgram(directory/"crop.vert",directory/fragment,definitions);
     uniforms = BasicShaderUniforms(id);
     wind = glGetUniformLocation(id,"uCropWind");
+    blastCount = glGetUniformLocation(id,"uCropBlastCount");
+    blasts = glGetUniformLocation(id,"uCropBlasts[0]");
+    heights = glGetUniformLocation(id,"uCropHeights");
+}
+
+void CropRenderer::updateBlasts(const std::vector<GrenadeExplosion>& explosions) {
+    blasts.clear();
+    const glm::vec3 extent(VegetationBlastMotion::radius);
+    for (const auto& event : explosions) {
+        const float pulse = vegetationBlastPulse(event);
+        if (!pulse) continue;
+        layer.index.query({event.position-extent,event.position+extent},visible);
+        if (visible.empty()) continue;
+        blasts.emplace_back(event.position,pulse);
+        if (blasts.size()==Grenades::maxEvents) break;
+    }
 }
 
 CropRenderer::~CropRenderer() {
@@ -28,6 +48,7 @@ CropRenderer::~CropRenderer() {
         glDeleteProgram(program);
     glDeleteVertexArrays(cropCount,vao.data());
     glDeleteBuffers(cropCount,instances.data());
+    glDeleteBuffers(GLsizei(scrubAnchors.size()),scrubAnchors.data());
 }
 
 void Renderer::loadCrops(const std::filesystem::path& map, const std::filesystem::path& textures,
@@ -46,6 +67,17 @@ void Renderer::loadCrops(CropLayout layout, CropRenderOptions options) {
         setFastScrub(options.fastScrub);
     uploadModel(data.layer.columns,cropModel_,nullptr,nullptr,&prepared);
     data.layer.columns = {};
+    for (std::size_t i=0; i<data.scrubAnchors.size(); ++i) {
+        const auto& anchors = data.layer.scrubAnchors[i];
+        if (anchors.empty()) continue;
+        glBindVertexArray(cropModel_.meshes[2*std::size_t(Crop::Scrub)+i].vao);
+        glGenBuffers(1,&data.scrubAnchors[i]);
+        glBindBuffer(GL_ARRAY_BUFFER,data.scrubAnchors[i]);
+        glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(anchors.size()*sizeof(glm::vec4)),anchors.data(),GL_STATIC_DRAW);
+        glVertexAttribPointer(4,4,GL_FLOAT,GL_FALSE,sizeof(glm::vec4),nullptr);
+        glEnableVertexAttribArray(4);
+    }
+    data.layer.scrubAnchors = {};
     data.columns.load(shaderDirectory_,cropFlags+"\n#define CROP_COLUMN 1");
     data.rows.load(shaderDirectory_,cropFlags);
     data.daylightRows.load(shaderDirectory_,dayFlags);
@@ -264,6 +296,13 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
         glBindVertexArray(mesh.vao);
         const auto draw = [&](const CropRenderer::Program& program) {
             bindBasicProgram(program.id,program.uniforms);
+            if (!data.blasts.empty()) {
+                // Never bake a transient pose into the distant scene.
+                glUniform1i(program.blastCount,live ? GLint(data.blasts.size()) : 0);
+                const auto crop = Crop(i/2);
+                if (crop==Crop::Scrub) glUniform2f(program.heights,0,0);
+                else glUniform2f(program.heights,cropHeight(crop),i%2 ? 0 : cropCanopy(crop));
+            }
             applyMaterial(cropModel_,mesh.material,false);
             glMultiDrawElements(GL_TRIANGLES,batch.counts.data(),GL_UNSIGNED_INT,batch.offsets.data(),
                                 static_cast<GLsizei>(batch.counts.size()));

@@ -1,6 +1,7 @@
 #include "collision_world.hpp"
 #include "crop_cover.hpp"
 #include "crop_layer.hpp"
+#include "undergrowth.hpp"
 #include "zombie_attack.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_perception.hpp"
@@ -69,11 +70,19 @@ void rowSight(const Masks& masks) {
     auto maize = field(Crop::Maize,masks.gaps);
     int samples = 0;
     maize.ground = [&](glm::dvec2) { ++samples; return 0.f; };
-    world.setCropCover(makeCropCover(std::move(maize)));
+    UndergrowthIndex undergrowth;
+    setCropGameplay(std::move(maize),undergrowth,&world);
+    std::vector<std::size_t> scratch;
+    require(!undergrowth.contact({{4,0,2}},{{4,0,3}},scratch).touched && samples==0,
+            "Walking outside a field must not plant rows");
     require(world.perceptionLineOfSight({4,1,2},{4,1,8}) && samples==0,
             "A ray outside the field must not plant rows");
     require(!world.perceptionLineOfSight({4,.5f,-9},{4,.5f,1}),"Opaque stalks must block");
     const int planted = samples;
+    require(undergrowth.contact({{4,0,0}},{{4,0,-1}},scratch).touched && samples==planted,
+            "Foot traffic and sight must reuse terrain samples");
+    require(!undergrowth.contact({{3.95f,0,-.8f}},{{4.05f,0,-.8f}},scratch).touched,
+            "A player fitting between maize rows must stay quiet");
     require(world.perceptionLineOfSight({4,1.8f,1},{4,1.8f,-9}) && planted>0 && samples==planted,
             "The reverse ray must pass through transparent leaves and reuse the cell");
     require(world.perceptionLineOfSight({-1,.5f,-4},{9,.5f,-4}),
@@ -88,6 +97,55 @@ void rowSight(const Masks& masks) {
     require(canZombieAttack(zombie,close,world,rays),"Disabling cover must restore clear sight");
 }
 
+void movement(const Masks& masks) {
+    std::vector<std::size_t> scratch;
+    for (auto crop : {Crop::Maize,Crop::Sunflower,Crop::Reedbed,Crop::Wheat,Crop::Hedge,Crop::Scrub}) {
+        auto layout = field(crop,masks.directory/"missing.png");
+        auto& patch = layout.fields.front();
+        if (crop==Crop::Scrub) {
+            patch.cells.clear();
+            patch.shrubs.push_back({{4,0,-4},.5f,1.4f,1.2f});
+        }
+        UndergrowthIndex index;
+        setCropGameplay(std::move(layout),index,nullptr); // Replica must not decode alpha masks.
+        const auto crossed = index.contact({{4,0,-2}},{{4,0,-6}},scratch);
+        require(crossed.touched && !crossed.dry && crossed.distance>.05f && crossed.distance<=4,
+                "A swept player must brush mapped foliage once");
+        require(!index.contact({{4,3,-2}},{{4,3,-6}},scratch).touched &&
+                !index.contact({{4,-3,-2}},{{4,-3,-6}},scratch).touched,
+                "Movement above the leaves or below the roots must be silent");
+        for (const bool running : {false,true}) {
+            UndergrowthEmitter emitter;
+            bool heard = false;
+            UndergrowthMotion before{{4,0,-2}};
+            before.running = running;
+            for (int step=0; step<20; ++step) {
+                auto after = before;
+                after.feet.z -= .2f;
+                if (auto event = emitter.update(.05f,before,after,index)) {
+                    require(event->noise.kind==NoiseEvent::Kind::rustle &&
+                            event->noise.decibels==(running ? 52 : 45),
+                            "Mapped foliage must use leafy bush noise levels");
+                    heard = true;
+                }
+                before = after;
+            }
+            require(heard,"Moving through plants failed to trigger a rustle");
+        }
+    }
+
+    TreeLayer trees;
+    auto& model = trees.assets.emplace_back().model;
+    model.boundsMin = {-2,0,-2};
+    model.boundsMax = {2,1,2};
+    trees.instances.emplace_back().undergrowth = UndergrowthKind::dry;
+    UndergrowthIndex mixed(trees);
+    setCropGameplay(field(Crop::Hedge,masks.solid),mixed,nullptr);
+    const auto brush = mixed.contact({{.1f,0,-.2f}},{{.1f,0,-.6f}},scratch);
+    require(brush.dry && std::abs(brush.distance-.4f)<.001f,
+            "Overlapping hedge and dry shrub must preserve dry sound and count distance once");
+}
+
 void terrainAndOpenings(const Masks& masks) {
     for (auto crop : {Crop::Maize,Crop::Reedbed,Crop::Wheat,Crop::Hedge}) {
         auto layout = field(crop,masks.solid);
@@ -95,6 +153,12 @@ void terrainAndOpenings(const Masks& masks) {
         auto& cell = layout.fields.front().cells.front();
         cell.full = false;
         cell.footprint.holes = {{{2,2},{2,6},{6,6},{6,2},{2,2}}};
+        UndergrowthIndex index;
+        setCropGameplay(layout,index,nullptr);
+        std::vector<std::size_t> scratch;
+        require(!index.contact({{4,6,-3}},{{4,6,-5}},scratch).touched &&
+                index.contact({{7,6.75f,-3}},{{7,6.75f,-5}},scratch).touched,
+                "Rustling must follow the slope and respect cleared paths");
         const auto cover = makeCropCover(std::move(layout));
         require(!cover->blocksSight({4,6.4f,-3},{4,6.4f,-5}),"A hole must stay open");
         require(cover->blocksSight({7,7.15f,-9},{7,7.15f,1}),"A slope must lift the cover with the ground");
@@ -116,6 +180,7 @@ void terrainAndOpenings(const Masks& masks) {
 int main() try {
     const Masks masks;
     rowSight(masks);
+    movement(masks);
     terrainAndOpenings(masks);
     return 0;
 } catch (const std::exception& e) {
