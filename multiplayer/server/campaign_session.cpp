@@ -162,7 +162,16 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players) {
 glm::vec3 CampaignSession::spawn(std::size_t slot) {
     const auto feet=spawns_.at(slot);
     if (mission_==0) {
-        addItem("hunting_knife","storage/items",1,feet+glm::vec3(.18f,0,0));
+        // The knife is already solid when deployment checks the player's capsule.
+        const float reach = viewer::FPSConfig{}.radius + .10f;
+        auto knife = feet + glm::vec3(reach,0,0);
+        for (const auto offset : {glm::vec3(reach,0,0), glm::vec3(-reach,0,0),
+                                  glm::vec3(0,0,reach), glm::vec3(0,0,-reach)}) {
+            if (!scene_.collision->contacts(feet+offset,.08f,.55f).empty()) continue;
+            knife = feet + offset;
+            break;
+        }
+        addItem("hunting_knife","storage/items",1,knife);
         for (std::size_t n=0;n<20;++n) {
             const auto id=slot*20+n;
             scene_.zombies.removeRagdoll(id); scene_.zombies.setInteriorSleeping(id,true);

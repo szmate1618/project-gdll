@@ -125,6 +125,7 @@ void fixture(Scene& scene) {
     interior_fixture::bounds(model); scene.model=std::move(model);
     scene.doors=std::make_unique<viewer::DoorLayer>(viewer::prepareDoorPanels(scene.model),scene.physics);
     scene.collision=std::make_unique<viewer::CollisionWorld>(scene.model,std::vector<viewer::TrunkCollider>{},scene.doors.get());
+    scene.collision->setItemBoxes(&scene.groundItems->collisionBodies());
     scene.floorplans=std::make_unique<viewer::FloorplanLayer>(scene.model,*scene.doors,*scene.collision);
     scene.spawnEye={0,1.7f,0};
 }
@@ -211,6 +212,8 @@ int main(int argc,char** argv) {
                 require(player.inventory.items().empty() && player.weapons.slot()==viewer::punchSlot,"Mission one inventory is not empty");
                 require(player.inventory.hotbar()[7]=="skill:kick" && player.weapons.state(viewer::kickSlot).owned,
                         "An unarmed campaign player must be able to kick");
+                require(!scene.groundItems->nearby(player.controller.feet()).empty(),
+                        "The starting knife must stay within reach after spawn clearance checks");
             }
             const auto houseA=scene.floorplans->footprints().find(world.players().at(a).controller.feet());
             const auto houseB=scene.floorplans->footprints().find(world.players().at(b).controller.feet());
