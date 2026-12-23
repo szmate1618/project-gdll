@@ -84,11 +84,12 @@ warmer half-size version of `assets/forests/top.png` stored separately in
 even with `--no-forests`. On S3TC drivers a fallback PNG still gets driver
 compression. Other drivers use sRGB RGBA8.
 
-Zombie vision always uses the source shrub alpha mask. The standalone
-viewer reads the original shrub atlas once when building its sight index
-and releases the temporary pixels. The multiplayer server builds this index
-from source data. The joined client needs only the rendering assets. The
-experimental Vulkan viewer continues to load the original vegetation images.
+The standalone viewer and multiplayer server build zombie sight masks from
+source PNGs. Forest shrubs and mapped scrub use full-resolution atlas alpha.
+Fields, hedges and reeds use the first filtered mip of each side image.
+Only the alpha channel stays in the sight index. Joining clients verify
+the same source files and use the normal rendering path. The experimental
+Vulkan viewer continues to load the original vegetation images.
 
 ## Zombie animation
 

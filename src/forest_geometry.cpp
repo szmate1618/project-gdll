@@ -132,7 +132,7 @@ std::pair<Primitive, Primitive> forestVolume(const ForestPolygon& polygon,
                 const float u1=(along+static_cast<float>(length*(j+1)/pieces))/tileMeters;
                 const auto edge=glm::vec3(q.x-p.x,0,p.y-q.y);
                 const auto normal=glm::normalize(glm::cross(edge,glm::vec3(0,1,0)));
-                quad(walls,{{position(p,-.3f),position(q,-.3f),position(q,height),position(p,height)}},
+                quad(walls,{{position(p,-forestWallDepth),position(q,-forestWallDepth),position(q,height),position(p,height)}},
                      {{{u0,1},{u1,1},{u1,0},{u0,0}}},normal);
             }
             along+=static_cast<float>(length);

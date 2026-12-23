@@ -1,4 +1,6 @@
 #include "compressed_map.hpp"
+#include "crop_cover.hpp"
+#include "crop_layer.hpp"
 #include "fire_effects.hpp"
 #include "combat_camera_feedback.hpp"
 #include "torch_item.hpp"
@@ -638,7 +640,7 @@ void printHelp() {
               << "  --trees FILE        Load a tree instance JSON explicitly\n"
               << "  --no-trees          Disable individual trees and runtime forests\n"
               << "  --vegetation MODE  Select osm-tuned2 (default), orthophoto, osm, sentinel-astra or none\n"
-              << "  --crops             Draw prepared OSM fields, reeds, hedges and scrub (tools/prepare_crops.py)\n"
+              << "  --crops             Enable mapped plants and zombie sight cover (tools/prepare_crops.py)\n"
               << "  --scrub-clumps      Enable crops and merge dense distant scrub in daylight\n"
               << "  --no-fast-scrub     Use the original single-pass shrub shader with --crops\n"
               << "  --vegetation-cache M  Cache dense vegetation beyond 10, 15 or 20 m while still (default 0, off)\n"
@@ -2489,9 +2491,12 @@ int run(const Options& options) {
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs,
                               options.weather.treeWind || options.weather.changing);
-    if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None)
-        renderer.loadCrops(options.model, std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops",
-                           model, options.cropOptions);
+    if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None) {
+        const auto textures = std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops";
+        auto layout = viewer::loadCropLayout(options.model, textures, model);
+        if (zombies) collision.setCropCover(viewer::makeCropCover(layout));
+        renderer.loadCrops(std::move(layout), options.cropOptions);
+    }
     app.renderer = &renderer;
     if (doodads) {
         doodads->update(app.rig.camera().position(),physicsScene,doors);

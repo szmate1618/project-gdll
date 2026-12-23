@@ -955,8 +955,8 @@ For the optional [fields, hedges, reedbeds and scrub](../assets/crops/README.md)
 to walk in the southeast maize. Try `--spawn -1734 -2329` for Úrréti-nád
 or `--spawn 1818.780 575.473` for a roadside hedge. Rebuild the layer
 after adding or replacing `water.glb` so stream widths match the map.
-The standalone viewer draws this visual-only layer with any active
-vegetation preset. Both `--vegetation none` and `--no-trees` suppress it.
+The standalone viewer enables both rendering and [zombie sight cover](../assets/crops/README.md#zombie-sight)
+with any active vegetation preset. Both `--vegetation none` and `--no-trees` suppress it.
 Try `--spawn 303.76 1873.19` for scrub along the stream. In daylight the
 renderer draws nearby shrub depth before colour by default. Add
 `--no-fast-scrub` to compare with the original shader. The optional
@@ -2311,8 +2311,9 @@ Bush cover is checked after solid occluders through a separate immutable BVH
 over shared card geometry and alpha masks. It uses the original placement,
 independent of render culling, LoD and temporary blast bending. Both standalone
 and authoritative multiplayer zombies use it, including attack eligibility.
-Bushes remain passable and do not stop bullets, melee contacts or blasts;
-these retain the solid-only collision queries.
+When mapped plants are enabled, zombies also check individual scrub bushes,
+hedges, reeds and planted rows. Gaps and the height of each plant matter.
+All this cover remains passable and allows bullets, melee contacts and blasts through.
 One or two clear rays store the current player feet
 and change idle, looking or searching to **investigating**. Three clear rays store the same target and
 change idle, looking, searching or investigating to **chasing**. Partial sight refreshes a chasing

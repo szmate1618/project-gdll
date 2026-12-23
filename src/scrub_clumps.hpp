@@ -1,11 +1,17 @@
 #pragma once
 
 #include "forest_geometry.hpp"
+#include <cmath>
 
 namespace viewer {
 struct ScrubPlant {
     glm::vec3 root;
     float scale, height, angle;
+
+    glm::mat3 rotation() const {
+        const float c = std::cos(angle), s = std::sin(angle);
+        return {{c,0,s},{0,1,0},{-s,0,c}};
+    }
 };
 
 // Prepare one block in one mapped patch. Each marked shrub belongs to

@@ -207,6 +207,13 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 self.assertEqual(archive.read(name), path.read_bytes())
             self.assertIn("assets/crops/hedge_top.png", files)
             self.assertNotIn("assets/forests/top.png.vegetation/manifest.json", files)
+        # GPU uploads cannot substitute for the authority's original sight masks.
+        for source in ("crops/hedge.png", "forests/shrub.png"):
+            with self.subTest(source=source):
+                (self.root / "assets" / source).unlink()
+                with self.assertRaisesRegex(ValueError, "Missing runtime asset"):
+                    self.package(forests=False)
+                self.write(f"assets/{source}", source.encode())
         self.write("assets/crops/hedge.png.vegetation/0.ktx2", b"damaged")
         with self.assertRaisesRegex(ValueError, "Stale fingerprint"):
             self.package(forests=False)

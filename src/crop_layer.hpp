@@ -1,9 +1,11 @@
 #pragma once
 
 #include "forest_geometry.hpp"
+#include "scrub_clumps.hpp"
 #include "visibility.hpp"
 #include <array>
 #include <filesystem>
+#include <set>
 
 namespace viewer {
 
@@ -21,6 +23,26 @@ struct CropCell {
     ForestPolygon footprint;
     std::array<CropRange, 2> volume; // canopy and exterior sides
 };
+// Validated map placements shared by rendering and authoritative sight.
+// Only the side masks (the shrub atlas for scrub) affect perception.
+struct CropField {
+    Crop crop{};
+    glm::dvec2 axis{1, 0};
+    std::vector<CropCell> cells;
+    std::vector<ScrubPlant> shrubs;
+};
+// A reversed edge in the same field means a tile seam, not an outer wall.
+using CropEdges = std::set<std::array<float,4>>;
+CropEdges cropEdges(const CropField& field);
+float hedgeU(glm::vec3 a, glm::vec3 b, glm::vec3 position);
+struct CropLayout {
+    ForestGround ground;
+    std::vector<CropField> fields;
+    std::array<std::filesystem::path, cropCount> masks;
+};
+CropLayout loadCropLayout(const std::filesystem::path& map, const std::filesystem::path& textures,
+                          const Model& scene);
+
 struct CropBlock {
     Crop crop{};
     glm::dvec2 axis{1, 0}; // Row direction in east/north metres
@@ -39,6 +61,7 @@ struct CropLayer {
 
 struct PreparedVegetation;
 // With an upload destination, prepared images have dimensions but no RGBA pixels.
+CropLayer prepareCropLayer(CropLayout layout, bool prepareClumps, PreparedVegetation* prepared);
 CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem::path& textures,
                         const Model& scene, bool prepareClumps = false, PreparedVegetation* prepared = nullptr);
 struct ScrubDraw { CropRange cards, clumps; };
@@ -57,6 +80,7 @@ struct CropPlanting {
     std::vector<Edge> edges;
 };
 bool cropDetail(glm::ivec2 grid, glm::vec2 eye);
+CropPlanting plantCropRows(const CropCell& cell, Crop crop, glm::dvec2 axis, const ForestGround& ground);
 CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const ForestGround& ground);
 void appendCropRows(const CropPlanting& planting, const CropBlock& block, glm::vec2 eye,
                     bool interior, std::vector<CropStrip>& strips);

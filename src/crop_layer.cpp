@@ -55,10 +55,8 @@ CropCell readCell(const Json& record) {
     return cell;
 }
 
-using Edges = std::set<std::array<float,4>>;
-
 void addColumn(CropBlock& block, CropCell& cell, const ForestGround& ground,
-               const Edges& edges, Primitive* meshes) {
+               const CropEdges& edges, Primitive* meshes) {
     const auto height = cropHeight(block.crop);
     const bool hedge = block.crop==Crop::Hedge;
     const bool reeds = block.crop==Crop::Reedbed;
@@ -91,7 +89,7 @@ void addColumn(CropBlock& block, CropCell& cell, const ForestGround& ground,
         for (std::size_t j=0; j<4; ++j) {
             auto v = sides.vertices[i+j];
             // Project the same face continuously through every clipped tile.
-            if (hedge) v.uv.x = (std::abs(a.x-b.x)>std::abs(a.z-b.z) ? v.position.x : v.position.z)/4.3f;
+            if (hedge) v.uv.x = hedgeU(a,b,v.position);
             const float light = j < 2 ? .22f : .94f;
             // Same cutout fringe as the strips at the moving opening.
             if (j>=2) v.position.y += height-cropCanopy(block.crop);
@@ -105,27 +103,19 @@ void addColumn(CropBlock& block, CropCell& cell, const ForestGround& ground,
     cell.volume[1].count = walls.indices.size() - cell.volume[1].first;
 }
 
-void addField(CropLayer& layer, const Json& field, std::size_t kind) {
-    const auto angle = field.at("row_radians").get<double>();
-    if (!std::isfinite(angle) || !field.at("cells").is_array() || field.at("cells").empty())
-        throw std::runtime_error("Missing field data");
+void addField(CropLayer& layer, CropField& field) {
+    const auto kind = static_cast<std::size_t>(field.crop);
     std::map<std::pair<int,int>,std::vector<CropCell>> groups;
-    Edges edges;
-    for (const auto& entry : field.at("cells")) {
-        auto cell = readCell(entry);
-        const auto& ring = cell.footprint.exterior;
-        for (std::size_t i=1;i<ring.size();++i) {
-            const auto a=ring[i-1], b=ring[i];
-            edges.insert({float(a.x),float(-a.y),float(b.x),float(-b.y)});
-        }
+    const auto edges = cropEdges(field);
+    for (auto& cell : field.cells) {
         const auto key = glm::ivec2(glm::floor(glm::vec2(cell.grid) / 8.f));
         groups[{key.x,key.y}].push_back(std::move(cell));
     }
     auto* meshes = &layer.columns.primitives[2*kind];
     for (auto& group : groups) {
         auto& block = layer.blocks.emplace_back();
-        block.crop = static_cast<Crop>(kind);
-        block.axis = {std::cos(angle),std::sin(angle)};
+        block.crop = field.crop;
+        block.axis = field.axis;
         block.bounds = {glm::vec3(1e9f),glm::vec3(-1e9f)};
         block.cells = std::move(group.second);
         for (int i=0;i<2;++i) block.volume[i].first = meshes[i].indices.size();
@@ -134,11 +124,10 @@ void addField(CropLayer& layer, const Json& field, std::size_t kind) {
     }
 }
 
-// Keep the forest atlas and its three card silhouettes, but batch these
-// visual-only shrubs separately from the simulation's tree population.
-void addScrub(CropLayer& layer, const Json& shrubs, const Primitive& cards, bool prepareClumps) {
+std::vector<ScrubPlant> readScrub(const Json& shrubs, const ForestGround& ground) {
     if (!shrubs.is_array() || shrubs.empty()) throw std::runtime_error("Missing scrub placements");
-    std::map<std::pair<int,int>, std::vector<ScrubPlant>> groups;
+    std::vector<ScrubPlant> plants;
+    plants.reserve(shrubs.size());
     for (const auto& entry : shrubs) {
         if (!entry.is_array() || entry.size()!=5 ||
             !std::all_of(entry.begin(),entry.end(),[](const Json& n){ return n.is_number(); }))
@@ -147,10 +136,19 @@ void addScrub(CropLayer& layer, const Json& shrubs, const Primitive& cards, bool
         const float scale = entry[2].get<float>(), height = entry[3].get<float>(), angle = entry[4].get<float>();
         if (!(scale>0 && scale<=1 && height>0 && height<=2 && std::isfinite(angle)))
             throw std::runtime_error("Invalid scrub dimensions");
-        const auto y = layer.ground(p);
+        const auto y = ground(p);
         if (!y) throw std::runtime_error("Scrub has no terrain support");
-        const auto key = glm::ivec2(glm::floor(p/64.));
-        groups[{key.x,key.y}].push_back({{float(p.x),*y-.08f,float(-p.y)},scale,height,angle});
+        plants.push_back({{float(p.x),*y-.08f,float(-p.y)},scale,height,angle});
+    }
+    return plants;
+}
+
+// Render mapped scrub separately from forest trees, even when both use the same atlas.
+void addScrub(CropLayer& layer, const std::vector<ScrubPlant>& shrubs, const Primitive& cards, bool prepareClumps) {
+    std::map<std::pair<int,int>, std::vector<ScrubPlant>> groups;
+    for (const auto& plant : shrubs) {
+        const auto key = glm::ivec2(glm::floor(glm::vec2(plant.root.x,-plant.root.z)/64.f));
+        groups[{key.x,key.y}].push_back(plant);
     }
     const int slot = 2*int(Crop::Scrub);
     auto& batch = layer.columns.primitives[slot+1];
@@ -175,8 +173,8 @@ void addScrub(CropLayer& layer, const Json& shrubs, const Primitive& cards, bool
         std::array<std::vector<std::uint32_t>,3> facing;
         for (auto& plane : facing) plane.reserve(6*group.second.size());
         for (const auto& bush : group.second) {
-            const float c = std::cos(bush.angle), s = std::sin(bush.angle);
-            const glm::mat3 rotation({c,0,s},{0,1,0},{-s,0,c});
+            const auto rotation = bush.rotation();
+            const float c = rotation[0].x, s = rotation[0].z;
             const glm::vec3 size(bush.scale,bush.height,bush.scale);
             const auto first = static_cast<std::uint32_t>(batch.vertices.size());
             for (auto v : cards.vertices) {
@@ -214,6 +212,22 @@ void addScrub(CropLayer& layer, const Json& shrubs, const Primitive& cards, bool
 }
 } // namespace
 
+CropEdges cropEdges(const CropField& field) {
+    CropEdges edges;
+    for (const auto& cell : field.cells) {
+        const auto& ring = cell.footprint.exterior;
+        for (std::size_t i=1;i<ring.size();++i) {
+            const auto a=ring[i-1], b=ring[i];
+            edges.insert({float(a.x),float(-a.y),float(b.x),float(-b.y)});
+        }
+    }
+    return edges;
+}
+
+float hedgeU(glm::vec3 a, glm::vec3 b, glm::vec3 position) {
+    return (std::abs(a.x-b.x)>std::abs(a.z-b.z) ? position.x : position.z)/4.3f;
+}
+
 ScrubDraw selectScrub(const CropBlock& block, glm::vec3 eye, bool useClumps) {
     const auto& b = block.bounds;
     const auto near = eye-glm::clamp(eye,b.minimum,b.maximum);
@@ -227,8 +241,8 @@ ScrubDraw selectScrub(const CropBlock& block, glm::vec3 eye, bool useClumps) {
     return {range,merge ? block.volume[0] : CropRange{}};
 }
 
-CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem::path& textures,
-                        const Model& scene, bool prepareClumps, PreparedVegetation* prepared) {
+CropLayout loadCropLayout(const std::filesystem::path& map, const std::filesystem::path& textures,
+                          const Model& scene) {
     std::ifstream input(map.parent_path() / "osm/crops.json");
     if (!input) throw std::runtime_error("Missing osm/crops.json, run tools/prepare_crops.py");
     const auto doc = Json::parse(input);
@@ -244,8 +258,41 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
     if (cover && (doc.contains("water_sha256")!=std::filesystem::exists(water) ||
                   (doc.contains("water_sha256") && doc.at("water_sha256")!=fileSha256(water))))
         throw std::runtime_error("Water companion changed, rerun tools/prepare_crops.py");
+    CropLayout layout;
+    layout.ground = vegetationGround(scene);
+    for (const auto& field : doc.at("fields")) {
+        const auto name = field.at("crop").get<std::string>();
+        const auto found = std::find(names.begin(), names.end(), name);
+        if (found==names.end() || (!cover && found>=names.begin()+int(Crop::Reedbed)))
+            throw std::runtime_error("Unknown crop " + name);
+        const auto kind = static_cast<std::size_t>(found - names.begin());
+        const auto crop = static_cast<Crop>(kind);
+        auto& placement = layout.fields.emplace_back();
+        placement.crop = crop;
+        if (crop==Crop::Scrub) {
+            layout.masks[kind] = textures.parent_path()/"forests/shrub.png";
+            placement.shrubs = readScrub(field.at("shrubs"),layout.ground);
+        } else {
+            layout.masks[kind] = textures/(name+".png");
+            const auto angle = field.at("row_radians").get<double>();
+            if (!std::isfinite(angle) || !field.at("cells").is_array() || field.at("cells").empty())
+                throw std::runtime_error("Missing field data");
+            placement.axis = {std::cos(angle),std::sin(angle)};
+            placement.cells.reserve(field.at("cells").size());
+            for (const auto& entry : field.at("cells")) placement.cells.push_back(readCell(entry));
+        }
+    }
+    return layout;
+}
+
+CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem::path& textures,
+                        const Model& scene, bool prepareClumps, PreparedVegetation* prepared) {
+    return prepareCropLayer(loadCropLayout(map,textures,scene),prepareClumps,prepared);
+}
+
+CropLayer prepareCropLayer(CropLayout layout, bool prepareClumps, PreparedVegetation* prepared) {
     CropLayer layer;
-    layer.ground = vegetationGround(scene);
+    layer.ground = std::move(layout.ground);
     auto& model = layer.columns;
     Primitive shrubCards;
     if (prepared) *prepared = {};
@@ -260,13 +307,10 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
     model.textures.resize(2*cropCount);
     model.materials.resize(2*cropCount);
     model.primitives.resize(2*cropCount);
-    for (const auto& field : doc.at("fields")) {
-        const auto name = field.at("crop").get<std::string>();
-        const auto found = std::find(names.begin(), names.end(), name);
-        if (found==names.end() || (!cover && found>=names.begin()+int(Crop::Reedbed)))
-            throw std::runtime_error("Unknown crop " + name);
-        const auto kind = static_cast<std::size_t>(found - names.begin());
-        const auto crop = static_cast<Crop>(kind);
+    for (auto& field : layout.fields) {
+        const auto crop = field.crop;
+        const auto kind = static_cast<std::size_t>(crop);
+        const auto& mask = layout.masks[kind];
         // Only load materials present on this map. Even slots hold opaque
         // roofs, odd slots hold the corresponding alpha-mask textures.
         for (int face=0; face<2; ++face) {
@@ -275,10 +319,11 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
             if (texture.image>=0 || (crop==Crop::Scrub && idx%2==0)) continue;
             texture.image = static_cast<int>(model.images.size());
             if (crop==Crop::Scrub) {
-                addImage("forest_shrub",textures.parent_path()/"forests/shrub.png");
+                addImage("forest_shrub",mask);
                 texture.wrapS = 33071;
             } else {
-                addImage(face ? "crop_side" : "crop_top",textures / (name+(face ? ".png" : "_top.png")));
+                addImage(face ? "crop_side" : "crop_top",
+                         face ? mask : mask.parent_path()/(std::string(names[kind])+"_top.png"));
             }
             if (idx%2) {
                 texture.minFilter = 9984; // Match tree cards. Filter the repeating roof separately.
@@ -297,8 +342,8 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
             material.alphaCutoff = .35f;
             model.primitives[idx].material = idx;
         }
-        if (crop==Crop::Scrub) addScrub(layer,field.at("shrubs"),shrubCards,prepareClumps);
-        else addField(layer,field,kind);
+        if (crop==Crop::Scrub) addScrub(layer,field.shrubs,shrubCards,prepareClumps);
+        else addField(layer,field);
     }
     const int scrub = 2*int(Crop::Scrub);
     if (!model.primitives[scrub].indices.empty()) {
@@ -306,7 +351,7 @@ CropLayer loadCropLayer(const std::filesystem::path& map, const std::filesystem:
         texture.image = static_cast<int>(model.images.size());
         texture.minFilter = 9984;
         texture.magFilter = 9728;
-        addImage("scrub_top",textures.parent_path()/"forests/top.png");
+        addImage("scrub_top",layout.masks[std::size_t(Crop::Scrub)].parent_path()/"top.png");
         model.primitives[scrub].material = scrub;
         model.materials[scrub].baseColorTexture = scrub;
         model.materials[scrub].unlit = true;

@@ -113,20 +113,24 @@ void plantStrips(CropPlanting& planting, const CropCell& cell, Crop crop, glm::d
 }
 } // namespace
 
-CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const ForestGround& ground) {
+CropPlanting plantCropRows(const CropCell& cell, Crop crop, glm::dvec2 axis, const ForestGround& ground) {
     CropPlanting planting;
-    if (!hasCropRows(block.crop)) return planting;
-    if (block.crop!=Crop::Wheat) backing(cell,block.crop,ground,planting);
-    if (block.crop==Crop::Reedbed) {
+    if (!hasCropRows(crop)) return planting;
+    if (crop==Crop::Reedbed) {
         // Two irregular families break the sight lines down planted aisles.
         // Both directions use field coordinates so strips meet at cell seams.
-        const auto axis = block.axis;
         const glm::dvec2 other(-axis.y, axis.x);
-        plantStrips(planting,cell,block.crop,axis,1.08,ground);
-        plantStrips(planting,cell,block.crop,.6*axis+.8*other,2.4,ground);
+        plantStrips(planting,cell,crop,axis,1.08,ground);
+        plantStrips(planting,cell,crop,.6*axis+.8*other,2.4,ground);
     } else {
-        plantStrips(planting,cell,block.crop,block.axis,block.crop==Crop::Wheat ? .46 : tallRowSpacing,ground);
+        plantStrips(planting,cell,crop,axis,crop==Crop::Wheat ? .46 : tallRowSpacing,ground);
     }
+    return planting;
+}
+
+CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const ForestGround& ground) {
+    auto planting = plantCropRows(cell,block.crop,block.axis,ground);
+    if (hasCropRows(block.crop) && block.crop!=Crop::Wheat) backing(cell,block.crop,ground,planting);
     return planting;
 }
 

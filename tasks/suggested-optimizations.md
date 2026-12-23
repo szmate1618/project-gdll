@@ -399,7 +399,9 @@ Measure startup, first-frame work and steady frames separately.
   to decode BC1 and BC3 mip levels to RGBA8 on the CPU when S3TC is unavailable.
   Update [packaging](../tools/package_multiplayer_assets.py) and runtime
   validation so an extracted build can load and verify textures without
-  source PNGs. Test both upload paths and damaged files.
+  source PNGs. Preserve the [filtered side masks](../src/crop_cover.cpp)
+  losslessly for zombie sight and include them in the session fingerprint.
+  Test both upload paths and damaged files.
 - [ ] **Audit other assets before dropping their source images.** Store the
   original [shrub alpha mask](../src/shrub_cover.cpp) losslessly for zombie
   sight. Check the server and Vulkan loader. Preserve geometry and multiplayer

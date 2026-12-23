@@ -526,7 +526,11 @@ map and water fingerprints and includes the textures it uses. The graphical
 client renders this cover automatically, including distant scrub clumps.
 Levels without the file still work. Both `--no-trees` and `--vegetation none`
 disable the layer. With `--no-forests`, mapped scrub still uses the shared
-shrub and canopy textures. This visual layer leaves server simulation unchanged.
+shrub and canopy textures. The host checks [zombie sight](../assets/crops/README.md#zombie-sight)
+against the mapped plants, including when deciding whether to start an attack.
+The session fingerprint includes the placement file and the original side
+images or shrub atlas used for sight. Distant clumps and GPU formats remain
+local rendering choices.
 
 To [bake compressed assets](../docs/ASSET_COMPRESSION.md) for both Linux and
 Windows, build `prepare_vegetation` and `prepare_zombie_animations`, then run `tools/prepare_runtime_assets.py`

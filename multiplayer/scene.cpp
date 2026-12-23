@@ -1,4 +1,5 @@
 #include "compressed_map.hpp"
+#include "crop_cover.hpp"
 #include "scene.hpp"
 #include "arena.hpp"
 #include "campaign.hpp"
@@ -374,6 +375,17 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     const std::size_t count = role == SceneRole::Replica && o.replicaZombieCount ? *o.replicaZombieCount :
         arenaMode || campaignMode || populationLoader || (extent.x >= 100 && extent.z >= 100) ? o.zombieCount : 0;
     if (count > maxZombies) throw std::runtime_error("Zombie population exceeds multiplayer capacity");
+    if (o.trees && o.vegetation.source != viewer::VegetationSource::None &&
+        !mapPath.empty() && std::filesystem::exists(adjacent("osm/crops.json"))) {
+        auto layout = viewer::loadCropLayout(mapPath, resourceRoot() / "assets/crops", model);
+        content.push_back(adjacent("osm/crops.json"));
+        for (const auto& mask : layout.masks)
+            if (!mask.empty()) content.push_back(mask);
+        if (role == SceneRole::Authority && count)
+            collision->setCropCover(viewer::makeCropCover(std::move(layout)));
+        else if (role == SceneRole::Replica && !o.headless)
+            crops = std::move(layout);
+    }
     // Reserve once for the session; do not classify/generate every house here.
     const auto dormant = role == SceneRole::Authority && count && doors->count() && !campaignMode ? viewer::interiorZombieReserve : 0;
     if (count > maxZombies - dormant) throw std::runtime_error("Zombie population exceeds multiplayer capacity");

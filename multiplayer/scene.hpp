@@ -4,6 +4,7 @@
 #include "box_layer.hpp"
 #include "ground_items.hpp"
 #include "collision_world.hpp"
+#include "crop_layer.hpp"
 #include "door_layer.hpp"
 #include "floorplan_layer.hpp"
 #include "interior_zombies.hpp"
@@ -114,6 +115,7 @@ struct Scene {
     std::optional<viewer::ProceduralRaceData> proceduralRaceData; // Canonical level published to joining clients.
     std::optional<viewer::TreeLayer> trees;
     std::optional<viewer::ForestLayer> forests;
+    std::optional<viewer::CropLayout> crops; // Graphical replica, consumed at upload.
     viewer::UndergrowthIndex undergrowth;
     std::unique_ptr<viewer::CollisionWorld> collision;
     std::unique_ptr<viewer::FloorplanLayer> floorplans;

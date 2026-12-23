@@ -32,11 +32,15 @@ CropRenderer::~CropRenderer() {
 
 void Renderer::loadCrops(const std::filesystem::path& map, const std::filesystem::path& textures,
                          const Model& scene, CropRenderOptions options) {
+    loadCrops(loadCropLayout(map,textures,scene),options);
+}
+
+void Renderer::loadCrops(CropLayout layout, CropRenderOptions options) {
     if (crops_) throw std::logic_error("Crop layer already loaded");
     crops_ = std::make_unique<CropRenderer>();
     auto& data = *crops_;
     PreparedVegetation prepared;
-    data.layer = loadCropLayer(map,textures,scene,options.scrubClumps,&prepared);
+    data.layer = prepareCropLayer(std::move(layout),options.scrubClumps,&prepared);
     data.useScrubClumps = options.scrubClumps;
     if (!data.layer.columns.primitives[2*std::size_t(Crop::Scrub)+1].indices.empty())
         setFastScrub(options.fastScrub);

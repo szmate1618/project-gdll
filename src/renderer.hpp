@@ -104,6 +104,7 @@ struct VehicleAppearance;
 class DoodadLayer;
 struct GroundDetail;
 struct CropRenderer;
+struct CropLayout;
 class VegetationCache;
 class TerrainShading;
 enum class TerrainMaterial { Full, Half, Adaptive };
@@ -346,6 +347,7 @@ public:
     // Optional visual layer with its own immutable terrain query.
     void loadCrops(const std::filesystem::path& map, const std::filesystem::path& textures,
                    const Model& scene, CropRenderOptions options = {});
+    void loadCrops(CropLayout layout, CropRenderOptions options);
     void setCropsEnabled(bool enabled);
     void setScrubClumps(bool enabled);
     void setFastScrub(bool enabled);

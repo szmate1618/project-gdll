@@ -1,5 +1,6 @@
 #include "forest_layer.hpp"
 #include "crop_layer.hpp"
+#include "crop_cover.hpp"
 #include "forest_placement.hpp"
 #include "forest_shrub.hpp"
 #include "prepared_vegetation.hpp"
@@ -337,6 +338,11 @@ void checkPreparedCropTextures(const Fixtures& files, const viewer::Model& scene
     prepare(crops/"reedbed.png","crop_side");
     viewer::PreparedVegetation prepared;
     const auto layer = viewer::loadCropLayer(files.map,crops,scene,true,&prepared);
+    const auto sight = viewer::makeCropCover(viewer::loadCropLayout(files.map,crops,scene));
+    require(sight->blocksSight({12,5.4f,-16},{12,5.4f,-20}) &&
+            !sight->blocksSight({12,6,-16},{12,6,-20}) &&
+            !sight->blocksSight({21,6,-16},{21,6,-20}),
+            "Prepared scrub must use source cards at terrain height and leave clearings open");
     const auto& model = layer.columns;
     require(prepared.images.size()==6 && model.images.size()==6, "Lost partially prepared crop images");
     const auto index = [&](viewer::Crop crop, int face) { return model.textures.at(2*std::size_t(crop)+face).image; };
@@ -425,6 +431,12 @@ void checkCropColumns() {
     require(std::abs(bounds.minimum.y-4.72f)<.001f && std::abs(bounds.maximum.y-6.02f)<.001f &&
             std::abs(bounds.minimum.z+bounds.maximum.z+36.f)<.001f,"Scrub placement missed the slope or flipped north");
     require(cover.blocks[1].volume[1].count==36,"Hedge retained internal tile walls");
+    const auto sight = viewer::makeCropCover(viewer::loadCropLayout(files.map,assets,scene));
+    require(sight->blocksSight({10,5.9f,-17},{14,5.9f,-17}) &&
+            !sight->blocksSight({10,6.1f,-17},{14,6.1f,-17}),
+            "Rotated scrub sight missed the slope or used uniform scaling");
+    require(!sight->blocksSight({23,6.35f,-12},{25,6.55f,-12}),
+            "A grid seam must not add an upright hedge fringe");
     require(cover.blocks[2].volume[0].count==6,"Reedbed lost its opaque canopy");
     const auto& scrub = cover.blocks.front();
     require(viewer::selectScrub(scrub,{12,6,-18},true).cards.count==18,"Lost nearby shrub cards");

@@ -3,6 +3,7 @@
 #include "building_geometry.hpp"
 #include "triangle_height.hpp"
 #include "shrub_cover.hpp"
+#include "crop_cover.hpp"
 #include "collision_box.hpp"
 #include "door_collision.hpp"
 #include "window_layer.hpp"
@@ -387,6 +388,7 @@ struct CollisionWorld::Impl {
     VehicleLayer* vehicles = nullptr;
     CharacterContactSource characters;
     std::unique_ptr<ShrubCover> shrubs;
+    std::unique_ptr<CropCover> crops;
     std::unique_ptr<CollisionWorld> runtime;
     std::uint64_t runtimeRevision = 0;
 
@@ -823,11 +825,17 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target,float projec
 }
 
 bool CollisionWorld::perceptionLineOfSight(glm::vec3 origin, glm::vec3 target) const {
-    return lineOfSight(origin, target) && (!impl_->shrubs || !impl_->shrubs->blocksSight(origin, target));
+    return lineOfSight(origin, target) &&
+           (!impl_->shrubs || !impl_->shrubs->blocksSight(origin, target)) &&
+           (!impl_->crops || !impl_->crops->blocksSight(origin, target));
 }
 
 void CollisionWorld::setShrubCover(const TreeLayer& trees) {
     impl_->shrubs = std::make_unique<ShrubCover>(trees);
+}
+
+void CollisionWorld::setCropCover(std::unique_ptr<CropCover> cover) {
+    impl_->crops = std::move(cover);
 }
 
 std::vector<Contact> CollisionWorld::contacts(glm::vec3 feet, float radius, float height,

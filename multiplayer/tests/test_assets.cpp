@@ -106,6 +106,37 @@ template<class F> void rejects(F run, const std::string& expected) {
     }
     throw std::runtime_error("Incompatible asset accepted");
 }
+void checkPlantCover(const std::filesystem::path& root, multiplayer::Options options) {
+    std::filesystem::create_directories(root/"osm");
+    options.map = root/"town.glb";
+    options.trees = true;
+    options.forests = false;
+    std::vector<std::uint8_t> bytes;
+    auto terrain = geometry(bytes,false);
+    terrain["scenes"][0]["extras"] = {{"units","meters"},{"crs","EPSG:32634"},{"origin_projected_m",{0,0}},
+        {"gltf_axes",{{"X","projected east"},{"Y","up"},{"Z","projected south"}}}};
+    write(options.map,terrain,bytes);
+    const auto path = root/"osm/crops.json";
+    Json layer = {{"schema","godollo.crop-fields"},{"version",2},{"map_sha256",viewer::fileSha256(options.map)},
+        {"crs","EPSG:32634"},{"origin_projected_m",{0,0}},{"cell_m",8},
+        {"fields",Json::array({{{"crop","hedge"},{"row_radians",0},{"cells",{{0,0}}}}})}};
+    std::ofstream(path)<<layer.dump();
+    const multiplayer::Scene server(options), client(options,{},std::nullopt,multiplayer::SceneRole::Replica);
+    const glm::vec3 from(4,1,1), to(4,1,-9);
+    require(server.fingerprint==client.fingerprint && client.crops && !server.crops &&
+            !server.collision->perceptionLineOfSight(from,to) && client.collision->perceptionLineOfSight(from,to) &&
+            server.collision->lineOfSight(from,to),"Only the authority should simulate mapped cover without forests");
+    options.headless = true;
+    layer["fields"][0]["cells"] = {{1,0}};
+    std::ofstream(path)<<layer.dump();
+    const multiplayer::Scene moved(options,{},std::nullopt,multiplayer::SceneRole::Replica);
+    require(!moved.crops && moved.fingerprint!=server.fingerprint,"Placement changes must affect headless joins");
+    std::ofstream(path)<<"unused";
+    options.vegetation.select("none");
+    const multiplayer::Scene disabled(options);
+    require(disabled.collision->perceptionLineOfSight(from,to),"Disabled vegetation must skip plant cover");
+}
+
 void compressFixture(const std::filesystem::path& original, const std::filesystem::path& packed) {
     std::ifstream input(original,std::ios::binary);
     const std::string bytes((std::istreambuf_iterator<char>(input)),{});
@@ -188,6 +219,7 @@ int main(int argc, char** argv) {
                 "Could not write animation cache fixture");
         options.zombieAssets = boundary;
         multiplayer::Scene atLimit(options);
+        checkPlantCover(root/"mapped-cover",options);
         require(atLimit.zombies.assets[0].skeleton.size() == multiplayer::maxBones, "Compatible boundary skeleton rejected");
         // This tiny map cannot safely place 110,000 bodies. A replica must load
         // only shared assets and hidden ID slots, without a placement search.

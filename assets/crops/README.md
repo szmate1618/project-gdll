@@ -5,8 +5,8 @@ The game displays this summer landscape by default on levels with a prepared
 includes the layer and its textures. The standalone viewer uses `--crops` or
 `--scrub-clumps` to opt in. Both programs suppress the layer with `--no-trees`
 or `--vegetation none`. Field boundaries are mapped. **Every crop choice in
-this dataset is an estimate.** The plants have no effect on movement, collision,
-AI vision or projectiles.
+this dataset is an estimate.** Mapped plants can hide players from zombies.
+They remain passable and bullets travel through them.
 
 ```sh
 .venv/bin/python tools/prepare_crops.py
@@ -100,11 +100,27 @@ to force that shader in daylight too. See the [close scrub
 comparison](../../docs/benchmarks/near-scrub-2026-12-19.md).
 
 Hedges, reeds and scrub share the optional layer's culling, vegetation cache and draw
-order. The new plants cast no shadows and do not participate in collision,
-AI sight or foliage sounds. At shallow angles the reedbed can show straight
+order. These plants cast no shadows and produce no foliage sounds.
+At shallow angles the reedbed can show straight
 edges and the top texture can repeat. The [eight cameras](../../tests/cover_views.txt)
 and [benchmark](../../docs/benchmarks/plant-cover-2026-12-18.md) cover the
 bank, dense interior, streets and scrubland.
+
+## Zombie sight
+
+The standalone viewer and multiplayer host check [plant cover](../../src/crop_cover.cpp)
+on the same sight lines used for detection and starting an attack. Wheat can
+hide a player's feet while leaving their head visible. A zombie can see down
+a clear aisle between maize or sunflower rows. Reeds have two crossing sets
+of rows. Hedges have a dense core and a leafy fringe. Each scrub bush uses
+its three original cards, so the gaps between bushes stay open.
+
+The simulation uses the terrain and clipped field outlines from the map,
+including holes. It checks upright plants at rest against the source alpha
+masks. Wind, camera position, texture compression and distant
+scrub clumps do not change the result. A spatial index selects 8 m cells
+along the ray. Detailed rows are generated on demand and the host keeps
+up to 1,024 cells for subsequent checks.
 
 ## Boundaries and crop choices
 

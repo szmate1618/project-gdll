@@ -386,7 +386,7 @@ target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp 
 viewer_warnings(viewer_physics)
 target_link_libraries(viewer_collision PUBLIC viewer_physics)
 
-add_library(viewer_forests STATIC src/crop_layer.cpp src/crop_rows.cpp src/scrub_clumps.cpp
+add_library(viewer_forests STATIC src/crop_layer.cpp src/crop_rows.cpp src/crop_cover.cpp src/scrub_clumps.cpp
     src/forest_layer.cpp src/forest_geometry.cpp src/forest_placement.cpp
     src/forest_tree_visibility.cpp src/tree_frustum_cache.cpp
     src/forest_volume_batch.cpp src/forest_visibility.cpp)
@@ -1790,6 +1790,12 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_crop_rows PRIVATE viewer_forests)
     viewer_warnings(test_crop_rows)
     add_test(NAME viewer_crop_rows COMMAND test_crop_rows)
+
+    add_executable(test_crop_cover tests/test_crop_cover.cpp)
+    target_link_libraries(test_crop_cover PRIVATE viewer_forests viewer_zombies)
+    target_include_directories(test_crop_cover SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
+    viewer_warnings(test_crop_cover)
+    add_test(NAME viewer_crop_cover COMMAND test_crop_cover)
 
     add_executable(test_forests tests/test_forests.cpp)
     target_link_libraries(test_forests PRIVATE viewer_forests)
