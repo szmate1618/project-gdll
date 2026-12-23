@@ -26,6 +26,12 @@ struct StaticCollisionFace {
     std::size_t windowWall = SIZE_MAX; // Original wall draw for locally replaceable masonry.
 };
 
+// Permanent openings cut from the same world-space wall as the hinged doors.
+struct CrawlOpening {
+    std::size_t wallDraw;
+    glm::vec3 center;
+};
+
 struct Contact {
     glm::vec3 normal{0.0f, 1.0f, 0.0f};
     glm::vec3 point{0.0f};
@@ -210,6 +216,7 @@ public:
     // Spatially selected aperture geometry and current opening hints.
     // Includes streamed geometry, without activating doors or casting sight rays.
     std::vector<DoorwayAperture> nearbyDoorways(glm::vec3 feet, float range) const;
+    const std::vector<CrawlOpening>& crawlOpenings() const;
     // Borrowed dynamic props must outlive this world. Queries remain read-only.
     void setBoxes(BoxLayer* boxes);
     BoxLayer* boxes() const;

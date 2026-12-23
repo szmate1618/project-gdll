@@ -448,6 +448,103 @@ void testWallsAndBuildingSpawn() {
             "Iterative resolution fails at a diagonal wall corner");
 }
 
+void testEmbeddedPlayer() {
+    viewer::Model model;
+    floor(model);
+    viewer::CollisionWorld world(model);
+    auto player = spawned(world);
+    const auto before = player.movementState();
+    viewer::Model interior;
+    quad(interior, {-3,1,-3}, {-3,1,3}, {3,1,3}, {3,1,-3}, "floor");
+    world.setRuntimeGeometry(interior);
+    run(player,world,.1f);
+    require(player.grounded() && glm::distance(player.feet(),glm::vec3(0,1.002f,0)) < .005f,
+            "A floor appearing through the player must support them at the same X/Z");
+    require(world.contacts(player.feet(),player.bodyRadius(),player.bodyHeight()).empty(),
+            "Streamed floor recovery left an overlap");
+
+    // Two short, opposing faces can defeat iterative contact resolution.
+    // There is room beyond either end of the pinch, on the same floor.
+    viewer::Model pinch;
+    for (float x : {-.22f,.22f})
+        quad(pinch,{x,0,-.2f},{x,0,.2f},{x,2,.2f},{x,2,-.2f},"wall");
+    world.setRuntimeGeometry(pinch);
+    player.restoreMovement(before);
+    run(player,world,.1f);
+    require(player.grounded() && std::abs(player.feet().z) > .39f &&
+            glm::distance(player.feet(),before.feet) < 1.f &&
+            world.contacts(player.feet(),player.bodyRadius(),player.bodyHeight()).empty(),
+            "Trapped player did not find a clear nearby spot along the walls");
+    viewer::FPSController replay;
+    replay.restoreMovement(before);
+    run(replay,world,.1f,{},30);
+    require(replay.feet() == player.feet(), "Replaying an overlap picked a different exit");
+
+    // The full prone box must also clear the pinch, including the end
+    // behind the player's feet anchor.
+    auto crawling = before;
+    crawling.stance = crawling.takeoffStance = viewer::PlayerStance::Prone;
+    crawling.proneRequested = true;
+    crawling.posture = 2;
+    player.restoreMovement(crawling);
+    run(player,world,.1f);
+    const auto body = player.collisionBox();
+    require(player.grounded() && body && world.contacts(*body).empty(),
+            "Recovery left a prone player's torso between the walls");
+}
+
+void testEmergencyRelocation() {
+    viewer::Model model;
+    floor(model);
+    viewer::CollisionWorld world(model);
+    auto player = spawned(world);
+    const auto before = player.movementState();
+    viewer::Model enclosure;
+    // A solid ring leaves no clear walking route. Its underside is too
+    // low to stand beneath, so a valid destination must be beyond it.
+    for (float edge : {-.2f,.2f}) {
+        quad(enclosure,{edge,0,-.2f},{edge,0,.2f},{edge,2,.2f},{edge,2,-.2f},"wall");
+        quad(enclosure,{-.2f,0,edge},{.2f,0,edge},{.2f,2,edge},{-.2f,2,edge},"wall");
+    }
+    quad(enclosure,{-1.1f,1,-1.1f},{1.1f,1,-1.1f},{1.1f,1,1.1f},{-1.1f,1,1.1f},"ceiling");
+    world.setRuntimeGeometry(enclosure);
+    run(player,world,.1f);
+    const float distance = glm::distance(player.feet(),before.feet);
+    require(distance > 1.f && distance <= 2.f && player.grounded() &&
+            world.contacts(player.feet(),player.bodyRadius(),player.bodyHeight()).empty(),
+            "Emergency escape did not find clear ground within two metres");
+
+    // No suitable ground within range. Never put the player through a
+    // low ceiling or send them to a distant spawn point.
+    quad(enclosure,{-4,1,-4},{4,1,-4},{4,1,4},{-4,1,4},"ceiling");
+    world.setRuntimeGeometry(enclosure);
+    player.restoreMovement(before);
+    run(player,world,.05f);
+    require(glm::distance(player.feet(),before.feet) < .01f,"Relocated to an invalid destination");
+    quad(enclosure,{-3,1.95f,-3},{-3,1.95f,3},{3,1.95f,3},{3,1.95f,-3},"floor");
+    world.setRuntimeGeometry(enclosure);
+    run(player,world,.1f);
+    require(glm::distance(player.feet(),glm::vec3(0,1.952f,0)) < .005f && player.grounded(),
+            "Did not retry a vertical escape when new support became available");
+}
+
+void testCrowdIsNotGeometry() {
+    viewer::Model model;
+    floor(model);
+    viewer::CollisionWorld world(model);
+    auto player = spawned(world);
+    const auto start = player.feet();
+    // Simulate two opposing character contacts stronger than movement.
+    viewer::CharacterContactSource crowd;
+    crowd.capsule = [](void*,glm::vec3 feet,float,float,float,viewer::ContactPolicy,viewer::ContactVisitor visit) {
+        if (std::abs(feet.z) < .3f)
+            visit({{feet.x > 0 ? -1.f : 1.f,0,0},feet,.08f});
+    };
+    world.setCharacterContacts(crowd);
+    run(player,world,.1f);
+    require(glm::distance(player.feet(),start) < .01f,"Character contacts alone triggered an escape");
+}
+
 void testSlopesAndEdges() {
     viewer::Model model;
     floor(model, -100, 100, 0.4F);
@@ -571,6 +668,9 @@ int main() {
         testSwingMovementCap();
         testGravityJumpAndCeiling();
         testWallsAndBuildingSpawn();
+        testEmbeddedPlayer();
+        testEmergencyRelocation();
+        testCrowdIsNotGeometry();
         testSlopesAndEdges();
         testInvalidInputsAndMissingGround();
         testInvalidPostureConfigurationAndState();

@@ -41,12 +41,16 @@ struct FloorplanLayer::Impl {
     CollisionWorld* collision;
     const WindowLayer* windows;
     std::vector<DoorPanel> entrances;
-    std::vector<std::string> doorBuildings;
+    struct Entrance {
+        glm::vec3 center;
+        std::string building;
+        std::optional<std::size_t> door; // Crawl gaps are always open.
+    };
     std::map<std::string, HouseSource> sources;
     std::map<std::string, PrefabBlock> blocks; // Shell metadata only; no generated rooms/meshes.
     std::map<std::string, LowRiseBuilding> lowRise;
     std::map<std::string, BuildingSections> complex;
-    std::map<std::pair<int, int>, std::vector<std::size_t>> cells;
+    std::map<std::pair<int, int>, std::vector<Entrance>> cells;
     std::set<std::string> rejected;
     std::map<std::string, HouseFloorplan> resident;
     std::set<std::string> pinned;
@@ -103,7 +107,6 @@ FloorplanLayer::FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWo
     data.footprints = std::make_unique<BuildingFootprints>(model);
     const auto exteriorCount = doors.count();
     data.entrances.reserve(exteriorCount);
-    data.doorBuildings.resize(exteriorCount);
     for (std::size_t i = 0; i < model.draws.size(); ++i) {
         const auto& draw = model.draws[i];
         auto name = key(draw.name, "_windows");
@@ -121,8 +124,12 @@ FloorplanLayer::FloorplanLayer(const Model& model, DoorLayer& doors, CollisionWo
         const auto found = data.sources.find(name);
         if (found == data.sources.end()) continue;
         found->second.name = name; found->second.doors.push_back(i);
-        data.doorBuildings[i] = name;
-        data.cells[{cell(panel.center.x), cell(panel.center.z)}].push_back(i);
+        data.cells[{cell(panel.center.x), cell(panel.center.z)}].push_back({panel.center, name, i});
+    }
+    for (const auto& gap : collision.crawlOpenings()) {
+        const auto name = key(model.draws.at(gap.wallDraw).name, "_walls");
+        if (data.sources.count(name))
+            data.cells[{cell(gap.center.x), cell(gap.center.z)}].push_back({gap.center, name, std::nullopt});
     }
     // Ground: entry/side doors and at most two living partitions. Upper floors:
     // at most four rooms per side, each adding one connection. The 10 m house
@@ -230,10 +237,10 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         for (int x = cell(p.x - 20); x <= cell(p.x + 20); ++x) for (int z = cell(p.z - 20); z <= cell(p.z + 20); ++z) {
             const auto found = data.cells.find({x, z});
             if (found == data.cells.end()) continue;
-            for (const auto id : found->second) {
-                const auto d = data.entrances[id].center - p;
-                if (glm::dot(d, d) <= 20 * 20 && std::abs(data.doors->angle(id)) > .1f)
-                    candidates.insert(data.doorBuildings[id]);
+            for (const auto& entry : found->second) {
+                const auto d = entry.center - p;
+                if (glm::dot(d, d) <= 20 * 20 && (!entry.door || std::abs(data.doors->angle(*entry.door)) > .1f))
+                    candidates.insert(entry.building);
             }
         }
     }

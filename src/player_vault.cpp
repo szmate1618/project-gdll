@@ -492,7 +492,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
     for (int i = 1; i <= steps; ++i) {
         const auto p = sample(path, glm::mix(path.progress, next, float(i) / steps), config_.radius, tuck);
         if (!vaultPoseClear(world, p.feet, p.posture)) {
-            if (style == PlayerVault::Style::window) {
+            if (style == PlayerVault::Style::window && !embeddedInGeometry(world)) {
                 // Releasing here could expand the torso inside a narrow frame.
                 // Stay tucked until the path clears or the player backs out.
                 next = glm::mix(path.progress, next, float(i-1) / steps);

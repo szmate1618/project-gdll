@@ -3615,9 +3615,10 @@ crowd spacing. Ordinary travel and perception resume on waking. Guard positions
 are excluded from this unoccluded sleeper tripwire; their zombie alerts use the
 bounded head-visibility scans instead.
 
-An open door or window, or a broken pane, can load a building's structure
-at 20 m. Furniture and crates appear when you enter or come within 3 m of
-the building. Apartment blocks [furnish individual flats](FURNITURE.md)
+An open door, an open or broken window, or a crawl gap under a raised
+entrance can load a building's structure at 20 m. Furniture and crates
+appear when you enter or come within 3 m of the building. Apartment blocks
+[furnish individual flats](FURNITURE.md)
 as you approach on the same storey. Residential rooms receive household
 furniture first. Buildings without usable household furnishings receive
 untextured brown boxes. The game attempts to place 12–36 props, with
@@ -4687,7 +4688,8 @@ room and staircase generator as multiplayer, with no extra option or map
 regeneration. Walk near an eligible house (F9 enters walking mode), select
 **Object handling** in slot **0**, then grab and pull an exterior door open.
 The house loads when you come within 20 metres of an open door, an open
-window or a broken pane. It receives its entry-area rolls,
+or broken window, or a crawl gap. Crawling under a closed raised entrance
+takes you beneath the house floor. The generator chooses the entry areas,
 1–3 living rooms, optional side rooms preferably about 2 metres wide, and any
 staircases with floor openings. The [visible steps](FLOORPLANS.md#stair-treads)
 share a continuous collision ramp for smooth camera movement. The interior
@@ -4841,6 +4843,15 @@ edges up to `FPSConfig::stepHeight` (0.30 m by default), or
 It requires walkable support and body clearance. It is enabled only during grounded horizontal
 movement, without granting an airborne step or a jump. A 0.30 m support snap
 keeps the player on descending terrain and small drops.
+
+If collision resolution fails and the previous position also overlaps
+geometry, the controller first looks for support directly under the player,
+including a newly loaded floor cutting through the body. It then tries nearby
+ground with a clear path. As a last resort it can move the player through
+an obstruction to a clear, supported position within 2 m. The whole body
+must fit in its current stance. If no spot fits, the controller retries
+on the next failed movement step. Standing still, pressing against a wall
+or being surrounded by zombies alone won't trigger recovery.
 
 The step limit is measured above the supporting slope at the ledge, so a
 30 cm road lip remains traversable when the feet are still downhill from it.

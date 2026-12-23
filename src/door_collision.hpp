@@ -9,6 +9,7 @@ namespace viewer {
 struct DoorOpening {
     glm::vec3 hinge, right, outward;
     float width, bottom, top;
+    bool crawl = false;
 };
 using CollisionFace = std::array<glm::vec3, 3>;
 

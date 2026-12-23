@@ -189,6 +189,8 @@ public:
 private:
     void step(float dt, const FPSInput& input, const CollisionWorld& world, bool jump, PlayerLanding& landing);
     bool resolve(const CollisionWorld& world, bool horizontal, glm::vec3 previous);
+    bool embeddedInGeometry(const CollisionWorld& world) const;
+    bool recoverOverlap(const CollisionWorld& world);
     bool snapToGround(const CollisionWorld& world, float distance);
     bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world, bool highStep);
     bool adaptToPassage(const FPSInput& input, const CollisionWorld& world);

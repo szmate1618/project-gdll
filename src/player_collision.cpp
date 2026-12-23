@@ -50,6 +50,80 @@ std::optional<std::pair<float, glm::vec3>> FPSController::proneSupport(glm::vec3
     return result;
 }
 
+bool FPSController::embeddedInGeometry(const CollisionWorld& world) const {
+    // Test the actual body without skin or live characters. A crowd pinning
+    // the player against a clear wall must never grant a free escape.
+    const auto box = collisionBox();
+    const auto hits = box ? world.contacts(*box) : world.contacts(feet_, bodyRadius(), bodyHeight());
+    return std::any_of(hits.begin(), hits.end(), [&](const Contact& hit) {
+        return hit.depth > config_.skin + .001f;
+    });
+}
+
+bool FPSController::recoverOverlap(const CollisionWorld& world) {
+    // Called only after regular resolution and rollback both failed. Keep the
+    // search bounded and deterministic for the server and prediction replay.
+    constexpr float limit = 2.f;
+    const auto origin = feet_;
+    const bool prone = posture_ > 1;
+    const auto place = [&](glm::vec3 candidate, float rise, bool requirePath) {
+        const auto floor = world.walkingGroundAt(candidate.x, candidate.z,
+            origin.y - config_.groundSnap, origin.y + rise);
+        if (!floor || !walkable(floor->normal)) return false;
+        auto normal = floor->normal;
+        if (prone) {
+            const auto support = proneSupport(candidate, posture_, world,
+                floor->height - config_.skin, floor->height + config_.stepHeight);
+            if (!support) return false;
+            candidate.y = support->first + config_.skin;
+            normal = support->second;
+        } else {
+            candidate.y = floor->height + (config_.radius + config_.skin) / normal.y - config_.radius;
+        }
+        const auto delta = candidate - origin;
+        if (glm::dot(delta,delta) > limit * limit) return false;
+        if (requirePath) {
+            const glm::vec3 middle(0,bodyHeight() * .5f,0);
+            if (!world.lineOfSight(origin + middle, candidate + middle)) return false;
+        }
+        // Check the whole landing pose, including actors, even if the player
+        // had temporarily turned sideways in a narrow passage.
+        const auto contacts = prone ?
+            world.contacts(proneBox(candidate, bodyYawDegrees_, posture_), 0, ContactPolicy::player) :
+            world.contacts(candidate, config_.radius, bodyHeight(), 0, 0, ContactPolicy::player);
+        for (const auto& hit : contacts) if (hit.depth > tolerance) return false;
+
+        feet_ = candidate;
+        groundNormal_ = normal;
+        horizontalVelocity_ = {};
+        verticalVelocity_ = lean_ = vaultRunUp_ = 0;
+        traversal_ = {};
+        vehicleSupport_.reset();
+        return true;
+    };
+
+    // A streamed floor through the torso is usually the intended support.
+    if (place(origin, bodyHeight(), false)) return true;
+    constexpr float diagonal = .70710678f;
+    constexpr glm::vec3 directions[] = {
+        {1,0,0}, {-1,0,0}, {0,0,1}, {0,0,-1},
+        {diagonal,0,diagonal}, {-diagonal,0,diagonal},
+        {diagonal,0,-diagonal}, {-diagonal,0,-diagonal}
+    };
+    // Prefer a small shift along the current floor with an unobstructed route.
+    for (float distance : {.2f,.45f,.75f,1.f,1.5f,2.f})
+        for (auto direction : directions)
+            if (place(origin + distance * direction, config_.stepHeight, true)) return true;
+
+    // Last resort when fully enclosed: allow a short relocation across the
+    // obstruction. Never respawn elsewhere on the map or accept a blocked pose.
+    if (place(origin, limit, false)) return true;
+    for (float distance : {.45f,.75f,1.f,1.5f,2.f})
+        for (auto direction : directions)
+            if (place(origin + distance * direction, limit, false)) return true;
+    return false;
+}
+
 void FPSController::turnBody(float yawDegrees, const CollisionWorld& world) {
     const float target = std::remainder(yawDegrees, 360.f);
     const float delta = std::remainder(target - bodyYawDegrees_, 360.f);

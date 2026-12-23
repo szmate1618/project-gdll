@@ -155,13 +155,14 @@ bool FPSController::resolve(const CollisionWorld& world, bool horizontal, glm::v
         }
     }
 
-    // Extremely tight corners may not converge within the iteration budget.
-    // Keep the previous valid position instead of admitting deep penetration.
+    // Roll back a failed move. If the old position is itself embedded,
+    // ordinary horizontal and vertical resolution may both have failed.
     for (const auto& contact : contactsAt(feet_, posture_, world)) {
         if (contact.depth > config_.skin + 0.001F) {
             feet_ = previous;
             if (!horizontal) {
                 verticalVelocity_ = std::min(verticalVelocity_, 0.0F);
+                if (embeddedInGeometry(world) && recoverOverlap(world)) return true;
             }
             break;
         }

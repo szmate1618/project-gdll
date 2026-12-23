@@ -25,7 +25,8 @@ layout still receive a walkable ground floor through
 [`basic_floorplan.cpp`](../src/basic_floorplan.cpp). The slab projects the
 published roof triangles to the main-floor datum, retaining concave boundaries
 and courtyard holes. It adds no partitions or upper storeys. Buildings with
-entrances stream when a nearby door or window opens or glass breaks. Buildings
+entrances stream near an open door, an open or broken window, or a permanent
+crawl gap beneath a raised door. Buildings
 without doors stream through the footprint spatial index within 20 m of an observer. Both
 use the existing 30 m eviction distance and shared rendering/collision geometry.
 
@@ -615,6 +616,10 @@ inside that house. This does not add a scan of town buildings per pixel.
 
 An entrance grid selects open exterior doors within 20 metres of an observer.
 An open door is more than 0.1 radians away from closed to avoid hinge-stop jitter.
+The same grid includes permanent crawl gaps within 20 metres, even when
+all doors are closed. Their positions come from the masked openings accepted
+by wall collision. This loads the raised floor before a player can crawl
+under it. Low steps and closed basement doors have no such opening.
 An open or broken window within 20 horizontal metres also triggers streaming.
 This generates the interior structure, including the other entries. A distant
 shot leaves a compact break record. It does not generate or pin rooms. On

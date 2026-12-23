@@ -329,6 +329,7 @@ struct CollisionWorld::Impl {
         bool fence = false, wire = false;
     };
     std::unique_ptr<WindowLayer> windows;
+    std::vector<CrawlOpening> crawlOpenings;
     std::size_t wall(const Triangle& t) const { return t.wall ? groups[t.group].wall : SIZE_MAX; }
     StaticCollisionFace staticFace(const Triangle& t) const {
         const auto draw=wall(t);
@@ -587,7 +588,22 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
                 added.wire = draw.name.rfind("fences_chain_link", 0) == 0;
             }
         }
-        if (wallBase && draw.lowDetail) data.groups.at(group).wall=drawIndex;
+        if (wallBase && draw.lowDetail) {
+            data.groups.at(group).wall=drawIndex;
+            // Use the accepted collision cuts, including the node transform.
+            // Several masked triangles can describe one under-door opening.
+            const auto first = data.crawlOpenings.size();
+            for (const auto& cut : openings[drawIndex]) {
+                if (!cut.crawl) continue;
+                auto center = cut.hinge + cut.right * (.5f * cut.width);
+                center.y = .5f * (cut.bottom + cut.top);
+                const auto sameGap = [&](const CrawlOpening& gap) {
+                    return glm::distance(gap.center,center) < .5f;
+                };
+                if (std::none_of(data.crawlOpenings.begin()+first, data.crawlOpenings.end(), sameGap))
+                    data.crawlOpenings.push_back({drawIndex,center});
+            }
+        }
         const BuildingMeshView mesh(primitive);
         for (std::size_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
             const auto ia = mesh.index(i), ib = mesh.index(i + 1), ic = mesh.index(i + 2);
@@ -632,7 +648,8 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
     data.stats.trunkBvhNodes = data.trunkNodes.size();
     data.stats.allocatedBytes = data.triangles.capacity()*sizeof(Triangle) +
         data.faceIds.capacity()*sizeof(std::uint32_t) + data.nodes.capacity()*sizeof(Impl::Node) +
-        data.groups.capacity()*sizeof(Impl::Group) + data.trunks.capacity()*sizeof(TrunkCollider) +
+        data.groups.capacity()*sizeof(Impl::Group) + data.crawlOpenings.capacity()*sizeof(CrawlOpening) +
+        data.trunks.capacity()*sizeof(TrunkCollider) +
         data.trunkOrder.capacity()*sizeof(std::uint32_t) + data.trunkNodes.capacity()*sizeof(Impl::Node);
 }
 
@@ -1316,6 +1333,7 @@ std::vector<glm::vec3> CollisionWorld::debugLines(glm::vec3 near, float distance
 }
 
 const CollisionStats& CollisionWorld::stats() const { return impl_->stats; }
+const std::vector<CrawlOpening>& CollisionWorld::crawlOpenings() const { return impl_->crawlOpenings; }
 std::vector<DoorwayAperture> CollisionWorld::nearbyDoorways(glm::vec3 feet, float range) const {
     std::vector<DoorwayAperture> result;
     if (!finite(feet) || !std::isfinite(range) || range <= 0) return result;

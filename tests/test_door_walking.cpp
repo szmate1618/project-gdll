@@ -213,11 +213,18 @@ void raisedEntrancePassage(const char* path) {
         require(player.feet().z > 1.2f,
                 "The triangular front cheeks must block crawling through the sloping ramp sides");
     }
-    for (std::size_t i = 0; i < exteriorDoors; ++i) doors.setAngle(i, 1.6f);
     viewer::FloorplanLayer floors(model, doors, world);
-    floors.update({{6, 2.71f, .6f}});
-    require(!floors.resident().empty(), "The raised entrance must retain a usable runtime floorplan");
-    for (std::size_t i = 0; i < exteriorDoors; ++i) doors.setAngle(i, 0);
+    floors.update({{6, .5f, 20.1f}});
+    require(!floors.residentCount(), "A distant crawl opening must not load the building");
+    floors.update({{6, .5f, 19.9f}});
+    require(floors.residentCount() == 1, "A crawl opening must load floors with both doors still closed");
+    const auto revision = world.runtimeRevision();
+    floors.update({{6, .5f, 2}});
+    require(world.runtimeRevision() == revision, "Approaching the same gap rebuilt the floor");
+    floors.update({{6, .5f, 31}});
+    require(!floors.residentCount(), "An unobserved crawl opening pinned the floor");
+    floors.update({{6, 1.7f, 2}});
+    require(floors.residentCount() == 1, "Returning to the crawl opening did not restore the floor");
     for (const bool prone : {false, true}) {
         viewer::FPSController player;
         require(player.spawn({6, 1.7f, 2}, world), "Must spawn in front of the raised landing");
@@ -232,12 +239,34 @@ void raisedEntrancePassage(const char* path) {
                     "A prone player must crawl under the landing and closed doorway into the space below the interior floor");
             require(player.stance() == viewer::PlayerStance::Prone,
                     "The landing overhead must keep the crawling stance");
+            input = {};
+            input.toggleProne = true;
+            player.update(1.f / 120, input, world);
+            settleStance(player, world, input);
+            require(player.feet().y + player.bodyHeight() < 1.02f,
+                    "Standing after a crawl must not pass through the interior floor");
         } else {
             require(player.feet().z > 1.2f,
                     "A landing with less than crouching clearance must block a crouched player");
         }
     }
+    // Simulate arriving in an unloaded shell before the next streaming update.
+    // Opening the door to leave must not trap the player in the new slab.
+    floors.update({});
+    viewer::FPSController inside;
+    inside.teleport({6,.22f,-1.7f});
+    inside.update(.1f, {}, world);
+    const auto oldFeet = inside.feet();
+    require(inside.grounded() && oldFeet.y < .3f, "Late entry fixture needs the bare terrain");
     for (std::size_t i = 0; i < exteriorDoors; ++i) doors.setAngle(i, 1.6f);
+    floors.update({inside.eyePosition()});
+    inside.update(.1f, {}, world);
+    require(inside.grounded() && inside.feet().y > .99f && glm::distance(inside.feet(),oldFeet) <= 2.f &&
+            world.contacts(inside.feet(),inside.bodyRadius(),inside.bodyHeight()).empty(),
+            "The player stayed embedded when the exit door loaded the interior");
+    for (int step = 0; step < 140; ++step) inside.update(1.f / 120, {1,0,90}, world);
+    require(inside.feet().z > .3f, "Player could not walk out after the floor loaded");
+
     viewer::FPSController player;
     player.teleport({6, 1.012f, .6f});
     player.update(1.f / 120, {}, world);
@@ -265,6 +294,8 @@ void balconyPassage(const char* path) {
         if (doors.panel(id).center.y < 2) lower = id;
     require(lower < exteriorCount, "A lower door must occupy the gap beneath the balcony");
     viewer::FloorplanLayer floors(model, doors, world);
+    floors.update({{6, 1.2f, 1.8f}});
+    require(!floors.residentCount(), "A closed lower door was mistaken for a permanent gap");
     doors.setAngle(lower, 1.6f);
     floors.update({{6, 1.2f, 1.8f}});
     require(floors.residentCount() == 1, "Opening only the lower door must stream the building interior");
@@ -339,8 +370,10 @@ void lowEntrancePassage(const char* path) {
     require(!world.lineOfSight({6, .15f, .6f}, {6, .15f, -.6f}),
             "Masonry must close the wall beneath a low door independently of the panel");
     const auto exteriorCount = doors.count();
-    for (std::size_t id = 0; id < exteriorCount; ++id) doors.setAngle(id, 1.6f);
     viewer::FloorplanLayer floors(model, doors, world);
+    floors.update({{6, 1.7f, 2}});
+    require(!floors.residentCount(), "A solid step was mistaken for a permanent gap");
+    for (std::size_t id = 0; id < exteriorCount; ++id) doors.setAngle(id, 1.6f);
     floors.update({{6, 1.7f, 2}});
     require(floors.residentCount() == 1, "A low entrance must retain a usable streamed interior");
     viewer::FPSController player;

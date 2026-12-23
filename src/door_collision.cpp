@@ -96,7 +96,7 @@ std::vector<std::vector<DoorOpening>> collisionDoorOpenings(const Model& model, 
                 low = std::min(low, along); high = std::max(high, along);
                 bottom = std::min(bottom, p.y); top = std::max(top, p.y);
             }
-            found->second.push_back({points[0] + right * low, right, outward, high - low, bottom - .001f, top});
+            found->second.push_back({points[0] + right * low, right, outward, high - low, bottom - .001f, top, true});
         }
     }
     std::vector<std::vector<DoorOpening>> result(model.draws.size());
