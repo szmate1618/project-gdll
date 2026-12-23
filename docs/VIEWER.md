@@ -1463,10 +1463,12 @@ support its weight. An abandoned car continues to flood and sink. See the
 
 Each occupant can breathe until the rising cabin water reaches their mouth.
 First-person fog follows the cabin level. The chase camera follows the water
-outside, and switching views preserves your breath. Press **Ctrl + Space** to escape
-through a clear side opening into deep water, even while the car is moving.
-You keep your remaining air and inherit the car's motion at the opening.
-If the nearest exit is obstructed, the game tries the other seats' exits.
+outside, and switching views preserves your breath. Stop driving with **Enter**,
+then move toward either side to swim out, even while the car is drifting.
+On its side, look up and hold **W** to reach the upper opening. You keep your
+remaining air and inherit the car's motion at the opening. The existing
+**Ctrl + Space** emergency shortcut also works while driving and tries other
+openings if the nearest one is blocked.
 
 ## Mapped guardrails
 
@@ -3055,31 +3057,32 @@ rear seat on that side. At an open luggage lid, walk in to tuck into the
 trunk. The player crouches under tall hatches and lies prone in smaller boots.
 This position travels with the car and has no driving controls.
 
-**Getting out.** While seated or in the trunk, hold **Ctrl + W** to open
-your door or lid and **Ctrl + S** to close it. Release the keys, then move
-toward the opening for about a quarter of a second. If you're looking
-straight ahead, hold **A** to exit on the left, **D** on the right or **S**
-to back out of a rear trunk. If the ground outside is blocked, you stay inside.
+**Getting out.** If you're driving, press **Enter** to release the controls.
+Let the car settle, release the movement keys, then move toward your door
+as you would when walking in. Face it and hold **W**, or strafe toward it.
+After about a quarter of a second you start pushing the door open. Keep
+moving to climb out. To pull the door shut, face the opening and hold **S**.
+In the trunk, move toward the lid to get out or away from it to close it.
 
-**Blocked doors and rollovers.** Wait for the vehicle to settle. If you are
-driving, press **Enter** to release the controls.
+**Changing seats.** Move toward the free seat across your row. For example,
+when facing forward in the driver's seat, hold **A** to get out or **D**
+to slide over to the passenger seat. Release the key after changing seats,
+then move again to leave through that door. Both seats stay reserved until
+the transfer finishes.
 
-1. If your side is pinned, use **Ctrl + A** to move to the left seat or
-   **Ctrl + D** to move to the right seat in your row. The seat must be free.
-   Left and right follow the car, even when it is upside down.
-2. Push the door open with **Ctrl + W**, or break a window. In first person
-   aim at nearby glass and press **F** for a short punch. Left click with
-   **Punch** equipped does the same. A firearm can hit glass farther away.
-   If a door is partly open, close it with **Ctrl + S** to line up its window.
-3. Press **Ctrl + Space**. Your character tries the open door, the broken
-   side window, then the broken half of the windshield or rear window on
-   your side. If the car is on its side, pull yourself up through the upper
-   opening. If the car is upside down, crawl out low. You land in a crouch.
+**Blocked doors and rollovers.** In first person, aim at a reachable pane
+and press **F** to punch it, or left-click with **Punch** equipped. You can
+also shoot the glass. Move toward the broken window to climb through it.
+If the door is ajar, your character pulls it into line with the frame first.
+Front seats can use the windshield and rear seats can use the rear glass
+on their side. Moving toward a blocked opening leaves you in your seat.
 
-The seat stays reserved until you reach a clear landing. If the vehicle
-starts moving or something blocks the crossing, you stay in your seat.
-The trunk has its own lid and no seat transfer. In deep water **Ctrl + Space**
-still lets you [swim out](#driving-and-escaping-in-water) even while moving.
+If the car is on its side, look up in first person and hold **W**. From
+the lower seat you move to the upper seat. Release and hold **W** again
+to pull yourself out. If the car is upside down, move toward a clear opening
+to crawl out low. A crossing stops if the car moves or the landing becomes
+blocked. In deep water you can [swim out](#driving-and-escaping-in-water)
+while the car drifts.
 
 **Driving.** In the front-left seat press **Enter** to start driving. Press
 it again to apply the brakes and stay seated. Stop driving before climbing
@@ -3478,12 +3481,13 @@ fires. Seated lean ignores vehicle hull collision.
 | S or Left Ctrl while hanging | Let go and fall |
 | Walk into open door or luggage space | Climb inside. Hold Ctrl for a rear seat in a two-door car |
 | Enter in driver seat | Start or stop driving while staying seated |
-| Ctrl + W / S while inside | Open / close your door or lid while parked |
-| Ctrl + A / D while seated | Move to a free left / right seat in the same row |
+| Move toward your door or trunk lid | Push it open and keep moving to climb out |
+| Face your open door and hold S | Pull the door shut |
+| Move toward the other seat in your row | Change seats if the seat is free |
 | F in first person while seated | Punch the window you are aiming at within reach |
-| Move toward your open door or lid | Climb out onto clear ground |
-| Ctrl + Space in a stopped vehicle | Climb through an open door or broken window, including after a rollover |
-| Ctrl + Space in deep water | Escape from a submerged car |
+| Move toward broken glass | Climb through that window |
+| Look up and hold W in a car on its side | Move to the upper seat or climb out from it |
+| Move toward a side in deep water | Swim out of a drifting car |
 | Ctrl (hold) | Crouch on the ground; tuck legs in the air without lowering the camera |
 | C | Toggle prone in walking mode; an airborne press waits for landing |
 | F3 | Open / close Health: vitals, body injuries and medical supplies |

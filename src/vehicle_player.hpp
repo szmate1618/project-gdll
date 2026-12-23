@@ -20,7 +20,8 @@ inline bool vehicleMouthSubmerged(const VehicleLayer& cars, std::size_t car, glm
 std::optional<FPSState> vehicleExitState(const VehicleLayer& cars, std::size_t car, std::size_t seat,
                                         const CollisionWorld& world, const FPSController& player);
 std::optional<FPSState> vehicleSwimExit(const VehicleLayer& cars, std::size_t car, std::size_t seat,
-                                       const CollisionWorld& world, const FPSController& player);
+                                       const CollisionWorld& world, const FPSController& player,
+                                       std::optional<std::size_t> openingSeat = {});
 std::vector<glm::vec3> vehicleExits(const VehicleLayer& cars, std::size_t car,
                                   const CollisionWorld& world, const FPSConfig& config, std::size_t seat = 0);
 class VehiclePlayer {

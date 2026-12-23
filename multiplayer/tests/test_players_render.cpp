@@ -534,11 +534,13 @@ void escapeViews(const std::filesystem::path& output) {
         actor.id=2; actor.vehicle=0; actor.seat=0;
         actor.yaw=rig.camera().yawDegrees(); actor.pitch=rig.camera().pitchDegrees();
         other.resetLocomotion();
-        for (int frame=0;frame<=114;++frame) {
+        for (int frame=0;frame<=117;++frame) {
             FPSInput input;
-            input.crouch=input.jump=frame==30;
+            input.forward=frame>=30 && frame<45;
+            input.yawDegrees=rig.camera().yawDegrees();
+            input.pitchDegrees=rig.camera().pitchDegrees();
             // Look down the path at the hands after the outward strike.
-            if (frame==30) rig.camera().setOrientation(roll==180 ? 0 : 180,roll==-90 ? -55 : -38);
+            if (frame==45) rig.camera().setOrientation(roll==180 ? 0 : 180,roll==-90 ? -55 : -38);
             local.move(1.f/60,input,cars,rig,world);
             local.updateCamera(cars,rig.camera(),world);
             actor.vehicleStrike=local.access().strike;
@@ -547,7 +549,7 @@ void escapeViews(const std::filesystem::path& output) {
             other.updateLocomotion({actor},1,frame/60.,world,{&cars});
             if (const auto traversal=local.traversalPose(cars))
                 arms.updateTraversal(*traversal,world,1.f/60,rig.camera().position());
-            if (frame!=11 && frame!=61 && frame!=82 && frame!=104) continue;
+            if (frame!=11 && frame!=74 && frame!=95 && frame!=117) continue;
             const auto prefix=output.string()+"-escape-"+std::to_string(roll)+"-"+std::to_string(frame);
             if (!local.busy()) throw std::runtime_error("Missing vehicle escape pose");
             scene.updateVehicles(cars,0);

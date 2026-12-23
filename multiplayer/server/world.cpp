@@ -525,6 +525,7 @@ void World::step() {
             }
             if (player.weaponSwitch.pending() || player.weaponReload.pending() || command.cancelInteraction ||
                 player.vitals.health() <= 0) command.punchWindow = false;
+            command.movement.pitchDegrees = command.pitch;
             if (vehicleSeats_.move(id,tickSeconds/inputs,command,player.controller,player.camera,
                                    !arena_ && !player.interaction.grabbing() && !player.handInventory.active())) {
                 // Never turn a crossing into impact velocity.
@@ -558,7 +559,6 @@ void World::step() {
                     player.controller.config().radius, player.controller.grounded(), false};
                 // Derive this from server-owned equipment and swing timing, never
                 // from the client's movement request.
-                command.movement.pitchDegrees = command.pitch;
                 command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
                 const auto landing = player.controller.update(tickSeconds / inputs, command.movement, *scene_.collision);
                 if (!command.objectHandling && scene_.doors)

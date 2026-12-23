@@ -1133,18 +1133,18 @@ and sends the crossing and driving state to all clients. Hold **Ctrl** to
 reach a rear seat through a front door on a two-door car.
 
 In the front-left seat, **Enter** starts or stops driving. WASD drives and
-Space brakes. Stop driving to use **Ctrl + W/S** to open or close your door.
-Release the keys, then move toward your open door to climb out. When
-looking straight ahead, hold **A** for the left door or **D** for the right.
+Space brakes. Stop driving and release the movement keys. Move toward your
+door to push it open and climb out. Face the opening and hold **S** to close
+it. Move across your row to change seats, then release and move again to
+get out on that side. The server reserves both seats during the transfer.
+
 For [blocked doors and rollovers](../docs/VIEWER.md#prototype-vehicles),
-**Ctrl + A/D** moves to the free seat on that side of your row. Aim at
-glass in first person and press **F** or left click with Punch equipped.
-You can also shoot the pane. **Ctrl + Space** climbs through an open door
-or broken window once the car settles. The server reserves both seats
-during a transfer, checks the strike at contact and verifies the exit
-and landing. Clients use the same crawl and pull-up animations.
-**Ctrl + Space** allows [deep-water escape](../docs/VIEWER.md#driving-and-escaping-in-water)
-even when the vehicle is moving. Alt toggles
+shoot the glass or aim at it in first person and press **F** to punch it.
+Move toward the broken window to crawl out. If the car is on its side,
+look up and hold **W** to reach the upper seat or climb out from it.
+The server checks strikes at contact and verifies the crossing and landing.
+In [deep water](../docs/VIEWER.md#driving-and-escaping-in-water), move
+toward a side to swim out even while the car drifts. Alt toggles
 first/third person for any occupied seat. Home releases/recaptures the mouse; F12 opens/closes Settings.
 Both drivers and passengers can select firearms with the hotbar or mouse wheel,
 confirm with left click, reload with R, scope with right click, and fire in either

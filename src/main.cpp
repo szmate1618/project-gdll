@@ -1324,6 +1324,7 @@ void moveCamera(AppState& app, float dt) {
         vehicleInput.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S);
         vehicleInput.right = held(GLFW_KEY_D) - held(GLFW_KEY_A);
         vehicleInput.yawDegrees = app.rig.camera().yawDegrees();
+        vehicleInput.pitchDegrees = app.rig.camera().pitchDegrees();
         vehicleInput.jump = app.keys[GLFW_KEY_SPACE];
         vehicleInput.crouch = app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL];
     }

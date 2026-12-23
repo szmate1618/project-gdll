@@ -156,25 +156,24 @@ bool vehicleEscapeClear(const VehicleLayer& cars, VehicleSeatRef place, const Co
     return true;
 }
 
-std::optional<VehicleClimb> vehicleEscape(const VehicleLayer& cars, VehicleSeatRef place,
+std::optional<VehicleClimb> vehicleEscape(const VehicleLayer& cars, VehicleSeatRef place, Route route,
                                          const CollisionWorld& world, const FPSController& player) {
+    // Search for a landing only beyond the opening the player moved toward.
+    if (!vehicleEscapeOpen(cars,place,route)) return {};
+    const auto path = opening(cars,place,route);
+    if (!path || path->outward.y < -.35f) return {};
     const auto& config = player.config();
     const float eyeHeight = config.crouchHeight - (config.height-config.eyeHeight);
-    for (const auto route : {Route::door,Route::sideWindow,Route::endWindow}) {
-        if (!vehicleEscapeOpen(cars,place,route)) continue;
-        const auto path = opening(cars,place,route);
-        if (!path || path->outward.y < -.35f) continue;
-        for (const float distance : {1.15f,.90f,.70f,.55f}) {
-            auto point = path->through + distance*path->along;
-            if (path->pullUp) point.y += .25f;
-            else point.y -= .35f;
-            const auto exit = vehicleLanding(world,player,point,0,true,true);
-            if (!exit || (path->pullUp && exit->feet.y < path->through.y-.35f)) continue;
-            VehicleClimb climb{exit->feet+up*eyeHeight,1,true,route};
-            if (!vehicleEscapeClear(cars,place,world,climb,0)) continue;
-            climb.progress = 0;
-            return climb;
-        }
+    for (const float distance : {1.15f,.90f,.70f,.55f}) {
+        auto point = path->through + distance*path->along;
+        if (path->pullUp) point.y += .25f;
+        else point.y -= .35f;
+        const auto exit = vehicleLanding(world,player,point,0,true,true);
+        if (!exit || (path->pullUp && exit->feet.y < path->through.y-.35f)) continue;
+        VehicleClimb climb{exit->feet+up*eyeHeight,1,true,route};
+        if (!vehicleEscapeClear(cars,place,world,climb,0)) continue;
+        climb.progress = 0;
+        return climb;
     }
     return {};
 }

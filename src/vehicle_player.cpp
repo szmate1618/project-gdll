@@ -68,7 +68,9 @@ static FPSState dismounted(const FPSController& player) {
     return exit;
 }
 std::optional<FPSState> vehicleSwimExit(const VehicleLayer& cars, std::size_t car, std::size_t seat,
-                                       const CollisionWorld& world, const FPSController& player) {
+                                       const CollisionWorld& world, const FPSController& player,
+                                       std::optional<std::size_t> openingSeat) {
+    if (world.water().empty()) return {};
     const auto& config = player.config();
     const auto box = cars.pose(car).chassis;
     const auto& seats = cars.config(car).seats;
@@ -76,7 +78,9 @@ std::optional<FPSState> vehicleSwimExit(const VehicleLayer& cars, std::size_t ca
     // Allow escape from drifting cars as soon as the door reaches deep water.
     // Probe at both door and window height, including the high side after a roll.
     for (std::size_t offset = 0; offset < seats.size(); ++offset) {
-        const auto& door = seats.at((seat + offset) % seats.size());
+        const auto index = (seat + offset) % seats.size();
+        if (openingSeat && index != *openingSeat) continue;
+        const auto& door = seats[index];
         const auto outward = box.rotation * glm::vec3(door.exitPosition.x < 0 ? -1 : 1,0,0);
         for (float height : {door.exitPosition.y, door.eyePosition.y}) {
             auto local = door.exitPosition;
@@ -138,33 +142,33 @@ const char* VehiclePlayer::status() const {
     return seat_ == 0 ? "DRIVER SEAT" : "PASSENGER";
 }
 std::string VehiclePlayer::exitPrompt(const VehicleLayer& cars) const {
-    const auto water = cars.pose(car_.value()).water;
+    const auto pose = cars.pose(car_.value());
+    const auto water = pose.water;
     std::string status;
     if (water.stalled) status = "Engine flooded / ";
     if (water.fill > 0) status += "Cabin " + std::to_string(int(std::ceil(100*water.fill))) + "% full / ";
     if (access_.strike) return "Striking window";
     if (climbing() && access_.climb->route == VehicleRoute::across) return "Moving across the cabin";
     if (climbing()) return access_.climb->exiting ? "Climbing out" : "Climbing in";
-    if (water.fill > 0) status += "Ctrl + Space to swim out / ";
     if (driving()) return status + "Enter to stop driving / Space to brake / Alt for camera";
+    if (water.fill > 0) return status + "Move toward a side to swim out";
     if (seat_ == 0) status += "Enter to drive / ";
     const VehicleSeatRef place{*car_,seat_};
-    const auto& panels = cars.panels(*car_);
     const auto part = vehicleOpening(cars.panelLayout(*car_),seat_);
-    if (seat_ != vehicleTrunk && oppositeSeat(seat_) < cars.config(*car_).seats.size())
-        status += seat_%2 ? "Ctrl+A switch seat / " : "Ctrl+D switch seat / ";
-    if (vehicleOpeningClear(cars,place)) {
-        const auto up = cars.pose(*car_).chassis.rotation*glm::vec3(0,1,0);
-        return status + (up.y > .75f ? "Move out or Ctrl+Space / Ctrl+S close" : "Ctrl+Space climb out / Ctrl+S close");
-    }
-    const auto travel = panels.travel[partIndex(part)];
-    if (part == VehiclePart::Trunk) return status+"Ctrl+W lift lid";
-    if (vehicleEscapeOpen(cars,place,VehicleRoute::sideWindow) || vehicleEscapeOpen(cars,place,VehicleRoute::endWindow))
-        return status+"Glass broken / Ctrl+Space climb out / Ctrl+W open";
-    if (travel && panels.brokenPane(VehiclePart(partIndex(VehiclePart::LeftGlass)+seat_)))
-        return status+"Ctrl+S close door to use broken window";
-    return status + (thirdPerson_ ? "Alt first person / " : "Aim + F punch glass / ") +
-        (travel ? "Ctrl+W/S open/close" : "Ctrl+W open");
+    const auto travel = cars.panels(*car_).travel[partIndex(part)];
+    if (part == VehiclePart::Trunk)
+        return status + (travel ? "Move toward lid to exit or away to close" : "Move toward lid to open and exit");
+    const auto side = pose.chassis.rotation*glm::vec3(seat_%2 ? 1 : -1,0,0);
+    if (std::abs(side.y) > .7f) {
+        if (thirdPerson_) return status + "Alt for first person / Look up and move forward";
+        status += side.y < 0 ? "Look up and hold W to change seats" : "Look up and hold W to climb out";
+    } else status += "Move toward your door or a free seat";
+    if (vehicleEscapeOpen(cars,place,VehicleRoute::endWindow))
+        return status + (seat_ < 2 ? " / Move through windshield" : " / Move through rear glass");
+    if (vehicleOpeningClear(cars,place)) return status + " / Face door and hold S to close";
+    if (cars.panels(*car_).brokenPane(VehiclePart(partIndex(VehiclePart::LeftGlass)+seat_)))
+        return status + " / Move through broken window";
+    return status + (thirdPerson_ ? " / Alt for first person" : " / Aim at glass and press F to punch");
 }
 
 std::optional<float> VehiclePlayer::cameraWaterDepth(const VehicleLayer& cars) const {

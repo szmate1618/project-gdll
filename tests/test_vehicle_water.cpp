@@ -147,6 +147,21 @@ void rolledCabin() {
     require(driver.move(1.f/60,escape,cars,rig,lake.world) && !driver.occupied() && rig.walking() &&
             rig.player().water().swimming && rig.player().water().breath == breath && rig.player().feet().y > 1.5f,
             "Car resting on its side blocked escape through the upper opening");
+
+    // The drift must not block an intentional swim toward the upper opening.
+    cars.setPose(0,pose,{2,0,0});
+    VehicleAccess access;
+    VehicleSeatRef bottom{0,0};
+    FPSInput up;
+    up.forward=1;
+    up.pitchDegrees=76;
+    FPSController occupant;
+    for (int i=0;i<10;++i)
+        require(!access.update(1.f/60,cars,bottom,lake.world,occupant,up),"Brief movement bailed out of a drifting car");
+    std::optional<FPSState> swim;
+    for (int i=0;i<10 && !swim;++i) swim=access.update(1.f/60,cars,bottom,lake.world,occupant,up);
+    require(swim && swim->water.swimming && swim->feet.y>1.5f && swim->horizontalVelocity.x==2,
+            "Looking up and moving forward did not swim out of a drifting rollover");
 }
 
 void recovery() {

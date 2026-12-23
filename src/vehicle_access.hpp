@@ -58,6 +58,11 @@ struct VehicleAccess {
     FPSState movement(const VehicleLayer& cars, VehicleSeatRef place, const FPSController& player, float yaw) const;
     PlayerStance stance(const VehicleLayer& cars, VehicleSeatRef place) const;
 private:
+    enum class Intent { none, outward, across, close, endWindow };
+    Intent intent_ = Intent::none;
+    std::optional<FPSState> moveInside(float dt, VehicleLayer& cars, VehicleSeatRef place,
+        const CollisionWorld& world, const FPSController& player, const FPSInput& input,
+        const VehicleAvailability& available);
     std::optional<VehicleSeatRef> target_;
     float intentSeconds_ = 0;
     bool release_ = false;

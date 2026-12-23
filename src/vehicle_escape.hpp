@@ -12,7 +12,7 @@ bool vehiclePassageClear(const VehicleLayer& cars, std::size_t car, const Collis
 
 // Checks the frame and panel state only. The climb also needs a clear path and landing.
 bool vehicleEscapeOpen(const VehicleLayer& cars, VehicleSeatRef place, VehicleRoute route);
-std::optional<VehicleClimb> vehicleEscape(const VehicleLayer& cars, VehicleSeatRef place,
+std::optional<VehicleClimb> vehicleEscape(const VehicleLayer& cars, VehicleSeatRef place, VehicleRoute route,
     const CollisionWorld& world, const FPSController& player);
 bool vehicleEscapeClear(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world,
     const VehicleClimb& climb, float from);

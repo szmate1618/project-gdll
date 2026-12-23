@@ -456,9 +456,8 @@ void emergencyExit(const Options& o) {
     };
     const auto state = [&] { return wire(world.snapshot(driver)).players.front(); };
     require(state().seat==0 && world.snapshot(passenger).players.back().seat==1,"Missing two-seat fixture");
-    c.movement.crouch = true;
     c.movement.right = 1;
-    send();
+    for (int i=0;i<20;++i) send();
     require(!state().vehicleClimb,"Seat change displaced a passenger");
     c.movement = {};
     c.movement.yawDegrees = 180;
@@ -470,9 +469,9 @@ void emergencyExit(const Options& o) {
     c.left = false;
     c.firearmShot.reset();
     world.leave(passenger);
-    c.movement.crouch = true;
+    c.movement = {};
     c.movement.right = 1;
-    send();
+    for (int i=0;i<16;++i) send();
     const auto shifting = state();
     require(shifting.vehicleClimb && shifting.vehicleClimb->route == Route::across && shifting.seat==0,
             "Seat change was not replicated before handoff");
@@ -489,8 +488,8 @@ void emergencyExit(const Options& o) {
     for (int i=0;i<32;++i) send();
     require(!state().vehicleStrike && cars.panels(0).brokenPane(Part::RightGlass) && state().shots==1,
             "Server did not break the second window with an unarmed strike");
-    c.movement.crouch = c.movement.jump = true;
-    send();
+    c.movement.forward = 1;
+    for (int i=0;i<16;++i) send();
     const auto climbing = state();
     require(climbing.vehicleClimb && climbing.vehicleClimb->route==Route::sideWindow &&
             climbing.vehicleClimb->exiting && climbing.seat==1,"Window route did not survive the wire");
@@ -499,6 +498,48 @@ void emergencyExit(const Options& o) {
     const auto outside = state();
     require(outside.vehicle==noVehicle && outside.movement.grounded && outside.movement.feet.x>1,
             "Server did not release the passenger onto the right side");
+}
+void upperWindow(const Options& o) {
+    Scene scene(o);
+    openGround(scene);
+    auto& cars = *scene.vehicles;
+    cars.add({0,viewer::vehiclePivotHeight,0});
+    const auto enter = vehicle_fixture::approach(scene,0);
+    World world(scene);
+    const auto id = world.join();
+    vehicle_fixture::walk(world,id,enter);
+    cars.movePanel(0,viewer::VehiclePart::FrontLeft,0);
+    auto pose = cars.pose(0);
+    pose.chassis.center.y = .85f;
+    pose.chassis.rotation = glm::angleAxis(glm::half_pi<float>(),glm::vec3(0,0,1));
+    cars.setPose(0,pose,{});
+    cars.breakPane(0,viewer::VehiclePart::RightGlass);
+    Command c;
+    c.sequence = world.players().at(id).resolved;
+    const auto hold = [&](int frames) {
+        for (int i=0;i<frames;++i) {
+            ++c.sequence;
+            const auto bytes = encode(Commands{{c}});
+            world.submit(id,std::get<Commands>(decode(bytes.data(),bytes.size())));
+            world.step();
+        }
+        return wire(world.snapshot(id)).players.front();
+    };
+    c.pitch = 78;
+    c.movement.forward = 1;
+    const auto upper = hold(100);
+    require(upper.vehicle==0 && upper.seat==1 && !upper.vehicleClimb,
+            "Looking up must reach the upper seat without continuing through its window");
+    c.movement.forward = 0;
+    hold(1);
+    c.movement.forward = 1;
+    const auto exit = hold(18);
+    require(exit.vehicleClimb && exit.vehicleClimb->route==viewer::VehicleRoute::sideWindow,
+            "Server did not use camera pitch to select the overhead opening");
+    c.movement.forward = 0;
+    const auto outside = hold(90);
+    require(outside.vehicle==noVehicle && outside.movement.feet.y>1,
+            "Upper window did not release the passenger onto the car");
 }
 void chaseCameraAim(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.8f,0});
@@ -892,7 +933,7 @@ int main(int argc, char** argv) {
             std::cout << "Multiplayer kei truck entry, two-seat limit, driving and late-join checks passed\n";
             return 0;
         }
-        protocolChecks(); floodedPassenger(o); panelInteractions(o); luggage(o); emergencyExit(o);
+        protocolChecks(); floodedPassenger(o); panelInteractions(o); luggage(o); emergencyExit(o); upperWindow(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";

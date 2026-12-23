@@ -53,10 +53,11 @@ position. The trucks keep their existing cargo decks. The server reserves
 the destination during the crossing and releases it on exit or disconnect.
 
 In the driver seat **Enter** enables or disables driving. Disabling driving
-applies the brakes and keeps the seat reserved. To climb out, open the panel
-with **Ctrl + W**, release the keys and move toward the opening. You can
-strafe or back out while looking elsewhere. The landing must have clear
-standing room on the same side of the car.
+applies the brakes and keeps the seat reserved. Release the movement keys,
+then move toward your door to push it open and climb out. Moving toward
+the other seat in the row changes seats if it is free. Moving toward a
+broken window selects that opening, including overhead after a rollover.
+The server checks the crossing and the standing or crouching landing.
 
 The initial masses are gameplay tuning values. Seat, wheel and light positions
 are approximate per-type fits. [Dimensions and reference assumptions](../assets/vehicles/DIMENSIONS.md)

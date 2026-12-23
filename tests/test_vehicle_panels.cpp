@@ -123,16 +123,20 @@ void walkThrough(const VehicleConfig& type, std::size_t seat) {
         require(!access.climb && access.toggleDriving(c.cars,*place) && !access.driving,name+" stop driving in seat");
         access.update(dt,c.cars,*place,c.world,player,{});
     } else require(!access.toggleDriving(c.cars,*place),name+" passenger took controls");
-    FPSInput handle=input;
-    handle.crouch=true;
-    handle.forward=-1;
-    for (int i=0;i<50;++i) access.update(dt,c.cars,*place,c.world,player,handle);
-    require(!c.travel(part),name+" close from inside");
+    auto pull=input;
+    pull.forward=-1;
+    for (int i=0;i<80;++i) access.update(dt,c.cars,*place,c.world,player,pull);
+    require(!c.travel(part) && !access.climb && place->seat==seat,name+" close from inside");
+    access.update(dt,c.cars,*place,c.world,player,{});
+    for (int i=0;i<10;++i) access.update(dt,c.cars,*place,c.world,player,input);
+    require(!c.travel(part) && !access.climb,name+" a tap opened the door");
+    access.update(dt,c.cars,*place,c.world,player,{});
     for (int i=0;i<25;++i) access.update(dt,c.cars,*place,c.world,player,input);
-    require(!access.climb,name+" exited through closed panel");
-    handle.forward=1;
-    for (int i=0;i<50;++i) access.update(dt,c.cars,*place,c.world,player,handle);
-    require(c.travel(part)==255,name+" open from inside");
+    require(c.travel(part)>0 && !vehicleOpeningClear(c.cars,*place) && !access.climb,
+            name+" failed to push the panel before crossing");
+    for (int i=0;i<40 && !access.climb;++i) access.update(dt,c.cars,*place,c.world,player,input);
+    require(c.travel(part)==255 && access.climb && access.climb->route==VehicleRoute::normal,
+            name+" sustained movement did not open the panel and walk out");
     std::optional<FPSState> exit;
     for (int i=0;i<90 && !exit;++i) exit=access.update(dt,c.cars,*place,c.world,player,input);
     require(exit && exit->grounded && glm::dot(exit->feet-leaf.base,outward)>.3f,name+" exit failed");
@@ -174,12 +178,10 @@ void intent(const VehicleConfig& type) {
     VehicleAccess seated;
     VehicleSeatRef driver{0,0};
     toward.yawDegrees=180;
-    toward.crouch=true;
     for (int i=0;i<50;++i) seated.update(.02f,blocked.cars,driver,blocked.world,player,toward);
     require(blocked.travel(Part::FrontLeft)>0 && blocked.travel(Part::FrontLeft)<50,
             "Door pushed from inside swung through the wall");
     blocked.cars.movePanel(0,Part::FrontLeft,255);
-    toward.crouch=false;
     for (int i=0;i<40;++i) seated.update(.02f,blocked.cars,driver,blocked.world,player,toward);
     require(!seated.climb,"Climbed through wall outside door");
     c.cars.movePanel(0,Part::FrontLeft,255);
@@ -236,8 +238,10 @@ void driverControls(const VehicleConfig& type) {
     require(!driver.climbing(),"Throttle carried into exit");
     step(0);
     rig.camera().setOrientation(-90-glm::degrees(.7f),0);
-    for (int i=0;i<20;++i) step(0,1);
-    require(!driver.climbing(),"Strafing away from the driver's door started an exit");
+    for (int i=0;i<10;++i) step(0,1);
+    require(!driver.climbing(),"A tap started a seat transfer");
+    for (int i=0;i<10;++i) step(0,-1);
+    require(!driver.climbing(),"Seat transfer intent carried over to a door exit");
     for (int i=0;i<85 && driver.occupied();++i) step(0,-1);
     require(!driver.occupied() && rig.walking() && rig.player().grounded(),"Strafing left did not exit the driver seat");
 }
@@ -262,17 +266,28 @@ struct Occupant {
     std::optional<FPSState> step(Car& c, FPSInput input = {}) {
         return access.update(1.f/60,c.cars,place,c.world,player,input);
     }
-    void escape(Car& c) {
+    FPSInput side(const Car& c,bool across=false) const {
+        const auto axis = c.cars.pose(0).chassis.rotation*V(place.seat%2 ? 1 : -1,0,0);
+        const auto target = across ? -axis : axis;
         FPSInput input;
-        input.crouch = input.jump = true;
-        require(!step(c,input),"Dry escape teleported instead of climbing");
+        input.forward=1;
+        if (std::abs(target.y)>.7f) input.pitchDegrees=target.y>0 ? 75 : -75;
+        else input.yawDegrees=target.x>0 ? 0 : 180;
+        return input;
+    }
+    void approach(Car& c,FPSInput input) {
+        for (int i=0;i<70 && !access.climb;++i)
+            require(!step(c,input),"Dry escape teleported instead of climbing");
+    }
+    void escape(Car& c) {
+        approach(c,side(c));
     }
     void cross(Car& c) {
-        FPSInput input;
-        input.crouch = true;
-        input.right = place.seat%2 ? -1 : 1;
-        step(c,input);
-        for (int i=0;i<60;++i) step(c);
+        const auto input=side(c,true);
+        for (int i=0;i<90;++i) step(c,input);
+        require(!access.climb && !c.travel(vehicleOpening(c.cars.panelLayout(0),place.seat)),
+                "Holding the same direction carried a seat transfer out of the car");
+        step(c);
     }
     FPSState finish(Car& c,const std::string& name) {
         require(access.climb && access.climb->emergency(),name+" did not start");
@@ -339,14 +354,17 @@ void emergencies(const VehicleConfig& type) {
     Car front(type);
     Occupant driver;
     require(front.cars.breakPane(0,Part::WindshieldLeft),"Windshield fixture");
-    driver.escape(front);
+    FPSInput ahead;
+    ahead.forward=1;
+    driver.approach(front,ahead);
     require(driver.finish(front,"Windshield").feet.z<-.9f,"Did not crawl onto the hood");
 
     Car rear(type);
     Occupant passenger;
     passenger.place.seat=3;
     require(rear.cars.breakPane(0,Part::BackRight),"Rear glass fixture");
-    passenger.escape(rear);
+    ahead.forward=-1;
+    passenger.approach(rear,ahead);
     require(passenger.finish(rear,"Rear glass").feet.z>.9f,"Did not crawl onto the rear deck");
 
     Car pinned(type);
@@ -374,6 +392,42 @@ void uprightWindow(const VehicleConfig& type,std::size_t seat) {
     const auto exit=person.finish(c,name);
     require((seat%2 ? 1 : -1)*exit.feet.x>1 && exit.feet.y<.1f,name+" landed on wrong side");
 }
+void chooseOpening(const VehicleConfig& type) {
+    Car c(type);
+    c.cars.movePanel(0,Part::FrontLeft,255);
+    c.cars.breakPane(0,Part::WindshieldLeft);
+    Occupant driver;
+    FPSInput ahead;
+    ahead.forward=1;
+    FPSInput left;
+    left.right=-1;
+    FPSInput chord;
+    chord.crouch=chord.jump=true;
+    for (int i=0;i<20;++i) driver.step(c,chord);
+    require(!driver.access.climb,"Stationary keys selected a dry exit");
+    for (int i=0;i<9;++i) driver.step(c,left);
+    for (int i=0;i<9;++i) driver.step(c,ahead);
+    require(!driver.access.climb,"Door intent carried over to the windshield");
+    driver.approach(c,ahead);
+    require(driver.access.climb && driver.access.climb->route==VehicleRoute::endWindow,
+            "An open door took priority over moving through the windshield");
+
+    Car blocked(type,true);
+    blocked.cars.breakPane(0,Part::LeftGlass);
+    blocked.cars.breakPane(0,Part::WindshieldLeft);
+    Occupant pinned;
+    pinned.approach(blocked,left);
+    require(!pinned.access.climb,"A blocked side exit silently redirected through the windshield");
+
+    Car ajar(type);
+    ajar.cars.movePanel(0,Part::FrontLeft,80);
+    ajar.cars.breakPane(0,Part::LeftGlass);
+    Occupant escaping;
+    escaping.approach(ajar,left);
+    require(!ajar.travel(Part::FrontLeft) && escaping.access.climb &&
+            escaping.access.climb->route==VehicleRoute::sideWindow,"Failed to line up a broken window");
+    require(escaping.finish(ajar,"Ajar door").feet.x<-1,"Exited through the wrong side");
+}
 void rollover(const VehicleConfig& type,int degrees,bool door) {
     Car c(type);
     roll(c,degrees);
@@ -386,13 +440,7 @@ void rollover(const VehicleConfig& type,int degrees,bool door) {
         person.cross(c);
         require(person.place.seat==1,name+" could not climb across to upper side");
     }
-    if (door) {
-        FPSInput input;
-        input.crouch=true;
-        input.forward=1;
-        for (int i=0;i<60;++i) person.step(c,input);
-        require(vehicleOpeningClear(c.cars,person.place),name+" could not push open");
-    } else {
+    if (!door) {
         const auto pane=person.place.seat ? Part::RightGlass : Part::LeftGlass;
         const auto& areas=c.cars.panelLayout(0).areas;
         const auto& glass=*std::find_if(areas.begin(),areas.end(),[&](const auto& a){return a.part==pane;});
@@ -403,6 +451,7 @@ void rollover(const VehicleConfig& type,int degrees,bool door) {
         require(c.cars.panels(0).brokenPane(pane),name+" strike missed");
     }
     person.escape(c);
+    if (door) require(vehicleOpeningClear(c.cars,person.place),name+" could not push open");
     const auto exit=person.finish(c,name);
     if (degrees>=135) require(exit.feet.x>1 && exit.feet.y<.1f,name+" failed to crawl outside");
     else require(exit.feet.y>1,name+" failed to pull up on top");
@@ -536,6 +585,7 @@ int main(int argc,char** argv) {
         intent(*car);
         driverControls(*car);
         emergencies(*car);
+        chooseOpening(*car);
         for (const auto& type:types) for (int degrees : {-90,90,180})
             for (bool door : {false,true}) rollover(type,degrees,door);
         for (int degrees : {-82,98,172,188}) rollover(*car,degrees,false);
