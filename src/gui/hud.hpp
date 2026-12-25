@@ -19,6 +19,7 @@ namespace viewer {
 class PlayerInventory;
 struct MinimapSource;
 struct Model;
+struct HudRecording;
 class GroundItems;
 class Weapons;
 class CollisionWorld;
@@ -39,6 +40,7 @@ struct HudState {
     float speedMetersPerSecond = 0; // Horizontal travel speed; displayed in km/h.
     std::string movement = "FREE FLY", mode = "ITEM";
     std::string equipment = "CONNECTING", prompt;
+    std::string replayNotice;
     std::string birdWarning; // Private directional alert, independent of interaction prompts.
     std::optional<int> loaded, reserve;
     std::optional<float> health; // Unknown while connecting.
@@ -80,7 +82,9 @@ public:
     void setGameplayCaching(bool enabled);
     // Presentation size is the destination framebuffer size; omit it when the
     // scene fills that framebuffer. Input uses the same fitted image as present().
-    void draw(const HudState& state, int width, int height, int presentationWidth = 0, int presentationHeight = 0);
+    void draw(const HudState& state, int width, int height, int presentationWidth = 0, int presentationHeight = 0,
+              HudRecording* recording = nullptr);
+    void replay(const HudRecording& state);
     // Queue HUD input on the GL thread. Window fractions also work with
     // HiDPI displays, letterboxing and a different render resolution.
     void pointerMove(float normalizedX, float normalizedY);

@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "hud_recording.hpp"
 #include "fps_controller.hpp"
 #include "hud_render_interface.hpp"
 #include "hud_backdrop.hpp"
@@ -194,7 +195,7 @@ struct Hud::Impl {
             voiceView = std::make_unique<VoiceView>(*document);
             backdropColorProperty = Rml::StyleSheetSpecification::GetPropertyId("hud-backdrop-color");
             for (const char* id : {"heading", "north-coordinate", "east-coordinate", "movement", "mode", "speed",
-                                    "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
+                                    "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "replay-notice", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
                 auto* element = document->GetElementById(id);
                 if (!element) throw std::runtime_error(std::string("Missing HUD element: ") + id);
                 elements.emplace(id, element);
@@ -334,7 +335,7 @@ struct Hud::Impl {
         nextDocument->Show();
         screen = next;
     }
-    void draw(const HudState& state, int newWidth, int newHeight, int presentationWidth, int presentationHeight) {
+    void draw(const HudState& state, int newWidth, int newHeight, int presentationWidth, int presentationHeight, HudRecording* recording) {
         if (newWidth <= 0 || newHeight <= 0) return;
         if (width != newWidth || height != newHeight) {
             width = newWidth; height = newHeight;
@@ -490,6 +491,8 @@ struct Hud::Impl {
         setText("reserve", ammo(state.reserve));
         setText("capture", state.mouseCaptured ? "" : "CURSOR FREE");
         setText("prompt", state.prompt);
+        setText("replay-notice", state.replayNotice);
+        document->SetClass("replay-active", !state.replayNotice.empty());
         setText("bird-warning", state.birdWarning);
         document->SetClass("bird-alert", !state.birdWarning.empty());
         if (slot != state.slot) {
@@ -535,7 +538,8 @@ struct Hud::Impl {
             const float delta = lastBackdropTime ? static_cast<float>(std::max(0.0, now - *lastBackdropTime)) : 0.f;
             lastBackdropTime = now;
             const auto color = document->GetProperty(backdropColorProperty)->Get<Rml::Colourb>();
-            backdrop->draw(bounds, width, height, delta, glm::vec3(color.red, color.green, color.blue) / 255.f);
+            backdrop->draw(bounds, width, height, delta, glm::vec3(color.red, color.green, color.blue) / 255.f,
+                           recording ? &recording->backdrop : nullptr);
         });
         pointerEvents.clear();
     }
@@ -545,9 +549,12 @@ Hud::Hud(const std::filesystem::path& directory, PlayerInventory& inventory, con
     : impl_(std::make_unique<Impl>(directory, inventory, weaponModels)) {}
 Hud::~Hud() = default;
 void Hud::setGameplayCaching(bool enabled) { impl_->cacheGameplay = enabled; }
-void Hud::draw(const HudState& state, int width, int height, int presentationWidth, int presentationHeight) {
-    impl_->draw(state, width, height, presentationWidth, presentationHeight);
+void Hud::draw(const HudState& state, int width, int height, int presentationWidth, int presentationHeight, HudRecording* recording) {
+    struct Reset { HudRenderInterface& renderer; ~Reset() { renderer.record(nullptr); } } reset{impl_->renderer};
+    impl_->renderer.record(recording);
+    impl_->draw(state, width, height, presentationWidth, presentationHeight, recording);
 }
+void Hud::replay(const HudRecording& state) { impl_->renderer.replay(state, impl_->backdrop.get()); }
 void Hud::pointerMove(float x, float y) {
     if (!std::isfinite(x) || !std::isfinite(y)) return;
     // Preserve the pointer path: moving away and back between rendered frames

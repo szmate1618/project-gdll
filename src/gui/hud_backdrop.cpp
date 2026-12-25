@@ -101,7 +101,10 @@ void HudBackdrop::release() {
 
 void HudBackdrop::reset() { historyValid_ = false; }
 
-void HudBackdrop::draw(const Bounds& bounds, int width, int height, float deltaSeconds, glm::vec3 encodedColor) {
+HudBackdrop::Snapshot::~Snapshot() { if (opacity) glDeleteTextures(1, &opacity); }
+
+void HudBackdrop::draw(const Bounds& bounds, int width, int height, float deltaSeconds, glm::vec3 encodedColor,
+                       Snapshot* record) {
     if (width <= 0 || height <= 0) { reset(); return; }
     if (width != width_ || height != height_) reset();
     width_ = width;
@@ -141,6 +144,28 @@ void HudBackdrop::draw(const Bounds& bounds, int width, int height, float deltaS
     historyValid_ = true;
 
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(target));
+    if (record) {
+        record->bounds = bounds;
+        record->color = encodedColor;
+        // Preserve just the 25 smoothed opacities, without a CPU readback.
+        glActiveTexture(GL_TEXTURE0);
+        glGenTextures(1, &record->opacity);
+        glBindTexture(GL_TEXTURE_2D, record->opacity);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, historyFramebuffers_[historyIndex_]);
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, 0, 0, GLsizei(maxGroups), 1, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    }
+    drawGroups(bounds, width, height, encodedColor, historyTextures_[historyIndex_]);
+}
+
+void HudBackdrop::replay(const Snapshot& snapshot, int width, int height) {
+    if (!snapshot.opacity) return;
+    glBindVertexArray(vao_);
+    glBindSampler(0, 0);
+    drawGroups(snapshot.bounds, width, height, snapshot.color, snapshot.opacity);
+}
+
+void HudBackdrop::drawGroups(const Bounds& bounds, int width, int height, glm::vec3 encodedColor, GLuint opacity) {
     glViewport(0, 0, width, height);
     glUseProgram(drawProgram_);
     glUniform4fv(drawBounds_, static_cast<GLsizei>(maxGroups), glm::value_ptr(bounds.front()));
@@ -149,7 +174,7 @@ void HudBackdrop::draw(const Bounds& bounds, int width, int height, float deltaS
     glUniform1f(drawPadding_, 6.f * scale);
     glUniform3fv(drawColor_, 1, glm::value_ptr(encodedColor));
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, historyTextures_[historyIndex_]);
+    glBindTexture(GL_TEXTURE_2D, opacity);
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glBlendEquation(GL_FUNC_ADD);

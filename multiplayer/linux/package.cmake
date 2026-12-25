@@ -57,6 +57,7 @@ file(COPY "${source_root}/multiplayer/client/players.vert" "${source_root}/multi
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/run-client.sh" DESTINATION "${package}"
     FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/README.md" "${package}/README.md" COPYONLY)
+configure_file("${source_root}/docs/REPLAY.md" "${package}/REPLAY.md" COPYONLY)
 
 foreach(library IN LISTS libraries)
     file(COPY "${library}" DESTINATION "${package}/lib" FOLLOW_SYMLINK_CHAIN)

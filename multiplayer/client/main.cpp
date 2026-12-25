@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
                         // Setup owns world settings, never local display preferences.
                         multiplayer::applySettingsDefaults(options, {game.scene.graphics, game.scene.audioSettings});
                         options.settingsFile = game.scene.settingsFile;
+                        options.replay = game.scene.replay;
                     }
 #endif
                     authoritative.scene.seconds = 0;

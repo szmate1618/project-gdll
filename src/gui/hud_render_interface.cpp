@@ -1,4 +1,6 @@
+#include "ui_gl_state.hpp"
 #include "hud_render_interface.hpp"
+#include "hud_recording.hpp"
 #include "minimap_road_renderer.hpp"
 #include "map_view.hpp"
 #include "model.hpp"
@@ -15,106 +17,17 @@
 #include <stb_image.h>
 
 namespace viewer {
-namespace {
-struct Geometry {
-    GLuint vao = 0, vertices = 0, indices = 0;
-    GLsizei count = 0;
-};
+HudGeometry::~HudGeometry() {
+    glDeleteBuffers(1, &indices);
+    glDeleteBuffers(1, &vertices);
+    glDeleteVertexArrays(1, &vao);
+}
+HudTexture::~HudTexture() { glDeleteTextures(1, &id); }
 
-// RmlUi can compile geometry and create font atlases during Update/Render.
-// Preserve bindings around the entire operation, including the first frame.
-class GlState {
-public:
-    GlState() {
-        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuffer);
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
-        glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
-        glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &arrayTexture);
-        glGetIntegerv(GL_SAMPLER_BINDING, &sampler);
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlignment);
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &unpackRowLength);
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &unpackSkipPixels);
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &unpackSkipRows);
-        glGetIntegerv(GL_UNPACK_IMAGE_HEIGHT, &unpackImageHeight);
-        glGetIntegerv(GL_UNPACK_SKIP_IMAGES, &unpackSkipImages);
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuffer);
-        glGetIntegerv(GL_VIEWPORT, viewport);
-        glGetIntegerv(GL_SCISSOR_BOX, scissorBox);
-        glGetIntegerv(GL_BLEND_SRC_RGB, &sourceRgb);
-        glGetIntegerv(GL_BLEND_DST_RGB, &destinationRgb);
-        glGetIntegerv(GL_BLEND_SRC_ALPHA, &sourceAlpha);
-        glGetIntegerv(GL_BLEND_DST_ALPHA, &destinationAlpha);
-        glGetIntegerv(GL_BLEND_EQUATION_RGB, &equationRgb);
-        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &equationAlpha);
-        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
-        glGetIntegerv(GL_DEPTH_FUNC, &depthFunction);
-        glGetDoublev(GL_DEPTH_RANGE, depthRange);
-        glGetDoublev(GL_DEPTH_CLEAR_VALUE, &clearDepth);
-        glGetIntegerv(GL_FRONT_FACE, &frontFace);
-        glGetIntegerv(GL_CULL_FACE_MODE, &cullMode);
-        depth = glIsEnabled(GL_DEPTH_TEST); blend = glIsEnabled(GL_BLEND);
-        cull = glIsEnabled(GL_CULL_FACE); stencil = glIsEnabled(GL_STENCIL_TEST);
-        scissor = glIsEnabled(GL_SCISSOR_TEST);
-        multisample = glIsEnabled(GL_MULTISAMPLE);
-        sampleCoverage = glIsEnabled(GL_SAMPLE_COVERAGE);
-        alphaToCoverage = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
-        sampleMask = glIsEnabled(GL_SAMPLE_MASK);
-    }
-    ~GlState() {
-        glUseProgram(program);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
-        glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, texture); glBindTexture(GL_TEXTURE_2D_ARRAY, arrayTexture);
-        glBindSampler(0, sampler);
-        glActiveTexture(activeTexture);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, unpackRowLength);
-        glPixelStorei(GL_UNPACK_SKIP_PIXELS, unpackSkipPixels);
-        glPixelStorei(GL_UNPACK_SKIP_ROWS, unpackSkipRows);
-        glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, unpackImageHeight);
-        glPixelStorei(GL_UNPACK_SKIP_IMAGES, unpackSkipImages);
-        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-        glScissor(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
-        glBlendFuncSeparate(sourceRgb, destinationRgb, sourceAlpha, destinationAlpha);
-        glBlendEquationSeparate(equationRgb, equationAlpha);
-        glDepthMask(depthWrite);
-        glDepthFunc(depthFunction); glDepthRange(depthRange[0], depthRange[1]);
-        glClearDepth(clearDepth);
-        glFrontFace(frontFace); glCullFace(cullMode);
-        enable(GL_DEPTH_TEST, depth); enable(GL_BLEND, blend);
-        enable(GL_CULL_FACE, cull); enable(GL_STENCIL_TEST, stencil);
-        enable(GL_SCISSOR_TEST, scissor);
-        enable(GL_MULTISAMPLE, multisample); enable(GL_SAMPLE_COVERAGE, sampleCoverage);
-        enable(GL_SAMPLE_ALPHA_TO_COVERAGE, alphaToCoverage); enable(GL_SAMPLE_MASK, sampleMask);
-    }
-private:
-    static void enable(GLenum flag, GLboolean value) { if (value) glEnable(flag); else glDisable(flag); }
-    GLint program{}, vao{}, arrayBuffer{}, activeTexture{}, texture{}, arrayTexture{}, sampler{};
-    GLint drawFramebuffer{}, readFramebuffer{}, renderbuffer{};
-    GLint unpackAlignment{}, unpackRowLength{}, unpackSkipPixels{}, unpackSkipRows{}, unpackBuffer{};
-    GLint unpackImageHeight{}, unpackSkipImages{}, depthFunction{}, frontFace{}, cullMode{};
-    GLdouble depthRange[2]{};
-    GLdouble clearDepth{};
-    GLint viewport[4]{}, scissorBox[4]{};
-    GLint sourceRgb{}, destinationRgb{}, sourceAlpha{}, destinationAlpha{}, equationRgb{}, equationAlpha{};
-    GLboolean depthWrite{}, depth{}, blend{}, cull{}, stencil{}, scissor{};
-    GLboolean multisample{}, sampleCoverage{}, alphaToCoverage{}, sampleMask{};
-};
-} // namespace
+using GeometryHandle = std::shared_ptr<HudGeometry>;
 
 HudRenderInterface::HudRenderInterface(const std::filesystem::path& directory) {
-    GlState restore;
+    UiGlState restore;
     program_ = createShaderProgram(directory / "hud.vert", directory / "hud.frag");
     viewportLocation_ = glGetUniformLocation(program_, "uViewport");
     translationLocation_ = glGetUniformLocation(program_, "uTranslation");
@@ -144,14 +57,14 @@ HudRenderInterface::~HudRenderInterface() {
     glDeleteSamplers(1, &minimapSampler_);
     glDeleteProgram(program_);
 }
-void HudRenderInterface::renderExternal(const std::function<void()>& draw) { GlState restore; draw(); }
+void HudRenderInterface::renderExternal(const std::function<void()>& draw) { UiGlState restore; draw(); }
 
 void HudRenderInterface::setMinimap(const MinimapSource& source, GLuint texture) {
     minimap_ = source;
     minimapTexture_ = texture;
 }
 void HudRenderInterface::setMinimapRoads(const Model& model) {
-    GlState restore;
+    UiGlState restore;
     roads_ = std::make_unique<MinimapRoadRenderer>(model);
     roadSize_ = {};
 }
@@ -185,26 +98,35 @@ void HudRenderInterface::drawSatelliteImage(Rml::Vector2f offset, Rml::Vector2f 
 }
 
 void HudRenderInterface::drawSatelliteMap(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin, glm::vec2 extent) {
+    if (recording_) recordMap(false, offset, size, origin, extent);
     drawSatelliteImage(offset, size, origin, {extent.x, 0}, {0, extent.y}, 1.f);
 }
 
 void HudRenderInterface::drawMinimap(Rml::Vector2f offset, Rml::Vector2f size, bool cacheRoads) {
     if (!minimapTexture_ || size.x <= 0 || size.y <= 0) return;
+    drawMinimapAt(offset, size, minimapPosition_, cacheRoads, nullptr);
+    if (recording_) recordMap(true, offset, size, minimapPosition_, {}, cacheRoads);
+}
+
+void HudRenderInterface::drawMinimapAt(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 position,
+                                       bool cacheRoads, const glm::vec2* recordedCenter) {
     // Top of the control is north (-Z). World coverage is independent of HUD
     // resolution; only uniforms change as the player moves.
     constexpr double spanMeters = minimapSpanMeters;
     const auto x = glm::vec2(minimap_.uvFromWorld * glm::dvec3(spanMeters, 0, 0));
     const auto y = glm::vec2(minimap_.uvFromWorld * glm::dvec3(0, spanMeters, 0));
-    const auto center = glm::vec2(minimap_.uvFromWorld * glm::dvec3(minimapPosition_, 1));
+    const auto center = glm::vec2(minimap_.uvFromWorld * glm::dvec3(position, 1));
     drawSatelliteImage(offset, size, center - (x + y) * .5f, x, y, 1.15f);
     if (roads_) {
         // Keep a margin around the north-up road image. Satellite imagery
         // and markers still use the exact current position on every frame.
         const float scale = cacheRoads ? 1.25f : 1.f;
         const glm::ivec2 targetSize{int(std::ceil(size.x * scale)), int(std::ceil(size.y * scale))};
-        const auto delta = glm::abs(minimapPosition_ - roadCenter_);
-        if (!cacheRoads || targetSize != roadSize_ || std::max(delta.x,delta.y) > spanMeters * .1f) {
-            roadCenter_ = minimapPosition_;
+        const auto delta = glm::abs(position - roadCenter_);
+        const bool moved = recordedCenter ? *recordedCenter != roadCenter_ :
+                                           std::max(delta.x,delta.y) > spanMeters * .1f;
+        if (!cacheRoads || targetSize != roadSize_ || moved) {
+            roadCenter_ = recordedCenter ? *recordedCenter : position;
             roadSize_ = cacheRoads ? targetSize : glm::ivec2(0);
             glUniform1i(roadsLocation_, 1);
             glUniform2f(centerLocation_, roadCenter_.x, roadCenter_.y);
@@ -223,7 +145,7 @@ void HudRenderInterface::drawMinimap(Rml::Vector2f offset, Rml::Vector2f size, b
             glUniform2f(minimapSizeLocation_, size.x, size.y);
         }
         if (roadOverlay_) {
-            const auto origin = (minimapPosition_ - roadCenter_) / (float(spanMeters) * scale) + .5f * (1.f - 1.f/scale);
+            const auto origin = (position - roadCenter_) / (float(spanMeters) * scale) + .5f * (1.f - 1.f/scale);
             glUniform2f(minimapOriginLocation_, origin.x, origin.y);
             glUniform2f(minimapXLocation_, 1.f/scale, 0);
             glUniform2f(minimapYLocation_, 0, 1.f/scale);
@@ -236,9 +158,13 @@ void HudRenderInterface::drawMinimap(Rml::Vector2f offset, Rml::Vector2f size, b
     }
 }
 
-void HudRenderInterface::render(Rml::Context& context, int width, int height, const std::function<void()>& afterLayout,
-                                const std::function<void()>& underlay) {
-    GlState restore;
+void HudRenderInterface::setup(int width, int height) {
+    clipping_ = false;
+    if (recording_) {
+        recording_->width = width;
+        recording_->height = height;
+        recording_->draws.reserve(96);
+    }
     width_ = width;
     height_ = height;
     glViewport(0, 0, width, height);
@@ -257,6 +183,53 @@ void HudRenderInterface::render(Rml::Context& context, int width, int height, co
     glUniform1i(minimapLocation_, 0);
     glUniform1i(roadsLocation_, 0);
     glUniform1i(roadOverlayLocation_, 0);
+}
+
+void HudRenderInterface::recordMap(bool mini, Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin,
+                                   glm::vec2 extent, bool cachedRoads) {
+    recording_->draws.push_back({{}, {}, {offset.x,offset.y}, clipping_ ? clip_ : std::array<int,4>{0,0,-1,0},
+                                 recording_->transforms.size()-1, recording_->maps.size()});
+    recording_->maps.push_back({mini, {size.x,size.y}, origin, extent, cachedRoads, roadCenter_});
+}
+
+void HudRenderInterface::replay(const HudRecording& state, HudBackdrop* backdrop) {
+    UiGlState restore;
+    const auto liveWidth = width_, liveHeight = height_;
+    setup(state.width, state.height);
+    if (backdrop && state.backdrop.opacity) {
+        backdrop->replay(state.backdrop, width_, height_);
+        glUseProgram(program_);
+    }
+    for (const auto& draw : state.draws) {
+        if (draw.clip[2] < 0) glDisable(GL_SCISSOR_TEST);
+        else {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(draw.clip[0], draw.clip[1], draw.clip[2], draw.clip[3]);
+        }
+        glUniformMatrix4fv(transformLocation_, 1, GL_FALSE, state.transforms[draw.transform].data());
+        const Rml::Vector2f offset{draw.translation.x, draw.translation.y};
+        if (draw.geometry) {
+            glUniform2f(translationLocation_, offset.x, offset.y);
+            glUniform1i(texturedLocation_, draw.texture ? 1 : 0);
+            glBindTexture(GL_TEXTURE_2D, draw.texture ? draw.texture->id : 0);
+            glBindVertexArray(draw.geometry->vao);
+            glDrawElements(GL_TRIANGLES, draw.geometry->count, GL_UNSIGNED_INT, nullptr);
+        } else {
+            const auto& map = state.maps[draw.map];
+            const Rml::Vector2f size{map.size.x, map.size.y};
+            if (map.minimap) {
+                drawMinimapAt(offset, size, map.origin, map.cachedRoads, &map.roadCenter);
+            } else drawSatelliteMap(offset, size, map.origin, map.extent);
+        }
+    }
+    width_ = liveWidth;
+    height_ = liveHeight;
+}
+
+void HudRenderInterface::render(Rml::Context& context, int width, int height, const std::function<void()>& afterLayout,
+                                const std::function<void()>& underlay) {
+    UiGlState restore;
+    setup(width, height);
     context.Update();
     // Hit testing needs current layout. Keep interaction-triggered geometry
     // updates inside the same GL state guard as normal RmlUi rendering.
@@ -267,7 +240,7 @@ void HudRenderInterface::render(Rml::Context& context, int width, int height, co
 
 Rml::CompiledGeometryHandle HudRenderInterface::CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
                                                                Rml::Span<const int> indices) {
-    auto geometry = std::make_unique<Geometry>();
+    auto geometry = std::make_shared<HudGeometry>();
     geometry->count = static_cast<GLsizei>(indices.size());
     glGenVertexArrays(1, &geometry->vao);
     glGenBuffers(1, &geometry->vertices);
@@ -283,12 +256,21 @@ Rml::CompiledGeometryHandle HudRenderInterface::CompileGeometry(Rml::Span<const 
     glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Rml::Vertex), reinterpret_cast<void*>(offsetof(Rml::Vertex, colour)));
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Rml::Vertex), reinterpret_cast<void*>(offsetof(Rml::Vertex, tex_coord)));
-    return reinterpret_cast<Rml::CompiledGeometryHandle>(geometry.release());
+    return reinterpret_cast<Rml::CompiledGeometryHandle>(new GeometryHandle(std::move(geometry)));
 }
 
 void HudRenderInterface::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation,
                                       Rml::TextureHandle texture) {
-    const auto& geometry = *reinterpret_cast<const Geometry*>(handle);
+    const auto& retained = *reinterpret_cast<const GeometryHandle*>(handle);
+    const auto& geometry = *retained;
+    // Satellite and road passes use borrowed, mutable textures. Their source
+    // coordinates are recorded by drawMinimap/drawSatelliteMap instead.
+    if (recording_ && handle != minimapQuad_) {
+        const auto image = textures_.find(static_cast<GLuint>(texture));
+        recording_->draws.push_back({retained, image == textures_.end() ? nullptr : image->second,
+            {translation.x, translation.y}, clipping_ ? clip_ : std::array<int,4>{0,0,-1,0},
+            recording_->transforms.size()-1, 0});
+    }
     glUniform2f(translationLocation_, translation.x, translation.y);
     glUniform1i(texturedLocation_, texture ? 1 : 0);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
@@ -298,14 +280,15 @@ void HudRenderInterface::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml:
 
 void HudRenderInterface::SetTransform(const Rml::Matrix4f* transform) {
     const auto matrix = transform ? Rml::ColumnMajorMatrix4f(*transform) : Rml::ColumnMajorMatrix4f::Identity();
+    if (recording_) {
+        auto& transformState = recording_->transforms.emplace_back();
+        std::copy_n(matrix.data(), 16, transformState.begin());
+    }
     glUniformMatrix4fv(transformLocation_,1,GL_FALSE,matrix.data());
 }
 
 void HudRenderInterface::ReleaseGeometry(Rml::CompiledGeometryHandle handle) {
-    const std::unique_ptr<Geometry> geometry(reinterpret_cast<Geometry*>(handle));
-    glDeleteVertexArrays(1, &geometry->vao);
-    glDeleteBuffers(1, &geometry->vertices);
-    glDeleteBuffers(1, &geometry->indices);
+    delete reinterpret_cast<GeometryHandle*>(handle);
 }
 
 Rml::TextureHandle HudRenderInterface::LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) {
@@ -367,19 +350,23 @@ Rml::TextureHandle HudRenderInterface::GenerateTexture(Rml::Span<const Rml::byte
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    auto retained = std::make_shared<HudTexture>();
+    retained->id = texture;
+    textures_.emplace(texture, std::move(retained));
     return texture;
 }
 
 void HudRenderInterface::ReleaseTexture(Rml::TextureHandle texture) {
-    const GLuint name = static_cast<GLuint>(texture);
-    glDeleteTextures(1, &name);
+    textures_.erase(static_cast<GLuint>(texture));
 }
 
 void HudRenderInterface::EnableScissorRegion(bool enable) {
+    clipping_ = enable;
     if (enable) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
 }
 
 void HudRenderInterface::SetScissorRegion(Rml::Rectanglei region) {
+    clip_ = {region.Left(), height_ - region.Bottom(), region.Width(), region.Height()};
     glScissor(region.Left(), height_ - region.Bottom(), region.Width(), region.Height());
 }
 } // namespace viewer

@@ -49,6 +49,7 @@
 #include "interior_zombies.hpp"
 #include "dog_layer.hpp"
 #include "reticle_overlay.hpp"
+#include "replay/recorder.hpp"
 #include "gui/hud.hpp"
 #include "inventory/inventory_config.hpp"
 #include "minimap.hpp"
@@ -119,6 +120,7 @@ struct Options {
     std::filesystem::path model = VIEWER_DEFAULT_ASSET;
     std::filesystem::path shaders = VIEWER_SHADER_DIR;
     std::filesystem::path screenshot;
+    viewer::replay::Options replay;
     std::filesystem::path doodadSave, windowSave;
     bool noDoodads = false;
     viewer::HudScreen hudScreen = viewer::HudScreen::Gameplay;
@@ -531,6 +533,10 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             options.spawn = glm::vec2(x, z);
             options.fps = true;
         }
+        else if (argument == "--replay") options.replay.enabled = true;
+        else if (argument == "--no-replay") options.replay.enabled = false;
+        else if (argument == "--replay-fps") options.replay.setRate(value());
+        else if (argument == "--save-replay") options.replay.saveOnExit(value());
         else if (argument == "--screenshot") options.screenshot = value();
         else if (argument == "--shader-dir") options.shaders = value();
         else if (argument == "--frames") {
@@ -556,6 +562,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             options.frames <= Walk::settle || (options.frames-Walk::settle)%Walk::period != 0)
             throw std::runtime_error("--benchmark-walk requires --spawn X Z --hidden --fixed-step and --frames 240, 360, 480, ...");
     }
+    if (options.replay.onExit && (!options.replay.enabled.value_or(false) || options.vulkan))
+        throw std::runtime_error("--save-replay needs the OpenGL viewer with recording enabled");
     if ((options.hidden || options.selfTest || options.selfTestFPS || !options.screenshot.empty()) && options.frames == 0) options.frames = 3;
     if (options.noTrees && !options.trees.empty())
         throw std::runtime_error("Use either --trees FILE or --no-trees");
@@ -723,6 +731,7 @@ void printHelp() {
               << "  --animation-time S  Freeze animation at seconds S for repeatable captures\n"
               << "  --self-test-fps     Exercise mode-switch and jump callbacks\n"
               << "  --frames N          Render N frames, then exit\n"
+              << viewer::replay::help
               << "  --screenshot FILE   Save a PPM image; defaults to 3 frames\n"
               << "  --hud-screen NAME   Start with inventory, skills, health, map, crafting or settings visible\n"
               << "  --hidden            Hide the window for capture (display still required)\n"
@@ -795,6 +804,7 @@ struct AppState {
     bool craftingHandling = false; // Keep an existing grip alive after closing its frame.
     bool collisionDebug = false;
     viewer::HudScreen hudScreen = viewer::HudScreen::Gameplay;
+    viewer::replay::Recorder* replay = nullptr;
     viewer::Hud* hud = nullptr; // Borrows the graphics-thread HUD.
     viewer::SleepPlan* sleepPlan = nullptr;
     bool flashlight = true;
@@ -909,8 +919,9 @@ void framebufferCallback(GLFWwindow* window, int width, int height) {
     app.height = height;
 }
 
-void keyCallback(GLFWwindow* window, int key, int, int action, int) {
+void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
     auto& app = state(window);
+    if (app.replay && app.replay->key(key,action,modifiers)) return;
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.hudScreen != viewer::HudScreen::MissionMenu &&
         key != GLFW_KEY_TAB && key != GLFW_KEY_HOME && key != GLFW_KEY_ESCAPE) {
         if (key >= 0 && key <= GLFW_KEY_LAST) app.keys[static_cast<std::size_t>(key)] = false;
@@ -2541,6 +2552,8 @@ int run(const Options& options) {
     renderer.setVehicleInstancing(options.vehicleInstancing);
     viewer::ReticleOverlay reticle(options.shaders);
     viewer::Hud hud(VIEWER_HUD_DIR, app.inventory, VIEWER_WEAPON_ASSETS);
+    viewer::replay::Recorder replay(hud,reticle,options.shaders,options.replay,!options.hidden && !options.frames);
+    app.replay = &replay;
     const auto setStreetTrial = [&](std::optional<viewer::GameplayWalk::Trial> trial) {
         using Trial = viewer::GameplayWalk::Trial;
         reticle.setClipping(!trial || trial == Trial::ClipOverlay);
@@ -3149,9 +3162,11 @@ int run(const Options& options) {
                 app.rig.player().movementState().posture, app.rig.player().config(),
                 viewCamera.viewMode() != viewer::Camera::ViewMode::original);
             const float projectionY = viewCamera.projection(float(overlayViewport.width) / overlayViewport.height)[1][1];
+            std::optional<viewer::replay::Reticle> sight;
             if (!sleepPlan.state().asleep(1) && app.hudScreen != viewer::HudScreen::Crafting)
-                reticle.draw(app.rig.camera().viewMode(), overlayViewport.width, overlayViewport.height,
-                viewer::inaccuracyCrosshairRadius(sigma, projectionY));
+                sight = viewer::replay::Reticle{app.rig.camera().viewMode(),
+                    viewer::inaccuracyCrosshairRadius(sigma, projectionY)};
+            replay.begin(renderer.sceneColorTexture(), overlayViewport, sight);
         }
         viewer::HudState hudState;
         hudState.seconds = simulationClock.seconds();
@@ -3222,7 +3237,7 @@ int run(const Options& options) {
             hudState.prompt = "Left click + drag: swing / Right click: thrust";
         {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::hud);
-            hud.draw(hudState, app.width, app.height);
+            replay.drawHud(hudState, app.width, app.height);
         }
         if (const auto action = hud.takeMissionMenuAction()) {
             if (*action == viewer::MissionMenuAction::Abandon) glfwSetWindowShouldClose(window.get(), GLFW_TRUE);
@@ -3472,6 +3487,7 @@ int run(const Options& options) {
                   << " distance culled after frustum; " << renderer.zombieVisibilityStats().cameraRegionRejectedGroups
                   << " groups rejected by camera distance\n";
     }
+    replay.finish();
     viewer::Renderer::checkErrors("shutdown");
     std::cout << "Rendered " << frameCount << " frames successfully\n";
     return 0;

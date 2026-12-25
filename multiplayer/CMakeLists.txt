@@ -110,9 +110,9 @@ if(GD_VIEWER)
         client/campaign_run_view.cpp client/briefing_view.cpp client/character_editor.cpp
         client/clothes_view.cpp client/character_preview.cpp ${character_creation_sources})
     target_sources(godollo_client PRIVATE client/menu.cpp ${menu_view_sources} client/window.cpp
-        client/audio_playback.cpp "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
+        client/audio_playback.cpp)
     target_include_directories(godollo_client SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
-    target_link_libraries(godollo_client PRIVATE multiplayer_menu_movie multiplayer_player_renderer RmlUi::Core multiplayer_character_canvas viewer_renderer viewer_hud viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
+    target_link_libraries(godollo_client PRIVATE multiplayer_menu_movie multiplayer_player_renderer RmlUi::Core multiplayer_character_canvas viewer_renderer viewer_hud viewer_replay viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
     target_compile_definitions(godollo_client PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
     add_dependencies(godollo_client viewer_weapon_assets viewer_audio_assets grip_hand_assets)
     if(WIN32)
@@ -465,8 +465,8 @@ if(BUILD_TESTING)
         set_tests_properties(multiplayer_players_render PROPERTIES SKIP_RETURN_CODE 77)
 
         add_executable(test_client_weapons tests/test_client_weapons.cpp client/window.cpp client/audio_playback.cpp
-            client/briefing_view.cpp "${PROJECT_SOURCE_DIR}/src/reticle_overlay.cpp")
-        target_link_libraries(test_client_weapons PRIVATE multiplayer_player_renderer multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
+            client/briefing_view.cpp)
+        target_link_libraries(test_client_weapons PRIVATE multiplayer_player_renderer multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud viewer_replay
             RmlUi::Core viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
         target_compile_definitions(test_client_weapons PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
             VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}" VIEWER_AUDIO_DIR="${VIEWER_AUDIO_DIR}"

@@ -706,6 +706,11 @@ target_compile_definitions(viewer_renderer PRIVATE GL_GLEXT_PROTOTYPES)
 target_include_directories(viewer_renderer SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_renderer)
 include(cmake/Hud.cmake)
+add_library(viewer_replay STATIC src/replay/recorder.cpp src/replay/capture.cpp src/replay/export.cpp
+    src/replay/ffmpeg.cpp src/replay/video.cpp src/reticle_overlay.cpp)
+target_link_libraries(viewer_replay PUBLIC viewer_hud viewer_renderer PRIVATE viewer_application_paths glfw Threads::Threads)
+target_compile_definitions(viewer_replay PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
+viewer_warnings(viewer_replay)
 endif()
 
 add_library(viewer_audio_cues STATIC src/zombie_audio.cpp src/door_audio.cpp)
@@ -725,10 +730,9 @@ target_compile_definitions(vehicle_damage_demo PRIVATE GLFW_INCLUDE_NONE GL_GLEX
     DEMO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
 viewer_warnings(vehicle_damage_demo)
 
-add_executable(godollo_viewer src/main.cpp src/collision_debug.cpp src/frame_profile.cpp
-    src/reticle_overlay.cpp)
+add_executable(godollo_viewer src/main.cpp src/collision_debug.cpp src/frame_profile.cpp)
 target_link_libraries(godollo_viewer PRIVATE viewer_sword_combat viewer_vegetation
-    viewer_renderer viewer_hud viewer_fps viewer_interaction viewer_objects viewer_stakes viewer_vehicles viewer_poles viewer_guardrails viewer_water viewer_weapons viewer_scene_audio glfw
+    viewer_renderer viewer_hud viewer_replay viewer_fps viewer_interaction viewer_objects viewer_stakes viewer_vehicles viewer_poles viewer_guardrails viewer_water viewer_weapons viewer_scene_audio glfw
 )
 target_compile_definitions(godollo_viewer PRIVATE
     VIEWER_PLAYER_GAITS="${VIEWER_PLAYER_GAITS}"
@@ -965,6 +969,18 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_hud)
     add_test(NAME viewer_hud COMMAND test_hud)
     set_tests_properties(viewer_hud PROPERTIES SKIP_RETURN_CODE 77)
+    add_executable(test_replay tests/test_replay.cpp)
+    target_link_libraries(test_replay PRIVATE viewer_replay)
+    viewer_warnings(test_replay)
+    add_test(NAME viewer_replay COMMAND test_replay)
+    add_executable(test_replay_renderer tests/test_replay_renderer.cpp)
+    target_link_libraries(test_replay_renderer PRIVATE viewer_replay viewer_objects glfw)
+    target_compile_definitions(test_replay_renderer PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+        VIEWER_ROOT="${CMAKE_CURRENT_SOURCE_DIR}" VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}")
+    viewer_warnings(test_replay_renderer)
+    add_test(NAME viewer_replay_renderer COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/replay_export.py" "$<TARGET_FILE:test_replay_renderer>")
+    set_tests_properties(viewer_replay_renderer PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
     add_executable(test_hud_backdrop tests/test_hud_backdrop.cpp)
     target_link_libraries(test_hud_backdrop PRIVATE viewer_hud RmlUi::Core glfw)
     target_compile_definitions(test_hud_backdrop PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES

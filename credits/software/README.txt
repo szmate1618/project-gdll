@@ -21,6 +21,9 @@ RmlUi 6.3 — RmlUi Team and contributors; MIT, including bundled container noti
   https://github.com/mikke89/RmlUi/tree/6.3
 PL_MPEG c871f2be — Dominic Szablewski, MIT license.
   Graphical client title video. See pl_mpeg.txt and https://github.com/phoboslab/pl_mpeg
+FFmpeg — FFmpeg developers, optional system executable for instant replays.
+  The player supplies the executable and its codecs separately. See the
+  installed build's license and https://ffmpeg.org/
 FreeType — The FreeType Project; FreeType License (FTL).
   Platform-selected, or pinned 2.13.3 when development files are unavailable.
   Portions of this software are copyright © 2024 The FreeType Project

@@ -27,6 +27,7 @@
 #include "weather.hpp"
 #include "client/display.hpp"
 #include "settings.hpp"
+#include "replay/options.hpp"
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -62,6 +63,7 @@ struct Options {
     bool cars = true;
     bool collideTerrainOverlays = false; // Headless experiment control; fitted overlays normally use terrain.
     bool audio = true;
+    viewer::replay::Options replay; // Presentation only, never sent to the server.
     bool indoorWallOcclusion = true; // Local camera visibility.
     bool sceneryOcclusion = false, scalarScenery = false;
     bool terrainHorizon = true, sunReceiverCulling = true; // Local outdoor rendering.

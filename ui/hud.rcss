@@ -83,3 +83,18 @@ div { display: block; }
 #switch-countdown { float: right; }
 .switch-track { position: absolute; top: 23dp; width: 318dp; height: 6dp; border-width: 1dp; }
 #switch-fill { height: 6dp; }
+
+#replay-notice {
+    display: none;
+    position: absolute;
+    top: 22dp;
+    left: 22dp;
+    max-width: 340dp;
+    padding: 7dp 12dp;
+    background-color: #202429eb;
+    border-left: 3dp #90d8bd;
+    color: #ffffff;
+    font-size: 15dp;
+    pointer-events: none;
+}
+body.replay-active #replay-notice { display: block; }

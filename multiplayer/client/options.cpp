@@ -21,7 +21,8 @@ GameOptions parseGameOptions(int argc, char** argv, const std::optional<viewer::
             "--host [--port 27020] hosts; --connect IP:PORT joins. Escape opens the mission menu.\n";
         shared.push_back(argv[i]);
         // Leave option values to the shared parser, even when they resemble flags.
-        if (argument == "--connect" || argument == "--port" || argument == "--zombies" ||
+        if (argument == "--save-replay" || argument == "--replay-fps" ||
+            argument == "--connect" || argument == "--port" || argument == "--zombies" ||
             argument == "--dogs" || argument == "--dog-count" || argument == "--zombie-count" || argument == "--zombie-radius" || argument == "--vegetation" ||
             argument == "--seconds" || argument == "--lag-ms" || argument == "--loss-percent" || argument == "--gpu-queue-limit" ||
             argument == "--time-of-day" || argument == "--day-length" || argument == "--screenshot" || argument == "--resolution") {

@@ -121,7 +121,8 @@ void ReticleOverlay::draw(Camera::ViewMode mode, int width, int height, float in
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    // Preserve coverage when drawing into a transparent replay layer.
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(program_);
     glUniform1i(modeLocation_, shaderMode(mode));
     glUniform1f(aspectLocation_, static_cast<float>(width) / static_cast<float>(height));

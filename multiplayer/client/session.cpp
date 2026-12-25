@@ -47,6 +47,7 @@
 #include "gpu_timer.hpp"
 #include "boid/bird_renderer.hpp"
 #include "reticle_overlay.hpp"
+#include "replay/recorder.hpp"
 #include "gui/hud.hpp"
 #include "minimap.hpp"
 #include "weapon_overlay.hpp"
@@ -122,6 +123,7 @@ struct Input {
 #ifdef MP_GRAPHICS
     bool distantSceneCache = false;
     viewer::HudScreen hudScreen = viewer::HudScreen::Gameplay;
+    viewer::replay::Recorder* replay = nullptr;
     viewer::Hud* hud = nullptr; // Borrowed from Graphics on the GL thread.
     multiplayer::BriefingView* briefingView = nullptr;
     bool briefing = true;
@@ -220,7 +222,7 @@ void showHudScreen(GLFWwindow* window, Input& in, viewer::HudScreen screen) {
     glfwSetInputMode(window, GLFW_CURSOR,
         in.capture && viewer::hudShowsGameplay(screen) && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
 }
-void key(GLFWwindow* window, int code, int, int action, int) {
+void key(GLFWwindow* window, int code, int, int action, int modifiers) {
     auto& in = input(window);
     if (code == GLFW_KEY_V) {
         if (action == GLFW_RELEASE) in.talkHeld = false;
@@ -228,6 +230,7 @@ void key(GLFWwindow* window, int code, int, int action, int) {
         return;
     }
     if (in.briefing) { if (in.briefingView) in.briefingView->key(code,action); return; }
+    if (in.replay && in.replay->key(code,action,modifiers)) return;
     if (code == GLFW_KEY_F && action == GLFW_RELEASE) {
         in.throwHeld = false; in.suppressThrowUntilRelease = false;
     }
@@ -541,6 +544,7 @@ struct Graphics {
     std::unique_ptr<viewer::BirdRenderer> birds;
     std::unique_ptr<viewer::ReticleOverlay> reticle;
     std::unique_ptr<viewer::Hud> hud;
+    std::unique_ptr<viewer::replay::Recorder> replay;
     std::unique_ptr<multiplayer::BriefingView> briefing;
     float speedMetersPerSecond = 0;
     std::unique_ptr<viewer::WeaponOverlay> weapon;
@@ -555,6 +559,7 @@ struct Graphics {
     std::unique_ptr<multiplayer::PlayerRenderer> players;
     std::unique_ptr<viewer::PlayerBodyRenderer> body;
     ~Graphics() {
+        replay.reset();
         briefing.reset();
         gpuTimer.reset();
         voice.reset();
@@ -636,6 +641,8 @@ struct Graphics {
         reticle->setClipping(true);
         hud = std::make_unique<viewer::Hud>(multiplayer::resourceRoot() / "ui", inventory, multiplayer::weaponModelDirectory());
         in.hud = hud.get();
+        replay = std::make_unique<viewer::replay::Recorder>(*hud,*reticle,shaders,options.replay,!options.hidden);
+        in.replay = replay.get();
         briefing=std::make_unique<multiplayer::BriefingView>(multiplayer::resourceRoot()/"ui");
         in.briefingView=briefing.get();
         if (const auto minimap = viewer::findMinimapSource(scene.model)) {
@@ -670,6 +677,7 @@ struct Graphics {
     }
     void bindInput(Input& in) {
         in.hud = hud.get();
+        in.replay = replay.get();
         glfwSetWindowUserPointer(window, &in); glfwSetKeyCallback(window, key); glfwSetCursorPosCallback(window, mouse);
         glfwSetMouseButtonCallback(window, button); glfwSetWindowFocusCallback(window, focus);
         glfwSetCharCallback(window, nullptr);
@@ -997,6 +1005,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     fresh.distantSceneCache = in.distantSceneCache;
                     fresh.briefingView = graphics.briefing.get();
                     fresh.hud = graphics.hud.get();
+                    fresh.replay = graphics.replay.get();
                     if (graphics.hud) graphics.hud->resetMissionInteraction();
                     graphics.weaponFeedback = {};
 #endif
@@ -1657,10 +1666,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 const auto overlayViewport = renderer.beginOverlay(width, height);
                 const bool aimAtGlass = in.driver.occupied() && !in.driver.thirdPerson() &&
                     !in.driver.driving() && !in.driver.busy() && in.driver.seat() != viewer::vehicleTrunk;
+                std::optional<viewer::replay::Reticle> sight;
                 if (!in.inSleepSession && (!in.driver.occupied() || in.seatedFirearm || aimAtGlass) &&
                     in.hudScreen != viewer::HudScreen::Crafting)
-                    graphics.reticle->draw(in.camera.viewMode(), overlayViewport.width, overlayViewport.height,
-                    viewer::inaccuracyCrosshairRadius(hipFireSpread(), viewCamera.projection(renderAspect)[1][1]));
+                    sight = viewer::replay::Reticle{in.camera.viewMode(),
+                        viewer::inaccuracyCrosshairRadius(hipFireSpread(), viewCamera.projection(renderAspect)[1][1])};
+                graphics.replay->begin(renderer.sceneColorTexture(), overlayViewport, sight);
                 viewer::HudState hudState;
                 hudState.seconds = now;
                 hudState.gameSeconds = snapshots.animationSeconds();
@@ -1777,7 +1788,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.prompt = "Left click + drag: swing / Right click: thrust";
                 if (now - lastSnapshot > 1 || (prediction.outstanding() && now - lastCommandProgress > 1))
                     hudState.prompt = "Connection interrupted";
-                graphics.hud->draw(hudState, width, height);
+                graphics.replay->drawHud(hudState, width, height);
                 if (const auto mark = graphics.hud->takeMapMarkRemoval()) in.removeMapMark = *mark;
                 if (const auto action = graphics.hud->takeMissionMenuAction()) {
                     if (*action == viewer::MissionMenuAction::Abandon)
@@ -1871,5 +1882,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         if (closed) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+#ifdef MP_GRAPHICS
+    if (graphics.replay) graphics.replay->finish();
+#endif
     return 0;
 }

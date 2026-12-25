@@ -55,6 +55,12 @@ disable playback while retaining simulation hearing.
 
 ## HUD
 
+[Experimental instant replay](REPLAY.md) uses a separately installed FFmpeg.
+Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
+clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
+videos. **F6** toggles recording. Clips are silent and stored in
+`userdata/replays/` beside the executable.
+
 The viewer and graphical multiplayer client share an RmlUi HUD. It displays
 live equipment and ammunition, a scrolling compass ribbon using the rendered
 camera heading (north = runtime -Z), local east/north

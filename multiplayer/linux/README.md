@@ -1,5 +1,11 @@
 # Linux game application
 
+[Experimental instant replay](REPLAY.md) uses a separately installed FFmpeg.
+Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
+clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
+videos. **F6** toggles recording. Clips are silent and stored in
+`userdata/replays/` beside the executable.
+
 Asset and dataset credits are in `credits/assets/README.txt`; bundled software
 licenses are in `licenses/`. For the town: map data © OpenStreetMap contributors,
 ODbL 1.0, https://www.openstreetmap.org/copyright. Imagery and elevation use

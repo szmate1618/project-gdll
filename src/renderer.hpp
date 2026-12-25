@@ -232,6 +232,8 @@ public:
     // The HUD can reset the viewport to the full window; its input then uses
     // window fractions directly. present()/writeScreenshot() include these draws.
     PresentationViewport beginOverlay(int width, int height);
+    // Borrow only until the first reticle or HUD draw, which may reuse this texture.
+    GLuint sceneColorTexture() const { return colorBuffer_; }
     // Current blood-loss damage (1 = 100%). Apply after world/weapon drawing,
     // before beginOverlay(), so the HUD remains readable in captures and play.
     void applyTunnelVision(float bloodLoss);

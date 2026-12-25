@@ -1,5 +1,6 @@
 #include "inventory_fixture.hpp"
 #include "gui/hud.hpp"
+#include "gui/hud_recording.hpp"
 #include "player_medical.hpp"
 #include "inventory/item_config.hpp"
 #include "ground_items.hpp"
@@ -231,8 +232,16 @@ int main(int argc, char** argv) {
             labels.selectionSlot = 0; labels.commandWheelOpen = true;
             glDisable(GL_SCISSOR_TEST); glClearColor(1, 1, 1, 1); glClear(GL_COLOR_BUFFER_BIT);
             glEnable(GL_SCISSOR_TEST);
-            hud.draw(labels, 1280, 720); checkState();
+            viewer::HudRecording recorded;
+            hud.draw(labels, 1280, 720, 0, 0, &recorded); checkState();
             const auto bright = pixels(1280, 720);
+            // Replace the visible labels, geometry, layout and adaptive opacity
+            // before replaying. No input or UI updates should be needed.
+            clear(); hud.draw(state, 960, 540); checkState();
+            glDisable(GL_SCISSOR_TEST); glClearColor(1,1,1,1); glClear(GL_COLOR_BUFFER_BIT);
+            glEnable(GL_SCISSOR_TEST);
+            hud.replay(recorded); checkState();
+            require(pixels(1280, 720) == bright, "Replayed HUD differs after a layout change");
             const auto backgroundCount = [&](int left, int top, int right, int bottom) {
                 std::size_t count = 0;
                 for (int y = top; y < bottom; ++y) for (int x = left; x < right; ++x)
@@ -575,7 +584,8 @@ int main(int argc, char** argv) {
             require(isColor(colorAt(pixels(1280,720),1280,720,1232,50), {230,219,184}),
                     "Padded road map lost the road at its original location");
             state.position.x = 24;
-            clear(); hud.draw(state, 1280, 720); checkState();
+            viewer::HudRecording recordedMap;
+            clear(); hud.draw(state, 1280, 720, 0, 0, &recordedMap); checkState();
             const auto reused = pixels(1280,720);
             require(isColor(colorAt(reused,1280,720,1224,50), {230,219,184}) &&
                     isColor(colorAt(reused,1280,720,1232,50), {4,222,15}),
@@ -584,6 +594,8 @@ int main(int argc, char** argv) {
             clear(); hud.draw(state, 1280, 720); checkState();
             require(isColor(colorAt(pixels(1280,720),1280,720,1224,50), {18,26,20}),
                     "Leaving the cached region retained the old roads");
+            clear(); hud.replay(recordedMap); checkState();
+            require(pixels(1280,720) == reused, "Replayed map lost the original road cache position");
             hud.setGameplayCaching(false);
             state.position.x = 0;
             // A road just under one output pixel wide, limited to the north

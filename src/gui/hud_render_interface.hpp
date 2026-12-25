@@ -1,6 +1,8 @@
 #pragma once
 
 #include <functional>
+#include <array>
+#include <unordered_map>
 
 #include "opengl.hpp"
 #include "minimap.hpp"
@@ -13,6 +15,9 @@ namespace Rml { class Context; }
 namespace viewer {
 class MinimapRoadRenderer;
 struct ImageData;
+struct HudRecording;
+struct HudTexture;
+class HudBackdrop;
 
 // RmlUi backend for flat geometry, text and PNG icons, with rectangular clipping.
 // File textures are owned; the minimap borrows the scene's terrain texture.
@@ -23,6 +28,8 @@ public:
     // underlay runs after final layout, before document geometry is drawn.
     void render(Rml::Context& context, int width, int height, const std::function<void()>& afterLayout = {},
                 const std::function<void()>& underlay = {});
+    void record(HudRecording* target) { recording_ = target; }
+    void replay(const HudRecording& state, HudBackdrop* backdrop);
     // Native RmlUi elements may draw 3D content in document order. Restore the
     // complete backend state so later UI, including modal dialogs, stays on top.
     void renderExternal(const std::function<void()>& draw);
@@ -47,8 +54,17 @@ public:
     void SetScissorRegion(Rml::Rectanglei region) override;
     void SetTransform(const Rml::Matrix4f* transform) override;
 private:
+    void setup(int width, int height);
+    void recordMap(bool minimap, Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin, glm::vec2 extent,
+                   bool cachedRoads = false);
+    void drawMinimapAt(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 position,
+                       bool cacheRoads, const glm::vec2* recordedCenter);
     void drawSatelliteImage(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin,
                             glm::vec2 uvX, glm::vec2 uvY, float contrast);
+    HudRecording* recording_ = nullptr;
+    std::array<int, 4> clip_{};
+    bool clipping_ = false;
+    std::unordered_map<GLuint, std::shared_ptr<HudTexture>> textures_;
     GLuint program_ = 0;
     std::function<const ImageData*(const std::string&)> previewImage_;
     GLint viewportLocation_ = -1, translationLocation_ = -1, texturedLocation_ = -1, transformLocation_ = -1;

@@ -20,16 +20,29 @@ public:
     // four action sectors, then five page sectors; padding applies only to panels.
     using Bounds = std::array<glm::vec4, maxGroups>;
 
+    // A group has a single opacity value, even when it covers many pixels.
+    struct Snapshot {
+        Bounds bounds{};
+        glm::vec3 color{};
+        GLuint opacity = 0;
+        Snapshot() = default;
+        ~Snapshot();
+        Snapshot(const Snapshot&) = delete;
+        Snapshot& operator=(const Snapshot&) = delete;
+    };
+
     explicit HudBackdrop(const std::filesystem::path& shaderDirectory);
     ~HudBackdrop();
     HudBackdrop(const HudBackdrop&) = delete;
     HudBackdrop& operator=(const HudBackdrop&) = delete;
 
     void draw(const Bounds& topLeftXYWidthHeight, int width, int height, float deltaSeconds,
-              glm::vec3 encodedColor = glm::vec3(43.f / 255.f, 45.f / 255.f, 47.f / 255.f));
+              glm::vec3 encodedColor = glm::vec3(43.f / 255.f, 45.f / 255.f, 47.f / 255.f), Snapshot* record = nullptr);
+    void replay(const Snapshot& snapshot, int width, int height);
     void reset();
 
 private:
+    void drawGroups(const Bounds&, int width, int height, glm::vec3 color, GLuint opacity);
     void release();
     GLuint updateProgram_ = 0, drawProgram_ = 0, vao_ = 0;
     GLuint sceneFramebuffer_ = 0, sceneTexture_ = 0;

@@ -1,0 +1,43 @@
+#pragma once
+#include "options.hpp"
+#include "camera.hpp"
+#include "presentation_viewport.hpp"
+#include <chrono>
+#include <filesystem>
+#include <memory>
+
+namespace viewer {
+class Hud;
+class ReticleOverlay;
+struct HudState;
+
+namespace replay {
+struct Reticle {
+    Camera::ViewMode mode;
+    float spread;
+};
+
+// Owned by a graphical session. Destroy on its GL thread before the HUD,
+// reticle, or borrowed scene textures. Export jobs finish before teardown.
+class Recorder {
+public:
+    Recorder(Hud& hud, ReticleOverlay& reticle, const std::filesystem::path& shaders,
+             Options options, bool interactive, std::filesystem::path output = {});
+    ~Recorder();
+    Recorder(const Recorder&) = delete;
+    Recorder& operator=(const Recorder&) = delete;
+    bool key(int code, int action, int modifiers);
+    // Called after beginOverlay and before either the reticle or RmlUi.
+    void begin(unsigned int scene, const PresentationViewport& viewport, std::optional<Reticle> reticle,
+               std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+    void drawHud(HudState& state, int width, int height);
+    bool busy() const;
+    // Finish on normal session exit. Propagate a failed --save-replay to
+    // the CLI while keeping interactive failures local to the recorder.
+    void finish();
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+} // namespace replay
+} // namespace viewer

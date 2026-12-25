@@ -119,6 +119,10 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             else if (value == "1920x1080") o.display.resolution = glm::ivec2(1920, 1080);
             else throw std::runtime_error("--resolution requires 960x540, 1280x720 or 1920x1080");
         }
+        else if (arg == "--replay" && !server) o.replay.enabled = true;
+        else if (arg == "--no-replay" && !server) o.replay.enabled = false;
+        else if (arg == "--replay-fps" && !server) o.replay.setRate(next(i));
+        else if (arg == "--save-replay" && !server) o.replay.saveOnExit(next(i));
         else if (arg == "--no-audio" && !server) o.audio = false;
         else if (arg == "--weather" && !server) o.weather.changing = true;
         else if (arg == "--no-weather" && !server) o.weather.changing = false;
@@ -177,10 +181,13 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
                                   << "        --scenery-occlusion or --scalar-scenery-occlusion culls hidden distant cache ranges\n"
                                   << "        --no-terrain-horizon disables terrain ridge culling of buildings\n"
                                   << "        --no-sun-receiver-culling disables sunlight receiver culling\n";
+            if (!server) std::cout << viewer::replay::help;
             std::exit(0);
         } else if (!arg.empty() && arg[0] != '-' && !map) { o.map = arg; map = true; }
         else throw std::runtime_error("Unknown option: " + arg);
     }
+    if (o.replay.onExit && (o.headless || !o.replay.enabled.value_or(false)))
+        throw std::runtime_error("--save-replay needs a graphical client with recording enabled");
     if (o.arenaMode) configureArenaSession(o);
     if (viewer::logicalMapPath(o.map).extension() != ".glb") throw std::runtime_error("Multiplayer requires a self-contained GLB or prepared map");
     o.graphics.fullscreen = o.display.fullscreen;

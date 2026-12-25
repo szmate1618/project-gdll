@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import socket
 import subprocess
@@ -134,7 +135,10 @@ def main():
         for name in ("README.md", "LICENSE.txt"):
             if not (package / "assets/crafting/grip_hand" / name).is_file():
                 raise RuntimeError("Package is missing the Set grip hand provenance: " + name)
-        for name in ("grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag", "window.vert"):
+        if not (package / "REPLAY.md").is_file():
+            raise RuntimeError("Package is missing the replay instructions")
+        for name in ("grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag", "window.vert",
+                     "replay_nv12.frag", "replay_hud.frag"):
             if not (package / "shaders" / name).is_file():
                 raise RuntimeError("Package is missing a shader: " + name)
         if not (package / "assets/pigeon/flock.json").is_file():
@@ -180,7 +184,8 @@ def main():
                     # The complete outfit must be available from the installed
                     # binary without Python, loose patterns or a local rig.
                     outfit = "fingerless,longsleeve,jeans,socks,balaclava,beret,kneepads,elbowpads"
-                    rendered = subprocess.run([client, *common, "--hidden", "--seconds", "1", "--screenshot", screenshot],
+                    replay = ["--save-replay", "layers", "--replay-fps", "30"] if shutil.which("ffmpeg") else []
+                    rendered = subprocess.run([client, *common, "--hidden", "--seconds", "1", "--screenshot", screenshot, *replay],
                                               cwd=destination, capture_output=True, text=True, timeout=30,
                                               env=dict(environment, GD_PLAYER_OUTFIT=outfit))
                     if rendered.returncode or not screenshot.is_file() or "OpenGL renderer:" not in rendered.stdout:
@@ -189,6 +194,13 @@ def main():
                         raise RuntimeError("Packaged player model failed to load:\n" + rendered.stderr)
                     if "Player outfit: " + outfit not in rendered.stderr:
                         raise RuntimeError("Packaged player outfit unavailable:\n" + rendered.stderr)
+                    if replay:
+                        clips = list((package / "userdata/replays").glob("Replay-*"))
+                        if len(clips) != 1 or clips[0].suffix == ".partial":
+                            raise RuntimeError("Packaged replay failed:\n" + rendered.stdout + rendered.stderr)
+                        for track in ("gameplay.mp4", "hud.mov"):
+                            subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", clips[0] / track,
+                                            "-f", "null", "-"], timeout=20, check=True)
                     # A broken relocated package must not silently load the
                     # development checkout's copy of a missing model.
                     for model in (package / "assets/weapons/pistol.glb", grip):

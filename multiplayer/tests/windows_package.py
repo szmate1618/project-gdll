@@ -23,6 +23,7 @@ def check_contents(package):
         "assets/crafting/grip_hand.glb", "assets/crafting/grip_hand/README.md", "assets/crafting/grip_hand/LICENSE.txt",
         "shaders/grip.vert", "shaders/grip.frag", "shaders/window.vert",
         "shaders/crop.vert", "shaders/scrub_depth.frag",
+        "REPLAY.md", "shaders/replay_nv12.frag", "shaders/replay_hud.frag",
         "assets/audio/rustle.wav", "assets/audio/rustle2.wav", "assets/audio/rustle3.wav",
         "ui/main-menu.rml", "ui/main-menu.rcss", "ui/main-menu-classic.rcss", "ui/main-menu-modern.rcss",
         "ui/above-town.jpg", "ui/above-town.m1v", "licenses/pl_mpeg.txt",
