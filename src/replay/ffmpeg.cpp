@@ -1,180 +1,188 @@
 #include "ffmpeg.hpp"
-#include "application_paths.hpp"
-#include <algorithm>
+#include <cstring>
 #include <filesystem>
-#include <mutex>
-#include <stdexcept>
-#include <utility>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <cerrno>
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#endif
+#include <iostream>
+#include <string>
+extern "C" {
+#include <libavutil/opt.h>
+}
 
 namespace viewer::replay {
-namespace {
-constexpr auto unavailable = "Replay off. Install FFmpeg to enable recording.";
-constexpr auto pipeError = "Cannot open FFmpeg pipes";
-#ifdef _WIN32
-using Descriptor = HANDLE;
-constexpr Descriptor invalid = nullptr;
-void release(Descriptor fd) { CloseHandle(fd); }
-#else
-using Descriptor = int;
-constexpr Descriptor invalid = -1;
-void release(Descriptor fd) { close(fd); }
-#endif
-struct Handle {
-    Descriptor value = invalid;
-    Handle() = default;
-    Handle(const Handle&) = delete;
-    Handle& operator=(const Handle&) = delete;
-    void reset() { if (value != invalid) release(std::exchange(value, invalid)); }
-    ~Handle() { reset(); }
-};
+void checkAv(int status, const char* operation) {
+    if (status >= 0) return;
+    char error[AV_ERROR_MAX_STRING_SIZE]{};
+    av_strerror(status,error,sizeof(error));
+    throw std::runtime_error(std::string(operation) + ": " + error);
+}
 
+FramePtr allocateFrame() {
+    FramePtr frame(av_frame_alloc());
+    if (!frame) throw std::bad_alloc();
+    return frame;
+}
+PacketPtr allocatePacket() {
+    PacketPtr packet(av_packet_alloc());
+    if (!packet) throw std::bad_alloc();
+    return packet;
+}
+
+bool Packet::key() const { return (picture->flags & AV_PKT_FLAG_KEY) != 0; }
+
+namespace {
+void setupVaapi(AVCodecContext& codec) {
+    checkAv(av_hwdevice_ctx_create(&codec.hw_device_ctx, AV_HWDEVICE_TYPE_VAAPI, nullptr, nullptr, 0),
+            "Create VAAPI device");
+    codec.hw_frames_ctx = av_hwframe_ctx_alloc(codec.hw_device_ctx);
+    if (!codec.hw_frames_ctx) throw std::bad_alloc();
+    auto& pool = *reinterpret_cast<AVHWFramesContext*>(codec.hw_frames_ctx->data);
+    pool.format = AV_PIX_FMT_VAAPI;
+    pool.sw_format = AV_PIX_FMT_NV12;
+    pool.width = codec.width;
+    pool.height = codec.height;
+    pool.initial_pool_size = 12;
+    checkAv(av_hwframe_ctx_init(codec.hw_frames_ctx), "Create VAAPI upload pool");
+}
+
+CodecContext openEncoder(Format format, const char* name, AVPixelFormat pixelFormat) {
+    const auto* encoder = avcodec_find_encoder_by_name(name);
+    if (!encoder) throw std::runtime_error(std::string("Missing replay encoder ") + name);
+    CodecContext ctx(avcodec_alloc_context3(encoder));
+    if (!ctx) throw std::bad_alloc();
+    ctx->width = format.width;
+    ctx->height = format.height;
+    ctx->time_base = {1, format.fps};
+    ctx->framerate = {format.fps, 1};
+    ctx->pix_fmt = pixelFormat;
+    ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+    ctx->gop_size = format.fps;
+    ctx->max_b_frames = 0; // One packet in presentation order for each HUD snapshot.
+    ctx->thread_count = 3;
+    if (encoder->id == AV_CODEC_ID_H264) {
+        ctx->bit_rate = 12000000;
+        ctx->colorspace = AVCOL_SPC_BT709;
+        ctx->color_range = AVCOL_RANGE_MPEG;
+    }
+    if (pixelFormat == AV_PIX_FMT_VAAPI) setupVaapi(*ctx);
+    if (std::strcmp(name,"libopenh264")==0) ctx->profile = AV_PROFILE_H264_HIGH;
+    if (std::strcmp(name,"h264_nvenc")==0)
+        checkAv(av_opt_set_int(ctx->priv_data,"zerolatency",1,0),"Set NVENC latency");
+    if (std::strcmp(name,"h264_mf")==0)
+        checkAv(av_opt_set_int(ctx->priv_data,"hw_encoding",1,0),"Select hardware Media Foundation");
+    checkAv(avcodec_open2(ctx.get(),encoder,nullptr), name);
+    if (encoder->id == AV_CODEC_ID_H264 && !ctx->extradata_size)
+        throw std::runtime_error(std::string(name) + " did not supply H.264 parameter sets");
+    return ctx;
+}
+
+CodecContext selectEncoder(Format format, VideoEncoder::Input input) {
+    if (input == VideoEncoder::Input::Layer) return openEncoder(format,"qtrle",AV_PIX_FMT_ARGB);
+    // Keep hardware available for recording when a combined clip is exported.
+    if (input == VideoEncoder::Input::Capture) {
+        const auto tryHardware = [&](const char* name, AVPixelFormat pixels) -> CodecContext {
+            try { return openEncoder(format,name,pixels); }
+            catch (const std::runtime_error& e) {
+                std::cerr << "Replay encoder unavailable: " << e.what() << '\n';
+                return {};
+            }
+        };
 #ifdef _WIN32
-void makePipe(Handle& reader, Handle& writer, Handle& parent) {
-    SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    if (!CreatePipe(&reader.value, &writer.value, &security, 0) ||
-        !SetHandleInformation(parent.value, HANDLE_FLAG_INHERIT, 0))
-        throw std::runtime_error(pipeError);
-}
+        if (auto codec = tryHardware("h264_nvenc", AV_PIX_FMT_NV12)) return codec;
+        if (auto codec = tryHardware("h264_mf", AV_PIX_FMT_NV12)) return codec;
 #else
-void makePipe(Handle& reader, Handle& writer) {
-    // MSG_NOSIGNAL confines a broken pipe to the writer, even in a host client.
-    int pair[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0)
-        throw std::runtime_error(pipeError);
-    reader.value = pair[0];
-    writer.value = pair[1];
-}
+        if (std::filesystem::exists("/dev/dri/renderD128"))
+            if (auto codec = tryHardware("h264_vaapi", AV_PIX_FMT_VAAPI)) return codec;
+        if (std::filesystem::exists("/dev/nvidia0"))
+            if (auto codec = tryHardware("h264_nvenc", AV_PIX_FMT_NV12)) return codec;
 #endif
+    }
+    return openEncoder(format,"libopenh264",AV_PIX_FMT_YUV420P);
+}
 } // namespace
 
-struct Ffmpeg::Impl {
-    Handle input, output;
-#ifdef _WIN32
-    Handle process;
-#else
-    pid_t pid = -1;
-#endif
-    bool finished = false, success = false;
-};
-
-Ffmpeg::Ffmpeg(Arguments args, bool readOutput) : impl_(std::make_unique<Impl>()) {
-    args.insert(args.begin(), {"-hide_banner", "-nostdin", "-v", "error", "-n"});
-#ifdef _WIN32
-    // Do not let a second encoder inherit this child's pipe ends.
-    static std::mutex spawning;
-    std::lock_guard<std::mutex> lock(spawning);
-    Handle childIn, childOut;
-    makePipe(childIn, impl_->input, impl_->input);
-    if (readOutput) makePipe(impl_->output, childOut, impl_->output);
-    auto path = executableDirectory() / "ffmpeg.exe";
-    if (!std::filesystem::is_regular_file(path)) {
-        // Search PATH explicitly, excluding an unrelated working directory.
-        wchar_t folders[32768], resolved[32768];
-        const DWORD length = GetEnvironmentVariableW(L"PATH", folders, 32768);
-        if (!length || length >= 32768) throw std::runtime_error(unavailable);
-        const DWORD found = SearchPathW(folders, L"ffmpeg.exe", nullptr, 32768, resolved, nullptr);
-        if (!found || found >= 32768) throw std::runtime_error(unavailable);
-        path = resolved;
-    }
-    std::wstring command = L"\"" + path.wstring() + L"\"";
-    // Arguments are fixed switches, numbers or complete filenames.
-    for (const auto& arg : args) {
-        if (arg.find('"') != std::string::npos) throw std::runtime_error("Invalid FFmpeg argument");
-        command += L" \"" + std::filesystem::u8path(arg).wstring() + L"\"";
-    }
-    STARTUPINFOW start{};
-    start.cb = sizeof(start);
-    start.dwFlags = STARTF_USESTDHANDLES;
-    start.hStdInput = childIn.value;
-    start.hStdOutput = readOutput ? childOut.value : GetStdHandle(STD_OUTPUT_HANDLE);
-    start.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                        nullptr, nullptr, &start, &process))
-        throw std::runtime_error(unavailable);
-    CloseHandle(process.hThread);
-    impl_->process.value = process.hProcess;
-#else
-    Handle childIn, childOut;
-    makePipe(childIn, impl_->input);
-    if (readOutput) makePipe(impl_->output, childOut);
-    const auto path = executableDirectory() / "ffmpeg";
-    args.insert(args.begin(), std::filesystem::is_regular_file(path) ? path.string() : "ffmpeg");
-    std::vector<char*> argv;
-    for (auto& arg : args) argv.push_back(arg.data());
-    argv.push_back(nullptr);
-    posix_spawn_file_actions_t actions;
-    if (posix_spawn_file_actions_init(&actions)) throw std::runtime_error(pipeError);
-    const bool failed = posix_spawn_file_actions_adddup2(&actions, childIn.value, STDIN_FILENO) ||
-        (readOutput && posix_spawn_file_actions_adddup2(&actions, childOut.value, STDOUT_FILENO)) ||
-        posix_spawnp(&impl_->pid, argv.front(), &actions, nullptr, argv.data(), environ);
-    posix_spawn_file_actions_destroy(&actions);
-    if (failed) throw std::runtime_error(unavailable);
-#endif
+VideoEncoder::VideoEncoder(Format format, Input input, Sink sink)
+    : codec_(selectEncoder(format,input)), input_(allocateFrame()), sink_(std::move(sink)) {
+    std::shared_ptr<AVCodecParameters> params(avcodec_parameters_alloc(),Release<avcodec_parameters_free>{});
+    if (!params) throw std::bad_alloc();
+    checkAv(avcodec_parameters_from_context(params.get(),codec_.get()),"Copy replay stream settings");
+    parameters_ = std::move(params);
+    if (input == Input::Capture) std::cout << "Replay encoder: " << codec_->codec->name << std::endl;
+    if (input == Input::Combined || codec_->pix_fmt == AV_PIX_FMT_VAAPI) return;
+    input_->format = codec_->pix_fmt;
+    input_->width = format.width;
+    input_->height = format.height;
+    checkAv(av_frame_get_buffer(input_.get(),32),"Allocate replay input frame");
 }
 
-Ffmpeg::~Ffmpeg() {
-    impl_->output.reset();
-    finish();
+void VideoEncoder::capture(const Bytes& pixels) {
+    const int width = codec_->width, height = codec_->height;
+    if (pixels.size() != std::size_t(width*height*3/2)) throw std::runtime_error("Invalid replay NV12 size");
+    const auto* uv = pixels.data() + width*height;
+    if (codec_->pix_fmt == AV_PIX_FMT_VAAPI) {
+        // The transfer reads directly from this queue entry, which remains
+        // owned by the encoder thread until the upload has completed.
+        AVFrame source{};
+        source.width = width;
+        source.height = height;
+        source.format = AV_PIX_FMT_NV12;
+        source.linesize[0] = source.linesize[1] = width;
+        source.data[0] = const_cast<uint8_t*>(pixels.data());
+        source.data[1] = const_cast<uint8_t*>(uv);
+        av_frame_unref(input_.get());
+        checkAv(av_hwframe_get_buffer(codec_->hw_frames_ctx,input_.get(),0),"Acquire VAAPI surface");
+        checkAv(av_hwframe_transfer_data(input_.get(),&source,0),"Upload VAAPI frame");
+    } else {
+        checkAv(av_frame_make_writable(input_.get()),"Reuse replay frame");
+        for (int y=0;y<height;++y)
+            std::memcpy(input_->data[0]+y*input_->linesize[0],pixels.data()+y*width,width);
+        for (int y=0;y<height/2;++y) {
+            auto* u = input_->data[1]+y*input_->linesize[1];
+            if (codec_->pix_fmt == AV_PIX_FMT_NV12) std::memcpy(u,uv+y*width,width);
+            else {
+                auto* v = input_->data[2]+y*input_->linesize[2];
+                for (int x=0;x<width/2;++x) {
+                    u[x] = uv[y*width+2*x];
+                    v[x] = uv[y*width+2*x+1];
+                }
+            }
+        }
+    }
+    encode(input_.get());
 }
 
-void Ffmpeg::write(const Bytes& data) {
-    std::size_t offset = 0;
-    while (offset < data.size()) {
-        const auto size = std::min<std::size_t>(data.size()-offset, 1 << 20);
-#ifdef _WIN32
-        DWORD n = 0;
-        if (!WriteFile(impl_->input.value, data.data()+offset, DWORD(size), &n, nullptr)) n = 0;
-#else
-        const auto n = send(impl_->input.value, data.data()+offset, size, MSG_NOSIGNAL);
-        if (n < 0 && errno == EINTR) continue;
-#endif
-        if (n <= 0) throw std::runtime_error("FFmpeg stopped accepting frames");
-        offset += std::size_t(n);
+void VideoEncoder::layer(const Bytes& pixels) {
+    const int width = codec_->width, height = codec_->height;
+    if (pixels.size() != std::size_t(width*height*4)) throw std::runtime_error("Invalid replay RGBA size");
+    checkAv(av_frame_make_writable(input_.get()),"Reuse HUD frame");
+    for (int y=0;y<height;++y) {
+        auto* dst = input_->data[0]+y*input_->linesize[0];
+        const auto* src = pixels.data()+y*width*4;
+        for (int i=0;i<width*4;i+=4) {
+            dst[i]=src[i+3]; dst[i+1]=src[i]; dst[i+2]=src[i+1]; dst[i+3]=src[i+2];
+        }
+    }
+    encode(input_.get());
+}
+
+void VideoEncoder::encode(AVFrame* frame) {
+    if (frame) {
+        frame->pts = submitted_++;
+        // Decoded frames may carry picture decisions from the source encoder.
+        frame->pict_type = AV_PICTURE_TYPE_NONE;
+        frame->flags &= ~AV_FRAME_FLAG_KEY;
+    }
+    checkAv(avcodec_send_frame(codec_.get(),frame),"Submit replay frame");
+    for (;;) {
+        auto packet = allocatePacket();
+        const auto result = avcodec_receive_packet(codec_.get(),packet.get());
+        if (result == AVERROR(EAGAIN) || result == AVERROR_EOF) return;
+        checkAv(result,"Encode replay frame");
+        if (packet->pts != received_++) throw std::runtime_error("Replay encoder reordered or skipped a frame");
+        sink_({std::move(packet),parameters_});
     }
 }
 
-std::size_t Ffmpeg::read(unsigned char* data, std::size_t size) {
-#ifdef _WIN32
-    DWORD n = 0;
-    if (!ReadFile(impl_->output.value, data, DWORD(size), &n, nullptr)) {
-        if (GetLastError() == ERROR_BROKEN_PIPE) return 0;
-        throw std::runtime_error("FFmpeg read failed");
-    }
-#else
-    ssize_t n;
-    do { n = recv(impl_->output.value, data, size, 0); } while (n < 0 && errno == EINTR);
-    if (n < 0) throw std::runtime_error("FFmpeg read failed");
-#endif
-    return std::size_t(n);
-}
-
-bool Ffmpeg::finish() {
-    if (impl_->finished) return impl_->success;
-    impl_->input.reset();
-#ifdef _WIN32
-    DWORD code = 1;
-    impl_->success = WaitForSingleObject(impl_->process.value, INFINITE) == WAIT_OBJECT_0 &&
-                     GetExitCodeProcess(impl_->process.value, &code) && code == 0;
-#else
-    int status = 0;
-    pid_t result;
-    do { result = waitpid(impl_->pid, &status, 0); } while (result < 0 && errno == EINTR);
-    impl_->success = result == impl_->pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
-#endif
-    impl_->finished = true;
-    return impl_->success;
+void VideoEncoder::finish() {
+    encode(nullptr);
+    if (submitted_ != received_) throw std::runtime_error("Incomplete replay encoder output");
 }
 } // namespace viewer::replay

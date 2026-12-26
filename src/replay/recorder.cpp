@@ -43,7 +43,7 @@ struct Recording {
     }
 
     void submit(bool finishing = false) {
-        // Keep the oldest readback when the pipe is full. Once the GPU slots
+        // Keep the oldest readback when the encoder queue is full. Once the GPU slots
         // fill too, sampling skips ticks without losing an accepted frame.
         for (;;) {
             if (!waiting) waiting = capture.poll();

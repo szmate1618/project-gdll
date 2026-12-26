@@ -1,6 +1,6 @@
 # Windows game application
 
-[Experimental instant replay](REPLAY.md) uses a separately installed FFmpeg.
+[Experimental instant replay](REPLAY.md) uses the bundled FFmpeg libraries.
 Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
 clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
 videos. **F6** toggles recording. Clips are silent and stored in
@@ -32,8 +32,8 @@ Otherwise it selects the included sample scene with trees and zombies disabled.
 The same content ZIP works on Linux and Windows. The game reads Zstandard
 and KTX2 directly and uses the original vegetation images if the graphics
 driver lacks S3TC. Players need no separate encoder or Python installation.
-Keep the resources
-and `OpenAL32.dll` beside `godollo_client.exe`. The executable and artifact names
+Keep the resources, `OpenAL32.dll`, `avcodec-61.dll`, `avformat-61.dll`
+and `avutil-59.dll` beside `godollo_client.exe`. The executable and artifact names
 retain "client" for compatibility; this is the full game, including its server.
 
 Characters are saved in `userdata\characters\current\` beside `godollo_client.exe`;
@@ -116,7 +116,7 @@ GameNetworkingSockets 1.4.1 build used on Linux. Both host and target use
 `x64-windows-static-md`: static third-party libraries with the dynamic Microsoft
 runtime. The build uses MSVC 2022 and CMake 3.31. Building KTX-Software
 uses Bash from Git for Windows. Zstandard comes from vcpkg.
-The build copies its matching
-OpenAL runtime DLL beside the game executable for both source-build startup and
-packaging. Linux CI continues to run the full regression suites, including the
+CMake copies the OpenAL and [replay](REPLAY.md) DLLs beside the executable.
+The Windows workflow builds the replay libraries with MinGW-w64 before
+configuring the MSVC game. Linux CI continues to run the full regression suites, including the
 X11 game-menu test.

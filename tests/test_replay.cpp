@@ -1,4 +1,8 @@
 #include "replay/history.hpp"
+#include "replay/ffmpeg.hpp"
+#include "replay/movie.hpp"
+#include <chrono>
+#include <cstring>
 #include <iostream>
 
 namespace {
@@ -7,22 +11,47 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-void packetBoundaries() {
-    // Duplicate delimiters from VAAPI, two slices, then a predictive frame.
-    const Bytes first{0,0,0,1,9,16, 0,0,1,9,16, 0,0,0,1,7,17, 0,0,1,8,1,
-                      0,0,1,5,21, 0,0,1,5,23};
-    const Bytes second{0,0,0,1,9,48, 0,0,1,1,31};
-    Bytes stream = first;
-    stream.insert(stream.end(),second.begin(),second.end());
-    for (std::size_t step=1;step<=stream.size();++step) {
-        std::vector<Packet> packets;
-        Pictures parser([&](Packet frame){ packets.push_back(std::move(frame)); });
-        for (std::size_t start=0; start<stream.size(); start+=step)
-            parser.feed(stream.data()+start,std::min(step,stream.size()-start));
-        parser.finish();
-        require(packets.size()==2 && packets[0].key && !packets[1].key,
-                "H.264 picture or keyframe count depends on pipe chunking");
-        require(*packets[0].bytes==first && *packets[1].bytes==second, "Split a start code or lost a slice");
+void libraryExport() {
+    // No GL context, graphics driver, FFmpeg executable or display required.
+    // Keep the compressed stream alive beyond the lifetime of its encoder.
+    constexpr Format format{160,90,30};
+    std::vector<Packet> packets;
+    {
+        VideoEncoder encoder(format,VideoEncoder::Input::Combined,
+                             [&](Packet packet){ packets.push_back(std::move(packet)); });
+        auto frame = allocateFrame();
+        frame->width = format.width;
+        frame->height = format.height;
+        frame->format = AV_PIX_FMT_YUV420P;
+        checkAv(av_frame_get_buffer(frame.get(),32),"Allocate fixture");
+        for (int i=0;i<42;++i) {
+            checkAv(av_frame_make_writable(frame.get()),"Prepare fixture");
+            for (int plane=0;plane<3;++plane)
+                std::memset(frame->data[plane],plane ? 128 : 30+i,
+                            frame->linesize[plane]*(format.height >> (plane!=0)));
+            encoder.encode(frame.get());
+        }
+        encoder.finish();
+    }
+    require(packets.size()==42 && packets.front().key() && packets.front().parameters->extradata_size>0,
+            "Incomplete CPU encoder output");
+    const auto path = std::filesystem::temp_directory_path() /
+        ("replay library test " + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    require(std::filesystem::create_directory(path),"Cannot create test folder");
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(path,ignored); }
+    } cleanup{path};
+    for (auto mode : {Mode::Clean,Mode::Combined,Mode::Layers}) {
+        int draws = 0;
+        writeMovie(path,mode,format,packets,9,[&]{
+            ++draws;
+            return Bytes(format.width*format.height*4,128);
+        });
+        require(draws==(mode==Mode::Clean ? 0 : 33),"Wrong number of HUD frames after trimming");
+        require(packets[0].picture->pts==0 && packets[41].picture->pts==41,"Muxer mutated the live history");
+        const auto track = mode==Mode::Clean ? "gameplay.mp4" : mode==Mode::Combined ? "replay.mp4" : "hud.mov";
+        require(std::filesystem::file_size(path/track)>100,"Empty output track");
     }
 }
 
@@ -35,7 +64,10 @@ void rollingClip(int fps) {
         auto overlay=std::make_shared<Overlay>();
         overlay->viewport.x=i;
         if (i==0) oldest=overlay;
-        history.push({{std::make_shared<Bytes>(1,static_cast<unsigned char>(i)),i%fps==0},overlay});
+        auto packet = allocatePacket();
+        packet->pts = i;
+        if (i%fps==0) packet->flags |= AV_PKT_FLAG_KEY;
+        history.push({{std::move(packet),{}},overlay});
         if (i==2) require(history.snapshot(Mode::Layers).frames()==3,"Short clips must not be padded");
         if (i==limit+12) saved=history.snapshot(Mode::Combined);
         if (i==limit+fps) require(oldest.expired(),"Evicted HUD resources remained live");
@@ -44,7 +76,7 @@ void rollingClip(int fps) {
             "Cut was rounded to a keyframe");
     for (std::size_t i=0;i<saved.frames();++i)
         require(saved.overlays[i]->viewport.x==int(i)+13 &&
-                saved.video[i+saved.skip]->at(0)==static_cast<unsigned char>(i+13),
+                saved.video[i+saved.skip].picture->pts==int(i)+13,
                 "Saved video and HUD lost alignment after wraparound");
     const auto clean=history.snapshot(Mode::Clean);
     require(!clean.skip && clean.frames()==std::size_t(limit) && clean.overlays.empty(),
@@ -53,7 +85,7 @@ void rollingClip(int fps) {
 } // namespace
 
 int main() try {
-    packetBoundaries();
+    libraryExport();
     rollingClip(30);
     rollingClip(60);
     return 0;

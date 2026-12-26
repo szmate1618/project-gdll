@@ -1,5 +1,6 @@
 """Decode actual hotkey exports and check the visible timeline, including MP4 edit lists."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -36,7 +37,9 @@ def main():
         return 77
     with tempfile.TemporaryDirectory(prefix="replay test ") as directory:
         root = Path(directory)
-        status = subprocess.run([sys.argv[1], root]).returncode
+        # Only the independent verifier gets command-line FFmpeg tools.
+        status = subprocess.run([str(Path(sys.argv[1]).resolve()), root],
+                                env=dict(os.environ, PATH=directory)).returncode
         if status:
             return status
         clean = clip(root, "clean", ["gameplay.mp4"])

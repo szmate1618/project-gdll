@@ -19,15 +19,17 @@ is sent to the server. Clips are silent, including game sound and voice chat.
 Visible player names, menus and other on-screen information can appear in
 the HUD. Review clips before sharing.
 
-## Setup
+## What comes with the game
 
-Install [FFmpeg](https://ffmpeg.org/) with H.264, libx264, the h264_metadata
-bitstream filter and QuickTime Animation (qtrle) support. On Ubuntu, install
-the `ffmpeg` package. On Windows, use an FFmpeg build that includes those
-encoders. Put `ffmpeg` or `ffmpeg.exe` next to the executable or on PATH.
-The game package leaves this optional dependency to the player. If the
-recorder fails to start, gameplay continues. After installing FFmpeg, press
-F6 to start recording.
+The Linux and Windows packages include the three shared [FFmpeg](https://ffmpeg.org/)
+libraries used by replay. Players do not need an FFmpeg installation or a
+command-line encoder. Keep the Linux `lib/` folder or the Windows DLLs with
+the game, even when recording is off.
+
+The recorder tries VA-API on Linux, NVENC on supported NVIDIA systems and
+hardware Media Foundation on Windows. The driver determines which hardware
+encoders are available. The included OpenH264 encoder handles CPU fallback
+and exports with the HUD baked in. No graphics driver is included.
 
 ## Working with layers
 
@@ -54,9 +56,10 @@ preserves the clip dimensions and fits the new image inside them.
 
 The client takes a GPU copy before drawing the reticle and HUD, converts
 the scene to NV12 and queues asynchronous readback. A worker encodes one
-H.264 stream, trying available hardware encoders before the libx264 CPU
+H.264 stream, trying available hardware encoders before the OpenH264 CPU
 fallback. At the target 12 Mbit/s, one minute of compressed video is
-roughly 90 MB. Actual memory use also includes the retained HUD geometry,
+roughly 90 MB. Bitrate varies, especially on CPU because the encoder keeps
+every frame. Actual memory use also includes the retained HUD geometry,
 textures, frame queues, decoding lead-in and any export in progress. Missed
 sample times repeat the previous image and matching HUD together. If the
 encoder cannot keep up, try 30 fps or turn recording off.
@@ -64,3 +67,39 @@ encoder cannot keep up, try 30 fps or turn recording off.
 A clean export copies the compressed video. HUD exports replay the saved
 draws on the graphics thread and send the transparent result to an export
 worker. They use more GPU and CPU time and can take longer to finish.
+
+
+## Building and redistributing the libraries
+
+The clients link to FFmpeg 7.1.6 `libavcodec`, `libavformat` and `libavutil`
+directly. The reduced build enables H.264 recording and decoding, QuickTime
+Animation encoding for the alpha layer, and MP4/MOV output. It includes
+OpenH264 2.6.0 and uses NVIDIA codec headers 12.1.14.0. Server-only builds
+with `GD_VIEWER=OFF` skip the replay dependencies.
+
+On Linux, CMake runs `tools/build_replay_libraries.py` during the first
+graphical client build. It checks the source archive hashes and uses the
+`replay-downloads/` cache under the build directory. Use Python 3.12,
+GCC, G++, Make, pkg-config, NASM and libva development headers. The
+`ffmpeg` and `ffprobe` commands are optional independent test decoders.
+
+For a Windows x64 source build, use the `windows-replay-sdk` artifact from
+the same workflow or build it on Linux with the MinGW-w64 Win32 toolchain.
+
+```sh
+sudo apt install g++-mingw-w64-x86-64-win32 nasm make pkg-config
+python3 tools/build_replay_libraries.py --target windows --output build/replay-windows
+```
+
+Copy the resulting directory to `build/replay-libs/` on the Windows build
+host before configuring MSVC, or point `-DGD_REPLAY_LIBRARIES=...` at it.
+The directory contains the headers, module definitions, DLLs and notices.
+CMake makes import libraries and copies the DLLs beside each graphical binary.
+
+This software uses FFmpeg under LGPL 2.1 or later. The source distribution
+`replay-sources.zip` is published separately from the player download. It
+contains the unmodified archives and the script with the build configuration
+for both platforms. Keep that matching distribution available alongside
+redistributed game packages. The shared libraries can be replaced with
+ABI-compatible builds. See `licenses/FFmpeg-LGPL-2.1.txt`, the additional
+notices under `licenses/` and [FFmpeg's distribution guide](https://ffmpeg.org/legal.html).

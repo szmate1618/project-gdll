@@ -24,6 +24,8 @@ def check_contents(package):
         "shaders/grip.vert", "shaders/grip.frag", "shaders/window.vert",
         "shaders/crop.vert", "shaders/scrub_depth.frag",
         "REPLAY.md", "shaders/replay_nv12.frag", "shaders/replay_hud.frag",
+        "avformat-61.dll", "avcodec-61.dll", "avutil-59.dll",
+        "licenses/FFmpeg-LGPL-2.1.txt", "licenses/OpenH264.txt", "licenses/nv-codec-headers.txt",
         "assets/audio/rustle.wav", "assets/audio/rustle2.wav", "assets/audio/rustle3.wav",
         "ui/main-menu.rml", "ui/main-menu.rcss", "ui/main-menu-classic.rcss", "ui/main-menu-modern.rcss",
         "ui/above-town.jpg", "ui/above-town.m1v", "licenses/pl_mpeg.txt",

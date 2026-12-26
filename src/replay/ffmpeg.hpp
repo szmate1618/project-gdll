@@ -1,27 +1,41 @@
 #pragma once
-
-#include <cstddef>
-#include <memory>
-#include <string>
-#include <vector>
+#include "video.hpp"
+#include <functional>
+#include <stdexcept>
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext.h>
+}
 
 namespace viewer::replay {
-using Bytes = std::vector<unsigned char>;
-using Arguments = std::vector<std::string>;
+void checkAv(int status, const char* operation);
 
-// No shell. One writer owns stdin and calls finish. The encoder has a
-// concurrent stdout reader, which must drain the pipe before destruction.
-class Ffmpeg {
+template<auto Free>
+struct Release {
+    template<class T> void operator()(T* object) const { Free(&object); }
+};
+using CodecContext = std::unique_ptr<AVCodecContext,Release<avcodec_free_context>>;
+using FramePtr = std::unique_ptr<AVFrame,Release<av_frame_free>>;
+using PacketPtr = std::unique_ptr<AVPacket,Release<av_packet_free>>;
+FramePtr allocateFrame();
+PacketPtr allocatePacket();
+
+// Each instance belongs to one worker. Capture accepts top-down NV12 from
+// the GPU. Export accepts straight RGBA for qtrle or decoded I420 for H.264.
+class VideoEncoder {
 public:
-    explicit Ffmpeg(Arguments arguments, bool readOutput = false);
-    ~Ffmpeg();
-    Ffmpeg(const Ffmpeg&) = delete;
-    Ffmpeg& operator=(const Ffmpeg&) = delete;
-    void write(const Bytes& data);
-    std::size_t read(unsigned char* data, std::size_t size);
-    bool finish();
+    enum class Input { Capture, Combined, Layer };
+    using Sink = std::function<void(Packet)>;
+    VideoEncoder(Format format, Input input, Sink sink);
+    void capture(const Bytes& pixels);
+    void layer(const Bytes& pixels);
+    void encode(AVFrame* frame);
+    void finish();
 private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
+    CodecContext codec_;
+    std::shared_ptr<const AVCodecParameters> parameters_;
+    FramePtr input_;
+    Sink sink_;
+    int64_t submitted_ = 0, received_ = 0;
 };
 } // namespace viewer::replay

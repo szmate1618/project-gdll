@@ -19,8 +19,7 @@ public:
     int progress() const;
 private:
     void run();
-    void save(const std::filesystem::path& path);
-    void writeOverlay(const std::filesystem::path& path);
+    Bytes nextOverlay();
     Clip clip_;
     Mode mode_;
     Format format_;

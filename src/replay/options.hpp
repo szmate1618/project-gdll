@@ -26,5 +26,5 @@ struct Options {
 inline constexpr auto help =
     "  --[no-]replay       Last 60 s in memory (on in interactive play). F6 toggles recording.\n"
     "  --replay-fps 30|60  Capture rate (default 60). F11 saves with HUD, Shift+F11 clean, Ctrl+F11 layers.\n"
-    "  --save-replay MODE  Save on exit too, using with-hud, clean or layers. Requires FFmpeg.\n";
+    "  --save-replay MODE  Save on exit too, using with-hud, clean or layers.\n";
 } // namespace viewer::replay

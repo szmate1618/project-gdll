@@ -1,33 +1,24 @@
 #pragma once
-#include "ffmpeg.hpp"
 #include <deque>
-#include <functional>
 #include <memory>
+#include <vector>
+
+struct AVCodecParameters;
+struct AVPacket;
 
 namespace viewer::replay {
+using Bytes = std::vector<unsigned char>;
+
 struct Format {
     int width, height, fps;
-    std::string dimensions() const { return std::to_string(width)+"x"+std::to_string(height); }
-};
-struct Packet {
-    std::shared_ptr<const Bytes> bytes;
-    bool key = false;
 };
 
-// FFmpeg emits Annex B with access unit delimiters before each picture.
-// Pipe reads can split any start code, even across three or four reads.
-class Pictures {
-public:
-    using Sink = std::function<void(Packet)>;
-    explicit Pictures(Sink sink) : sink_(std::move(sink)) {}
-    void feed(const unsigned char* data, std::size_t count);
-    void finish();
-private:
-    void emit();
-    Sink sink_;
-    Bytes picture_;
-    std::size_t scan_ = 0;
-    bool delimiter_ = false, slices_ = false, key_ = false, parameters_ = false;
+// The encoder can close while an export still owns these compressed frames.
+// Parameter sets are shared by all pictures in a recording.
+struct Packet {
+    std::shared_ptr<const AVPacket> picture;
+    std::shared_ptr<const AVCodecParameters> parameters;
+    bool key() const;
 };
 
 class Encoder {

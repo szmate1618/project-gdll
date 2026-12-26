@@ -1,6 +1,6 @@
 # Linux game application
 
-[Experimental instant replay](REPLAY.md) uses a separately installed FFmpeg.
+[Experimental instant replay](REPLAY.md) uses the bundled FFmpeg libraries.
 Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
 clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
 videos. **F6** toggles recording. Clips are silent and stored in

@@ -21,9 +21,15 @@ RmlUi 6.3 — RmlUi Team and contributors; MIT, including bundled container noti
   https://github.com/mikke89/RmlUi/tree/6.3
 PL_MPEG c871f2be — Dominic Szablewski, MIT license.
   Graphical client title video. See pl_mpeg.txt and https://github.com/phoboslab/pl_mpeg
-FFmpeg — FFmpeg developers, optional system executable for instant replays.
-  The player supplies the executable and its codecs separately. See the
-  installed build's license and https://ffmpeg.org/
+FFmpeg 7.1.6 — FFmpeg developers, LGPL 2.1 or later.
+  The graphical clients use shared avcodec, avformat and avutil libraries for
+  instant replays. See licenses/FFmpeg-LGPL-2.1.txt and https://ffmpeg.org/
+  The matching source archive and build script are in replay-sources.zip.
+OpenH264 2.6.0 — Cisco Systems and contributors, BSD 2-Clause.
+  CPU H.264 encoder included in avcodec. See licenses/OpenH264.txt and
+  https://github.com/cisco/openh264
+NVIDIA codec headers 12.1.14.0 — NVIDIA and contributors.
+  See licenses/nv-codec-headers.txt and https://github.com/FFmpeg/nv-codec-headers
 FreeType — The FreeType Project; FreeType License (FTL).
   Platform-selected, or pinned 2.13.3 when development files are unavailable.
   Portions of this software are copyright © 2024 The FreeType Project

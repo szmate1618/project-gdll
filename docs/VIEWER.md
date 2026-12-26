@@ -55,7 +55,7 @@ disable playback while retaining simulation hearing.
 
 ## HUD
 
-[Experimental instant replay](REPLAY.md) uses a separately installed FFmpeg.
+[Experimental instant replay](REPLAY.md) uses the bundled FFmpeg libraries.
 Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
 clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
 videos. **F6** toggles recording. Clips are silent and stored in
@@ -673,20 +673,21 @@ viewer's normal map, camera and screenshot options:
 Install a C++17 compiler, CMake 3.22 or newer, Bash, Python 3, OpenGL development
 headers/libraries, OpenSSL development headers, and X11 development packages. A GPU driver supporting OpenGL
 3.3 and a working desktop display are required for normal interactive use.
-Python is used only to generate the tiny test asset; no Python packages or
-generator dependencies are needed to build the viewer.
+Python 3.12 can generate the tiny test asset and build the [pinned FFmpeg
+libraries](REPLAY.md#building-and-redistributing-the-libraries) for instant replay.
+The library build also needs NASM and libva development headers.
 
 Ubuntu / Debian:
 
 ```bash
-sudo apt install build-essential cmake python3 pkg-config libgl1-mesa-dev \
+sudo apt install build-essential cmake python3 pkg-config libgl1-mesa-dev nasm libva-dev \
   libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libssl-dev fonts-dejavu-core
 ```
 
 Fedora:
 
 ```bash
-sudo dnf install gcc-c++ cmake python3 pkgconf-pkg-config mesa-libGL-devel \
+sudo dnf install gcc-c++ cmake python3 pkgconf-pkg-config mesa-libGL-devel nasm libva-devel \
   libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel openssl-devel dejavu-sans-fonts
 ```
 

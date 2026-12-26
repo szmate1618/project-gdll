@@ -346,7 +346,7 @@ See [implementation and limits](../docs/AUDIO.md#multiplayer-voice-chat).
 
 ## Build
 
-Use the existing viewer dependencies, plus protobuf headers and its compiler.
+Use the [viewer dependencies](../docs/VIEWER.md#linux-dependencies), plus protobuf headers and its compiler.
 On Debian/Ubuntu:
 
 ```sh
@@ -391,7 +391,7 @@ for format-4 world X/Z meter rectangles, idle defaults and destination behavior.
 
 ## Display controls
 
-[Experimental instant replay](../docs/REPLAY.md) uses a separately installed FFmpeg.
+[Experimental instant replay](../docs/REPLAY.md) uses the bundled FFmpeg libraries.
 Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
 clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
 videos. **F6** toggles recording. Clips are silent and stored in
@@ -502,14 +502,16 @@ under Xvfb/Mesa software rendering. This does not validate hardware performance.
 
 The **Build apps** GitHub Actions workflow also builds the graphical client on
 `windows-2022`. It uses MSVC, GLEW for OpenGL loading, and the pinned vcpkg
-manifest in `windows/`. Protobuf stays at 3.21.12 for compatibility with the
-existing GameNetworkingSockets build. Linux retains its current OpenGL setup.
+manifest in `windows/`. The workflow also prepares the
+[Windows replay libraries](../docs/REPLAY.md#building-and-redistributing-the-libraries).
+Protobuf stays at 3.21.12 for compatibility with the existing GameNetworkingSockets
+build. Linux retains its current OpenGL setup.
 
 Download `godollo-client-windows-x86_64` from the workflow run, extract the
 complete ZIP, and launch `run-game.cmd`. It opens the Single Player / Host Game /
 Join Game menu with the installed town or the bundled sample scene. The full
 game includes the embedded server, shaders, item/inventory/vehicle definitions,
-audio, runtime DLL, licenses and sample scene. Windows looks for resources beside
+audio, OpenAL and FFmpeg DLLs, licenses and sample scene. Windows looks for resources beside
 the executable, with the source checkout as a development fallback. It needs an
 OpenGL 3.3 driver and the Visual C++ x64 Redistributable. See
 [package usage](windows/README.md) for commands and matching town assets.

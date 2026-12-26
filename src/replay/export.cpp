@@ -1,4 +1,5 @@
 #include "export.hpp"
+#include "movie.hpp"
 #include <chrono>
 #include <ctime>
 #include <iomanip>
@@ -19,10 +20,6 @@ std::string clipName() {
     std::ostringstream name;
     name << "Replay-" << std::put_time(&local,"%Y%m%d-%H%M%S");
     return name.str();
-}
-
-void check(Ffmpeg& pipe) {
-    if (!pipe.finish()) throw std::runtime_error("FFmpeg export failed");
 }
 } // namespace
 
@@ -83,14 +80,14 @@ void Export::run() {
                 break;
             }
         }
-        save(staging);
+        writeMovie(staging,mode_,format_,clip_.video,clip_.skip,[this]{ return nextOverlay(); });
         fs::rename(staging,final);
         std::cout << "Saved replay (" << clip_.frames() << " frames): " << final << std::endl;
         message = "Saved " + final.filename().string();
     } catch (const std::exception& e) {
         failed = true;
         std::cerr << "Replay export: " << e.what() << '\n';
-        message = "Replay save failed. Check FFmpeg and disk space.";
+        message = "Replay save failed. Check disk space and the game log.";
         if (!staging.empty()) {
             std::error_code ignored;
             fs::remove_all(staging,ignored);
@@ -101,46 +98,12 @@ void Export::run() {
     result_ = std::move(message);
 }
 
-void Export::save(const fs::path& path) {
-    const auto game = path / "gameplay.mp4";
-    const auto source = clip_.skip ? path / "lead-in.mp4" : game;
-    Ffmpeg mux({"-r", std::to_string(format_.fps), "-f","h264","-i","pipe:0","-c:v","copy",source.u8string()});
-    for (const auto& packet : clip_.video) mux.write(*packet);
-    check(mux);
-    if (clip_.skip) {
-        // Input seeking with stream copy retains the decoding keyframe in
-        // the MP4 edit list but presents exactly the requested first frame.
-        const auto offset = std::to_string(double(clip_.skip)/format_.fps);
-        Ffmpeg cut({"-ss",offset,"-i",source.u8string(),"-c:v","copy",game.u8string()});
-        check(cut);
-        fs::remove(source);
-    }
-    if (mode_ != Mode::Clean) writeOverlay(path);
-    if (mode_ == Mode::Combined) fs::remove(game);
-}
-
-void Export::writeOverlay(const fs::path& path) {
-    Arguments args;
-    if (mode_ == Mode::Combined) args = {"-i",(path/"gameplay.mp4").u8string()};
-    args.insert(args.end(), {"-f","rawvideo","-pix_fmt","rgba","-s",format_.dimensions(),
-                             "-r",std::to_string(format_.fps),"-i","pipe:0"});
-    if (mode_ == Mode::Layers)
-        args.insert(args.end(), {"-c:v","qtrle","-pix_fmt","argb","-g",std::to_string(format_.fps),
-                                 (path/"hud.mov").u8string()});
-    else
-        args.insert(args.end(), {"-filter_complex_threads","2","-filter_complex",
-            "[0:v][1:v]overlay=shortest=1:alpha=straight", "-c:v","libx264","-threads","3",
-            "-preset","veryfast","-crf","17","-pix_fmt","yuv420p",(path/"replay.mp4").u8string()});
-    Ffmpeg encode(std::move(args));
-    for (std::size_t i=0;i<clip_.frames();++i) {
-        std::unique_lock<std::mutex> lock(mutex_);
-        ready_.wait(lock,[&]{return cancelled_ || !queue_.empty();});
-        if (cancelled_) throw std::runtime_error("Replay cancelled");
-        auto data = std::move(queue_.front());
-        queue_.pop_front();
-        lock.unlock();
-        encode.write(data);
-    }
-    check(encode);
+Bytes Export::nextOverlay() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    ready_.wait(lock,[&]{return cancelled_ || !queue_.empty();});
+    if (cancelled_) throw std::runtime_error("Replay cancelled");
+    auto data = std::move(queue_.front());
+    queue_.pop_front();
+    return data;
 }
 } // namespace viewer::replay

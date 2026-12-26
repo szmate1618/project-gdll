@@ -19,7 +19,7 @@ struct Frame {
 };
 
 struct Clip {
-    std::vector<std::shared_ptr<const Bytes>> video; // Includes decoding lead-in.
+    std::vector<Packet> video; // Includes decoding lead-in.
     std::vector<std::shared_ptr<const Overlay>> overlays;
     std::size_t skip = 0;
     std::size_t frames() const { return video.size() - skip; }
@@ -31,7 +31,7 @@ class History {
 public:
     explicit History(int fps) : limit_(60*fps), interval_(fps) {}
     void push(Frame frame) {
-        if (frame.video.key) boundaries_.push_back(total_);
+        if (frame.video.key()) boundaries_.push_back(total_);
         if (boundaries_.empty() || total_ - boundaries_.back() >= 2*interval_)
             throw std::runtime_error("Replay encoder did not provide regular H.264 keyframes");
         frames_.push_back(std::move(frame));
@@ -49,7 +49,7 @@ public:
         clip.video.reserve(frames_.size());
         if (mode != Mode::Clean) clip.overlays.reserve(frames_.size()-clip.skip);
         for (const auto& frame : frames_) {
-            clip.video.push_back(frame.video.bytes);
+            clip.video.push_back(frame.video);
             if (mode != Mode::Clean && clip.video.size() > clip.skip)
                 clip.overlays.push_back(frame.overlay);
         }

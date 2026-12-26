@@ -123,6 +123,14 @@ def main():
                 raise RuntimeError("Packaged undergrowth recording differs from its provenance: " + name)
         if not list((package / "lib").glob("libopenal.so*")):
             raise RuntimeError("Package lacks the shared OpenAL audio library")
+        for notice in ("FFmpeg-LGPL-2.1.txt", "OpenH264.txt", "nv-codec-headers.txt"):
+            if not (package / "licenses" / notice).is_file():
+                raise RuntimeError("Missing replay library notice " + notice)
+        bindings = subprocess.check_output(["ldd", package / "godollo_client"], text=True,
+                                           env=dict(os.environ, LD_LIBRARY_PATH=str(package / "lib")))
+        for name in ("libavformat.so.61", "libavcodec.so.61", "libavutil.so.59"):
+            if str(package / "lib" / name) not in bindings:
+                raise RuntimeError("Client did not load the packaged library " + name)
         for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov"):
             model = package / "assets/weapons" / (name + ".glb")
             if not model.is_file() or model.read_bytes()[:4] != b"glTF":
@@ -184,21 +192,28 @@ def main():
                     # The complete outfit must be available from the installed
                     # binary without Python, loose patterns or a local rig.
                     outfit = "fingerless,longsleeve,jeans,socks,balaclava,beret,kneepads,elbowpads"
-                    replay = ["--save-replay", "layers", "--replay-fps", "30"] if shutil.which("ffmpeg") else []
+                    # The shell launcher needs dirname. No FFmpeg executables
+                    # are available to the game, even on developer machines.
+                    commands = destination / "commands"
+                    commands.mkdir()
+                    (commands / "dirname").symlink_to(shutil.which("dirname"))
+                    replay = ["--save-replay", "layers", "--replay-fps", "30"]
                     rendered = subprocess.run([client, *common, "--hidden", "--seconds", "1", "--screenshot", screenshot, *replay],
                                               cwd=destination, capture_output=True, text=True, timeout=30,
-                                              env=dict(environment, GD_PLAYER_OUTFIT=outfit))
+                                              env=dict(environment, GD_PLAYER_OUTFIT=outfit, PATH=str(commands)))
                     if rendered.returncode or not screenshot.is_file() or "OpenGL renderer:" not in rendered.stdout:
                         raise RuntimeError("Packaged graphical client failed:\n" + rendered.stdout + rendered.stderr)
                     if "Using the standard player body" in rendered.stderr:
                         raise RuntimeError("Packaged player model failed to load:\n" + rendered.stderr)
                     if "Player outfit: " + outfit not in rendered.stderr:
                         raise RuntimeError("Packaged player outfit unavailable:\n" + rendered.stderr)
-                    if replay:
-                        clips = list((package / "userdata/replays").glob("Replay-*"))
-                        if len(clips) != 1 or clips[0].suffix == ".partial":
-                            raise RuntimeError("Packaged replay failed:\n" + rendered.stdout + rendered.stderr)
-                        for track in ("gameplay.mp4", "hud.mov"):
+                    clips = list((package / "userdata/replays").glob("Replay-*"))
+                    if len(clips) != 1 or clips[0].suffix == ".partial":
+                        raise RuntimeError("Packaged replay failed:\n" + rendered.stdout + rendered.stderr)
+                    for track in ("gameplay.mp4", "hud.mov"):
+                        if not (clips[0] / track).stat().st_size:
+                            raise RuntimeError("Empty replay file " + track)
+                        if shutil.which("ffmpeg"):  # Independent decoder, outside the game.
                             subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", clips[0] / track,
                                             "-f", "null", "-"], timeout=20, check=True)
                     # A broken relocated package must not silently load the
