@@ -14,7 +14,7 @@ using MapBoundary = std::vector<MapEdge>;
 struct MapLayers {
     std::vector<MapBoundary> forest, vegetation, water;
     MapBoundary fences;
-    std::vector<glm::vec2> openings;
+    std::vector<glm::vec2> openings; // Candidate midpoints, narrowest gaps first.
 };
 MapLayers prepareMapLayers(const Model& model, const ForestLayer* forest, const CropLayout* crops);
 }

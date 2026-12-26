@@ -1,6 +1,7 @@
 #include "gui/map_layers.hpp"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 
 namespace viewer {
@@ -85,9 +86,28 @@ struct Overlay {
         // Keep nearby openings distinguishable when fitting a whole town.
         const double pixelsPerMetre = glm::length(view.screenAt({1,0})-view.screenAt({0,0}));
         const double r = std::clamp(4*pixelsPerMetre,2.5*density,5*density);
+        // Merge only in screen space. At close zoom retain every candidate.
+        const bool merge = view.zoom()<16;
+        const double spacing = 2*r;
+        const int columns = int((high.x-low.x)/spacing)+1;
+        const int rows = int((high.y-low.y)/spacing)+1;
+        std::vector<std::optional<Vec>> occupied(merge ? columns*rows : 0);
         for (auto opening : layers.openings) {
             const auto p = view.screenAt(opening);
             if (p.x<low.x+r || p.y<low.y+r || p.x>high.x-r || p.y>high.y-r) continue;
+            if (merge) {
+                const glm::ivec2 cell((p-low)/spacing);
+                auto& slot = occupied[cell.y*columns+cell.x];
+                if (slot) continue;
+                bool covered = false;
+                for (int y=std::max(0,cell.y-1); y<=std::min(rows-1,cell.y+1); ++y)
+                    for (int x=std::max(0,cell.x-1); x<=std::min(columns-1,cell.x+1); ++x) {
+                        const auto& other = occupied[y*columns+x];
+                        if (other && glm::distance(p,*other)<spacing) covered = true;
+                    }
+                if (covered) continue;
+                slot = p;
+            }
             diamond(p,r,{35,37,39});
             diamond(p,.68*r,{255,241,189});
         }

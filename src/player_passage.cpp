@@ -30,13 +30,13 @@ bool FPSController::adaptToPassage(const FPSInput& input, const CollisionWorld& 
     const auto chest = ahead + .9f * up;
     // Both sides must be present and roughly parallel. A player running
     // alongside a single wall always keeps the normal collision radius.
-    if (!traversal_.sideways && config_.radius > .23f) {
+    if (!traversal_.sideways && config_.radius > FPSConfig::sidewaysRadius) {
         const auto left = world.staticSurface(chest, chest - right * .40f);
         if (left && glm::dot(left->normal,right) > .9f) {
             const auto other = world.staticSurface(chest, chest + right * .40f);
             if (other && glm::dot(other->normal,right) < -.9f) {
                 const float width = glm::distance(left->point,other->point);
-                traversal_.sideways = width >= .46f + 2*config_.skin && width < 2*(config_.radius+config_.skin);
+                traversal_.sideways = width >= config_.minimumPassageWidth() && width < 2*(config_.radius+config_.skin);
             }
         }
     }

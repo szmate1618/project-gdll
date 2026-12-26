@@ -4,6 +4,7 @@
 #include "forest_layer.hpp"
 #include "minimap_fixture.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -14,9 +15,39 @@ void near(glm::dvec2 actual, glm::dvec2 expected, const char* message, double to
     require(glm::length(actual-expected) < tolerance,message);
 }
 void click(viewer::MapView& view, glm::dvec2 screen) { view.move(screen); view.press(); view.release(); }
+void fenceOpenings() {
+    const auto gaps = [](viewer::MapBoundary panels) {
+        viewer::Model model;
+        for (auto [a,b] : panels) {
+            auto& panel = model.primitives.emplace_back();
+            for (auto p : {a,b,b,a}) panel.vertices.emplace_back().position = {p.x,0,p.y};
+            panel.vertices[2].position.y = panel.vertices[3].position.y = 2;
+            panel.indices = {0,1,2,2,3,0};
+            model.draws.push_back({model.primitives.size()-1,glm::mat4(1),"fence"});
+            model.draws.back().fence = true;
+        }
+        return viewer::prepareMapLayers(model,nullptr,nullptr).openings;
+    };
+    const auto contains = [](const auto& points, glm::vec2 p) {
+        return std::any_of(points.begin(),points.end(),[&](auto q){ return glm::distance(p,q)<1e-4f; });
+    };
+    const viewer::MapEdge end{{0,-20},{0,0}};
+    require(gaps({end,{{0,.45f},{0,20}}}).empty(),"Too narrow for sideways movement");
+    const auto corner = gaps({end,{{.464f,0},{20,0}},{{0,12},{0,30}}});
+    require(contains(corner,{.232f,0}) && contains(corner,{0,6}),
+            "Corner squeeze or second opening at the same endpoint lost");
+    require(gaps({end,{{0,12.1f},{0,30}}}).empty(),"Gap exceeds search distance");
+    const auto across = gaps({end,{{-40,.5f},{40,.5f}}});
+    const auto seam = gaps({end,{{-40,.5f},{0,.5f}},{{0,.5f},{40,.5f}}});
+    require(across.size()==1 && contains(across,{0,.25f}) && across==seam,
+            "T-shaped gap must survive panel subdivision");
+    const auto parallel = gaps({end,{{1,-20},{1,0}}});
+    require(contains(parallel,{.5f,-20}) && contains(parallel,{.5f,0}),"Parallel fence ends missed");
+}
 }
 int main() {
     try {
+        fenceOpenings();
         auto model = minimapFixture();
         model.draws.front().name = "water_surface_pond";
         for (float start : {0.f,13.f}) {
@@ -27,6 +58,11 @@ int main() {
             model.draws.push_back({model.primitives.size()-1,glm::translate(glm::mat4(1),{start,0,5}),"fence"});
             model.draws.back().fence = true;
         }
+        // A bridge grip is a flat strip above a vertical fence panel.
+        auto& rail = model.primitives.at(1);
+        for (auto p : {glm::vec3(0,2,-.04f),glm::vec3(10,2,-.04f),glm::vec3(10,2,.04f),glm::vec3(0,2,.04f)})
+            rail.vertices.emplace_back().position = p;
+        rail.indices.insert(rail.indices.end(),{4,5,6,6,7,4});
         viewer::ForestLayer forest;
         auto& patch = forest.patches.emplace_back();
         patch.footprint.exterior = {{0,0},{10,0},{10,10},{0,10},{0,0}};

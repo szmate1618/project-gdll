@@ -553,8 +553,12 @@ Forest shows mapped patches with clearings. Low vegetation covers fields, reeds,
 hedges and the 8 m cells occupied by scrub. The standalone viewer needs
 `--crops` for this layer. Water follows the surface shoreline. Fences appear as
 orange lines with pale diamonds at likely openings. The exported panels lack
-gate tags, so the map pairs facing ends 0.6–8 m apart. Some gaps may be missed
-or marked incorrectly. Layers use the scene data loaded for the current level.
+gate tags. Each loose end can match multiple other ends and nearby fence
+runs, including corners, from the sideways squeeze width (46.4 cm including
+collision padding, with 1 mm rounding tolerance) through 12 m. At overview
+scale, nearby diamonds merge in favour of narrower openings. Zoom to 16× or
+more to see all candidates. Markers estimate horizontal gaps only. Obstacles
+and the angle of approach can still prevent passage.
 
 On the F4 map, wheel scrolling zooms around the pointer (up to 32×), and a
 left-button drag pans without placing a measurement point. Zooming out fully

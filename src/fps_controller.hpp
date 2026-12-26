@@ -31,6 +31,8 @@ struct FPSConfig {
     float highStepHeight = .45f; // Upright, moving forward on stable footing.
     float groundSnap = 0.30F;
     float skin = 0.002F;
+    static constexpr float sidewaysRadius = .23f;
+    constexpr float minimumPassageWidth() const { return 2*(sidewaysRadius + skin); }
     float fixedDt = 1.0F / 120.0F;
     float terminalVelocity = 50.0F;
     float crouchHeight = 1.10F, proneHeight = .45F;

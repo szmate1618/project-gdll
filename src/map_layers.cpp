@@ -1,6 +1,7 @@
 #include "map_layers.hpp"
 #include "crop_layer.hpp"
 #include "forest_layer.hpp"
+#include "fps_controller.hpp"
 #include <algorithm>
 #include <array>
 #include <map>
@@ -57,36 +58,61 @@ MapBoundary vegetation(const CropField& field) {
 
 void fences(MapLayers& layers, const Edges& panels) {
     layers.fences = boundary(panels);
-    // Only the cut panels survive export. Match nearby, facing loose
-    // ends once, avoiding junctions and parallel runs across a street.
-    struct Joint { int degree = 0; glm::vec2 outward{}; };
-    std::map<Point,Joint> joints;
+    if (panels.empty()) return;
+    // The exported mesh has no gate tags. Query every loose end against
+    // nearby panels, including long runs whose ends are outside the search.
+    std::map<Point,std::vector<glm::vec2>> neighbours;
+    std::vector<VisibilityBounds> bounds;
+    bounds.reserve(layers.fences.size());
     for (const auto& edge : layers.fences) {
-        const auto d = glm::normalize(edge.b-edge.a);
-        auto& a = joints[point(edge.a)];
-        auto& b = joints[point(edge.b)];
-        ++a.degree; a.outward = -d;
-        ++b.degree; b.outward = d;
+        neighbours[point(edge.a)].push_back(edge.b);
+        neighbours[point(edge.b)].push_back(edge.a);
+        const glm::vec3 a(edge.a.x,0,edge.a.y), b(edge.b.x,0,edge.b.y);
+        bounds.push_back({glm::min(a,b),glm::max(a,b)});
     }
-    constexpr float maxGap = 8;
-    for (auto i=joints.begin(); i!=joints.end(); ++i) {
-        if (i->second.degree != 1) continue;
-        auto best = joints.end();
-        float nearest = maxGap;
-        for (auto j=std::next(i); j!=joints.end() && j->first[0]-i->first[0]<=maxGap; ++j) {
-            if (j->second.degree != 1) continue;
-            const auto delta = xy(j->first)-xy(i->first);
-            const float length = glm::length(delta);
-            if (length<.6f || length>nearest || glm::dot(delta,i->second.outward)<.7f*length ||
-                glm::dot(delta,j->second.outward)>-.7f*length) continue;
-            best = j;
-            nearest = length;
-        }
-        if (best!=joints.end()) {
-            layers.openings.push_back((xy(i->first)+xy(best->first))*.5f);
-            best->second.degree = 0;
+    const VisibilityIndex index(bounds);
+    constexpr float maxGap = 12;
+    const float minimum = FPSConfig{}.minimumPassageWidth();
+    std::vector<std::size_t> nearby;
+    std::map<Point,float> widths;
+    for (const auto& [key, adjacent] : neighbours) {
+        if (adjacent.size()!=1) continue;
+        const auto p = xy(key);
+        const glm::vec3 center(p.x,0,p.y);
+        index.query({center-maxGap,center+maxGap},nearby);
+        const auto record = [&](glm::vec2 q) {
+            const float width = glm::distance(p,q);
+            // Allow millimetre rounding of exported world coordinates.
+            if (width+.001f<minimum || width>maxGap) return;
+            auto [it,inserted] = widths.emplace(point((p+q)*.5f),width);
+            if (!inserted) it->second = std::min(it->second,width);
+        };
+        for (auto id : nearby) {
+            const auto& edge = layers.fences[id];
+            if (edge.a==p || edge.b==p) continue;
+            // Keep every end pair, even if a closer panel also qualifies.
+            for (auto q : {edge.a,edge.b}) {
+                const auto& next = neighbours.at(point(q));
+                if (next.size()==1) {
+                    if (key<point(q)) record(q);
+                } else {
+                    // A projection can land exactly on a seam or bend. Only
+                    // keep local minima, not every vertex along a straight run.
+                    if (std::all_of(next.begin(),next.end(),[&](auto n) {
+                        return glm::dot(p-q,n-q)<=0;
+                    })) record(q);
+                }
+            }
+            const auto d = edge.b-edge.a;
+            const float t = glm::dot(p-edge.a,d)/glm::dot(d,d);
+            if (t>0 && t<1) record(edge.a+t*d);
         }
     }
+    // When markers overlap at town scale, show the narrowest gap first.
+    std::vector<std::pair<float,Point>> ordered;
+    for (const auto& [midpoint,width] : widths) ordered.emplace_back(width,midpoint);
+    std::sort(ordered.begin(),ordered.end());
+    for (const auto& gap : ordered) layers.openings.push_back(xy(gap.second));
 }
 }
 MapLayers prepareMapLayers(const Model& model, const ForestLayer* forest, const CropLayout* crops) {
@@ -109,7 +135,9 @@ MapLayers prepareMapLayers(const Model& model, const ForestLayer* forest, const 
         for (std::size_t i=0; i+2<mesh.indices.size(); i+=3) {
             const auto a=vertex(i), b=vertex(i+1), c=vertex(i+2);
             if (draw.fence) {
-                // Both triangles of a vertical panel project to the same segment.
+                // Only vertical panel faces project to a segment. Horizontal
+                // handrail grips would create loose ends at every mesh vertex.
+                if (a!=b && b!=c && c!=a) continue;
                 auto [lo,hi] = std::minmax({a,b,c});
                 if (lo!=hi) panels.insert({lo,hi});
             } else {

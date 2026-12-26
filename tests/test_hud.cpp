@@ -664,7 +664,7 @@ int main(int argc, char** argv) {
             layers.vegetation.push_back(rectangle(30,-130));
             layers.water.push_back(rectangle(-180,30));
             layers.fences = {{{20,60},{76,60}},{{84,60},{160,60}}};
-            layers.openings = {{80,60}};
+            layers.openings = {{80,60},{83,60}};
             hud.setMinimap(*mapSource,mapTexture,std::move(layers));
             viewer::HudState mapState;
             mapState.screen = viewer::HudScreen::Map;
@@ -701,6 +701,15 @@ int main(int argc, char** argv) {
                 require(colorAt(overlays,1280,720,p.x,p.y)!=colorAt(blank,1280,720,p.x,p.y),"Missing area fill");
             require(isColor(colorAt(overlays,1280,720,int(mapOffset.x+mapSize.x*.7f),
                 int(mapOffset.y+mapSize.y*.65f)),{255,241,189}),"Missing fence opening diamond");
+            const float gateX = mapOffset.x+mapSize.x*.7f, gateY = mapOffset.y+mapSize.y*.65f;
+            require(!isColor(colorAt(overlays,1280,720,int(gateX+4),int(gateY)),{255,241,189}),
+                    "Crowded gate diamonds must merge at overview scale");
+            move(gateX,gateY); hud.mouseWheel(32); draw();
+            const auto closeUp = pixels(1280,720);
+            for (float x : {gateX,gateX+3*32*mapSize.x/400})
+                require(isColor(colorAt(closeUp,1280,720,int(x),int(gateY)),{255,241,189}),
+                        "Zooming in must reveal both openings");
+            hud.mouseWheel(-32); draw();
             for (auto id : {"layer-forest","layer-vegetation","layer-water","layer-fences","layer-satellite"}) toggle(id);
             click(mapOffset.x+mapSize.x*.5f, mapOffset.y+mapSize.y*.5f);
             require(!hud.takeMapMarkRemoval(), "Selecting a mark must not delete it");
