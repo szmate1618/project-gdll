@@ -170,15 +170,25 @@ struct Input {
         return false;
 #endif
     }
-    bool freehandCursor() const {
+    bool handPointer() const {
 #ifdef MP_GRAPHICS
-        return capture && hudScreen == viewer::HudScreen::Gameplay && handling() && !driver.occupied() && !wheelOpen;
+        return (capture || equipmentCursor) && hudScreen == viewer::HudScreen::Gameplay && handling() &&
+            !driver.occupied() && !wheelOpen && !briefing && !inSleepSession;
 #else
         return false;
 #endif
     }
+    bool freehandCursor() const { return capture && handPointer(); }
+    bool showHandIcon() const { return handPointer() && !holdingProp; }
 };
 #ifdef MP_GRAPHICS
+void syncCursor(GLFWwindow* window, Input& in, bool center = false) {
+    if (viewer::syncGameplayCursor(window, !in.briefing && in.capture && viewer::hudShowsGameplay(in.hudScreen),
+                                   in.handPointer(), in.firstMouse, center)) {
+        in.cursorFraction = {.5f, .5f};
+        if (in.hud) in.hud->pointerMove(.5f, .5f);
+    }
+}
 Input& input(GLFWwindow* window) { return *static_cast<Input*>(glfwGetWindowUserPointer(window)); }
 void showHudScreen(GLFWwindow* window, Input& in, viewer::HudScreen screen) {
     if (in.hudScreen == screen) return;
@@ -219,8 +229,7 @@ void showHudScreen(GLFWwindow* window, Input& in, viewer::HudScreen screen) {
         if (screen != viewer::HudScreen::Crafting) in.equipmentCursor = false;
         if (in.hud) in.hud->cancelPointerInteraction();
     }
-    glfwSetInputMode(window, GLFW_CURSOR,
-        in.capture && viewer::hudShowsGameplay(screen) && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    syncCursor(window, in);
 }
 void key(GLFWwindow* window, int code, int, int action, int modifiers) {
     auto& in = input(window);
@@ -241,6 +250,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         in.altHeld[code == GLFW_KEY_RIGHT_ALT ? 1 : 0] = action != GLFW_RELEASE &&
             viewer::hudShowsGameplay(in.hudScreen) && (in.capture || in.equipmentCursor);
         if (wasTemporaryHandling != in.temporaryHandling()) {
+            syncCursor(window, in);
             in.cancelInteraction = true;
             in.suppressLeftUntilRelease |= in.leftHeld;
             in.suppressRightUntilRelease |= in.rightHeld;
@@ -304,7 +314,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         }
         in.leftPressed = in.rightPressed = in.reload = false;
         in.firstMouse = true; in.actionSelection.close();
-        glfwSetInputMode(window, GLFW_CURSOR, in.capture && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        syncCursor(window, in, in.equipmentCursor && in.hudScreen == viewer::HudScreen::Gameplay);
         return;
     }
     if (code == GLFW_KEY_F7) {
@@ -351,7 +361,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         in.capture = !in.capture; in.firstMouse = true; in.drag = {};
         in.actionSelection.close();
         in.leftPressed = in.rightPressed = false;
-        glfwSetInputMode(window, GLFW_CURSOR, in.capture && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        syncCursor(window, in);
     }
 }
 void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
@@ -369,6 +379,8 @@ void mouse(GLFWwindow* window, double x, double y) {
         return;
     }
     if (in.inSleepSession && in.capture && viewer::hudShowsGameplay(in.hudScreen)) { in.firstMouse = true; return; }
+    if (in.firstMouse && (in.freehandCursor() || (in.equipmentCursor && in.hudScreen == viewer::HudScreen::Gameplay)))
+        viewer::resolveFirstPointerMove(window, x, y);
     if (in.freehandCursor()) hudPointer(window, in.hud, x, y);
     if (!viewer::hudShowsGameplay(in.hudScreen) || !in.capture) {
         hudPointer(window, in.hud, x, y);
@@ -682,8 +694,7 @@ struct Graphics {
         glfwSetMouseButtonCallback(window, button); glfwSetWindowFocusCallback(window, focus);
         glfwSetCharCallback(window, nullptr);
         glfwSetScrollCallback(window, scroll);
-        glfwSetInputMode(window, GLFW_CURSOR,
-            !in.briefing && in.capture && viewer::hudShowsGameplay(in.hudScreen) && !in.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        syncCursor(window, in);
     }
 #else
     void bindInput(Input&) {}
@@ -948,8 +959,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 in.distantSceneCache = changed->graphics.distantScenery != viewer::distantSceneryDisabledIndex;
                 in.firstMouse = true;
             }
-            viewer::syncGameplayCursor(graphics.window,
-                !in.briefing && in.capture && viewer::hudShowsGameplay(in.hudScreen), !in.briefing && in.freehandCursor(), in.firstMouse);
+            syncCursor(graphics.window, in);
             glfwPollEvents();
             const auto previousDistance = graphics.settings->settings().distantScenery;
             graphics.settings->syncDistantScenery(in.distantSceneCache);
@@ -1667,7 +1677,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 const bool aimAtGlass = in.driver.occupied() && !in.driver.thirdPerson() &&
                     !in.driver.driving() && !in.driver.busy() && in.driver.seat() != viewer::vehicleTrunk;
                 std::optional<viewer::replay::Reticle> sight;
-                if (!in.inSleepSession && (!in.driver.occupied() || in.seatedFirearm || aimAtGlass) &&
+                if (!in.inSleepSession && !in.handPointer() && (!in.driver.occupied() || in.seatedFirearm || aimAtGlass) &&
                     in.hudScreen != viewer::HudScreen::Crafting)
                     sight = viewer::replay::Reticle{in.camera.viewMode(),
                         viewer::inaccuracyCrosshairRadius(hipFireSpread(), viewCamera.projection(renderAspect)[1][1])};
@@ -1707,6 +1717,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     const auto velocity = scene.vehicles->velocity(*car);
                     hudState.speedMetersPerSecond = glm::length(glm::vec2(velocity.x, velocity.z));
                 } else hudState.speedMetersPerSecond = graphics.speedMetersPerSecond;
+                if (in.showHandIcon()) hudState.freehandPointer = in.cursorFraction;
                 hudState.mouseCaptured = in.capture && !in.freehandCursor();
                 hudState.objectHandling = in.handling() && !in.driver.occupied();
                 hudState.handInventoryActive = ownState.handInventoryActive;

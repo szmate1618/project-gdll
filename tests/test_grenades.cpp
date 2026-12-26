@@ -252,6 +252,8 @@ void propCollisionAndBlast() {
     require(blast.grenades.throwFrom({0, 1, 0}, {1, 0, 0}, {0, 0, 0}, 0, {.2f, 8, .01f}, blast.world), "Arm blast fixture");
     blast.grenades.update(.21, blast.world);
     require(blast.boxes.velocity(exposed).x > 1, "An exposed prop receives an outward explosion impulse");
+    const auto spin = b3Body_GetAngularVelocity(b3Shape_GetBody(blast.boxes.colliderShape(exposed,0)));
+    require(std::abs(spin.z) > .1f, "An off-center explosion must spin the exposed prop");
     require(glm::length(blast.boxes.velocity(shielded)) < .001f, "A wall must shield props from blast impulses");
 }
 
@@ -356,6 +358,9 @@ void vehicleBlast() {
         f.grenades.update(.21,f.world,nullptr,0,&cars);
         require(cars.simulating(0) && glm::distance(cars.velocity(0),expected) < .001f,
                 "Blast did not wake an exposed car with exactly one total-mass impulse");
+        const auto side = cars.pose(0).chassis.center + glm::vec3(1,0,0);
+        require(glm::distance(cars.pointVelocity(0,side), cars.pointVelocity(0,side-glm::vec3(2,0,0))) > .1f,
+                "An off-center blast must rotate the chassis");
         require(!cars.simulating(1) && !cars.simulating(2),"Blast activated a shielded or out-of-range car");
         require(cars.pose(0).damage.bits && !cars.pose(1).damage.bits && !cars.pose(2).damage.bits,
                 "Blast damage ignored vehicle exposure");

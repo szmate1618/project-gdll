@@ -932,8 +932,10 @@ Scene options:
 F1 opens Inventory, F2 Skills, F3 Health and F4 the full Sentinel map
 without road overlays. Press the active
 key again or Escape to close it. These screens block gameplay inputs while
-visible. Click an item once to pick it up and again to place it; hover to inspect
-its details. Inventory supports timed moves, rotation, swaps and ammo stack merging.
+visible. Click an item once to pick it up and again to place it. Hover to inspect
+its details. The wheel rotates a held item. Confirmed moves and ammo merges finish even if
+you close Inventory. Closing with an unplaced item or an unfinished swap
+restores the original placements.
 
 F5 opens the shared [Crafting frame](../docs/VIEWER.md#hud), keeping the world
 visible with Object handling active, Inventory on the right and Crafting on the
@@ -947,7 +949,8 @@ Dragging an item out of either drawer immediately creates its 3D placement
 preview. Set grip initially places the hand with its forearm perpendicular to
 the contacted surface.
 
-The lower right ground grid scrolls through equippable items within two metres.
+The lower right ground grid lists equippable items within two metres and
+scrolls to the top each time Inventory opens.
 Placing an item there drops it physically; clicking a ground item and then free
 compatible inventory cells acquires it. The server validates reach and ownership,
 and weapon magazines and ammo quantities survive transfers.
@@ -977,9 +980,10 @@ light leaves theirs visible. Remote beams use the same 40 m range and exposure
 as the local light, without additional shadow maps. Flashlights are suppressed
 while seated in a vehicle. Protocol 63 requires matching client and server builds.
 Holding **Alt** on foot temporarily enables Object handling without changing the
-equipped weapon. The weapon lowers while Alt is held. Releasing Alt cancels the
-grip/charge and restores weapon controls; held mouse buttons must be released
-before firing again. In any vehicle seat, Alt toggles first/third-person view.
+equipped weapon. The weapon lowers and a centered hand pointer replaces the
+crosshair. Tab centers the detached pointer and pauses camera turning.
+Releasing Alt cancels the grip or charge and restores weapon controls.
+Release held mouse buttons before firing again. In any vehicle seat, Alt toggles first/third-person view.
 
 Aim at a door or window within 1.5 m and press **Enter** or **keypad Enter**.
 The server opens the leaf if it's less than 45° open and closes it otherwise.

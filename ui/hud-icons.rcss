@@ -33,3 +33,12 @@
 .axe #weapon-icon, .selection-icon.axe { decorator: image(../data/assets/game-icons/hud/axe.png contain); image-color: #b9c8d5; }
 
 .stake #weapon-icon, .selection-icon.stake { decorator: image(../data/assets/game-icons/hud/sword.png contain); image-color: #bd9c73; }
+
+/* The longest fingertip marks the world interaction ray. */
+#freehand-pointer, #freehand-pointer div {
+    position: absolute; width: 28dp; height: 28dp; pointer-events: none;
+    decorator: image(../data/assets/game-icons/hud/interact.png contain);
+}
+#freehand-pointer { display: none; margin-left: -11dp; margin-top: 2dp; image-color: #121719df; z-index: 100; }
+.freehand #freehand-pointer { display: block; }
+#freehand-pointer div { left: -1dp; top: -2dp; image-color: #f5f6f2; }

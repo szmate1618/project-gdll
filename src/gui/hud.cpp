@@ -194,7 +194,7 @@ struct Hud::Impl {
             if (!document) throw std::runtime_error("Cannot load HUD layout: " + directory.string());
             voiceView = std::make_unique<VoiceView>(*document);
             backdropColorProperty = Rml::StyleSheetSpecification::GetPropertyId("hud-backdrop-color");
-            for (const char* id : {"heading", "north-coordinate", "east-coordinate", "movement", "mode", "speed",
+            for (const char* id : {"freehand-pointer", "heading", "north-coordinate", "east-coordinate", "movement", "mode", "speed",
                                     "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "replay-notice", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
                 auto* element = document->GetElementById(id);
                 if (!element) throw std::runtime_error(std::string("Missing HUD element: ") + id);
@@ -324,7 +324,7 @@ struct Hud::Impl {
         for (auto& interaction : hotbarInteractions) if (interaction) interaction->cancel();
         navigation->cancel();
         if (screen == HudScreen::Inventory) {
-            inventoryInteraction->cancel();
+            inventoryInteraction->close();
             auto actions = inventoryInteraction->takeActions();
             menuInventoryActions.insert(menuInventoryActions.end(), actions.begin(), actions.end());
             pointerEvents.clear();
@@ -333,6 +333,12 @@ struct Hud::Impl {
         screenDocument(screen)->Hide();
         document->SetClass("crafting-screen", next == HudScreen::Crafting);
         nextDocument->Show();
+        if (next == HudScreen::Inventory) {
+            auto* groundScroll = nextDocument->GetElementById("ground-scroll");
+            groundScroll->SetScrollTop(0);
+            // Reset RmlUi's outstanding wheel animation as well as the current offset.
+            groundScroll->ScrollTo({0, 0}, Rml::ScrollBehavior::Auto);
+        }
         screen = next;
     }
     void draw(const HudState& state, int newWidth, int newHeight, int presentationWidth, int presentationHeight, HudRecording* recording) {
@@ -345,6 +351,7 @@ struct Hud::Impl {
         }
         const bool asleep = state.sleepPlan.asleep(state.localPlayer);
         showScreen(state.screen == HudScreen::MissionMenu ? state.screen : asleep ? HudScreen::Gameplay : state.screen);
+        if (screen != HudScreen::Inventory && inventoryInteraction) inventoryInteraction->advanceHidden(state.seconds);
         // The ordinary closed gameplay HUD has no item images. Keep draining
         // the initial preview queue and rediscover on every visible drawer frame.
         const bool skipPreviews = cacheGameplay && screen == HudScreen::Gameplay && !state.objectHandling &&
@@ -489,6 +496,13 @@ struct Hud::Impl {
         };
         setText("loaded", ammo(state.loaded));
         setText("reserve", ammo(state.reserve));
+        document->SetClass("freehand", state.freehandPointer.has_value());
+        if (state.freehandPointer) {
+            const auto pointer = presentation.scenePointer(state.freehandPointer->x, state.freehandPointer->y, width, height);
+            auto* hand = elements.at("freehand-pointer");
+            hand->SetProperty(Rml::PropertyId::Left, Rml::Property(pointer.x, Rml::Unit::PX));
+            hand->SetProperty(Rml::PropertyId::Top, Rml::Property(pointer.y, Rml::Unit::PX));
+        }
         setText("capture", state.mouseCaptured ? "" : "CURSOR FREE");
         setText("prompt", state.prompt);
         setText("replay-notice", state.replayNotice);

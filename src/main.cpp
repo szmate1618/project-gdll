@@ -818,9 +818,12 @@ struct AppState {
             weapons.slot() != viewer::handlingSlot && (crafting || keys[GLFW_KEY_LEFT_ALT] || keys[GLFW_KEY_RIGHT_ALT]);
     }
     bool handling() const { return weapons.slot() == viewer::handlingSlot || temporaryHandling(); }
-    bool freehandCursor() const {
-        return capture && hudScreen == viewer::HudScreen::Gameplay && handling() && !driver.occupied();
+    bool handPointer() const {
+        return (capture || equipmentCursor) && hudScreen == viewer::HudScreen::Gameplay && handling() &&
+            !driver.occupied() && !(sleepPlan && sleepPlan->state().asleep(1));
     }
+    bool freehandCursor() const { return capture && handPointer(); }
+    bool showHandIcon() const { return handPointer() && !interaction.grabbing(); }
     std::optional<glm::vec3> craftingDirection(std::optional<glm::vec2> releasePointer = {}) const {
         if ((hudScreen != viewer::HudScreen::Crafting && !(equipmentCursor && handling()) && !freehandCursor()) || driver.occupied()) return {};
         if (!releasePointer && capture && !freehandCursor()) return rig.camera().direction();
@@ -861,6 +864,14 @@ void grabDoorFeedback(AppState& app) {
 
 AppState& state(GLFWwindow* window) { return *static_cast<AppState*>(glfwGetWindowUserPointer(window)); }
 
+void syncCursor(GLFWwindow* window, AppState& app, bool center = false) {
+    if (!app.hidden && viewer::syncGameplayCursor(window, app.capture && viewer::hudShowsGameplay(app.hudScreen),
+                                                  app.handPointer(), app.firstMouse, center)) {
+        app.cursorFraction = {.5f, .5f};
+        if (app.hud) app.hud->pointerMove(.5f, .5f);
+    }
+}
+
 void captureMouse(GLFWwindow* window, bool captured) {
     auto& app = state(window);
     app.equipmentCursor = false;
@@ -874,8 +885,7 @@ void captureMouse(GLFWwindow* window, bool captured) {
     }
     if (!captured) app.actionSelection.close();
     app.firstMouse = true;
-    if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR,
-        captured && viewer::hudShowsGameplay(app.hudScreen) && !app.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    syncCursor(window, app);
 }
 
 void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
@@ -909,8 +919,7 @@ void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
         if (screen != viewer::HudScreen::Crafting) app.equipmentCursor = false;
         if (app.hud) app.hud->cancelPointerInteraction();
     }
-    if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR,
-        app.capture && viewer::hudShowsGameplay(screen) && !app.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    syncCursor(window, app);
 }
 
 void framebufferCallback(GLFWwindow* window, int width, int height) {
@@ -932,6 +941,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
         app.keys[static_cast<std::size_t>(key)] = action != GLFW_RELEASE && viewer::hudShowsGameplay(app.hudScreen);
     if (key == GLFW_KEY_LEFT_ALT || key == GLFW_KEY_RIGHT_ALT) {
         if (wasTemporaryHandling != app.temporaryHandling()) {
+            syncCursor(window, app);
             app.interaction.cancel(); app.weapons.cancelTrigger(); app.actionSelection.close();
             if (app.temporaryHandling()) while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 app.rig.camera().cycleViewMode();
@@ -975,7 +985,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
         app.enterQueued = false;
         app.equipmentCursor = app.capture; app.capture = !app.capture;
         app.firstMouse = true; app.actionSelection.close(); app.weapons.cancelTrigger();
-        if (!app.hidden) glfwSetInputMode(window, GLFW_CURSOR, app.capture && !app.freehandCursor() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        syncCursor(window, app, app.equipmentCursor && app.hudScreen == viewer::HudScreen::Gameplay);
         return;
     }
     if (key == GLFW_KEY_F7) {
@@ -1072,6 +1082,8 @@ void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
 void cursorCallback(GLFWwindow* window, double x, double y) {
     auto& app = state(window);
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.capture && viewer::hudShowsGameplay(app.hudScreen)) { app.firstMouse = true; return; }
+    if (app.firstMouse && (app.freehandCursor() || (app.equipmentCursor && app.hudScreen == viewer::HudScreen::Gameplay)))
+        viewer::resolveFirstPointerMove(window, x, y);
     if (app.freehandCursor()) hudPointer(window, app.hud, x, y);
     if (!viewer::hudShowsGameplay(app.hudScreen) || !app.capture) {
         hudPointer(window, app.hud, x, y);
@@ -1669,11 +1681,14 @@ void inputSelfTest(GLFWwindow* window) {
         mouse(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
         app.body->follow(app.rig.camera().position(), app.rig.camera().direction(), false);
     }
+    // The starter bar has Kick on 7. Bind the Molotov for this weapon-only sweep.
+    if (!app.inventory.assignShortcut(7, "molotov")) throw std::runtime_error("Cannot bind the test Molotov");
     for (int slot = 0; slot < static_cast<int>(viewer::weaponIds.size()); ++slot) {
         choose(slot + 2);
         if (app.weapons.slot() != static_cast<std::size_t>(slot))
             throw std::runtime_error("Weapon selection callback failed");
     }
+    if (!app.inventory.assignShortcut(7, originalInventory.hotbar()[7])) throw std::runtime_error("Cannot restore shortcut 7");
     choose(3);
     const auto loaded = app.weapons.equipped().loaded;
     mouse(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
@@ -1778,6 +1793,8 @@ void inputSelfTest(GLFWwindow* window) {
         if (!handling.interaction.grip(handling.rig.camera(), boxes, boxes.prop(0)))
             throw std::runtime_error("Could not grip the rotation input fixture");
         glfwSetWindowUserPointer(window, &handling);
+        if (!handling.freehandCursor() || handling.showHandIcon())
+            throw std::runtime_error("Grabbing must hide the hand icon while preserving freehand input");
         const auto beforeFreehand = handling.rig.camera();
         cursor(window, 100, 100); cursor(window, 160, 125);
         if (std::abs(handling.rig.camera().yawDegrees()-beforeFreehand.yawDegrees()-3.f) > .001f ||
@@ -1801,6 +1818,7 @@ void inputSelfTest(GLFWwindow* window) {
         key(window, GLFW_KEY_F, 0, GLFW_PRESS, 0);
         if (!handling.interaction.charging()) throw std::runtime_error("F must charge with the equipment cursor active");
         key(window, GLFW_KEY_F, 0, GLFW_RELEASE, 0);
+        if (!handling.showHandIcon()) throw std::runtime_error("Throwing must restore the freehand icon");
         if (handling.interaction.charging() || handling.interaction.grabbing())
             throw std::runtime_error("A quick F tap must release the physical grip");
         handling.weapons.equip(0);
@@ -2759,8 +2777,7 @@ int run(const Options& options) {
             renderer.frameQueue().waitForSlot();
             queueWait = glfwGetTime() - start;
         }
-        if (!app.hidden) viewer::syncGameplayCursor(window.get(),
-            app.capture && viewer::hudShowsGameplay(app.hudScreen), app.freehandCursor(), app.firstMouse);
+        syncCursor(window.get(), app);
         glfwPollEvents();
         if (walk) walk->input(frameCount,app.rig.camera(),app.keys[GLFW_KEY_W],app.keys[GLFW_KEY_S]);
         const auto previousDistance = graphics.settings().distantScenery;
@@ -3163,7 +3180,7 @@ int run(const Options& options) {
                 viewCamera.viewMode() != viewer::Camera::ViewMode::original);
             const float projectionY = viewCamera.projection(float(overlayViewport.width) / overlayViewport.height)[1][1];
             std::optional<viewer::replay::Reticle> sight;
-            if (!sleepPlan.state().asleep(1) && app.hudScreen != viewer::HudScreen::Crafting)
+            if (!sleepPlan.state().asleep(1) && !app.handPointer() && app.hudScreen != viewer::HudScreen::Crafting)
                 sight = viewer::replay::Reticle{app.rig.camera().viewMode(),
                     viewer::inaccuracyCrosshairRadius(sigma, projectionY)};
             replay.begin(renderer.sceneColorTexture(), overlayViewport, sight);
@@ -3199,6 +3216,7 @@ int run(const Options& options) {
             hudState.loaded = heldWeapon.loaded;
             hudState.reserve = heldWeapon.reserve;
         }
+        if (app.showHandIcon()) hudState.freehandPointer = app.cursorFraction;
         hudState.mouseCaptured = app.capture && !app.freehandCursor();
         hudState.objectHandling = app.handling() && !app.driver.occupied();
         hudState.handInventoryActive = app.handInventory.active();

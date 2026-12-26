@@ -16,6 +16,8 @@ public:
     void process(const std::vector<HudPointerEvent>& events, int width, int height,
         const PresentationViewport& presentation, double seconds, glm::vec3 feet = {}, glm::vec3 forward = {0,0,-1}, bool advanceTime = true);
     void setGround(GroundItems& ground, Weapons& weapons, const CollisionWorld& collision);
+    void close();
+    void advanceHidden(double seconds);
     void cancel();
     std::vector<InventoryDragAction> takeActions();
     bool dragging() const { return drag_.held().has_value() || groundHeld_.has_value() || !actions_.empty(); }
@@ -30,6 +32,7 @@ private:
         Rml::Element* grid = nullptr;
     };
     Hit hit() const;
+    double elapsedSinceUpdate(double seconds);
     void refresh();
     void ghost();
     void rotate(int turns);

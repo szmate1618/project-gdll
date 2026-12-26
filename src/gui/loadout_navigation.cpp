@@ -39,9 +39,9 @@ std::vector<HudPointerEvent> LoadoutNavigation::process(Rml::ElementDocument& do
             if (!pressed) break;
             if (pressed == hoveredTab(document) && (*pressed != screen || screen == HudScreen::Crafting)) {
                 requested_ = *pressed == screen ? HudScreen::Gameplay : *pressed;
-                // Cancel a held item/pending placement or map gesture before
-                // its time advances, even though the caller switches next frame.
-                if (!(screen == HudScreen::Crafting && *requested_ == HudScreen::Gameplay))
+                // Inventory resolves unfinished drags when the page actually closes.
+                if (screen != HudScreen::Inventory &&
+                    !(screen == HudScreen::Crafting && *requested_ == HudScreen::Gameplay))
                     remaining.push_back({HudPointerAction::Cancel});
             }
             continue;

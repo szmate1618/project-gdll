@@ -177,12 +177,13 @@ just like a manually picked-up item.
 Further drops/rotation are blocked during a pending placement. `cancel()` needs
 no time and restores the whole unfinished chain. The GUI consumes the caller's
 `HudState::seconds` clock, which continues while menus are open, and draws a
-progress bar beside the pending destination. There is no game pause.
+progress bar beside the pending destination. When Inventory closes, the HUD
+keeps advancing confirmed free-space drops and merges on that clock. A swap
+leaves another item in hand, so closing with an unfinished swap or an
+unplaced pickup cancels the chain. Right-click cancels while the page is open.
 
-The GUI separates selection from pickup: a press selects details, and a release
-without dragging does not modify the model. A drag starts after 4 design pixels
-of movement, or a deliberate wheel turn while pressed. Pointer paths are retained
-so moving away and back between rendered frames still counts as a real drag.
+Click once to pick up an item and again to choose a destination. The mouse
+wheel rotates a held item. The ground list resets to the first row on entry.
 
 `inventoryAccess()` is a pure occupancy calculation used by source pickup,
 destination placement and the item details display. Backpack main access starts

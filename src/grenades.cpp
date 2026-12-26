@@ -14,7 +14,7 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
-#include <set>
+#include <map>
 #include <stdexcept>
 
 namespace viewer {
@@ -95,10 +95,9 @@ void blastBodies(PhysicsWorld& physics, const CollisionWorld& world, glm::vec3 c
         VehicleLayer* vehicles;
         glm::vec3 center;
         float radius;
-        std::set<std::uint64_t> visited;
-        std::set<std::size_t> visitedCars;
-        std::vector<Hit> hits;
-    } blast{world, vehicles, center, radius, {}, {}, {}};
+        // Whole cars share a key across wheel and chassis bodies.
+        std::map<std::pair<bool, std::uint64_t>, Hit> hits;
+    } blast{world, vehicles, center, radius, {}};
     auto filter = b3DefaultQueryFilter();
     filter.maskBits &= ~ragdollFloorCategory;
     const auto lo = center - glm::vec3(radius), hi = center + glm::vec3(radius);
@@ -106,25 +105,29 @@ void blastBodies(PhysicsWorld& physics, const CollisionWorld& world, glm::vec3 c
         auto& b = *static_cast<Blast*>(context);
         const auto body = b3Shape_GetBody(shape);
         const auto car = b.vehicles ? b.vehicles->carForBody(body) : std::optional<std::size_t>{};
-        if (car && b.visitedCars.count(*car)) return true;
-        if (!car && (b3Body_GetType(body) != b3_dynamicBody || b.visited.count(b3StoreBodyId(body)))) return true;
+        if (!car && b3Body_GetType(body) != b3_dynamicBody) return true;
         const auto point = car ? b.vehicles->pose(*car).chassis.center : vec(b3Body_GetPosition(body));
         const auto offset = point - b.center;
         const float distance = glm::length(offset);
-        const auto surface = b3Shape_GetClosestPoint(shape, vec(b.center));
-        if (distance >= b.radius || !b.world.lineOfSight(b.center, vec(surface))) return true;
+        if (distance >= b.radius) return true;
+        // Apply pressure at the nearest exposed surface so an off-center
+        // blast generates torque independent of compound shape query order.
+        const auto key = std::make_pair(bool(car), car ? *car : b3StoreBodyId(body));
+        const auto surface = vec(b3Shape_GetClosestPoint(shape, vec(b.center)));
+        const auto previous = b.hits.find(key);
+        if (previous != b.hits.end() && glm::distance(previous->second.point, b.center) <= glm::distance(surface, b.center))
+            return true;
+        if (!b.world.lineOfSight(b.center, surface)) return true;
         const auto outward = offset + glm::vec3(0, .35f, 0);
         const auto direction = glm::length(outward) > .001f ? glm::normalize(outward) : glm::vec3(0, 1, 0);
         const float mass = car ? b.vehicles->config(*car).weightKg : b3Body_GetMass(body);
         const float impulse = mass * 8.0f * (1 - distance / b.radius);
-        if (car) b.visitedCars.insert(*car);
-        else b.visited.insert(b3StoreBodyId(body));
-        b.hits.push_back({body, car, point, direction * impulse});
+        b.hits.insert_or_assign(key, Hit{body, car, surface, direction * impulse});
         return true;
     }, &blast);
     // Activation replaces shapes and creates wheels. Finish the spatial query
     // first, and apply one total-mass impulse per car, regardless of body count.
-    for (const auto& hit : blast.hits) {
+    for (const auto& [key, hit] : blast.hits) {
         if (hit.car) {
             const auto chassis = vehicles->pose(*hit.car).chassis;
             const auto local = glm::conjugate(chassis.rotation) * (center - chassis.center);

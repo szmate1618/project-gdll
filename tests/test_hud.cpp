@@ -806,13 +806,14 @@ int main(int argc, char** argv) {
             move(pistol.x, pistol.y); hud.pointerButton(0, true); move(610, 173); hud.pointerButton(0, false); hud.pointerButton(0, true); hud.pointerButton(0, false); draw();
             require(inventory.held() && inventory.held()->item == "pistol", "Navigation fixture must have a pending inventory placement");
             (void)hud.takeInventoryActions();
-            page.seconds += 30; click(300, 53);
-            require(!inventory.held() && inventory.locationOf("pistol")->placement->storage == "body/hip_holster/holster",
-                    "Clicking a tab must cancel a pending placement before its timer can finish");
-            const auto cancelled = hud.takeInventoryActions();
-            require(cancelled.size() == 1 && cancelled.front().kind == viewer::InventoryDragActionKind::Cancel,
-                    "Tab navigation must report inventory cancellation to the server");
-            apply(viewer::HudScreen::Skills);
+            click(300, 53); apply(viewer::HudScreen::Skills);
+            require(inventory.held() && hud.takeInventoryActions().empty(),
+                    "Changing pages must preserve a confirmed placement without sending Cancel");
+            page.screen = viewer::HudScreen::Gameplay;
+            page.seconds += 30; draw();
+            require(!hud.inventoryDragging() && inventory.locationOf("pistol")->placement->storage == "backpack/tactical_backpack/top_quick_access",
+                    "Placement must finish during gameplay without reopening Inventory");
+            page.screen = viewer::HudScreen::Skills;
             width = 640; height = 360; displayWidth = 1920; displayHeight = 1200; draw();
             click(475, 53); apply(viewer::HudScreen::Health);
             click(245, 51); apply(viewer::HudScreen::Skills);
@@ -1566,6 +1567,15 @@ int main(int argc, char** argv) {
             require(!hudInventory.held() && hudInventory.locationOf("pistol")->placement &&
                 hudInventory.locationOf("pistol")->placement->storage == "body/hip_holster/holster",
                 "Pistol must return to its holster after leaving the top pocket");
+            // A swap still needs a destination for the displaced weapon.
+            click(573,225); click(645,225);
+            require(hudInventory.held() && hudInventory.held()->item == "submachine_gun", "Expected a pending swap");
+            (void)hud.takeInventoryActions();
+            state.screen = viewer::HudScreen::Gameplay; draw();
+            const auto rollback = hud.takeInventoryActions();
+            require(!hudInventory.held() && rollback.size() == 1 && rollback[0].kind == viewer::InventoryDragActionKind::Cancel,
+                    "Closing with an unfinished swap must restore the inventory on both peers");
+            state.screen = viewer::HudScreen::Inventory; draw();
             // Exchange SMG for shotgun, then shotgun for sniper. Cancel must
             // restore all three footprints, rather than only the last item.
             move(573, 225); hud.pointerButton(0, true);
@@ -1742,6 +1752,12 @@ int main(int argc, char** argv) {
                 scrollChanged |= colorAt(top,1280,720,x,y) != colorAt(scrolled,1280,720,x,y);
             require(scrollChanged, "Ground storage must scroll independently when nearby items exceed the visible grid");
             if (argc>1) capture((std::string(argv[1])+"-ground-scroll.ppm").c_str(), scrolled,1280,720);
+            auto* scroll = inventoryPage->GetElementById("ground-scroll");
+            draw();
+            require(scroll->GetScrollTop() > 0, "Ground scroll should persist while Inventory stays open");
+            state.screen = viewer::HudScreen::Gameplay; draw();
+            state.screen = viewer::HudScreen::Inventory; draw();
+            require(scroll->GetScrollTop() == 0, "Reopening Inventory must show the first ground row");
         }
         {
             const auto root = std::filesystem::path(VIEWER_HUD_DIR).parent_path();
@@ -2165,6 +2181,17 @@ int main(int argc, char** argv) {
             draw();
             if (argc > 1) capture((std::string(argv[1]) + "-equipment-tab.ppm").c_str(), pixels(1280,720),1280,720);
             drawer.mouseCaptured = false;
+            drawer.freehandPointer = glm::vec2(.5f);
+            draw();
+            const auto hand = pixels(1280,720);
+            if (argc > 1) capture((std::string(argv[1]) + "-freehand.ppm").c_str(), hand,1280,720);
+            drawer.freehandPointer.reset();
+            draw();
+            const auto noHand = pixels(1280,720);
+            int handPixels = 0;
+            for (int y=360; y<390; ++y) for (int x=626; x<658; ++x)
+                handPixels += colorAt(hand,1280,720,x,y) != colorAt(noHand,1280,720,x,y);
+            require(handPixels > 120, "Freehand icon must appear at the pointer and clear when handling ends");
             move(1260, 340); draw();
             settle();
             if (argc > 1) capture((std::string(argv[1]) + "-equipment-list.ppm").c_str(), pixels(1280,720),1280,720);

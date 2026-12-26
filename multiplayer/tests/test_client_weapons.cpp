@@ -248,7 +248,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
                 "Switching away from Object handling must remove its interaction ray before serialization");
             (void)encode(Commands{{switching}});
             in.slot=handlingSlot;
+            in.cursorFraction = {.8f,.1f};
             key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
+            require(in.cursorFraction == glm::vec2(.5f), "Tab must center the detached hand");
             require(!in.capture && in.equipmentCursor && in.handling() && !command(in, window, false, 0).cancelInteraction,
                 "Tab must free the cursor while preserving the object-handling session");
             key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
@@ -263,7 +265,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
             auto rotate = command(in, window, false, 0);
             require(rotate.right && !rotate.throwHeld, "Right press must rotate independently of throwing");
+            require(in.showHandIcon(), "Freehand must show the icon before a confirmed grab");
             in.holdingProp = true; in.firstMouse = false; in.lastX = in.lastY = 0;
+            require(in.freehandCursor() && !in.showHandIcon(), "A grip must hide only the freehand icon");
             const auto yawBeforeRotation = in.camera.yawDegrees(), pitchBeforeRotation = in.camera.pitchDegrees();
             mouse(window, 80, 40);
             rotate = command(in, window, false, 0);
@@ -272,6 +276,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
                 "Rotating a held prop must send drag without rotating the local camera");
             button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0);
             in.holdingProp = false; in.firstMouse = true;
+            require(in.showHandIcon(), "Releasing the grip must restore the freehand icon");
             key(window, GLFW_KEY_G, 0, GLFW_PRESS, 0); key(window, GLFW_KEY_G, 0, GLFW_REPEAT, 0);
             const auto gripPickup=command(in, window, false, 0);
             require(gripPickup.inventoryActions.size()==1 && gripPickup.preserveEquippedSlot &&
@@ -543,7 +548,10 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             // Finish the map-page mouse gesture before starting a fresh drag.
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
             const auto slotBeforeAlt = in.slot;
+            in.cursorFraction = {.9f,.2f};
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_PRESS, 0);
+            require(in.cursorFraction == glm::vec2(.5f) && glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_HIDDEN,
+                    "Alt must start the HUD hand and its interaction ray in the center");
             const auto entering = command(in, window, false, 0);
             require(in.temporaryHandling() && entering.objectHandling && entering.cancelInteraction && entering.slot == slotBeforeAlt &&
                     !in.toggleDrivingCamera && in.capture, "Held Alt must enter temporary handling without switching weapons or vehicle camera");
@@ -553,8 +561,10 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
                 "Temporary freehand clicks must wait for HUD routing before grabbing");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
             require(!command(in, window, false, 0).left, "Left release must immediately clear temporary drag input");
+            in.cursorFraction = {.25f,.75f};
             key(window, GLFW_KEY_RIGHT_ALT, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_RELEASE, 0);
+            require(in.cursorFraction == glm::vec2(.25f,.75f), "Changing Alt keys mid-grab must not recenter the hand");
             require(in.temporaryHandling(), "Releasing one Alt must retain temporary handling while the other is held");
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
             require(in.leftHeld && !command(in, window, false, 0).left,

@@ -224,6 +224,23 @@ void InventoryInteraction::ghost() {
         progressLabel_->SetInnerRML(label.str());
     }
 }
+void InventoryInteraction::close() {
+    // A swap still needs the player to place the displaced item. Other
+    // confirmed drops have everything they need to finish off screen.
+    if (!drag_.pending() || drag_.pending()->result.result == InventoryDrop::Swap) cancel();
+}
+double InventoryInteraction::elapsedSinceUpdate(double seconds) {
+    if (!std::isfinite(seconds)) return 0;
+    const auto previous = std::exchange(lastSeconds_, seconds);
+    return previous && seconds >= *previous ? seconds - *previous : 0;
+}
+void InventoryInteraction::advanceHidden(double seconds) {
+    if (drag_.pending() && drag_.advance(elapsedSinceUpdate(seconds))) {
+        refresh();
+        ghost_->SetProperty("display", "none");
+        progress_->SetProperty("display", "none");
+    }
+}
 void InventoryInteraction::cancel() {
     const bool changed = bool(drag_.held());
     if (changed) actions_.push_back({InventoryDragActionKind::Cancel, drag_.held()->item, "", 0, 0, 0});
@@ -237,8 +254,7 @@ void InventoryInteraction::cancel() {
 void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, int width, int height,
     const PresentationViewport& presentation, double seconds, glm::vec3 feet, glm::vec3 forward, bool advanceTime) {
     feet_ = feet; forward_ = forward;
-    const double elapsed = advanceTime && lastSeconds_ && std::isfinite(seconds) && seconds >= *lastSeconds_ ? seconds - *lastSeconds_ : 0;
-    if (advanceTime && std::isfinite(seconds)) lastSeconds_ = seconds;
+    const double elapsed = advanceTime ? elapsedSinceUpdate(seconds) : 0;
     refreshGround();
     refreshInventoryQuantities(document_, inventory_, weapons_);
     bool advancePending = bool(drag_.pending());

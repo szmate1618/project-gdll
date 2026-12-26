@@ -50,6 +50,7 @@ struct HudState {
     double lastDamageSeconds = -1; // Successful direct hit, in the same clock as seconds.
     int slot = -1; // Equipment ID from weapons.hpp; -1 means unconfirmed.
     bool mouseCaptured = true;
+    std::optional<glm::vec2> freehandPointer; // Window fractions at the fingertip.
     bool objectHandling = false, handInventoryActive = false;
     double handAccessRemaining = 0;
     std::uint32_t handStoreRejections = 0; // Monotonic event count, retained across snapshots.

@@ -1021,6 +1021,12 @@ void environmentalActivation(const Options& o) {
         }
         require(moved && server.vehicles->simulating(1),"Server failed to activate a parked car after impact or detonation");
         require(!server.vehicles->simulating(2),"Server activated a distant parked car");
+        if (blast) {
+            const auto before = server.vehicles->pose(1).chassis.rotation;
+            for (int step=0; step<6; ++step) world.step();
+            require(std::abs(glm::dot(before, server.vehicles->pose(1).chassis.rotation)) < .99999f,
+                    "An off-center grenade must turn the activated car");
+        }
         const auto state = wire(world.snapshot(observer));
         bool replicated = false;
         for (const auto& vehicle : state.vehicles)
@@ -1032,6 +1038,10 @@ void environmentalActivation(const Options& o) {
         playback.apply(client,now);
         require(client.vehicles->count() == 3 && client.vehicles->simulatedCars().empty(),
                 "Replicating an activated car constructed client suspension physics");
+        if (blast)
+            require(std::abs(glm::dot(server.vehicles->pose(1).chassis.rotation,
+                                      client.vehicles->pose(1).chassis.rotation)) > .99999f,
+                    "The client lost the car's blast rotation");
     }
 }
 }

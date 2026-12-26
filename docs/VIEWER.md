@@ -339,8 +339,11 @@ A pending item stays at the destination with a progress bar, and other inventory
 moves/rotation wait until completion. The world and game/session time keep running.
 At completion, swapping immediately holds the displaced item; its next placement
 charges its source and destination costs. Click again to place it next.
-Right-click, leaving Inventory, or losing window focus cancels the entire
-unfinished swap chain, restoring all placements to before the first pickup.
+Closing Inventory or changing pages lets a confirmed move into free space or
+a stack merge finish in the background. Reopen Inventory to see any remaining
+time. Leaving with an item still on the pointer or a swap awaiting another
+destination restores the original placements. Right-click or loss of focus
+while in Inventory also cancels the unfinished chain.
 A completed free-space placement finishes the chain. Cancellation requires no
 time. Backpack main compartments start from their former bottom-row base times
 (sling bag 1.22s, tactical backpack 3.08s, hiking backpack 4.45s). Access adds a
@@ -351,8 +354,9 @@ source scores for its next placement. The exchanged pair is excluded from scorin
 Body slots and external pockets keep fixed access times.
 See [the scoring rules](../storage/SCHEMA.md#catalog-fields) for the formula and
 configurable penalty/bonus values.
-Completed moves persist for the session;
-they are not written to TOML or synchronized over the network.
+Completed moves update session state. In multiplayer the server validates
+the moves and sends back the resulting inventory. Neither mode edits the
+starting TOML file.
 
 [skills.rml](../ui/skills.rml) uses the character studio's neutral panels and
 controls while retaining the in-game tabs and shortcut strip. Available melee
@@ -365,9 +369,10 @@ for navigation highlights. Skills-specific layout and colors live in
 layout placeholders; they do not change melee combat.
 Inventory uses the upper half of the right column for compact item details.
 The lower half is a scrollable ground grid showing equippable items within two
-metres of the player's feet (distance to each item's collider). Click a carried
-item, then the ground grid, to drop it physically. Weapons use their actual
-models; ammo stacks use small olive boxes. Dropping commits the placement chain
+metres of the player's feet (distance to each item's collider). It starts at
+the top each time Inventory opens. Click a carried item, then the ground grid,
+to drop it physically. Weapons use their actual models. Ammo stacks use small
+olive boxes. Dropping commits the placement chain
 and removes the item from usable equipment/ammo. Click a ground item, then a
 free, compatible inventory footprint, to acquire it. Ground transfers are
 immediate; moves between carried compartments retain their access timers.
@@ -3748,9 +3753,12 @@ and hold left mouse to grab and drag it; release left to let go. The nearer door
 and other props block grabs behind them. Mouse up/down moves the picked point
 vertically without tilting the camera. Mouse right/left turns the camera at half
 the normal sensitivity without shifting the grip sideways. Object handling keeps
-a normal-speed cursor available for the equipment drawer; click the world to grab,
-or release over the drawer to store the item. WASD moves the grip with the player.
-Tab can still detach the cursor fully and pause camera turning. Crafting retains
+a normal-speed hand pointer available for the equipment drawer. It replaces
+the crosshair and starts at screen center on entry, including when you hold
+Alt. Aim with the longest fingertip. Click the world to grab, or release over
+the drawer to store the item. The icon disappears while you have a grip and
+returns on release. WASD moves the grip with the player.
+Tab centers the detached pointer and pauses camera turning. Crafting retains
 its cursor-directed placement. One object can be held at a time.
 Removing the owning body ends the grip; body identities prevent two multiplayer
 players from grabbing the same prop.
@@ -4308,9 +4316,10 @@ detection. Throws inherit walking velocity and add a small upward arc.
 The 3-second fuse starts on the throw. Detonation removes the body, kills exposed
 zombies within 8 m into ragdolls, activates exposed parked cars, pushes exposed
 dynamic objects outward, emits AI noise, and plays a synthesized explosion sound
-in single player. Solid scene geometry, closed doors, and props can shield
-targets. Explosions currently affect zombies, cars and props; they do not apply
-player damage. A warm explosion point light uses the same pulse code as gun
+in single player. The impulse acts at the nearest exposed surface of a car
+or prop, so an off-center blast can spin it. Solid scene geometry, closed
+doors, and props can shield targets. Explosions currently affect zombies,
+cars and props. Players take no blast damage. A warm explosion point light uses the same pulse code as gun
 muzzles, with a 12 m range and 180 ms quadratic fade. Up to eight
 explosion lights can coexist with the gun muzzle light, including with **F** off.
 Nearby forest shrubs, mapped crops, hedges, reeds and scrub bend outward
