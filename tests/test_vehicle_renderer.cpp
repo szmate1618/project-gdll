@@ -183,6 +183,30 @@ void vehicleLampFrustum(const viewer::Model& model) {
     const auto unlit = pixel(camera, side);
     renderer.setVehicleLighting(true); renderer.render(camera);
     require(pixel(camera, side).b > unlit.b + 15, "Culling a cone also culled its visible spill");
+
+    // Both headlights are over 7 m from this chase camera. The nearer
+    // pavement beside the right wheel is behind the lamp but inside its spill.
+    camera.setPosition(box.center + box.rotation * glm::vec3(1.6f, 2.4f, 5.2f));
+    camera = camera.aimed(box.rotation * glm::vec3(0, -.55f, -1));
+    const auto front = box.center + box.rotation * glm::vec3(1.4f, -.8f, -1.05f);
+    renderer.updateVehicles(cars, 0, {}, true);
+    renderer.setVehicleLighting(false); renderer.render(camera);
+    const auto darkFront = pixel(camera, front);
+    pose.brakeLights = pose.reverseLights = false;
+    cars.setPose(0, pose, {});
+    renderer.setVehicleLighting(true); renderer.render(camera);
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    std::array<float,3> ranges{};
+    glGetUniformfv(program, glGetUniformLocation(program, "uBeamRanges"), ranges.data());
+    require(ranges[1] > 5.f && ranges[1] < 6.f && pixel(camera, front).b > darkFront.b + 15,
+            "The chase view must skip near pixels while preserving headlight spill");
+    const auto brakesOff = pixel(camera, road);
+    pose.brakeLights = true;
+    cars.setPose(0, pose, {});
+    renderer.render(camera);
+    require(pixel(camera, road).r > brakesOff.r + 20,
+            "A closer brake light must expand the shared lighting range");
     viewer::Renderer::checkErrors("vehicle lamp frustum");
 }
 

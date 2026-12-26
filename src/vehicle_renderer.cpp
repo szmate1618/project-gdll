@@ -491,18 +491,27 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
     const auto pose = vehicleSource_->pose(car);
     const auto& box = pose.chassis;
     const auto& config = vehicleSource_->config(car);
+    constexpr float localRange = 2.f; // Matches vehicleLightRange in basic.frag.
+    const auto direction = box.rotation * glm::normalize(glm::vec3(0, -.055f, -1));
     const auto include = [&](glm::vec3 position, float range) {
-        const float distance = glm::distance(eye, position);
-        beams.headlightNear = std::min(beams.headlightNear, distance - range);
+        const auto offset = position - eye;
+        const float distance = glm::length(offset);
+        float nearest = distance - range;
+        if (range > localRange) {
+            // The cone lies entirely ahead of the plane through the lamp.
+            // A chase camera can reject everything closer than that plane
+            // or the 2 m spill, whichever comes first. Keep a 1 cm margin.
+            const float plane = glm::dot(offset, direction);
+            nearest = std::max(nearest, std::min(plane, distance - localRange) - .01f);
+        }
+        beams.headlightNear = std::min(beams.headlightNear, nearest);
         beams.headlightFar = std::max(beams.headlightFar, distance + range);
     };
 
-    constexpr float localRange = 2.f; // Matches vehicleLightRange in basic.frag.
     constexpr float longRange = 60.f;
     // Enclose the shader's 25 degree cone, rounding tan(25 degrees) upwards.
     constexpr float baseRadius = longRange * .467f;
     const bool driving = vehicleDriver_ == car;
-    const auto direction = box.rotation * glm::normalize(glm::vec3(0, -.055f, -1));
     const bool wrecked = pose.damage.wrecked();
     const int front = beams.headlightCount;
     auto* pair = &beams.headlights[2 * front];

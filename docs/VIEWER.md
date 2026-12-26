@@ -1016,6 +1016,11 @@ both forward beams while retaining the brake and reverse lights.
 Rain uses the original lamp positions and ranges because the centre
 of a visible spray particle or streak can be outside the frame.
 The renderer then bounds the possible camera distances of lit surfaces.
+For a camera behind the headlights, the forward beams can only reach
+surfaces beyond the plane through each lamp perpendicular to its beam.
+The CPU uses that distance and the 2 m spill to skip lighting on nearer
+surfaces. Brake lights, reverse lights and other cars can lower this
+cutoff when they illuminate something closer to the camera.
 For each additional car, the shader checks a sphere around its two
 headlight cones. Each car with active brake or reverse lights gets a
 separate sphere for those lamps. Inside these bounds, each
