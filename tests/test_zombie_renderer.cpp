@@ -18,6 +18,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -287,6 +288,65 @@ void renderSharedTextures() {
         if (pixels.at(offset) != (i == 2 ? 0 : 255) || pixels.at(offset + 1) != (i == 2 ? 255 : 0))
             throw std::runtime_error("Shared zombie texture changed an actor's material");
     }
+}
+
+void renderCombatStartup() {
+    // Installing eyesight after resize gives the same camera without the
+    // loading draws. Compare both the first clear and the first real impact.
+    const auto render = [](bool prepare) {
+        viewer::ZombieLayer layer;
+        layer.assets.push_back(makeAsset(1, 2));
+        layer.dismembermentAssets.resize(1);
+        layer.dismembermentAssets[0].meshes.push_back(layer.assets.front());
+        layer.instances.emplace_back();
+        viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR, nullptr, &layer);
+        if (prepare) renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+        glViewport(2, 3, 41, 47);
+        glFrontFace(GL_CW);
+        glEnable(GL_BLEND);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        const auto resizeDraws = [&](int w) {
+            GLuint query = 0, primitives = 0;
+            glGenQueries(1, &query);
+            glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+            renderer.resize(w, height);
+            glEndQuery(GL_PRIMITIVES_GENERATED);
+            glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+            glDeleteQueries(1, &query);
+            return primitives;
+        };
+        if ((resizeDraws(width - 1) != 0) != prepare || resizeDraws(width) != 0)
+            throw std::runtime_error("Combat draws must run once on the first player target");
+        std::array<GLint, 4> viewport{};
+        GLint winding = 0, alignment = 0;
+        glGetIntegerv(GL_VIEWPORT, viewport.data());
+        glGetIntegerv(GL_FRONT_FACE, &winding);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+        if (viewport != std::array<GLint, 4>{2, 3, 41, 47} || winding != GL_CW || alignment != 4 ||
+            !glIsEnabled(GL_BLEND))
+            throw std::runtime_error("Combat setup leaked draw state");
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glFrontFace(GL_CCW);
+        glDisable(GL_BLEND);
+        if (!prepare) renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+        if (renderer.zombieDrawCalls() || renderer.zombieVisibleCount() || !layer.woundContents().empty() ||
+            !layer.bloodMist().sample(0).empty())
+            throw std::runtime_error("Combat setup published a synthetic actor or effect");
+        viewer::Camera camera;
+        camera.setPosition({0, .75f, 2});
+        camera.setOrientation(-90, 0);
+        renderer.render(camera, 0);
+        const auto clean = colorPixels();
+        layer.setReplicatedWoundContents({{viewer::ZombieContentPose::key(0, 0), {0, .75f, .4f}}});
+        layer.setReplicatedBloodMist({{1, {0, .75f, .6f}}}, 0);
+        renderer.render(camera, 0);
+        const auto hit = colorPixels();
+        if (clean == hit || renderer.zombieVisibleCount() != 1 || renderer.zombieDrawCalls() != 1)
+            throw std::runtime_error("First combat effect or actor batch missing");
+        return std::make_pair(clean, hit);
+    };
+    const auto reference = render(false);
+    if (render(true) != reference) throw std::runtime_error("Combat setup changed camera pixels");
 }
 
 void renderBodyStains() {
@@ -2142,6 +2202,7 @@ int main(int argc, char** argv) {
         renderSharedTextures();
         renderAnimationFloatFallbackAndLivePalette();
         renderHealthyAndWoundedBatches();
+        renderCombatStartup();
         renderBodyStains();
         renderDistantHeadSurfaces();
         renderFrustumCulling();

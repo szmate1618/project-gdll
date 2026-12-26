@@ -479,6 +479,7 @@ void Renderer::configureSceneDepth() {
 
 void Renderer::resize(int width, int height) {
     if (width <= 0 || height <= 0 || (width == width_ && height == height_)) return;
+    const bool firstTarget = width_ == 0;
     width_ = width;
     height_ = height;
     if (atlas_) atlas_->invalidate();
@@ -489,6 +490,9 @@ void Renderer::resize(int width, int height) {
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorBuffer_, 0);
     configureSceneDepth();
+    // Both game clients install player eyesight before allocating the first
+    // scene target. Its contents are disposable until the first camera clear.
+    if (firstTarget && playerAttributes_ && !zombieBatches_.empty()) warmCombatDraws();
 }
 
 void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {

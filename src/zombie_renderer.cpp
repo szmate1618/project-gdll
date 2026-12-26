@@ -932,6 +932,25 @@ void Renderer::setZombieInstanceUniforms(bool shadowPass) {
     glUniform1i(skinningBonesLocation_, 2);
 }
 
+void Renderer::bindZombieMesh(const ZombieGeometry& geometry, std::size_t primitive, GLuint palette,
+                              bool torsoBackfaces) {
+    const auto& mesh = geometry.model.meshes[primitive];
+    applyMaterial(geometry.model, mesh.material, false);
+    glUniform1i(zombieCullBackfacesLocation_, torsoBackfaces && !material(geometry.model, mesh.material).doubleSided);
+    // Keep torso backs visible. The fragment shader culls other back faces.
+    if (torsoBackfaces) glDisable(GL_CULL_FACE);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[primitive]);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_BUFFER, palette);
+    glActiveTexture(GL_TEXTURE0);
+    const auto layout = geometry.animationLayouts[primitive];
+    glUniform3i(animationLayoutLocation_, layout.x, layout.y, layout.z);
+    glUniform1i(skinningLocation_, geometry.skinningEnabled[primitive]);
+    glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
+    glBindVertexArray(mesh.vao);
+}
+
 void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
     const bool shadowPass = pass == ZombiePass::SunShadow || pass == ZombiePass::FlashlightShadow;
     const bool depth = pass == ZombiePass::CrowdDepth;
@@ -1019,21 +1038,7 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
                         glUniform1i(animationCountLocation_, geometry.frameCount);
                     }
                     glUniform1i(zombieTriangleOffsetLocation_, triangleOffset);
-                    applyMaterial(geometry.model, mesh.material, false);
-                    glUniform1i(zombieCullBackfacesLocation_, torsoBackfaces && !material(geometry.model,mesh.material).doubleSided);
-                    // Keep torso backs visible; the fragment shader preserves culling
-                    // for every other triangle and for unwounded instances.
-                    if (torsoBackfaces) glDisable(GL_CULL_FACE);
-                    glActiveTexture(GL_TEXTURE1);
-                    glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[p]);
-                    glActiveTexture(GL_TEXTURE2);
-                    glBindTexture(GL_TEXTURE_BUFFER, batch.palettes->texture());
-                    glActiveTexture(GL_TEXTURE0);
-                    const auto layout = geometry.animationLayouts[p];
-                    glUniform3i(animationLayoutLocation_, layout.x, layout.y, layout.z);
-                    glUniform1i(skinningLocation_, geometry.skinningEnabled[p]);
-                    glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
-                    glBindVertexArray(mesh.vao);
+                    bindZombieMesh(geometry, p, batch.palettes->texture(), torsoBackfaces);
                     if (capture) capture->drawRange(mesh.count / 3, length);
                     if (direct)
                         bindZombieInstances(zombieStream_->bufferForDraw(), zombieStream_->offset(geometry.mappedCamera));

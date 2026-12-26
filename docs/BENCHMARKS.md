@@ -18,6 +18,9 @@ separates reuse from faster multiplication and compares packed 4×3
 storage with the current 4×4 layout.
 The [first-shot investigation](benchmarks/first-shot-2026-12-26.md) follows
 the stall on the first pistol shot through the daylight and actor shaders.
+The [combat follow-up](benchmarks/combat-hitches-2026-12-26.md) measures
+the first stained actor, severed mesh and open wound in the same replay,
+including the cost of preparing those draws during loading.
 
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer

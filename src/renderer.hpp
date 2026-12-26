@@ -795,7 +795,9 @@ private:
     void updateZombieTransitionBounds(std::size_t id, const std::vector<glm::mat4>& palette);
     float zombieRenderAnimationFrame(std::size_t id) const;
     void updateZombieWound(std::size_t id, ZombieBatch& batch, ZombieGPUInstance& instance);
+    void warmCombatDraws();
     void drawWoundContents(const glm::mat4& projectionView);
+    void submitWoundContents(const std::array<std::vector<glm::mat4>, 3>& visible);
     void releaseWoundContents() noexcept;
     void uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry& geometry, std::size_t capacity,
                               GLint maximumTexels, SharedTextures* shared = nullptr, bool severed = false);
@@ -816,6 +818,7 @@ private:
     void releaseDogs() noexcept;
     void drawZombieGroup(ZombiePass pass, bool wounds);
     void setZombieInstanceUniforms(bool shadowPass);
+    void bindZombieMesh(const ZombieGeometry& geometry, std::size_t primitive, GLuint palette, bool torsoBackfaces);
     void drawSunShadows(const SunShadowView& shadowView, double seconds, const SunReceiverRegion* region,
                         const std::function<void(const glm::mat4&)>& drawNpcSunShadows);
     void drawFlashlightShadows(const FlashlightView& view, double seconds);

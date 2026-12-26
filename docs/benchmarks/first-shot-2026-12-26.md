@@ -36,6 +36,9 @@ samples were unavailable. All CPU samples were present.
 
 ## Later impacts
 
+The [follow-up measurements](combat-hitches-2026-12-26.md) cover the
+subsequent fix for these pauses.
+
 The first two shots did not need the stained actor shader. Its first use
 on shot three now costs time that the control paid during the first flash.
 CPU work on frame 277 rose from 9.5 to 61.9 ms. Across trigger frames
