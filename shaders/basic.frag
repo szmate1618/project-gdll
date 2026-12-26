@@ -177,6 +177,8 @@ uniform vec3 uUnlitLight;
 uniform float uBeamExposure;
 uniform vec3 uBeamRanges; // Eye distances in meters: flashlight far, headlight near and far.
 uniform int uHeadlightVehicleCount;
+uniform int uRearLampCount;
+uniform vec4 uRearLamps[32]; // XYZ world position, W selects brake (0) or reverse (1).
 uniform vec4 uHeadlightPositions[16]; // XYZ position, W enabled. Two emitters per car.
 uniform vec3 uHeadlightDirections[8];
 uniform vec3 uFlashlightPosition;
@@ -369,6 +371,9 @@ void addHeadlights(inout vec3 light, vec3 normal, int car) {
     // Both lamps face the same way. Test each cone before normalizing its ray.
     bool litA = left.w > 0.0 && da < headlightRange && dot(a, direction) > headlightOuter * da;
     bool litB = right.w > 0.0 && db < headlightRange && dot(b, direction) > headlightOuter * db;
+    // Local spill around the lens also illuminates surfaces outside the cone.
+    if (left.w > 0.0 && da < 3.5) light += pointLight(normal,left.xyz,vec3(1.7,1.6,1.4),3.5);
+    if (right.w > 0.0 && db < 3.5) light += pointLight(normal,right.xyz,vec3(1.7,1.6,1.4),3.5);
     if (litA) light += headlightBeam(normal, a, da, direction);
     if (litB) light += headlightBeam(normal, b, db, direction);
 }
@@ -386,6 +391,11 @@ vec3 beamLighting(vec3 normal, float distanceFromEye) {
         addHeadlights(lamps, normal, 0);
         for (int i = 1; i < uHeadlightVehicleCount; ++i)
             addHeadlights(lamps, normal, i);
+        for (int i = 0; i < uRearLampCount; ++i) {
+            vec4 source = uRearLamps[i];
+            vec3 tint = mix(vec3(1.55,.025,.008),vec3(1.35,1.27,1.1),source.w);
+            lamps += pointLight(normal,source.xyz,tint,mix(2.5,4.0,source.w));
+        }
         beams += lamps;
     }
     return uBeamExposure * beams;
@@ -788,6 +798,14 @@ vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFr
                 vec3 shattered = mix(albedo * (1.0-soot), vec3(.55,.65,.68), cracks);
                 albedo = mix(albedo, shattered, glass*(1.0-smoothstep(14.0,25.0,distanceFromEye)));
             }
+        }
+    }
+    // Reuse the white emission channel in both direct and deferred passes.
+    if (p.z < -.72*uVehicleDamageFit.y) {
+        for (int i = 0; i < 2*uHeadlightVehicleCount; ++i) {
+            vec4 lamp = uHeadlightPositions[i];
+            float d = distance(vWorldPosition,lamp.xyz);
+            if (lamp.w > 0.0 && d < .14) return vec2(0,1.0-smoothstep(.075,.14,d));
         }
     }
     if (p.z <= uRearPanel.y || (flags & 3) == 0) return vec2(0);

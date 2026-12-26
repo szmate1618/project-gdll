@@ -798,7 +798,7 @@ void World::step() {
                     // the body. Refresh shared aim surfaces before accepting.
                     melee_.prepare(bodies.data(), bodies.size(), &scene_.zombies, now);
                     return viewer::startPlayerPunch(player.controller, player.body, melee_, player.camera.direction(),
-                                                    *scene_.collision, style, player.vitals.healthState());
+                                                    *scene_.collision, style, player.vitals.healthState(), std::uint32_t(command.sequence));
                 }) == viewer::WeaponFireResult::fired) {
                 ++player.shots;
                 if (player.weapons.slot() == viewer::punchSlot) {

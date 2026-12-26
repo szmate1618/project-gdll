@@ -713,27 +713,26 @@ void combatStamina(const Options& options) {
     const auto& p=world.players().at(id);
     for (int n=0;n<600 && !p.body.enabled();++n) world.step();
     auto checkpoint=p.controller.movementState();
-    checkpoint.exertion.stamina=.034f;
+    checkpoint.exertion.stamina=0;
     const_cast<viewer::FPSController&>(p.controller).restoreMovement(checkpoint);
     PunchPrediction local;
     const auto tired=wire(world.snapshot(id)).players.front();
     local.reconcile(tired,world.tick(),0);
     local.advance(fists(2,true),.01,tired.melee.eye,*scene.collision);
-    require(!local.sample(.05,tired.melee.eye).striking,"Insufficient stamina still predicted a punch");
+    require(local.sample(.05,tired.melee.eye).striking,"Empty stamina blocked punch prediction");
     const auto ready=p.weapons.equipped().readyAt;
     for (int i=2;i<=20;++i) {
         world.submit(id,Commands{{fists(i,true)}}); world.step();
     }
-    require(p.shots==0 && p.weapons.equipped().readyAt==ready &&
-            p.controller.exertion().stamina>viewer::punchCost(viewer::PunchStyle::straight),
-            "An exhausted press spent cooldown or automatically fired after recovering");
+    require(p.shots==1 && p.weapons.equipped().readyAt>ready && p.controller.exertion().strain>0,
+            "An exhausted punch must still start cooldown and add strain");
     world.submit(id,Commands{{fists(21)}}); world.step();
-    const float before=p.controller.exertion().stamina;
+    const float before=p.controller.exertion().strain;
     const auto straight=fists(22,true);
     world.submit(id,Commands{{straight}}); world.submit(id,Commands{{straight}});
     world.step();
-    require(p.shots==1 && std::abs(before-p.controller.exertion().stamina-.035f)<.0002f &&
-            p.controller.exertion().load>0, "A fresh recovered punch must charge stamina once");
+    require(p.shots==1 && p.controller.exertion().strain<=before,
+            "A repeated click during cooldown must not add strain");
     for (int i=23;i<=35;++i) { world.submit(id,Commands{{fists(i)}}); world.step(); }
     const auto state=wire(world.snapshot(id));
     require(state.players.front().melee.outcome==viewer::PunchOutcome::miss &&
@@ -741,7 +740,7 @@ void combatStamina(const Options& options) {
             std::count_if(state.sounds.begin(),state.sounds.end(),[](const auto& event) {
                 return event.kind==SoundKind::punchAir;
             })==1, "A miss must produce one sweep and no hit feedback");
-    checkpoint=p.controller.movementState(); checkpoint.exertion.stamina=1;
+    checkpoint=p.controller.movementState(); checkpoint.exertion={};
     const_cast<viewer::FPSController&>(p.controller).restoreMovement(checkpoint);
     for (int i=36;i<=115;++i) {
         auto c=fists(i,i>=90);

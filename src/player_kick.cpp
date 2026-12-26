@@ -1,4 +1,5 @@
 #include "player_kick.hpp"
+#include "melee_strain.hpp"
 #include "collision_world.hpp"
 #include "fps_controller.hpp"
 #include "zombie_layer.hpp"
@@ -61,15 +62,18 @@ KickProfile kickProfile(const FPSState& player) {
 const char* kickPrompt(const FPSState& player, bool coolingDown) {
     if (!supported(player)) return "Stand on solid ground to kick";
     if (coolingDown) return "Recovering from kick";
-    if (player.exertion.stamina < kickProfile(player).stamina) return "Recover stamina to kick";
+    if (player.exertion.stamina < kickProfile(player).stamina) return "Low stamina / Kicking adds strain";
     return "Left click to kick a zombie back";
 }
 
 bool PlayerKick::begin(const FPSState& player, double now) {
     if (!supported(player) || !std::isfinite(now) || pose(now).active()) return false;
     const auto profile = kickProfile(player);
-    if (player.exertion.stamina < profile.stamina) return false;
+    const MeleeStrain fatigue(player.exertion.strain,std::uint32_t(std::uint64_t(std::abs(now)*1000)));
     profile_ = profile;
+    profile_.damage *= fatigue.power;
+    profile_.pushMeters *= fatigue.power;
+    yawError_ = fatigue.yaw;
     started_ = now;
     resolved_ = false;
     return true;
@@ -88,7 +92,7 @@ std::optional<KickContact> PlayerKick::update(double now, const FPSState& player
     if (!current.active() || !supported(player)) { cancel(); return {}; }
     if (resolved_ || current.elapsed < kickImpactSeconds) return {};
     resolved_ = true;
-    const float yaw = glm::radians(player.bodyYawDegrees);
+    const float yaw = glm::radians(player.bodyYawDegrees)+yawError_;
     const glm::vec3 forward(std::cos(yaw), 0, std::sin(yaw));
     const glm::vec3 across(-forward.z, 0, forward.x);
     if (zombies) {

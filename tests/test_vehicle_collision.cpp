@@ -328,6 +328,32 @@ void coveredBoarding(const VehicleConfig& type) {
     require(!player.movementState().vault, "Boarding ignored cargo in the landing space");
 }
 
+void openBedBoarding(const VehicleConfig& type) {
+    Fixture f(type);
+    const auto board = [&](vec3 feet,float yaw) {
+        FPSController player;
+        player.teleport(feet);
+        player.update(.1f,{},f.world);
+        player.update(1.f/60,{1,0,yaw,false,true},f.world);
+        return player;
+    };
+    for (float yaw : {-90.f,0.f,180.f}) {
+        auto player = board({yaw<0 ? 0.f : yaw==0 ? -1.3f : 1.3f,.002f,yaw<0 ? 2.2f : .7f},yaw);
+        const auto path = player.movementState().vault;
+        require(path && path->style()==PlayerVault::Style::twoHand,"Could not vault into the open truck bed");
+        FPSController replay;
+        replay.restoreMovement(player.movementState());
+        for (int i=0;i<90;++i) {
+            player.update(1.f/60,{},f.world);
+            replay.update(1.f/60,{},f.world);
+        }
+        require(player.grounded() && std::abs(player.feet().y-.651f)<.005f && player.feet()==replay.feet(),
+                "Boarding must land on the open deck after replay");
+    }
+    f.world.setBoxes(&f.boxes);
+    f.boxes.add({0,1.05f,1.f},vec3(.8f));
+    require(!board({0,.002f,2.2f},-90).movementState().vault,"Boarding ignored cargo");
+}
 void openBedRide(const VehicleConfig& type) {
     Fixture f(type);
     FPSController player;
@@ -381,6 +407,7 @@ int main() {
             } else if (type.id=="japanese_kei_truck_1990s") {
                 payload(type,.649f,.6f);
                 rider(type,.649f,.6f,false);
+                openBedBoarding(type);
                 openBedRide(type);
             } else if (type.id=="volkswagen_golf_mk1_1983") {
                 replicaTires(type);

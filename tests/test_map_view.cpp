@@ -15,22 +15,33 @@ void click(viewer::MapView& view, glm::dvec2 screen) { view.move(screen); view.p
 int main() {
     try {
         viewer::MapView view;
+        // Máriabesnyő covers one column of four kilometre squares.
+        auto campaign = minimapFixture();
+        for (auto& vertex : campaign.primitives.front().vertices) {
+            vertex.position.x *= 2.5f;
+            vertex.position.z *= 4000.f/300.f;
+        }
+        view.setSource(viewer::findMinimapSource(campaign));
+        view.setViewport({0,0},{600,400});
+        near(view.screenAt({-500,-2000}),{250,0},"Campaign northwest corner is wrong");
+        near(view.screenAt({500,2000}),{350,400},"Campaign map must preserve its 1:4 aspect ratio");
         view.setSource(viewer::findMinimapSource(minimapFixture()));
         view.setViewport({100,50},{600,400});
-        require(!view.worldAt({150,200}),"Letterbox margin accepted as a map coordinate");
-        near(*view.worldAt({200,50}),{-200,-150},"Northwest coordinate is wrong");
-        near(*view.worldAt({600,450}),{200,150},"Southeast coordinate is wrong");
+        require(!view.worldAt({120,200}),"Letterbox margin accepted as a map coordinate");
+        near(*view.worldAt({400-800./3,50}),{-200,-150},"Northwest coordinate is wrong");
+        near(*view.worldAt({400+800./3,450}),{200,150},"Southeast coordinate is wrong");
+        near(view.screenAt({75,75})-view.screenAt({0,0}),{100,100},"Map must use equal pixels per metre");
         near(view.screenAt({0,0}),{400,250},"Map center is wrong");
         view.zoomAt({450,200},4);
-        near(*view.worldAt({450,200}),{50,-37.5},"Zoom did not preserve position under pointer");
+        near(*view.worldAt({450,200}),{37.5,-37.5},"Zoom did not preserve position under pointer");
         view.zoomAt({150,0},10);
         require(view.zoom() < 3,"Wheel outside map changed zoom");
         view.zoomAt({450,200},-32);
         require(view.zoom() == 1,"Zoom out did not stop at full image");
-        near(view.imageRegion()->offset,{200,50},"Full-image fitting changed after zoom");
+        near(view.imageRegion()->offset,{400-800./3,50},"Full-image fitting changed after zoom");
 
         view.beginMeasurement();
-        click(view,{150,200});
+        click(view,{120,200});
         require(view.points().empty(),"Measurement started in an image margin");
         click(view,view.screenAt({-100,0}));
         click(view,view.screenAt({-100,0}));
@@ -108,8 +119,9 @@ int main() {
         view.setSource(viewer::findMinimapSource(transformed));
         view.setViewport({0,0},{400,400});
         // The authored rotation is stored in a float32 scene-node matrix.
-        near(*view.worldAt({0,0}),{-20,-1210},"Reflected/rotated image mapping lost node transform",1e-3);
-        near(*view.worldAt({400,400}),{880,-410},"Transformed image southeast is wrong",1e-3);
+        near(view.imageRegion()->size,{400.*8/9,400},"Transformed metre aspect is wrong",1e-3);
+        near(*view.worldAt(view.imageRegion()->offset),{-20,-1210},"Reflected/rotated image mapping lost node transform",1e-3);
+        near(*view.worldAt(view.imageRegion()->offset+view.imageRegion()->size),{880,-410},"Transformed image southeast is wrong",1e-3);
         const auto transformedNorth = view.marker({430,-810},-90);
         near(transformedNorth->direction,{-1,0},"Marker heading ignored transformed imagery");
         view.beginMeasurement(glm::dvec2(430,-810));

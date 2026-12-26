@@ -368,6 +368,35 @@ void rollingChecks(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const s
         require(renderer.vehicleStats().drawCalls==parkedBodyDraws+2*glass,"Distant atlas lost its shared draw");
     renderer.setVehicleDistanceDetail(true);
 }
+void frontLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::filesystem::path& output) {
+    renderer.setFlashlight(false);
+    renderer.setNight(true);
+    const auto& type = car.config(0);
+    viewer::Camera camera;
+    lookAt(camera,{0,1.1f,-type.dimensions.z*.5f-3.1f},{0,1,0});
+    renderer.updateVehicles(car,car.count()); // No active headlight source.
+    renderer.render(camera);
+    const auto off=pixels();
+    renderer.updateVehicles(car);
+    renderer.render(camera);
+    const auto on=pixels();
+    renderer.writeScreenshot(output/(type.id+"-front.ppm"));
+    const auto bright = [&](const auto& image) {
+        std::array<int,2> count{};
+        for (std::size_t i=0;i<image.size();i+=4) {
+            if (image[i]>230 && image[i+1]>220 && image[i+2]>200 && image[i]>off[i]+90)
+                ++count[(i/4)%960<480 ? 0 : 1];
+        }
+        require(count[0]>10 && count[1]>10,"Front lenses did not emit on both sides");
+    };
+    bright(on);
+    renderer.setSurfaceBuffer(true);
+    renderer.render(camera);
+    bright(pixels());
+    renderer.setSurfaceBuffer(false);
+    renderer.setNight(false);
+    renderer.setFlashlight(true);
+}
 void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::filesystem::path& output) {
     renderer.setFlashlight(false); // Isolate lamp emission on the close, rear-facing surface.
     const auto& type = car.config(0);
@@ -623,6 +652,7 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         require(renderer.vehicleStats().levels[0]==1,"Disabling the restriction must restore car LOD0");
         renderer.writeScreenshot(output/(type.id+".ppm"));
         panels(renderer,car,output);
+        frontLights(renderer,car,output);
         rearLights(renderer,car,output);
         const auto rest = car.pose(0);
         lookAt(camera,{-3,2,-4},{0,.8f,0});

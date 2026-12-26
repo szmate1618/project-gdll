@@ -64,6 +64,39 @@ void daylightBeams() {
     viewer::Renderer::checkErrors("daylight beams");
 }
 
+void lampSpill(const viewer::Model& model) {
+    viewer::VehicleConfig config;
+    config.id="volkswagen_golf_mk1_1983";
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics,{config});
+    cars.add({0,.8f,0});
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setNight(true); renderer.setFlashlight(false); renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setPosition({4,6,0}); camera.setOrientation(180,-56);
+    const glm::vec3 front(1.25f,0,-2.15f), rear(1.25f,0,2.25f);
+    renderer.updateVehicles(cars,cars.count());
+    renderer.render(camera);
+    const auto dark=pixel(camera,front);
+    renderer.updateVehicles(cars);
+    renderer.render(camera);
+    require(pixel(camera,front).b>dark.b+15,"Headlight must spill directly below the lens outside the cone");
+    const auto off=pixel(camera,rear);
+    auto pose=cars.pose(0);
+    pose.brakeLights=true;
+    cars.setPose(0,pose,{}); renderer.render(camera);
+    const auto red=pixel(camera,rear);
+    require(red.r>off.r+20 && red.r>red.g+20,"Brake lights must tint the road red");
+    pose.brakeLights=false; pose.reverseLights=true;
+    cars.setPose(0,pose,{}); renderer.render(camera);
+    const auto white=pixel(camera,rear);
+    require(white.b>off.b+15,"Reverse lights must spill white light");
+    pose.damage.bits = 3u << (2*viewer::VehicleDamage::RearRight);
+    cars.setPose(0,pose,{}); renderer.render(camera);
+    require(pixel(camera,rear).b+15<white.b,"Broken rear lamp still illuminates the road at full strength");
+    viewer::Renderer::checkErrors("vehicle point lighting");
+}
 void remoteHeadlights(const viewer::Model& model) {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars(physics);
@@ -298,6 +331,7 @@ void run() {
     require(depth == GL_TRUE, "Vehicle rendering must restore opaque depth writes");
     viewer::Renderer::checkErrors("vehicle box, tires, lights and shadow passes");
     daylightBeams();
+    lampSpill(model);
     remoteHeadlights(model);
     floodedCabin();
     waterParticles();

@@ -34,7 +34,7 @@ public:
     void finish(PlayerBody& player, ZombieLayer* zombies, double animationSeconds);
     // True only when a physical arm accepts the strike.
     bool punch(PlayerBody& player, glm::vec3 eye, glm::vec3 direction, const CollisionWorld& scene,
-               PunchStyle style = PunchStyle::straight, const PlayerInjuryArms& injuries = {});
+               PunchStyle style = PunchStyle::straight, const PlayerInjuryArms& injuries = {}, float power = 1);
     // Shared proxies for all participating players; collect every solved hit
     // before changing any zombie ownership/contact surface. Borrows the array.
     void prepare(const MeleePlayer* players, std::size_t count, ZombieLayer* zombies, double animationSeconds);

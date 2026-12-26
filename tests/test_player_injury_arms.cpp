@@ -88,10 +88,34 @@ void punches() {
         auto state = f.player.movementState();
         state.exertion.stamina = .034f;
         f.player.restoreMovement(state);
-        require(!startPlayerPunch(f.player, f.body, combat, forward, scene, PunchStyle::straight, f.vitals.healthState()) &&
-                f.body.pose().nextRight && f.body.pose().ready == 3 && f.player.exertion().load == 0,
-                "A weakened punch still needs full stamina and rejection must preserve both hands");
-        near(f.player.exertion().stamina, .034f, "Rejected punch charged stamina");
+        require(startPlayerPunch(f.player, f.body, combat, forward, scene, PunchStyle::straight, f.vitals.healthState()) &&
+                !f.body.pose().nextRight && f.player.exertion().load > 0,
+                "Low stamina blocked an injured hand");
+        near(f.player.exertion().stamina,0,"Low stamina punch left a negative balance");
+        near(f.player.exertion().strain,.00025f,"A punch must convert only the shortfall to strain");
+    }
+    {
+        Fighter f;
+        MeleeCombat combat(f.world);
+        auto state = f.player.movementState();
+        state.exertion.stamina = 0;
+        state.exertion.strain = 1;
+        f.player.restoreMovement(state);
+        const MeleeStrain maximum(1,42), half(.5f,42);
+        near(maximum.power,.92f,"Maximum strain must preserve most striking power");
+        near(half.wristRisk,.005f,"Wrist risk should grow quadratically");
+        require(glm::distance(maximum.aim(forward),forward) > .01f &&
+                glm::distance(maximum.aim(forward),forward) < .16f,"Strained punch aim error outside cone");
+        unsigned seed = 0;
+        while (seed < 1000 && MeleeStrain::sample(seed+3) >= maximum.wristRisk) ++seed;
+        require(seed < 1000 && startPlayerPunch(f.player,f.body,combat,forward,scene,PunchStyle::leftHook,
+                f.vitals.healthState(),seed),"Strained hook failed");
+        const auto& wounds = f.vitals.healthState().injuries();
+        require(wounds.size()==1 && wounds.front().bodyPart()==Part::LeftWrist &&
+                wounds.front().type()==InjuryType::Bruise,"Strained hook bruised the wrong wrist");
+        const auto before = f.player.exertion().strain;
+        require(!startPlayerPunch(f.player,f.body,combat,forward,scene,PunchStyle::leftHook,f.vitals.healthState(),seed)
+                && f.player.exertion().strain==before && wounds.size()==1,"Rejected hook added strain or a wound");
     }
     const auto launch = [&](Part part, PunchStyle style) {
         Fighter f;

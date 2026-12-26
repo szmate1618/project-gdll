@@ -96,8 +96,12 @@ void limitsAndContacts() {
 void requirementsAndPower() {
     Fixture f;
     f.player.exertion.stamina = .08f;
-    require(!f.start() && f.player.exertion.stamina == .08f, "An exhausted kick consumed stamina");
-    f.player.exertion.stamina = 1;
+    require(f.start() && f.player.exertion.stamina == 0 && std::abs(f.player.exertion.strain-.00125f)<1e-6f,
+            "An exhausted kick must charge only the shortfall to strain");
+    const auto strain = f.player.exertion.strain;
+    require(!f.start() && f.player.exertion.strain == strain, "A rejected kick added strain");
+    f.kick.cancel();
+    f.player.exertion = {};
     f.player.stance = PlayerStance::Crouched;
     require(!f.start(), "Crouched player kicked");
     f.player.stance = PlayerStance::Standing;

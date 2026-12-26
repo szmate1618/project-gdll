@@ -1393,10 +1393,13 @@ int main(int argc, char** argv) {
             hud.setMinimap(*mapSource, mapTexture);
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto fullMap = pixels(1280, 720);
-            require(isColor(colorAt(fullMap, 1280, 720, 400, 180), {220,30,20}) &&
-                    isColor(colorAt(fullMap, 1280, 720, 870, 180), {20,210,30}) &&
-                    isColor(colorAt(fullMap, 1280, 720, 400, 640), {20,30,220}) &&
-                    isColor(colorAt(fullMap, 1280, 720, 870, 640), {220,210,20}),
+            require(!isColor(colorAt(fullMap,1280,720,400,205),{220,30,20}) &&
+                    !isColor(colorAt(fullMap,1280,720,870,615),{220,210,20}),
+                    "The 400 by 300 metre map needs margins above and below its square texture");
+            require(isColor(colorAt(fullMap, 1280, 720, 400, 230), {220,30,20}) &&
+                    isColor(colorAt(fullMap, 1280, 720, 870, 230), {20,210,30}) &&
+                    isColor(colorAt(fullMap, 1280, 720, 400, 590), {20,30,220}) &&
+                    isColor(colorAt(fullMap, 1280, 720, 870, 590), {220,210,20}),
                     "Full map is missing imagery, has the wrong orientation or changes original RGB colors");
             {
                 const auto violetPixels = [](const std::vector<unsigned char>& image) {
@@ -1433,12 +1436,12 @@ int main(int argc, char** argv) {
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto movedMap = pixels(1280,720);
             require(fullMap != movedMap, "Full map player marker did not follow player movement");
-            require(isColor(colorAt(movedMap,1280,720,400,180),{220,30,20}) &&
-                    isColor(colorAt(movedMap,1280,720,870,640),{220,210,20}),
+            require(isColor(colorAt(movedMap,1280,720,400,230),{220,30,20}) &&
+                    isColor(colorAt(movedMap,1280,720,870,590),{220,210,20}),
                     "Full map imagery followed the player or drew roads");
             if (argc > 1) capture((std::string(argv[1]) + "-map.ppm").c_str(), fullMap, 1280, 720);
             clear(); hud.draw(state, 640, 360); checkState();
-            require(isColor(colorAt(pixels(640, 360), 640, 360, 200, 90), {220,30,20}),
+            require(isColor(colorAt(pixels(640, 360), 640, 360, 200, 115), {220,30,20}),
                     "Full map did not scale with the screen");
             hud.setMinimap(*mapSource, 0);
             clear(); hud.draw(state, 1280, 720); checkState();

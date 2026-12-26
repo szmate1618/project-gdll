@@ -1,5 +1,6 @@
 #include "punch_prediction.hpp"
 #include "camera.hpp"
+#include "melee_strain.hpp"
 #include "collision_world.hpp"
 #include "water_interaction.hpp"
 #include "physics_world.hpp"
@@ -24,7 +25,7 @@ void PunchPrediction::reconcile(const PlayerState& p, std::uint64_t tick, double
     if (tick <= lastTick_ || p.resolved < resolved_) return;
     lastTick_ = tick;
     resolved_ = p.resolved;
-    stamina_ = p.movement.exertion.stamina;
+    strain_ = p.movement.exertion.strain;
     injuries_ = p.medical ? playerInjuryArms(*p.medical) : PlayerInjuryArms{};
     const bool equipped = p.slot == punchSlot && p.vehicle == noVehicle && p.health > 0 &&
         !p.movement.vault && p.weaponSwitchRemaining <= 0 && p.melee.enabled;
@@ -81,7 +82,7 @@ void PunchPrediction::advance(const Command& c, double now, glm::vec3 eye, const
     if ((!primary && !gesture) || now < readyAt_ || !c.sequence || c.sequence <= resolved_ || c.sequence <= sequence_) return;
     const auto style = gesture.value_or(PunchStyle::straight);
     const bool right = punchRight(style, confirmed_.nextRight);
-    if (!(confirmed_.ready & (1u << right)) || stamina_ < punchCost(style)) return;
+    if (!(confirmed_.ready & (1u << right))) return;
 
     // Solve just the brief extension, in eye-relative metres. The isolated
     // body never joins the game world. Stop at visible static obstructions.
@@ -91,8 +92,10 @@ void PunchPrediction::advance(const Command& c, double now, glm::vec3 eye, const
     camera.setOrientation(c.movement.yawDegrees, c.pitch);
     const auto direction = camera.direction();
     arm.follow({}, direction, true);
-    const auto target = direction * arm.estimatedPunchReach();
-    if (!arm.punch(direction, &target, style, injuries_, viewer::waterExposure(scene,eye).meleeSpeed())) return;
+    const MeleeStrain fatigue(strain_,std::uint32_t(c.sequence));
+    const auto aim = fatigue.aim(direction);
+    const auto target = aim * arm.estimatedPunchReach();
+    if (!arm.punch(aim, &target, style, injuries_, fatigue.power * viewer::waterExposure(scene,eye).meleeSpeed())) return;
     preview_.clear();
     preview_.push_back(arm.pose());
     // A weak hand can still be extending beyond the healthy ten steps.

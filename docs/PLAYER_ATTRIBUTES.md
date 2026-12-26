@@ -108,7 +108,9 @@ Let `K` be the striking leg's impairment and `S` the supporting leg's. Let
 - Base torso damage is `0.20 × power` in zombie health units. The usual hit
   location multipliers apply. Unobstructed travel is `1.5 × power` metres.
 - A kick spends `0.085 × (1 + 0.30 × K + 0.50 × S)` stamina units at windup.
-  Insufficient stamina prevents the move.
+  A quarter of any stamina shortfall becomes strain. Strain at windup
+  reduces damage and push distance linearly by up to 8% and adds up to
+  8° of horizontal aim error.
 
 ## Equipment weight
 

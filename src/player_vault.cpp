@@ -18,6 +18,7 @@ constexpr float minClimb = .55f, maxClimb = 1.55f, maxLedge = 2.25f;
 constexpr float platformInset = .60f;
 // Cross far enough for the trailing end of a prone body to clear the board.
 constexpr float gateInset = 1.15f;
+constexpr float bedInset = .58f;
 // A 55 cm opening leaves 2.5 cm per shoulder, including the 1.4 cm of
 // sash that projects into the opening even at full swing.
 constexpr float minWindowWidth = .55f, windowTuckWidth = .50f;
@@ -59,7 +60,7 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
     }
     const float distance = glm::length(travel);
     const float runUp = std::max(0.f, glm::length(horizontal(path.ledge - path.start)) - radius - .045f);
-    if (path.style() == PlayerVault::Style::straddle) {
+    if (path.style() == PlayerVault::Style::straddle || (path.surface == PlayerVault::Surface::vehicle && !path.climb)) {
         const float lift = glm::smoothstep(.02f,.38f,t);
         const float lower = glm::smoothstep(.65f,.98f,t);
         const float along = runUp * glm::smoothstep(0.f,.30f,t) +
@@ -156,6 +157,11 @@ bool PlayerVault::valid() const {
         const float inset = surface == Surface::solid ? platformInset : propInset;
         return !fence() && rise >= minClimb && rise <= maxLedge && std::abs(beyond - inset) < .005f &&
             std::abs(landing.y - ledge.y) <= .045f;
+    }
+    if (surface == Surface::vehicle) {
+        const float rail = ledge.y-landing.y;
+        return !caught && rise >= minClimb && rise <= maxHeight && rail > .1f && rail < .35f &&
+               std::abs(beyond-bedInset) < .005f;
     }
     const float limit = surface == Surface::wire ? 2.f : maxClimb;
     return beyond > .4f && beyond < 1.55f && rise > 0 && rise <= limit &&
@@ -355,7 +361,29 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
         const float end = near ? glm::length(horizontal(near->point-feet_)) : range;
         for (float d = config_.radius; d <= end; d += .04f) {
             const auto p = feet_ + forward*d;
-            if (!movableTop(world,Surface::vehicle,p,feet_.y+minClimb,feet_.y+grabLimit)) continue;
+            // The open bed has a narrow rail above the deck. Check the
+            // palms on the rail and the landing on the deck independently.
+            std::size_t car = 0;
+            const auto rail = cars->groundAt(p.x,p.z,feet_.y+minClimb,feet_.y+grabLimit,&car);
+            if (!rail || glm::length(cars->velocity(car)) >= .35f) continue;
+            if (!airborne && !water_.swimming && cars->config(car).cabin && rail->height-feet_.y <= maxHeight) {
+                const auto deck = p+forward*bedInset;
+                std::size_t support = 0;
+                const auto floor = cars->groundAt(deck.x,deck.z,rail->height-.35f,rail->height-.1f,&support);
+                if (floor && support == car) {
+                    if (rail->height-feet_.y > jumpRise+.3f ||
+                        !land(deck,floor->height-.04f,floor->height+.04f)) return {};
+                    path.surface = Surface::vehicle;
+                    path.ledge = {p.x,rail->height,p.z};
+                    const auto right = glm::cross(forward,up);
+                    for (float offset : {-.21f,.21f}) {
+                        const auto palm = p+right*offset;
+                        const auto lip = cars->groundAt(palm.x,palm.z,rail->height-.03f,rail->height+.03f,&support);
+                        if (!lip || support != car || lip->normal.y < .96f) return {};
+                    }
+                    return finish();
+                }
+            }
             near = Contact{-forward,p,0,false};
             path.surface = Surface::vehicle;
             break;
@@ -474,7 +502,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
         return false;
     };
     if (path.surface == Surface::vehicle || path.surface == Surface::prop) {
-        const auto p = path.ledge + .06f*forward;
+        const auto p = path.surface == Surface::vehicle && !path.climb ? path.ledge : path.ledge + .06f*forward;
         if (!movableTop(world,path.surface,p,p.y-.04f,p.y+.04f)) return release();
     }
     if (path.hanging()) {
@@ -544,7 +572,7 @@ bool FPSController::advanceVault(float dt, const CollisionWorld& world, const FP
     // The final tick can be much shorter than dt. Use the curve's endpoint
     // tangent there so the exit speed doesn't depend on a fractional tick.
     const float carry = input.forward > .5f ? path.approachSpeed * (path.climb ? .32f : .8f) : 0;
-    const float exitSpeed = path.foldsFlat() ? 0 : std::max(carry,
+    const float exitSpeed = path.foldsFlat() || (path.surface == Surface::vehicle && !path.climb) ? 0 : std::max(carry,
         path.climb ? 0.f : 2 * runOutDistance / ((1 - runOutStart) * duration));
     const bool finished = next == 1 || (backingOut && next == 0);
     const auto velocity = finished ? forward * exitSpeed : (feet_ - previous) / dt;

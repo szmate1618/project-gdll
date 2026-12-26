@@ -738,6 +738,8 @@ private:
         FlashlightView flashlight;
         bool handheld = false;
         std::array<Headlights, maxHeadlightVehicles> headlights{};
+        std::array<glm::vec4, 4*maxHeadlightVehicles> rearLamps{};
+        int rearLampCount = 0;
         float flashlightFar = 0.f;
         float headlightNear = std::numeric_limits<float>::max();
         float headlightFar = 0.f;

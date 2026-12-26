@@ -160,21 +160,14 @@ void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
             throw std::runtime_error("Unarmed switch requested slot " + std::to_string(slot) + " at " +
                 std::to_string(sequence) + ", received " + std::to_string(selected.slot) + " at " +
                 std::to_string(selected.resolved) + " remaining " + std::to_string(selected.weaponSwitchRemaining));
-        const auto cost = slot == viewer::kickSlot ? viewer::kickProfile(player.controller.movementState()).stamina :
-            viewer::punchCost(viewer::PunchStyle::straight);
-        if (player.controller.exertion().stamina < cost) {
-            // A tired click must neither fire later by itself nor lock out the next press.
-            for (int i = 0; i < 900 && player.controller.exertion().stamina < cost; ++i) send(slot, true);
-            send(slot, true);
-            require(player.shots == shots && player.controller.exertion().stamina >= cost,
-                    "Holding attack through exhaustion must allow recovery without a delayed hit");
-            send(slot);
-        }
+        const auto strain = player.controller.exertion().strain;
+        const bool tired = player.controller.exertion().stamina < .02f;
         send(slot, true);
         const auto attack = observed(world, id);
         require(attack.shots == ++shots && (slot == viewer::kickSlot ? attack.kick.active() :
                     attack.melee.enabled && attack.punchSequence == sequence && attack.melee.striking),
                 "Repeated skill switches must still launch and replicate each attack");
+        require(!tired || attack.movement.exertion.strain > strain,"Exhausted campaign attack lost its strain cost");
         for (int i = 0; i < 35; ++i) send(slot);
     };
     strike(viewer::kickSlot);

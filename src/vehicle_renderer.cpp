@@ -472,6 +472,8 @@ Renderer::Headlights Renderer::vehicleHeadlights(std::size_t car) const {
 }
 
 void Renderer::applyVehicleLights(const SceneBeams& beams) {
+    glUniform1i(rearLampCount_,beams.rearLampCount);
+    if (beams.rearLampCount) glUniform4fv(rearLamps_,beams.rearLampCount,glm::value_ptr(beams.rearLamps[0]));
     if (headlightCountLocation_ < 0) return;
     glUniform1i(headlightCountLocation_, static_cast<GLint>(headlightVehicles_.size()));
     for (std::size_t i = 0; i < headlightVehicles_.size(); ++i) {

@@ -540,8 +540,9 @@ penalties. Dead players do not regenerate. Bandages never restore health directl
 ### Map
 
 [map.rml](../ui/map.rml)
-shows the entire published Sentinel image, fitted without cropping or changing
-its aspect ratio. It borrows the same terrain texture as the minimap, uses
+fits the entire Sentinel image using its width and height in world metres.
+A metre has the same scale on both axes even for square textures covering
+rectangular terrain. The map borrows the same terrain texture as the minimap, uses
 nearest filtering and original RGB colors, and draws no road overlay.
 Health and Map omit the action hotbar. Scenes without satellite imagery show
 `NO MAP AVAILABLE`.
@@ -3152,7 +3153,11 @@ Bonnet, sloping glass and roof contacts follow the same shapes used by loose
 objects and the player. A grounded player follows the vehicle's translation
 and rotation until jumping, stepping off or encountering an obstruction.
 
-The kei truck has a 0.65 m open deck with low rails. The Ural has a 1.42 m deck
+To climb onto the kei truck’s 0.65 m open deck, stand close to the stopped
+truck facing the rear or either side of the bed squarely. Hold W and press
+Space. Both hands need room on the rail and the landing must be clear.
+
+The Ural has a 1.42 m deck
 under a solid canvas roof. To get in or out, face the rear board squarely at
 close range while the truck is stopped. Hold Ctrl until crouched, hold W and
 press Space. The player pulls through the narrow opening prone and lands in
@@ -3217,8 +3222,9 @@ The Ural has open cab frames. Its exterior reflections share the contact
 draw and 22 m cutoff, leaving the view from inside the cab unobstructed.
 The red brake lights follow braking, including automatic braking during a
 direction change. White lights follow the engaged reverse gear. Both can
-light together. Rear lamps brighten the lenses without casting light onto
-the road. Leaving the driver's seat switches them off.
+light together. Each working lamp brightens its lens and casts unshadowed
+light nearby. Red brake lights reach 2.5 m and white reverse lights reach 4 m.
+Leaving the driver's seat switches off both rear lights.
 
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
 approximate seats/lights; see [source scale and fitting](../assets/vehicles/DIMENSIONS.md).
@@ -3374,7 +3380,8 @@ and authoritative multiplayer server use the same capture/resolve sequence.
 The original approximate slow-push response is restored; it is not a full
 Box3D crowd-pressure solver.
 
-Two warm headlight beams originate just ahead of the front of the box, aimed
+The headlamp lenses glow and cast light within 3.5 m, including outside
+the beams. Two warm headlight beams originate just ahead of the front of the box, aimed
 about three degrees downward and fading out at 60 m. They follow the chassis
 day and night, including while parked. While driving they replace the camera
 flashlight. Headlights illuminate rain and have no separate shadow maps.
@@ -3962,10 +3969,17 @@ Punches and blocks draw on the same stamina pool as running. One unit is
 the default full capacity. A straight costs 0.035 units, a hook 0.050, an
 uppercut 0.060 and a successful block 0.040 to 0.080 depending on the
 forearm. Each cost adds twice its value to recent exertion load.
-Holding guard is free. Only accepted punches cost
-stamina, including ones that miss. If the pool cannot cover the action,
-the punch fails or the incoming hit deals full damage. Normal recovery,
-posture, attributes and strain still determine how quickly stamina returns.
+Holding guard is free. A block without enough stamina lets the full hit through.
+
+Punches and kicks spend stamina even on a miss. You can keep attacking
+at the normal cadence with an empty pool. A quarter of any unpaid cost
+becomes strain. At empty, a straight adds 0.875 percentage points and a
+default kick adds 2.125 points. Strain gradually reduces punch power and
+kick damage and pushback by up to 8%. At full strain either strike can
+veer up to 8° sideways and punches can also drift up to 4° vertically.
+Each punch risks a minor bruise on the striking wrist. The chance is 2%
+times the square of the strain fraction (0.5% at half strain, 2% at full).
+An existing bruise on that wrist prevents another until it heals.
 
 ### Arm injuries
 
@@ -4025,7 +4039,7 @@ your footing, crouching or changing equipment during windup cancels the hit.
 The leg returns by 0.65 seconds. You can start another kick after one second.
 
 The foot sweeps forward at waist height and hits at most one visible zombie
-within 1.35 m. A clear torso hit with default attributes costs 0.085 stamina,
+within 1.35 m. A clear torso hit at zero strain with default attributes costs 0.085 stamina,
 removes 20% of a zombie's full health and pushes it back 1.5 m on open ground.
 Limb hits do half damage. Misses still cost stamina. The zombie recoils and
 slides to a stop over 0.25 seconds, with terrain, obstacles and other zombies

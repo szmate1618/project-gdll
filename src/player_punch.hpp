@@ -16,6 +16,11 @@ inline constexpr float punchCost(PunchStyle style) {
     return style == PunchStyle::straight ? .035f : style == PunchStyle::rising ? .06f : .05f;
 }
 
+inline const char* punchStatus(float guard,float stamina) {
+    if (guard >= .8f) return "Guard raised / Release B to punch";
+    return stamina < punchCost(PunchStyle::straight) ? "Low stamina / Punching adds strain" : punchPrompt;
+}
+
 inline bool punchRight(PunchStyle style, bool nextRight) {
     if (style == PunchStyle::leftHook) return false;
     if (style == PunchStyle::rightHook) return true;

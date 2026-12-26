@@ -23,8 +23,10 @@ void MapView::setViewport(glm::dvec2 offset, glm::dvec2 size, double density) {
 }
 glm::dvec2 MapView::imageSize() const {
     if (!source_) return glm::dvec2(1);
-    const glm::dvec2 pixels(source_->imageSize);
-    return pixels * (std::min(size_.x / pixels.x, size_.y / pixels.y) * zoom_);
+    // Texture resolution can be square even for a long, narrow campaign.
+    // The inverse UV basis gives each image edge's actual length in metres.
+    const glm::dvec2 metres(glm::length(glm::dvec2(worldFromUv_[0])),glm::length(glm::dvec2(worldFromUv_[1])));
+    return metres * (std::min(size_.x / metres.x, size_.y / metres.y) * zoom_);
 }
 glm::dvec2 MapView::imageOffset() const { return offset_ + size_ * .5 - center_ * imageSize(); }
 void MapView::clampCenter() {
@@ -43,8 +45,9 @@ std::optional<MapView::ImageRegion> MapView::imageRegion() const {
 std::optional<glm::dvec2> MapView::worldAt(glm::dvec2 screen) const {
     if (!source_ || !contains(screen, offset_, size_)) return {};
     const auto uv = (screen - imageOffset()) / imageSize();
-    if (!contains(uv, glm::dvec2(0), glm::dvec2(1))) return {};
-    return glm::dvec2(worldFromUv_ * glm::dvec3(uv, 1));
+    // Fitting a non-integer image width can put a corner a few ulps outside.
+    if (!contains(uv, glm::dvec2(-1e-12), glm::dvec2(1+2e-12))) return {};
+    return glm::dvec2(worldFromUv_ * glm::dvec3(glm::clamp(uv,0.,1.), 1));
 }
 glm::dvec2 MapView::screenAt(glm::dvec2 world) const {
     return imageOffset() + glm::dvec2(source_->uvFromWorld * glm::dvec3(world, 1)) * imageSize();

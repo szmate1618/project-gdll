@@ -1793,8 +1793,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     graphics.audio->bird(alert);
                 }
                 if (hudState.prompt.empty() && ownState.slot == viewer::punchSlot && !in.handling())
-                    hudState.prompt = ownState.movement.exertion.stamina < viewer::punchCost(viewer::PunchStyle::straight) ?
-                        "Recover stamina" : ownState.melee.guard >= .8f ? "Guard raised / Release B to punch" : viewer::punchPrompt;
+                    hudState.prompt = viewer::punchStatus(ownState.melee.guard,ownState.movement.exertion.stamina);
                 if (hudState.prompt.empty() && ownState.slot == viewer::kickSlot && !in.handling())
                     hudState.prompt = viewer::kickPrompt(movement, ownState.weaponCoolingDown);
                 if (hudState.prompt.empty() && viewer::directionalMeleeSlot(ownState.slot))

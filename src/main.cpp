@@ -1293,7 +1293,8 @@ bool updateWeapons(AppState& app, double seconds) {
     if (app.weapons.slot() == viewer::punchSlot) {
         app.weapons.fireAttempt(seconds, [&] {
             return app.body && app.melee && viewer::startPlayerPunch(app.rig, *app.body, *app.melee,
-                app.rig.camera().direction(), app.world, app.weapons.punchStyle(), app.vitals.healthState());
+                app.rig.camera().direction(), app.world, app.weapons.punchStyle(), app.vitals.healthState(),
+                static_cast<std::uint32_t>(std::uint64_t(seconds*1000)));
         });
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
@@ -3246,8 +3247,7 @@ int run(const Options& options) {
             audio.bird(alert);
         }
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
-            hudState.prompt = app.rig.exertion().stamina < viewer::punchCost(viewer::PunchStyle::straight) ?
-                "Recover stamina" : playerBody.pose().guard >= .8f ? "Guard raised / Release B to punch" : viewer::punchPrompt;
+            hudState.prompt = viewer::punchStatus(playerBody.pose().guard,app.rig.exertion().stamina);
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::kickSlot)
             hudState.prompt = app.rig.walking() ? viewer::kickPrompt(movement, simulationClock.seconds() < heldWeapon.readyAt)
                                                : "Switch to walking mode to kick";

@@ -77,6 +77,8 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     unlitLightLocation_ = glGetUniformLocation(program, "uUnlitLight");
     beamExposureLocation_ = glGetUniformLocation(program, "uBeamExposure");
     beamRangesLocation_ = glGetUniformLocation(program, "uBeamRanges");
+    rearLampCount_ = glGetUniformLocation(program, "uRearLampCount");
+    rearLamps_ = glGetUniformLocation(program, "uRearLamps[0]");
     headlightCountLocation_ = glGetUniformLocation(program, "uHeadlightVehicleCount");
     for (std::size_t i = 0; i < maxHeadlightVehicles; ++i)
         headlightDirections_[i] = glGetUniformLocation(program, ("uHeadlightDirections[" + std::to_string(i) + "]").c_str());

@@ -51,6 +51,7 @@ public:
 private:
     bool begin(const FPSState& player, double now);
     KickProfile profile_{};
+    float yawError_ = 0;
     std::optional<double> started_;
     bool resolved_ = false;
     std::uint64_t hits_ = 0;
