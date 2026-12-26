@@ -1,0 +1,6 @@
+interface:
+  display_name: "Performance Engineering"
+  short_description: "Profile bottlenecks and verify project optimizations"
+
+policy:
+  allow_implicit_invocation: true
