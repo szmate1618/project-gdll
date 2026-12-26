@@ -13,6 +13,9 @@ queries and server physics worker counts on the same machine.
 The [affine transform measurements](benchmarks/affine-transforms-2026-12-26.md)
 cover fixed-step walks, pistol shots, the open crowd and the
 `benchmark_actor_transforms` CPU benchmark for hit queries and ragdoll skinning.
+The [bone transform breakdown](benchmarks/affine-breakdown-2026-12-26.md)
+separates reuse from faster multiplication and compares packed 4×3
+storage with the current 4×4 layout.
 The [first-shot investigation](benchmarks/first-shot-2026-12-26.md) follows
 the stall on the first pistol shot through the daylight and actor shaders.
 

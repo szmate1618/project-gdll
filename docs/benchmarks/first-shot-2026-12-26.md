@@ -118,6 +118,21 @@ the beam-distance check cost 3.06% over all 20 views in one pair.
 Camera settings, geometry, image bytes and depth hashes matched for
 all views in both final pairs.
 
+To isolate that daylight cost, six more launches used the same executable
+at `0408bbe1` and varied only the daylight branch of
+[`basic.frag`](../../shaders/basic.frag). The original beam check averaged
+2.675 ms across the 12 daylight views. Including the muzzle flash in the
+distance check raised this to 2.697 ms (+0.022 ms). Adding the muzzle
+flash lighting calculation raised it to 2.769 ms (another 0.073 ms, +3.52%
+in total). Each version ran twice, reversing the order on the second pass.
+Geometry, images and depth hashes matched in all six launches.
+
+All 12 views had the flashlight enabled. Nearby fragments therefore enter
+the lighting branch even between shots. The `pointLight` function returns
+zero for an inactive flash, but keeping that path in the shader costs time
+on this GPU. These comparisons isolate the shader changes without
+identifying which GPU instructions account for the difference.
+
 ## Output checks
 
 All four pistol pairs matched on shot frames, ragdoll counts, block

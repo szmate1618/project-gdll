@@ -5,6 +5,9 @@ crowded street, CPU work on frames with a pistol shot fell from 11.06 to
 7.69 ms. Over the whole run, including frames between shots, completed
 frame time fell 2.46%. Walking without firing showed little change.
 Reusing transforms accounts for most of the savings in hit queries.
+In a [follow-up replay](affine-breakdown-2026-12-26.md),
+reuse alone saved 1.26 ms per zombie target search. Faster multiplication
+of the remaining bone matrices saved only a few microseconds.
 
 ## Game measurements
 
