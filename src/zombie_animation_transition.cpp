@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "skinning_palette.hpp"
 #include "zombie_animation.hpp"
 #include "zombie_animation_blend.hpp"
 #include "zombie_bounds.hpp"
@@ -97,8 +98,7 @@ void Renderer::prepareZombiePoseTransitions(double seconds) {
         transition.blend->pose = blendZombiePose(model, transition.blend->fromPose, sampleZombiePose(model, target, 0),
             zombieAnimationBlendWeight(transition.blend->elapsed));
         transition.palette.resize(model.skeleton.size());
-        for (std::size_t bone = 0; bone < model.skeleton.size(); ++bone)
-            transition.palette[bone] = transition.blend->pose[bone] * model.skeleton[bone].inverseBind;
+        applyInverseBinds(model, transition.blend->pose.data(), transition.palette.data());
         ++transition.revision;
         updateZombieTransitionBounds(id, transition.palette);
     }

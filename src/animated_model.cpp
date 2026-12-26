@@ -1,4 +1,5 @@
 #include "animated_model.hpp"
+#include "affine_transform.hpp"
 
 #define TINYGLTF_NO_STB_IMAGE_WRITE
 #include <tiny_gltf.h>
@@ -166,8 +167,7 @@ struct Pose {
     glm::mat4 matrix{1.0f};
     bool hasMatrix = false;
     glm::mat4 transform() const {
-        return hasMatrix ? matrix : glm::translate(glm::mat4(1.0f), translation) *
-            glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), scale);
+        return hasMatrix ? matrix : glm::scale(poseTransform(translation, rotation), scale);
     }
 };
 
@@ -366,7 +366,8 @@ std::vector<glm::mat4> worldTransforms(const tinygltf::Model& source, const std:
         state[node] = 1;
         const int parent = parents[node];
         if (parent >= 0) compute(parent, depth + 1);
-        world[node] = (parent >= 0 ? world[parent] : glm::mat4(1.0f)) * poses[node].transform();
+        const auto local = poses[node].transform();
+        world[node] = parent >= 0 ? affineProduct(world[parent], local) : local;
         for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) (void)checkedFloat(world[node][c][r]);
         state[node] = 2;
     };
@@ -584,7 +585,9 @@ AnimatedModel bake(const tinygltf::Model& source, Model base, const std::string&
         std::vector<std::vector<glm::mat4>> skinMatrices;
         for (const auto& skin : skins) {
             std::vector<glm::mat4> matrices;
-            for (std::size_t joint = 0; joint < skin.joints.size(); ++joint) matrices.push_back(world[skin.joints[joint]] * skin.inverseBind[joint]);
+            matrices.reserve(skin.joints.size());
+            for (std::size_t joint = 0; joint < skin.joints.size(); ++joint)
+                matrices.push_back(affineProduct(world[skin.joints[joint]], skin.inverseBind[joint]));
             skinMatrices.push_back(std::move(matrices));
         }
         for (std::size_t p = 0; p < bindings.size(); ++p) {

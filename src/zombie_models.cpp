@@ -1,4 +1,5 @@
 #include "zombie_models.hpp"
+#include "affine_transform.hpp"
 #include "zombie_animation_cache.hpp"
 #include "zombie_lod.hpp"
 #include "zombie_placement.hpp"
@@ -104,8 +105,7 @@ ZombieLayer ZombieModelLoad::place(const std::vector<glm::mat4>& placements, boo
             throw std::runtime_error("Zombie asset has no positive height: " + path.string());
         const float scale = 1.8f / height;
         const auto origin = glm::vec3((low.x + high.x) * .5f, low.y, (low.z + high.z) * .5f);
-        normalization.push_back(glm::scale(glm::mat4(1), glm::vec3(scale)) *
-                                glm::translate(glm::mat4(1), -origin));
+        normalization.push_back(glm::translate(glm::scale(glm::mat4(1), glm::vec3(scale)), -origin));
         std::cout << "Zombie asset: " << path.filename() << "; idle clip " << asset.clipName
                   << ", " << asset.duration << " s, " << asset.frameCount << " samples\n";
         for (const auto* clip : {asset.walkClip ? &*asset.walkClip : nullptr, asset.runClip ? &*asset.runClip : nullptr})
@@ -124,7 +124,7 @@ ZombieLayer ZombieModelLoad::place(const std::vector<glm::mat4>& placements, boo
     for (std::size_t i = 0; i < count; ++i) {
         const auto asset = i % result.assets.size();
         const auto restRoot = i < placements.size() ? placements[i] : glm::mat4(1);
-        const auto transform = restRoot * normalization[asset];
+        const auto transform = affineProduct(restRoot, normalization[asset]);
         const float phase = static_cast<float>(std::fmod(static_cast<double>(i) * 0.61803398875, 1.0));
         ZombieInstance instance;
         instance.asset = asset;

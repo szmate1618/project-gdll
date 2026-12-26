@@ -1,4 +1,5 @@
 #include "grenades.hpp"
+#include "affine_transform.hpp"
 #include "physics_world.hpp"
 #include "water_forces.hpp"
 #include "physics_impacts.hpp"
@@ -26,8 +27,7 @@ bool finite(glm::vec3 p) { return std::isfinite(p.x) && std::isfinite(p.y) && st
 
 glm::mat4 bodyTransform(b3BodyId body) {
     const auto rotation = b3Body_GetRotation(body);
-    return glm::translate(glm::mat4(1),vec(b3Body_GetPosition(body))) *
-        glm::mat4_cast(glm::quat(rotation.s,rotation.v.x,rotation.v.y,rotation.v.z));
+    return poseTransform(vec(b3Body_GetPosition(body)), {rotation.s, rotation.v.x, rotation.v.y, rotation.v.z});
 }
 
 std::optional<glm::vec3> bottleZombieContact(ZombieLayer& zombies, const glm::mat4& from,

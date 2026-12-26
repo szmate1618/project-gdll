@@ -80,6 +80,8 @@ public:
     // Body transforms at activation, for applying subsequent physics deltas
     // to the exact animation pose captured by the caller.
     [[nodiscard]] std::array<glm::mat4, ragdollPartCount> restBodyTransforms(std::size_t handle) const;
+    // Recomputed only on activation and when a push carries the reference with the root.
+    [[nodiscard]] std::array<glm::mat4, ragdollPartCount> inverseRestBodyTransforms(std::size_t handle) const;
     [[nodiscard]] std::size_t count() const;
 
 private:

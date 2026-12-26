@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "affine_transform.hpp"
 #include "item_model_geometry.hpp"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -44,8 +45,8 @@ Renderer::ItemBatches Renderer::prepareDroppedWeapons(const glm::mat4& projectio
                 const auto half=glm::vec3(glm::length(panel.halfExtents));
                 if (!frustum.intersects(panel.center-half,panel.center+half)) continue;
                 // Thin visible fabric, with thicker continuous physics plates.
-                visible[weaponIds.size()+1].push_back(glm::translate(glm::mat4(1),panel.center)*
-                    glm::mat4_cast(panel.rotation)*glm::scale(glm::mat4(1),glm::vec3(.5f,.004f,.5f)));
+                visible[weaponIds.size()+1].push_back(glm::scale(poseTransform(panel.center, panel.rotation),
+                                                            glm::vec3(.5f, .004f, .5f)));
             }
             continue;
         }
@@ -71,14 +72,13 @@ Renderer::ItemBatches Renderer::prepareDroppedWeapons(const glm::mat4& projectio
                 setupInstanceMatrices(gpu.model, gpu.instances);
                 found = groundItemModels_.emplace(key, std::move(gpu)).first;
             }
-            primitiveItems[key].push_back(glm::translate(glm::mat4(1), pose.body.center) *
-                glm::mat4_cast(pose.body.rotation) * glm::translate(glm::mat4(1), -found->second.center));
+            primitiveItems[key].push_back(glm::translate(poseTransform(pose.body.center, pose.body.rotation),
+                                                        -found->second.center));
             continue;
         }
         const auto slot = pose.entry.item.hasTag("stake") ? stakeSlot : pose.entry.weapon ? pose.entry.weapon->slot : weaponIds.size();
         const auto transform = slot<weaponIds.size() ?
-            glm::translate(glm::mat4(1), pose.body.center) * glm::mat4_cast(pose.body.rotation) *
-                glm::translate(glm::mat4(1), -groundSource_->centers()[slot]) : pose.body.transform();
+            glm::translate(poseTransform(pose.body.center, pose.body.rotation), -groundSource_->centers()[slot]) : pose.body.transform();
         visible[slot].push_back(transform);
     }
     const auto upload = [&](const DroppedModelGPU& gpu, const std::vector<glm::mat4>& transforms) {

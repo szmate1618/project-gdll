@@ -1,4 +1,6 @@
 #include "zombie_ragdoll_pose.hpp"
+#include "affine_transform.hpp"
+#include "skinning_palette.hpp"
 
 #include "zombie_layer.hpp"
 #include "zombie_ragdoll.hpp"
@@ -79,7 +81,7 @@ bool makeZombieRagdollPoses(const ZombieInstance& instance, const AnimatedModel&
             }
             const auto tip = glm::vec4(origin + direction, 1);
             reference.tips[part] = glm::vec3(instance.restTransform * tip);
-            current.tips[part] = glm::vec3(instance.restTransform * instance.activationPose[b] * glm::inverse(rest) * tip);
+            current.tips[part] = glm::vec3(current.bones[part] * glm::inverse(rest) * tip);
         }
     }
     return true;
@@ -120,7 +122,7 @@ void updateZombieRagdollSkin(ZombieInstance& instance, const AnimatedModel& asse
     instance.ragdollBones.resize(count);
     if (count == 0) return;
     const auto currentBodies = world.bodyTransforms(instance.ragdollHandle);
-    const auto initialBodies = world.restBodyTransforms(instance.ragdollHandle);
+    const auto inverseRest = world.inverseRestBodyTransforms(instance.ragdollHandle);
     const auto inverseInstance = glm::inverse(instance.transform);
     // Resolve world transforms in the output buffer. Children still need
     // their parents' unskinned matrices until the whole hierarchy is ready.
@@ -130,7 +132,7 @@ void updateZombieRagdollSkin(ZombieInstance& instance, const AnimatedModel& asse
         const int bone = asset.ragdollBones[part];
         if (bone < 0 || static_cast<std::size_t>(bone) >= count) continue;
         const auto b = static_cast<std::size_t>(bone);
-        current[b] = inverseInstance * currentBodies[part] * glm::inverse(initialBodies[part]) *
+        current[b] = affineProduct(inverseInstance, currentBodies[part]) * inverseRest[part] *
                      instance.restTransform * instance.activationPose[b];
         ready[b] = true;
     }
@@ -147,7 +149,7 @@ void updateZombieRagdollSkin(ZombieInstance& instance, const AnimatedModel& asse
         ready[b] = true;
     };
     for (std::size_t b = 0; b < count; ++b) resolve(resolve, b);
-    for (std::size_t b = 0; b < count; ++b) current[b] = current[b] * asset.skeleton[b].inverseBind;
+    applyInverseBinds(asset, current.data(), current.data());
 }
 
 } // namespace viewer

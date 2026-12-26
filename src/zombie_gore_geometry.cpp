@@ -1,5 +1,6 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "zombie_gore_geometry.hpp"
+#include "affine_transform.hpp"
 #include "zombie_contents.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/quaternion.hpp>
@@ -77,7 +78,7 @@ glm::mat4 ZombieContentPose::pieceTransform() const {
     // X to show the opposite flank without changing winding or physics.
     auto scale = brain() ? glm::vec3(1,.86f,1) : 1.62f * shapes[(slot()+owner())%shapes.size()];
     if (slot()%2) scale *= glm::vec3(1,-1,-1);
-    return glm::scale(glm::translate(glm::mat4(1),center)*glm::mat4_cast(rotation),pieceSize*scale);
+    return glm::scale(poseTransform(center, rotation),pieceSize*scale);
 }
 
 namespace {
@@ -158,7 +159,7 @@ glm::mat4 zombieRopeTransform(glm::vec3 start, glm::vec3 end) {
     const auto length=glm::length(end-start);
     const auto rotation=length>1e-6f ? glm::rotation(glm::vec3(0,1,0),(end-start)/length) : glm::quat(1,0,0,0);
     constexpr float width=ZombieContentPose::diameter;
-    return glm::scale(glm::translate(glm::mat4(1),(start+end)*.5f)*glm::mat4_cast(rotation),
+    return glm::scale(poseTransform((start+end)*.5f, rotation),
                       {width,length+width,width});
 }
 } // namespace viewer

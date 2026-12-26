@@ -1,5 +1,6 @@
 #include "zombie_layer.hpp"
 #include "zombie_animation.hpp"
+#include "skinning_palette.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -56,6 +57,7 @@ std::optional<ZombieShotHit> ZombieLayer::traceShotInstance(std::size_t id, cons
     std::array<bool,2> tested{}, surfaces{};
     std::array<float,2> surfaceDistances{};
     if (!geometry.capsules.empty()) {
+        std::optional<SkinningPalette> palette;
         for (const auto& capsule : geometry.capsules) {
             float d = 0;
             const auto region = capsule.headshot ? ZombieWoundRegion::head : ZombieWoundRegion::torso;
@@ -63,7 +65,8 @@ std::optional<ZombieShotHit> ZombieLayer::traceShotInstance(std::size_t id, cons
             const auto& surface = woundGeometry_[instance.asset][r];
             if ((capsule.headshot || zombieWoundBone(asset,capsule.bone,region)) && surface.bone >= 0) {
                 if (!tested[r]) {
-                    surfaces[r] = zombieWoundRay(asset,surface,wound,instance,pose,
+                    if (!palette) palette.emplace(asset, pose);
+                    surfaces[r] = zombieWoundRay(asset,surface,wound,instance,*palette,
                                                  origin,direction,surfaceDistances[r]);
                     tested[r] = true;
                 }
@@ -81,13 +84,16 @@ std::optional<ZombieShotHit> ZombieLayer::traceShotInstance(std::size_t id, cons
         // Custom rigs retain the body proxy; prepared head surfaces honor openings.
         const auto center = glm::vec3(instance.restRoot * glm::vec4(0, .9f, 0, 1));
         const bool bodyHit = raySphere(origin, direction, center, .62f, distance);
-        if (stats) stats->headVertices += geometry.headVertices.size();
-        const auto head = zombieHeadHitSphere(asset, instance, pose, geometry);
         float headDistance = 0;
         const auto& headGeometry = woundGeometry_[instance.asset][std::size_t(ZombieWoundRegion::head)];
-        const bool headHit = headGeometry.bone >= 0 ?
-            zombieWoundRay(asset,headGeometry,wound,instance,pose,origin,direction,headDistance) :
-            raySphere(origin,direction,head.center,head.radius,headDistance);
+        bool headHit;
+        if (headGeometry.bone >= 0) {
+            headHit = zombieWoundRay(asset, headGeometry, wound, instance, pose, origin, direction, headDistance);
+        } else {
+            if (stats) stats->headVertices += geometry.headVertices.size();
+            const auto head = zombieHeadHitSphere(asset, instance, pose, geometry);
+            headHit = raySphere(origin, direction, head.center, head.radius, headDistance);
+        }
         headshot = headHit && (!bodyHit || headDistance <= distance);
         if (headHit) distance = bodyHit ? std::min(distance, headDistance) : headDistance;
         surfaceHit = bodyHit || headHit;

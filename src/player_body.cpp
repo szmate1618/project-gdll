@@ -1,4 +1,5 @@
 #include "player_body.hpp"
+#include "affine_transform.hpp"
 #include "physics_world.hpp"
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -675,8 +676,7 @@ glm::vec3 PlayerBody::eyePosition() const {
 b3BodyId PlayerBody::body(PlayerBodyPart part) const { return impl_->bodies.at(index(part)); }
 glm::mat4 PlayerBody::transform(PlayerBodyPart part) const {
     const auto b = body(part);
-    return glm::translate(glm::mat4(1), position(b)) * glm::mat4_cast(quat(b3Body_GetRotation(b))) *
-           glm::scale(glm::mat4(1), impl_->sizes.at(index(part)));
+    return glm::scale(poseTransform(position(b), quat(b3Body_GetRotation(b))), impl_->sizes.at(index(part)));
 }
 glm::vec3 PlayerBody::fistPosition(bool right) const { return position(body(right ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist)); }
 } // namespace viewer

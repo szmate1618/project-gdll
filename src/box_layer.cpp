@@ -1,4 +1,5 @@
 #include "box_layer.hpp"
+#include "affine_transform.hpp"
 #include "water_forces.hpp"
 #include "collision_world.hpp"
 #include "collision_box.hpp"
@@ -194,7 +195,7 @@ std::vector<Contact> boxContacts(const BoxPose& box, glm::vec3 feet, float radiu
 }
 
 glm::mat4 BoxPose::transform() const {
-    return glm::translate(glm::mat4(1), center) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1), halfExtents * 2.0f);
+    return glm::scale(poseTransform(center, rotation), halfExtents * 2.0f);
 }
 
 struct BoxLayer::Impl {

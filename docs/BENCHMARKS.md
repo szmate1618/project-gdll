@@ -10,6 +10,10 @@ The [game performance investigation](benchmarks/game-performance-2026-12-26.md)
 compares distant scenery settings, terrain shading order, zombie collision
 queries and server physics worker counts on the same machine.
 
+The [affine transform measurements](benchmarks/affine-transforms-2026-12-26.md)
+cover fixed-step walks, pistol shots, the open crowd and the
+`benchmark_actor_transforms` CPU benchmark for hit queries and ragdoll skinning.
+
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer
 ticks and viewer link times. See [the build instructions](VIEWER.md#optional-cached-thinlto-on-linux)

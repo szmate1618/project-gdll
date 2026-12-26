@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "affine_transform.hpp"
 #include "model_io.hpp"
 #include "compressed_map.hpp"
 #include "authored_floorplan.hpp"
@@ -230,8 +231,7 @@ glm::mat4 nodeTransform(const tinygltf::Node& node) {
         if (glm::length(rotation) < 1e-12f) fail("Node rotation quaternion has zero length");
         rotation = glm::normalize(rotation);
     }
-    return glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation) *
-           glm::scale(glm::mat4(1.0f), scale);
+    return glm::scale(poseTransform(translation, rotation), scale);
 }
 
 void generateNormals(Primitive& primitive) {
@@ -517,7 +517,8 @@ Model convert(const tinygltf::Model& source, std::vector<MapFloorplan>* plans) {
         if (depth > 512) fail("Node hierarchy exceeds 512 levels");
         if (visited[static_cast<std::size_t>(index)]) fail("Scene node hierarchy contains a cycle or repeated node");
         visited[static_cast<std::size_t>(index)] = true;
-        const auto transform = parent * nodeTransform(node);
+        const auto localTransform = nodeTransform(node);
+        const auto transform = depth ? affineProduct(parent, localTransform) : localTransform;
         for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) {
             if (!std::isfinite(transform[c][r])) fail("World transform exceeds floating-point range");
         }

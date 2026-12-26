@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "affine_transform.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
@@ -27,7 +28,7 @@ void Renderer::drawGrenades(const glm::mat4& projectionView) {
         const auto kind = std::size_t(grenade.kind);
         const auto& model = grenadeModels_.at(kind);
         if (!frustum.intersects(grenade.center - glm::vec3(.18f), grenade.center + glm::vec3(.18f))) continue;
-        const auto body = glm::translate(glm::mat4(1), grenade.center) * glm::mat4_cast(grenade.rotation);
+        const auto body = poseTransform(grenade.center, grenade.rotation);
         for (const auto& part : grenadeDraws_.at(kind)) {
             const auto& mesh = model.meshes.at(part.primitive);
             const auto transform = body * part.transform;

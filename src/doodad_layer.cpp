@@ -1,4 +1,5 @@
 #include "doodad_layer.hpp"
+#include "affine_transform.hpp"
 #include "doodad_state.hpp"
 #include "box_layer.hpp"
 #include "door_layer.hpp"
@@ -128,8 +129,7 @@ struct DoodadLayer::Impl {
         for (const auto& item:entries) {
             const auto& pose=item.second.pose;
             const auto kind=static_cast<std::size_t>(pose.kind);
-            const auto transform=glm::translate(glm::mat4(1),pose.position)*glm::mat4_cast(pose.rotation)*
-                glm::scale(glm::mat4(1),glm::vec3(pose.scale));
+            const auto transform = glm::scale(poseTransform(pose.position, pose.rotation), glm::vec3(pose.scale));
             const auto center=glm::vec3(transform*glm::vec4(centers[kind],1));
             const auto half=sizes[kind]*pose.scale*.5f;
             const auto rotation=glm::mat3_cast(pose.rotation);

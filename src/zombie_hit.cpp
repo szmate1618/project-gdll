@@ -1,4 +1,5 @@
 #include "zombie_hit.hpp"
+#include "skinning_palette.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_animation_blend.hpp"
 
@@ -22,14 +23,14 @@ void includeSphere(ZombieHitBounds& bounds, const glm::mat4& matrix, glm::vec3 p
         glm::abs(glm::vec3(matrix[1])) + glm::abs(glm::vec3(matrix[2])));
     include(bounds, center - extent); include(bounds, center + extent);
 }
-glm::vec4 headVertexPosition(const AnimatedModel& asset, ZombieHeadVertex vertex, const glm::mat4* pose) {
+glm::vec4 headVertexPosition(const AnimatedModel& asset, ZombieHeadVertex vertex, const glm::mat4* palette) {
     const auto& skin = asset.animation[vertex.primitive].skinning[vertex.vertex];
     const auto& point = asset.model.primitives[vertex.primitive].vertices[vertex.vertex].position;
     glm::vec4 position(0);
     for (std::size_t i = 0; i < skin.weights.size(); ++i) {
         if (skin.weights[i] == 0) continue;
         const auto joint = skin.joints[i];
-        position += pose[joint] * asset.skeleton[joint].inverseBind * glm::vec4(point, 1) * skin.weights[i];
+        position += palette[joint] * glm::vec4(point, 1) * skin.weights[i];
     }
     return position;
 }
@@ -78,11 +79,13 @@ ZombieHitGeometry prepareZombieHitGeometry(const AnimatedModel& asset, const std
         }
     }
     geometry.headPoints = emptyBounds();
+    std::vector<glm::mat4> palette(geometry.headVertices.empty() ? 0 : asset.skeleton.size());
     const auto sample = [&](const glm::mat4* pose) {
+        if (!palette.empty()) applyInverseBinds(asset, pose, palette.data());
         if (capsules.empty() && geometry.head >= 0 && geometry.headVertices.empty())
             include(geometry.headPoints, glm::vec3(pose[geometry.head][3]));
         else for (const auto vertex : geometry.headVertices)
-            include(geometry.headPoints, glm::vec3(headVertexPosition(asset, vertex, pose)));
+            include(geometry.headPoints, glm::vec3(headVertexPosition(asset, vertex, palette.data())));
         for (const auto& capsule : capsules) {
             if (capsule.bone < 0 || std::size_t(capsule.bone) >= asset.skeleton.size())
                 throw std::invalid_argument("Invalid shot capsule bone");
@@ -191,12 +194,13 @@ ZombieHitSphere zombieHeadHitSphere(const AnimatedModel& asset, const ZombieInst
                                    const std::vector<glm::mat4>& pose, const ZombieHitGeometry& geometry) {
     const auto fallback = ZombieHitSphere{glm::vec3(instance.restRoot * glm::vec4(0, 1.65f, 0, 1)), 0.23f};
     if (geometry.head < 0 || static_cast<std::size_t>(geometry.head) >= pose.size()) return fallback;
-    auto bounds = emptyBounds();
-    for (const auto vertex : geometry.headVertices)
-        include(bounds, glm::vec3(instance.transform * headVertexPosition(asset, vertex, pose.data())));
     if (geometry.headVertices.empty())
         return {glm::vec3(instance.transform * pose[static_cast<std::size_t>(geometry.head)][3]) +
                     glm::vec3(0, 0.1f, 0), fallback.radius};
+    const SkinningPalette palette(asset, pose);
+    auto bounds = emptyBounds();
+    for (const auto vertex : geometry.headVertices)
+        include(bounds, glm::vec3(instance.transform * headVertexPosition(asset, vertex, palette.bones.data())));
     return {(bounds.minimum + bounds.maximum) * 0.5f, glm::length(bounds.maximum - bounds.minimum) * 0.5f + 0.02f};
 }
 

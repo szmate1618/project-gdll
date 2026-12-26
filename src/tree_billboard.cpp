@@ -1,4 +1,5 @@
 #include "tree_billboard.hpp"
+#include "affine_transform.hpp"
 #include "vegetation_blast.hpp"
 #include <algorithm>
 #include <cmath>
@@ -53,7 +54,7 @@ VisibilityBounds treeBillboardBounds(const TreeInstance& instance, const Model& 
     auto bounds = vegetationBlastBounds(instance);
     const glm::vec3 root(instance.transform[3]);
     const auto& side = model.draws.at(layout.sideDraw);
-    const auto sideMatrix = instance.transform * side.transform;
+    const auto sideMatrix = affineProduct(instance.transform, side.transform);
     float reach = 0;
     for (const auto& vertex : model.primitives.at(side.primitive).vertices) {
         const glm::vec3 p(sideMatrix * glm::vec4(vertex.position, 1));
@@ -64,7 +65,7 @@ VisibilityBounds treeBillboardBounds(const TreeInstance& instance, const Model& 
     bounds.maximum.x = std::max(bounds.maximum.x, root.x+reach);
     bounds.maximum.z = std::max(bounds.maximum.z, root.z+reach);
     const auto& top = model.draws.at(layout.topDraw);
-    const auto topMatrix = instance.transform * top.transform;
+    const auto topMatrix = affineProduct(instance.transform, top.transform);
     const glm::vec3 pivot(topMatrix * glm::vec4(layout.topPivot, 1));
     float radius = 0;
     for (const auto& vertex : model.primitives.at(top.primitive).vertices)

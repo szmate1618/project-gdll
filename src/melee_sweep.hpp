@@ -22,6 +22,13 @@ struct MeleeCollider {
     glm::dmat4 frame{1}, inverse{1};
     VisibilityBounds bounds;
 };
+// Triangles from one posed mesh share the same world frame and inverse.
+struct MeleeFrame {
+    MeleeFrame() = default;
+    explicit MeleeFrame(const glm::dmat4& m) : matrix(m), inverse(glm::inverse(m)) {}
+    const glm::dmat4 matrix{1}, inverse{1};
+};
+MeleeCollider meleeCollider(const glm::vec3* points, int count, float radius, const MeleeFrame& frame);
 MeleeCollider meleeCollider(const glm::vec3* points, int count, float radius, const glm::dmat4& frame);
 struct MeleeSweepHit {
     float fraction;
