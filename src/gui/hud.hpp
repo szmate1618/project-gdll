@@ -64,6 +64,9 @@ struct HudState {
     std::vector<HudSignal> signals;
     std::vector<MapPlayer> mapPlayers; // Existing client snapshots only; no map replication.
     std::vector<MapMark> mapMarks;
+    std::vector<MapObjective> mapObjectives;
+    std::vector<glm::dvec2> mapRoute;
+    std::string missionObjective, missionHint;
     std::vector<glm::dvec2> raceCheckpoints; // Gate centers in runtime X/Z metres.
     bool showLocalMapPlayer = true;
     bool voiceChat = false;

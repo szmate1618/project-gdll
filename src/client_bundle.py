@@ -72,7 +72,7 @@ def unpack_client(artifact_path, platform, destination):
 
 def _configuration(name):
     return name in ("inventory.toml", "skills.toml", "doors.toml") or (
-        name.startswith(("storage/", "skills/", "vehicles/"))
+        name.startswith(("storage/", "skills/", "vehicles/", "scenarios/campaign/"))
         and name.endswith((".toml", ".tags.txt")))
 
 

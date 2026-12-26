@@ -56,6 +56,16 @@ div { display: block; }
 .ammo { position: absolute; right: 0dp; top: 28dp; font-size: 26dp; white-space: nowrap; }
 #bird-warning { display: none; position: absolute; top: 94dp; left: 50%; margin-left: -183dp; width: 366dp; line-height: 30dp; text-align: center; font-family: plex-heading; font-size: 14dp; color: #ffe193; background-color: #161a1ce6; border-bottom-width: 2dp; border-color: #e7cd65; }
 .bird-alert #bird-warning { display: block; }
+#campaign-tracker {
+    display: none; position: absolute; left: 24dp; top: 28dp; width: 286dp;
+    background-color: #161a1ce6; color: #f5f6f2; padding: 10dp 14dp 12dp;
+    border-left-width: 3dp; border-color: #59c49c;
+}
+body.mission-active #campaign-tracker { display: block; }
+body.selecting #campaign-tracker { top: 132dp; }
+#mission-heading { font-family: plex-heading; font-size: 11dp; color: #83dcc0; }
+#mission-objective { margin-top: 5dp; line-height: 19dp; font-size: 14dp; }
+#mission-hint { margin-top: 5dp; font-size: 12dp; line-height: 16dp; color: #ffe193; }
 #prompt { position: absolute; bottom: 110dp; left: 25%; width: 50%; text-align: center; font-size: 13dp; }
 #capture { position: absolute; bottom: 18dp; left: 25%; width: 50%; text-align: center; font-size: 10dp; }
 #weapon-selection { display: none; position: absolute; left: 24dp; top: 24dp; width: 346dp; height: 94dp; }

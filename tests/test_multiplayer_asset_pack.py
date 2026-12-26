@@ -699,6 +699,22 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             '[race]\nvehicle = "car"\nlaps = 3\nstart_finish = [[0,0],[8,0]]\n'
             'checkpoints = [[[12,0],[12,8]]]\n[[race.starts]]\nposition = [2,-5]\nyaw = 0\n').encode())
 
+    def test_campaign_definition_and_navigation_ship_together(self):
+        level = self.write("output/mariabesnyo/mariabesnyo.glb", self.map.read_bytes())
+        name = "scenarios/campaign/mariabesnyo/scenario.toml"
+        scenario = self.write(name, (Path(__file__).resolve().parents[1] / name).read_bytes())
+        with self.assertRaisesRegex(ValueError, "requires prepared navigation"):
+            package_assets(self.root, self.map, self.output, self.zombies, trees=False, forests=False)
+        navigation = self.navigation_publication(level)
+        package_assets(self.root, self.map, self.output, self.zombies, trees=False, forests=False)
+        with zipfile.ZipFile(self.output) as archive:
+            manifest = json.loads(archive.read("asset-pack.json"))
+            self.assertIn(name, manifest["scenarios"])
+            for path in (scenario, level, *navigation):
+                entry = path.relative_to(self.root).as_posix()
+                self.assertEqual(archive.read(entry), path.read_bytes())
+                self.assertEqual(manifest["files"][entry], self.digest(path))
+
     def test_installed_campaign_map_is_included_without_scenario_toml(self):
         campaign = self.write("output/mariabesnyo/mariabesnyo.glb", self.map.read_bytes())
         # This fixture has no tree layers; the campaign collection follows the

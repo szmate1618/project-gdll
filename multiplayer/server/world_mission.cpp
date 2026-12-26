@@ -16,9 +16,17 @@ MissionStatus World::missionStatus(std::uint32_t observer) const {
     if (campaign_) {
         result.campaign=true; result.completed=campaignRun_->completed;
         result.finished=campaignRun_->completed==campaignMissionCount;
-        result.title="Máriabesnyő / "+campaignRun_->name+" / "+campaignMissionTitle(campaignRun_->completed);
+        result.title=campaignConfig().title+" / "+campaignRun_->name+" / "+campaignMissionTitle(campaignRun_->completed);
         result.description=campaignMissionBriefing(campaignRun_->completed);
-        result.objective=missionRunning_?campaign_->objective():"Progress: "+std::to_string(campaignRun_->completed)+" / 3 missions completed";
+        if (missionRunning_) {
+            const auto& player=players_.at(observer);
+            campaign_->describe(result, player.controller.feet(), vehicleSeats_.car(observer)==noVehicle);
+        } else {
+            result.objective="Progress: "+std::to_string(campaignRun_->completed)+" / "+
+                std::to_string(campaignMissionCount)+" missions completed";
+            if (campaignRun_->completed==2 && campaignRun_->decoyCharged)
+                result.description+=" A charged decoy is available. Arm it in the clearing and trigger it before entering.";
+        }
         result.extraction=campaign_->extraction(); result.target=campaign_->target();
         result.buildings=campaign_->buildings();
     }
@@ -69,7 +77,7 @@ void World::prepareMission() {
     scene_.doors->reset();
     if (auto* windows=scene_.collision->windows(); windows && !missionOptions_.persistentWindows) windows->reset();
     for (std::size_t box=0;box<scene_.boxes->count();++box) scene_.boxes->retire(box);
-    if (campaign_) campaign_->prepare(campaignRun_->completed,maxPlayers);
+    if (campaign_) campaign_->prepare(campaignRun_->completed,players_.size(),campaignRun_->decoyCharged);
     else if (missionStarted_) {
         for (std::size_t id=0;id<startingZombies_.size();++id) {
             scene_.zombies.removeRagdoll(id); scene_.zombies.setInteriorSleeping(id,true);
@@ -132,15 +140,30 @@ void World::missionControl(std::uint32_t id,const MissionControl& control) {
     if (control.action==MissionAction::Ready) {
         if (!player.deployed) {
             player.missionReady=control.ready;
-            if (missionRunning_ && control.ready) { deployPlayer(id,player); ++missionRevision_; }
+            if (missionRunning_ && control.ready) {
+                try { deployPlayer(id,player); ++missionRevision_; }
+                catch (const std::exception& e) {
+                    player.campaignSlot.reset();
+                    player.missionReady=false;
+                    missionNotice_=e.what();
+                }
+            }
         }
+        return;
+    }
+    if (control.action!=MissionAction::Start) {
+        if (campaign_ && missionRunning_ && player.deployed && player.vitals.health()>0 &&
+            !player.weaponSwitch.pending() && !player.weaponReload.pending() &&
+            !player.inventoryDrag.held() && !player.handInventory.active())
+            campaign_->interact(control.action,player.controller.feet(),vehicleSeats_.car(id)==noVehicle,
+                                player.inventory,player.weapons);
         return;
     }
     if (missionRunning_ || id!=players_.begin()->first ||
         std::any_of(players_.begin(),players_.end(),[](const auto& p) { return !p.second.missionReady; })) return;
     try {
         if (campaignCompletionPending_) {
-            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
+            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed,campaign_->charged());
             campaignCompletionPending_=false;
             returnToBriefing("Mission completion saved. Ready up for the next mission.");
             return;
@@ -156,16 +179,16 @@ void World::updateMission() {
     std::vector<CampaignParticipant> participants;
     bool allAlive=true;
     for (const auto& [id,player]:players_) if (player.deployed) {
-        (void)id;
         allAlive &= player.vitals.health()>0;
-        participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons});
+        participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons,
+            campaign_ && campaign_->driver(vehicleSeats_.car(id),vehicleSeats_.seat(id))});
     }
     if (participants.empty()) { returnToBriefing("The mission team left. Ready up to start again."); return; }
     if (campaign_ && !allAlive) { returnToBriefing("A survivor was lost. Mission failed; campaign progress is unchanged."); return; }
     if (campaign_ && campaign_->update(participants)) {
         try {
             // Persist before advertising the next briefing.
-            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
+            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed,campaign_->charged());
             returnToBriefing(campaignRun_->completed==campaignMissionCount ? "Máriabesnyő campaign complete. Progress saved." : "Mission complete. Progress saved. Prepare for the next mission.");
         } catch (const std::exception& error) {
             campaignCompletionPending_=true;

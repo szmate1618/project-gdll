@@ -36,7 +36,7 @@ void ZombieLayer::setSleepTravel(bool enabled, const CollisionWorld& world) {
     sleepTravel_ = enabled; sleepTravelSeconds_ = 0; sleepTravelThreat_ = false;
     for (auto& [id, route] : scenarioRoutes_) {
         route.travel = {}; route.groundCache = {}; route.contactCache = {};
-        if (enabled || route.overridden || instances[id].removed || instances[id].ragdoll) continue;
+        if (enabled || route.waiting || route.overridden || instances[id].removed || instances[id].ragdoll) continue;
         auto& instance = instances[id];
         auto feet = glm::vec3(instance.restRoot[3]);
         // A sleeper's route may finish under a bridge. Retain the lower
@@ -71,7 +71,7 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
         else if (!player.sleepGuard) sleepers.push_back(player.feet);
         for (auto& [id, route] : scenarioRoutes_) {
             auto& instance = instances[id];
-            if (route.finished || route.overridden || instance.removed || instance.ragdoll || instance.staggered()) continue;
+            if (route.waiting || route.finished || route.overridden || instance.removed || instance.ragdoll || instance.staggered()) continue;
             const auto start = glm::vec3(instance.restRoot[3]);
             const auto step = navigation_->advanceSleep(id, start, elapsed*zombieWaterSpeed(start,world), sleepers, sleepWakeDistanceMeters);
             if (step.nearSleeper) { sleepTravelThreat_ = true; continue; }
@@ -89,7 +89,7 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
     }
     for (auto& [id, route] : scenarioRoutes_) {
         auto& instance = instances[id];
-        if (route.finished || route.overridden || instance.staggered()) continue;
+        if (route.waiting || route.finished || route.overridden || instance.staggered()) continue;
         const auto beforeTransform = instance.transform;
         const auto beforeRoot = instance.restRoot;
         const auto beforeSeconds = instance.walkSeconds;

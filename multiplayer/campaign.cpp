@@ -1,5 +1,6 @@
 #include "campaign.hpp"
 #include "application_paths.hpp"
+#include "compressed_map.hpp"
 #include "race_level.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
@@ -61,6 +62,7 @@ CampaignRun CampaignSaves::read(const std::string& id) const {
             throw std::runtime_error("Invalid campaign last-played time");
         run.lastPlayed=played->get<std::int64_t>();
     }
+    run.decoyCharged=data.value("decoy_charged",false);
     run.archived=data.value("archived",false);
     run.singlePlayer=data.value("single_player",false);
     validate(run);
@@ -87,7 +89,7 @@ void CampaignSaves::write(const CampaignRun& run) const {
         std::ofstream output(temporary,std::ios::trunc);
         output << nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},{"campaign","mariabesnyo"},
             {"id",run.id},{"name",run.name},{"completed",run.completed},{"last_played",run.lastPlayed},
-            {"archived",run.archived},{"single_player",run.singlePlayer}}.dump(2) << '\n';
+            {"decoy_charged",run.decoyCharged},{"archived",run.archived},{"single_player",run.singlePlayer}}.dump(2) << '\n';
         output.close();
         if (!output) throw std::runtime_error("Cannot save campaign progress");
     }
@@ -120,35 +122,31 @@ CampaignRun CampaignSaves::played(const std::string& id,bool singlePlayer) const
     if (run.archived) throw std::runtime_error("Restore this archived run before continuing it.");
     run.lastPlayed=playedTime(); run.singlePlayer=singlePlayer; write(run); return run;
 }
-CampaignRun CampaignSaves::complete(const std::string& id,std::uint32_t mission) const {
+CampaignRun CampaignSaves::complete(const std::string& id,std::uint32_t mission,bool decoyCharged) const {
     auto run=read(id);
     if (mission!=run.completed || mission>=campaignMissionCount) throw std::runtime_error("Campaign progress changed; reopen this run");
+    if (mission==1) run.decoyCharged=decoyCharged;
     ++run.completed; run.lastPlayed=playedTime(); write(run); return run;
 }
 std::string campaignMissionTitle(std::uint32_t mission) {
-    switch (mission) {
-    case 0: return "01 / Escape the houses";
-    case 1: return "02 / Supply run";
-    case 2: return "03 / Clear the Basilica";
-    default: return "Campaign completed";
-    }
+    if (mission>=campaignMissionCount) return "Campaign completed";
+    return "0"+std::to_string(mission+1)+" / "+campaignConfig().missions[mission].title;
 }
 std::string campaignMissionBriefing(std::uint32_t mission) {
-    switch (mission) {
-    case 0: return "Wake in separate random family houses with empty inventories. A hunting knife lies beside each survivor. Twenty zombies occupy each starting house. Get every survivor to the extraction zone at the middle of the eastern map edge.";
-    case 1: return "Start at eastern extraction. Find the marked supply cache: a kei truck, 2 SMGs, 4 pistols, ammunition, 6 grenades and 2 hunting knives. Collect every supply and drive the truck back. All survivors must return to extraction.";
-    case 2: return "Start at eastern extraction with a fresh mission kit. Reach the Nagyboldogasszony Basilica, eliminate its entire garrison, then bring every survivor back to extraction. Equipment and kills are reset for every attempt.";
-    default: return "All three missions are complete. Create another named run to play again.";
-    }
+    if (mission>=campaignMissionCount) return "All three missions are complete. Create another named run to play again.";
+    return campaignConfig().missions[mission].briefing;
 }
 void configureCampaign(Options& options) {
     options.campaignMode=true;
     options.raceMode=options.arenaMode=false;
     options.proceduralRace.reset(); options.proceduralRaceData.reset(); options.raceCheckpoints.clear();
-    options.sessionLevel="mariabesnyo/mariabesnyo.glb";
+    options.sessionLevel=campaignConfig().level;
     options.map=resolveSessionLevel(options.map,options.sessionLevel);
+    auto navigation=viewer::logicalMapPath(options.map);
+    if (!std::filesystem::is_regular_file(navigation.replace_extension(".navmesh")))
+        throw std::runtime_error("Máriabesnyő needs prepared navigation beside the campaign map.");
     options.cars=true; options.birds=false; options.dogCount=0;
-    options.zombieCount=256; options.replicaZombieCount.reset(); options.spawn.reset();
+    options.zombieCount=campaignConfig().slots; options.replicaZombieCount.reset(); options.spawn.reset();
 }
 viewer::PlayerInventory campaignInventory(const std::filesystem::path& root) {
     auto initial=viewer::loadPlayerInventory(root);

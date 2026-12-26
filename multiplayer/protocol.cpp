@@ -493,7 +493,7 @@ void payload(Wire& w, Welcome& welcome) {
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, MissionControl& control) {
     auto action=static_cast<std::uint8_t>(control.action); w.integer(action);
-    if (action>static_cast<std::uint8_t>(MissionAction::Abandon)) throw std::runtime_error("Invalid mission action");
+    if (action>static_cast<std::uint8_t>(MissionAction::TriggerDecoy)) throw std::runtime_error("Invalid mission action");
     control.action=static_cast<MissionAction>(action);
     w.integer(control.revision); w.flag(control.ready);
 }
@@ -508,6 +508,18 @@ void payload(Wire& w, MissionStatus& status) {
     w.list(status.buildings,32,[&](std::string& building) { w.text(building,128); });
     w.flag(status.campaign); w.integer(status.completed);
     w.vector(status.extraction); w.vector(status.target);
+    std::uint8_t action = status.interaction ? static_cast<std::uint8_t>(*status.interaction) : 0;
+    w.integer(action);
+    if (action > static_cast<std::uint8_t>(MissionAction::TriggerDecoy) ||
+        (action && action < static_cast<std::uint8_t>(MissionAction::TakeSupplies)))
+        throw std::runtime_error("Invalid campaign interaction");
+    if (action) status.interaction = static_cast<MissionAction>(action);
+    else status.interaction.reset();
+    w.text(status.hint,256);
+    w.list(status.locations,12,[&](viewer::MapObjective& marker) {
+        w.vector(marker.position); w.text(marker.label,64); w.number(marker.radius);
+        if (marker.radius < 0 || marker.radius > 10000) throw std::runtime_error("Invalid mission radius");
+    });
     if (status.completed>3) throw std::runtime_error("Invalid campaign progress");
 }
 void proceduralTerrain(Wire& w, viewer::ProceduralRaceData& data);

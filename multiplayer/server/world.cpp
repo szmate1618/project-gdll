@@ -227,7 +227,7 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
     if (scene.campaignMode) {
         if (!missionOptions_.enabled || missionOptions_.campaignRun.empty()) throw std::runtime_error("Campaign requires a host save and briefing");
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).read(missionOptions_.campaignRun);
-        campaign_=std::make_unique<CampaignSession>(scene);
+        campaign_=std::make_unique<CampaignSession>(scene,campaignRun_->id);
     }
     if (missionOptions_.enabled) {
         for (const auto& actor:scene.zombies.instances) startingZombies_.push_back({actor.restRoot,actor.removed});
@@ -623,8 +623,13 @@ void World::step() {
                     std::optional<glm::vec3>(player.controller.feet()) : signalRayTarget(*scene_.collision, player.camera);
                 player.nextSignalTick = tick_ + signalCooldownTicks;
                 if (target && command.signal == SignalKind::Mark) {
-                    if (mapMarks_.size() == maxMapMarks) mapMarks_.erase(mapMarks_.begin());
-                    mapMarks_.push_back({nextMapMark_++, id, *target});
+                    if (mapMarks_.size() == maxMapMarks) {
+                        // Only player marks can be displaced by a new signal.
+                        const auto oldest = std::find_if(mapMarks_.begin(), mapMarks_.end(),
+                            [](const auto& mark) { return mark.player != 0; });
+                        if (oldest != mapMarks_.end()) mapMarks_.erase(oldest);
+                    }
+                    if (mapMarks_.size() < maxMapMarks) mapMarks_.push_back({nextMapMark_++, id, *target});
                 } else if (target) player.signals.push_back({id, command.signal, *target, tick_ + signalLifetimeTicks});
             }
             if (command.preserveEquippedSlot) {

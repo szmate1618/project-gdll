@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "campaign_config.hpp"
 #include "window_layer.hpp"
 #include "building_appearance.hpp"
 #include "connection.hpp"
@@ -89,6 +90,7 @@ struct Input {
     std::size_t equippedSlot = 0; // Authoritative slot, independent of requested slot.
 
     viewer::VehiclePlayer driver;
+    std::optional<multiplayer::MissionControl> missionAction, requestedMissionAction;
     bool contextAction = false, toggleDrivingCamera = false, punchWindow = false;
     bool capture = true, firstMouse = true, prone = false, reload = false;
     bool equipmentCursor = false, equipmentGripHeld = false;
@@ -326,6 +328,11 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
     if (in.wheelOpen && code != GLFW_KEY_HOME) return;
     if (code == GLFW_KEY_ESCAPE && in.actionSelection.open()) { in.actionSelection.close(); return; }
     if (code == GLFW_KEY_ESCAPE) { showHudScreen(window, in, viewer::HudScreen::MissionMenu); return; }
+    if (code == GLFW_KEY_J && in.capture && !in.driver.busy() && !in.actionSelection.open() &&
+        !in.weaponSwitching && !in.weaponReloading && in.hudScreen==viewer::HudScreen::Gameplay) {
+        in.requestedMissionAction=in.missionAction;
+        return;
+    }
     if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) {
         if (in.capture && !in.driver.busy() && !in.actionSelection.open() && !in.arenaMode)
             in.contextAction = true;
@@ -1294,6 +1301,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             snapshots.latest().missionRevision<missionStatus.revision;
         if (graphics.window && in.briefing!=waitingForMissionState) {
             in.briefing=waitingForMissionState; in.firstMouse=true;
+            in.missionAction.reset();
+            in.requestedMissionAction.reset();
             in.leftHeld=in.rightHeld=in.leftPressed=in.rightPressed=false;
             in.throwHeld=in.throwPressed=false; in.drag={}; in.altHeld.fill(false);
             in.cancelSignal(); in.actionSelection.close(); in.cancelInteraction=true;
@@ -1306,6 +1315,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
         if (self) appearanceUpload.pump([&](const auto& chunk) { return network.send(connection, chunk, true); });
 #ifdef MP_GRAPHICS
+        if (const auto request=std::exchange(in.requestedMissionAction,std::nullopt);
+            request && !in.briefing && request->revision==missionStatus.revision)
+            network.send(connection,*request,true);
         if (graphics.voice) {
             const bool focused = glfwGetWindowAttrib(graphics.window, GLFW_FOCUSED) != 0;
             const auto packets = graphics.voice->update(graphics.preferences.audio.voice, now, self != 0,
@@ -1761,11 +1773,22 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         hudState.reserve = static_cast<int>(ownState.reserve);
                     }
                 }
-                if (missionStatus.campaign) {
-                    hudState.mode="CAMPAIGN"; hudState.equipment=missionStatus.title;
-                    hudState.prompt=missionStatus.objective+" / F4: extraction and objective markers";
+                in.missionAction.reset();
+                if (missionStatus.campaign && scene.campaignMode) {
+                    hudState.mode="CAMPAIGN";
+                    hudState.missionObjective=missionStatus.objective;
+                    hudState.missionHint=missionStatus.hint;
+                    if (missionStatus.interaction)
+                        in.missionAction=MissionControl{*missionStatus.interaction,missionStatus.revision,false};
+                    if (in.hudScreen==viewer::HudScreen::Map) {
+                        hudState.mapObjectives=missionStatus.locations;
+                        if (missionStatus.completed) {
+                            const auto& road=campaignConfig().road;
+                            hudState.mapRoute.assign(road.begin(),road.end());
+                        }
+                    }
                 }
-                else if (ownState.race) {
+                if (ownState.race) {
                     hudState.equipment = raceProgressLabel(*ownState.race);
                     hudState.mode = "RACING";
                     hudState.prompt = in.driver.occupied() ? in.driver.exitPrompt(*scene.vehicles,in.camera,*scene.collision) :

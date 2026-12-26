@@ -827,7 +827,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 121. Rebuild both client and server together.
+The current wire protocol is version 122. Rebuild both client and server together.
 Hotbar confirmations identify the selected item. Inventory snapshots carry
 each gun's loaded rounds and cooldown so copies of the same model remain distinct.
 Vehicle updates include the position of each opening panel and the broken panes.

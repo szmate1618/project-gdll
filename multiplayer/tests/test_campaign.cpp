@@ -1,4 +1,5 @@
 #include "campaign.hpp"
+#include "zombie_navigation.hpp"
 #include "server/world.hpp"
 #include "session_settings.hpp"
 #include "simulation_clock.hpp"
@@ -15,6 +16,7 @@
 #include <iostream>
 #include <stdexcept>
 
+void campaignEncounters(multiplayer::Scene&,const std::filesystem::path&,bool actualMap);
 namespace {
 using namespace multiplayer;
 void require(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
@@ -43,6 +45,11 @@ void saveManagement(const std::filesystem::path& base) {
     updated=saves.complete(first.id,0);
     require(updated.completed==1 && updated.singlePlayer && updated.lastPlayed>=played && saves.read(other.id).completed==0,
         "Mission checkpoint lost launch metadata or changed another run");
+    auto charged=saves.create("Decoy");
+    saves.complete(charged.id,0);
+    saves.complete(charged.id,1,true);
+    require(saves.read(charged.id).decoyCharged,"Mission two lost the charged decoy");
+    saves.remove(charged.id);
     updated=saves.setArchived(first.id,true);
     require(updated.archived && updated.completed==1 && updated.singlePlayer,"Archiving changed run progress or mode");
     rejects([&] { saves.played(first.id,false); });
@@ -62,7 +69,7 @@ void saveManagement(const std::filesystem::path& base) {
     const auto writeLegacy=[&] { std::ofstream output(legacyFile); output << legacy.dump(); require(bool(output),"Cannot write legacy fixture"); };
     writeLegacy();
     const auto old=saves.read("legacy");
-    require(old.completed==1 && old.lastPlayed==0 && !old.archived && !old.singlePlayer,
+    require(!old.decoyCharged && old.completed==1 && old.lastPlayed==0 && !old.archived && !old.singlePlayer,
         "Version-one saves without menu metadata no longer load");
     saves.rename(old.id,"Renamed old group");
     require(saves.read(old.id).completed==1,"Updating a legacy save lost its checkpoint");
@@ -88,6 +95,8 @@ void saveManagement(const std::filesystem::path& base) {
     std::filesystem::create_directories(directory/"mariabesnyo");
     { std::ofstream map(directory/"mariabesnyo/mariabesnyo.glb"); map << "Installed map path fixture"; }
     Options defaults; defaults.map=directory/"map.glb";
+    rejects([&] { auto missing=defaults; configureCampaign(missing); });
+    { std::ofstream mesh(directory/"mariabesnyo/mariabesnyo.navmesh"); mesh << "Installed navigation path fixture"; }
     HostSetup setup(defaults,{}); setup.campaignDirectory=directory/"runs"; setup.campaignRun=other.id;
     for (std::size_t i=0;i<setup.scenarios().size();++i)
         if (setup.scenarios()[i].category==HostScenarioCategory::Campaign) setup.selectScenario(i);
@@ -117,8 +126,8 @@ void fixture(Scene& scene) {
     viewer::Model model; model.materials.resize(1);
     interior_fixture::quad(model,{-500,0,-2000},{-500,0,2000},{500,0,2000},{500,0,-2000},"terrain");
     for (int i=0;i<9;++i) {
-        const auto name="building_campaign_"+std::to_string(i);
-        auto house=house_fixture::house(glm::translate(glm::mat4(1),{float(i%3)*60-200,0,float(i/3)*60-300}),false);
+        const auto name=i==8 ? campaignConfig().church : "building_campaign_"+std::to_string(i);
+        auto house=house_fixture::house(glm::translate(glm::mat4(1),i==8 ? glm::vec3(-275,0,13) : glm::vec3(float(i%4)*36-100,0,float(i/4)*45-640)),false);
         for (auto& draw:house.draws) if (draw.name.rfind("building_house",0)==0) draw.name.replace(0,14,name);
         house.buildingUses[name]={i==8?"basilica":"house",{},{}};
         viewer::appendStaticModel(model,std::move(house));
@@ -129,6 +138,11 @@ void fixture(Scene& scene) {
     scene.collision->setItemBoxes(&scene.groundItems->collisionBodies());
     scene.floorplans=std::make_unique<viewer::FloorplanLayer>(scene.model,*scene.doors,*scene.collision);
     scene.spawnEye={0,1.7f,0};
+    scene.collision->setVehicles(scene.vehicles.get());
+    using namespace viewer::navmesh_path;
+    Mesh mesh({{-490,-900},{490,-900},{490,490},{-490,490}},
+        std::vector<Triangle>{{{0,1,2},{noTriangle,noTriangle,1}},{{0,2,3},{0,noTriangle,noTriangle}}});
+    scene.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),scene.zombies.instances.size()));
 }
 void roundtrip(const Message& message) {
     const auto bytes=encode(message); require(encode(decode(bytes.data(),bytes.size()))==bytes,"Mission wire roundtrip changed");
@@ -360,9 +374,9 @@ int main(int argc,char** argv) {
         run=saves.create("Mission integration");
         Options options; options.map=argc>3?argv[3]:argv[1]; options.campaignMode=true;
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0; options.zombieCount=256;
-        Scene scene(options);
-        if (argc<=3) fixture(scene);
         {
+            Scene scene(options);
+            if (argc<=3) fixture(scene);
             World world(scene,{true,"Campaign","",run.id,argv[2]});
             const auto a=world.join("Leader"),b=world.join("Friend");
             const auto start=[&] {
@@ -380,7 +394,7 @@ int main(int argc,char** argv) {
             require(scene.groundItems->count()==2,"Mission one must place one knife per player");
             std::size_t living=0;
             for (const auto& actor:scene.zombies.instances) if (!actor.removed) ++living;
-            require(living==40,"Mission one must place 20 zombies per player");
+            require(living==28,"Two players need eight house residents, eight garden lurkers and twelve crossing walkers");
             for (const auto& [id,player]:world.players()) {
                 (void)id;
                 require(player.inventory.items().empty() && player.weapons.slot()==viewer::punchSlot,"Mission one inventory is not empty");
@@ -392,6 +406,12 @@ int main(int argc,char** argv) {
             const auto houseA=scene.floorplans->footprints().find(world.players().at(a).controller.feet());
             const auto houseB=scene.floorplans->footprints().find(world.players().at(b).controller.feet());
             require(houseA && houseB && houseA!=houseB,"Players did not spawn in separate houses");
+            const auto late=world.join("Late survivor");
+            world.missionControl(late,{MissionAction::Ready,world.missionStatus(late).revision,true});
+            require(world.players().at(late).deployed && scene.groundItems->count()==3 &&
+                std::count_if(scene.zombies.instances.begin(),scene.zombies.instances.end(),[](auto& z){return !z.removed;})==32,
+                "Late join resized the shared groups or lost personal setup");
+            world.leave(late);
             // Keep the original deployment and loadout, isolating the input
             // and animation sequence from interruptions by the house horde.
             for (std::size_t actor = 0; actor < scene.zombies.instances.size(); ++actor)
@@ -413,6 +433,15 @@ int main(int argc,char** argv) {
             applyGround(replica,scene.initialInventory,captureGround(*scene.groundItems,world.missionStatus(a).target));
             require(replica.count()==16,"An empty-inventory replica could not receive campaign supplies");
             require(world.missionStatus(a).running,"Supply mission completed before collection");
+            const auto supply=world.missionStatus(a);
+            for (const auto& rack : supply.locations) if (rack.label=="Firearms")
+                players.at(a).controller.teleport(rack.position);
+            world.missionControl(a,{MissionAction::TakeSupplies,supply.revision-1,false});
+            world.missionControl(b,{MissionAction::TakeSupplies,supply.revision,false});
+            require(scene.groundItems->count()==16,"Remote or stale rack action succeeded");
+            world.missionControl(a,{MissionAction::TakeSupplies,supply.revision,false});
+            require(scene.groundItems->count()==10,"The server did not collect one tagged rack");
+            roundtrip(world.snapshot(a));
             world.missionControl(a,{MissionAction::Abandon,world.missionStatus(a).revision,false});
             start(); require(scene.vehicles->count()==1 && scene.groundItems->count()==16,"Retry duplicated supply equipment");
             collectAndUseSupplies(world, a, players.at(a), scene);
@@ -424,24 +453,39 @@ int main(int argc,char** argv) {
             players.at(a).controller.teleport(extract); players.at(b).controller.teleport(extract+glm::vec3(1,0,0));
             world.step();
             require(!world.missionStatus(a).running && saves.read(run.id).completed==2,"Gathering supplies and returning the team/truck did not complete mission two");
+            require(!saves.read(run.id).decoyCharged,"Leaving immediately must not grant the decoy");
         }
-        auto third=saves.create("Church"); saves.complete(third.id,0); saves.complete(third.id,1);
+        auto third=saves.create("Church"); saves.complete(third.id,0); saves.complete(third.id,1,true);
         {
+            Scene scene(options); if (argc<=3) fixture(scene);
             World world(scene,{true,"Campaign","",third.id,argv[2]});
             const auto id=world.join(); auto revision=world.missionStatus(id).revision;
             world.missionControl(id,{MissionAction::Ready,revision,true});
             world.missionControl(id,{MissionAction::Start,revision,false});
-            require(world.missionStatus(id).running,"Church mission did not deploy");
+            if (!world.missionStatus(id).running) throw std::runtime_error(world.missionStatus(id).notice);
             auto& player=const_cast<ServerPlayer&>(world.players().at(id));
-            player.controller.teleport(world.missionStatus(id).extraction); world.step();
+            const auto basilica=world.missionStatus(id);
+            for (const auto& mark : basilica.locations) if (mark.label=="Decoy clearing") player.controller.teleport(mark.position);
+            world.missionControl(id,{MissionAction::ArmDecoy,basilica.revision,false});
+            require(world.missionStatus(id).interaction==MissionAction::TriggerDecoy,"Loaded reward cannot arm a decoy");
+            player.controller.teleport(basilica.extraction);
+            world.missionControl(id,{MissionAction::TriggerDecoy,basilica.revision,false});
+            world.step();
+            require(scene.zombies.scenarioDestination(16) && scene.zombies.scenarioDestination(16)->x<-370,
+                "Remote trigger did not divert the patrol");
             require(world.missionStatus(id).running,"Church mission completed before its garrison was cleared");
             for (std::size_t actor=0;actor<scene.zombies.instances.size();++actor)
                 if (!scene.zombies.instances[actor].removed) scene.zombies.knockDown(actor,{},viewer::SimulationClock::instance().seconds());
             world.step();
             require(world.missionStatus(id).finished && saves.read(third.id).completed==3,"Church completion did not finish the campaign");
         }
+        {
+            Scene encounter(options); if (argc<=3) fixture(encounter);
+            campaignEncounters(encounter,argv[2],argc>3);
+        }
         Scene plain(options); if (argc<=3) fixture(plain); lobby(plain);
         roundtrip(MissionControl{MissionAction::Ready,4,true});
+        roundtrip(MissionControl{MissionAction::TriggerDecoy,5,false});
         Snapshots playback;
         Snapshot first; first.tick=10; first.missionRevision=1; first.missionAttempt=1;
         require(playback.push(first,0),"Initial mission snapshot rejected");

@@ -54,6 +54,9 @@ void campaignSessions(const std::filesystem::path& map) {
             },"Starting a campaign did not publish gameplay state");
             const auto& snapshot=*player.snapshotState;
             require(snapshot.missionAttempt && snapshot.mapMarks.size()==(mission==0?1u:2u),"Campaign targets were not transmitted");
+            require(!player.mission.locations.empty() && player.mission.locations.front().radius==15 &&
+                player.mission.locations.front().position==snapshot.mapMarks.front().position &&
+                !player.mission.hint.empty(),"Checkpoint ring or active encounter hint missing in transit");
             for (const auto& mark:snapshot.mapMarks) require(mark.id && mark.player==0,"Campaign target ownership changed in transit");
             const auto received=player.snapshots;
             waitFor([&] { poll(); return player.snapshots>=received+3; },"Campaign host stopped after its first gameplay snapshot");

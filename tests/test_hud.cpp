@@ -293,6 +293,12 @@ int main(int argc, char** argv) {
             if (argc > 1) capture(argv[1], first, 1280, 720);
             clear(); hud.draw(state, 1280, 720); checkState();
             require(first == pixels(1280, 720), "Unchanged HUD state changed rendered output");
+            state.missionObjective="12/16 supplies   /   Return truck   /   1/2 home";
+            state.missionHint="Movement in the trees south of the truck. Leave now or stay parked with a driver. Decoy 4/18 s";
+            clear(); hud.draw(state,1280,720); checkState();
+            require(first!=pixels(1280,720),"Mission progress and encounter cue are missing");
+            if (argc>1) capture((std::string(argv[1])+"-campaign.ppm").c_str(),pixels(1280,720),1280,720);
+            state.missionObjective.clear(); state.missionHint.clear();
             state.birdWarning = "DIVE  /  FRONT RIGHT  /  [C] Go prone or sidestep";
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto warned = pixels(1280, 720);
@@ -674,6 +680,13 @@ int main(int argc, char** argv) {
             const auto click = [&](float x,float y) { move(x,y); hud.pointerButton(0,true); hud.pointerButton(0,false); draw(); };
             draw();
             const auto emptyMap = pixels(1280,720);
+            mapState.mapRoute={{-135,95},{-75,80},{-45,51},{-12,9},{45,-76}};
+            mapState.mapObjectives={{{45,0,-76},"Roadside checkpoint",15},{{-135,0,95},"Supply cache"},
+                {{-75,0,80},"Kei truck"},{{45,0,70},"Last seen",6}};
+            draw();
+            require(pixels(1280,720)!=emptyMap,"Campaign route and objectives are missing from F4");
+            if (argc>1) capture((std::string(argv[1])+"-campaign-map.ppm").c_str(),pixels(1280,720),1280,720);
+            mapState.mapRoute.clear(); mapState.mapObjectives.clear();
             mapState.mapMarks = {{42,2,{0,0,0}}}; draw();
             if (argc > 1) capture((std::string(argv[1])+"-map-mark.ppm").c_str(),pixels(1280,720),1280,720);
             auto* mapContext = Rml::GetContext("game-hud");

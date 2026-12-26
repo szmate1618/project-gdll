@@ -64,6 +64,7 @@ int main(int argc, char** argv) {
         hostDefaults.map = directory / "mariabesnyo/mariabesnyo.glb";
         std::filesystem::create_directories(hostDefaults.map.parent_path());
         std::filesystem::copy_file(ui.parent_path() / "assets/test.glb", hostDefaults.map);
+        std::filesystem::copy_file(ui.parent_path() / "assets/test.navmesh", hostDefaults.map.parent_path() / "mariabesnyo.navmesh");
         const auto campaignDirectory = directory / "campaigns";
         menu.configureHost(hostDefaults, {directory / "scenarios"}, campaignDirectory);
         const auto draw = [&](multiplayer::MenuScreen screen = multiplayer::MenuScreen::Choose) {

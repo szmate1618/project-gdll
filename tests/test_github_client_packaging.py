@@ -188,6 +188,13 @@ class ClientBundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "local checkout differ"):
             check_local_configuration(client, self.root / "missing")
 
+    def test_campaign_definition_must_match_the_client(self):
+        client = unpack_client(self.artifact("linux"), "linux", self.root / "client")
+        self.assets["scenarios/campaign/mariabesnyo/scenario.toml"] = b"version = 1\n"
+        self.write_assets()
+        with self.assertRaisesRegex(ValueError, "different configuration file sets"):
+            bundle_client(client, self.asset_pack, self.root / "game.zip", self.provenance("linux"))
+
     def test_door_configuration_mismatch_is_rejected(self):
         client = unpack_client(self.artifact("windows"), "windows", self.root / "client")
         self.assets["doors.toml"] = b"max_closed_flex_m = 0.03\n"

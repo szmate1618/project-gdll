@@ -69,7 +69,7 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
     campaign.category=HostScenarioCategory::Campaign; campaign.name="Máriabesnyő";
     campaign.description="Three cooperative missions. Switch between independent named runs; progress is saved on this host.";
     campaign.authoredDogs=0;
-    try { auto options=defaults; configureCampaign(options); campaign.map=options.map; }
+    try { auto options=defaults; configureCampaign(options); campaign.name=campaignConfig().title; campaign.map=options.map; }
     catch (const std::exception& error) { campaign.error=error.what(); }
     scenarios_.push_back(std::move(campaign));
     std::map<std::filesystem::path, HostScenarioCategory> paths;

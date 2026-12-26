@@ -49,82 +49,135 @@ uses validated atomic replacement before announcing the next mission. A write
 failure returns to briefing with an explanation; ready/start retries the save.
 Malformed saves are retained and reported.
 
-Progress is saved at **mission checkpoints**: the completed-mission count, rather
-than the exact state within an attempt. Every attempt starts from its mission
-setup. Inventory, health, moved props and individual kills are not campaign
-persistence. Continuing a saved run always opens the newest unfinished mission.
-The map must be installed as
-`mariabesnyo/mariabesnyo.glb` beneath the map/content directory (the development
-copy is `output/mariabesnyo/mariabesnyo.glb`). The ordinary map fingerprint handshake
-still validates joining clients. Campaign generation never modifies this map.
+The host saves the completed mission count and the optional `decoy_charged`
+reward together. Older version 1 saves default to an uncharged decoy. Retrying
+restores the same house assignments, outdoor layout and starting kit for the
+same run and party size. Inventory, wounds, kills and partial charging reset.
+An earned decoy is available again on every Basilica attempt.
 
-## Missions
+## The three missions
 
-1. **Escape the houses.** Each deployed survivor starts in a separate randomly
-   selected family house, with an empty inventory and a gripped hunting knife
-   on the ground beside them. Twenty zombies occupy each player's house. Bring
-   every connected, deployed survivor to eastern extraction.
-2. **Supply run.** Players start at extraction with empty inventories. A random
-   clear outdoor cache contains a kei truck, two SMGs (30 loaded rounds each),
-   four pistols (12 rounds each), 240 spare SMG rounds, 120 spare pistol rounds,
-   six HE grenades (one equipped grenade and a stack of five), and two hunting
-   knives. Acquire every tagged supply at least once, then return the truck and
-   every survivor to extraction. One survivor can carry the entire cache.
-   The guns have independent magazines. Each copy can be used or passed between
-   players during the attempt. The game tracks pickups until the attempt ends.
-3. **Clear the Basilica.** Players start at extraction. Each gets a fresh ground
-   kit: one SMG with 30 loaded rounds, 60 spare rounds, and a hunting knife.
-   Eliminate the Basilica's garrison (up to 40, limited by validated interior
-   positions), including enemies that pursue players outside, then return every
-   survivor to extraction. This completes the campaign.
+**F4** shows the roadside checkpoint and its 15 m circle. The dashed green
+line in missions two and three is a suggested driving route. Zoom in for
+individual labels. Every deployed survivor must return alive at the same time,
+within 15 m horizontally and less than 5 m vertically of the checkpoint.
+Death ends the attempt. An interrupted connection retains a place for the
+30-second reconnect window. Leaving explicitly or letting the reservation
+expire removes that survivor. Mission marks are protected from deletion.
+
+### 1. Escape the houses
+
+Each survivor starts in a separate family house with an empty inventory and
+a hunting knife within reach. Four infected occupy other rooms, at least 4 m
+from the starting position. Avoid the group in the gardens and watch the road
+bend. The column crossing it can be intercepted early, evaded or allowed to
+pass. Reaching the checkpoint together is enough.
 
 Survivors start with **Punch** on **0** and **Kick** on **7**. In Inventory,
 drag a gun or hunting knife to a free shortcut. In gameplay, press its number
 and left-click to equip it. After the draw finishes, click again to fire,
 or left-drag to swing the knife and right-click to thrust.
 
-Extraction is a clear terrain-supported location near the middle of the eastern
-map edge, inset about 22 metres. Every survivor must be alive and within a 15 m
-horizontal / 5 m vertical zone at the same time. A survivor's death fails the
-attempt and returns the team to briefing. An interrupted connection keeps the
-survivor on the team for the 30-second reconnect window. Leaving explicitly or
-letting the reservation expire removes that survivor. Mission targets appear as X
-marks on **F4 Map**. Extraction is the mark at the eastern edge. Missions two and
-three also mark the cache and Basilica, respectively.
-Mission-owned marks cannot be deleted.
+### 2. Supply run
 
-The authority uses building-use metadata to select family houses and the
-Nagyboldogasszony Basilica. Mission interiors stay resident even behind closed
-doors; clients receive the same building IDs. Indoor sampling uses actual
-generated floor support and capsule clearance, and exact deployment preserves
-the selected floor instead of invoking the general outdoor spawn search.
+Follow the asphalt southwest or cut through the woods to avoid the crossing.
+Scout the trees south of the truck before getting in. Look for three groups
+of supplies on the north shoulder. Approach each and press **J** to take what
+fits in the backpack. Individual pickups still work. Leave the remainder for
+a teammate or free up space and try again.
 
-Rules/saves live in `multiplayer/campaign.*`, setup/objectives in
-`multiplayer/server/campaign_session.*`, lifecycle in `server/world_mission.cpp`,
-and briefing UI in `client/briefing_view.*` with `ui/briefing.*`.
-Protocol 121 requires matching client and server builds. Snapshot mission
-revisions prevent older gameplay state from crossing a briefing transition;
-attempt changes discard old interpolation history while retaining acknowledged
-asset metadata and monotonic actor revisions.
+| Rack | Tagged entries | Contents |
+| --- | ---: | --- |
+| Firearms | 6 | Two SMGs with 30 rounds each and four pistols with 12 rounds each |
+| Ammunition | 6 | Four stacks of 60 SMG rounds and two stacks of 60 pistol rounds |
+| Grenades and knives | 4 | One HE grenade, a stack of five more and two hunting knives |
+
+One survivor can carry all 16 entries. Each counts once when acquired, even
+if it changes hands or gets used. The first driver draws the surviving
+southern group. Drive away immediately or spend **18 seconds** parked within
+8 m of the cache with a driver in the seat. Moving or leaving the seat pauses
+charging. The charged decoy is optional and saves only on successful return.
+The kei truck has two seats. Larger parties can send runners back early.
+The HUD tracks the supplies, truck and survivors separately.
+
+### 3. Clear the Basilica
+
+Take the fresh SMG, 60 spare rounds and knife. Use the recovered truck or
+walk. If the team charged the decoy, approach the marked southwest clearing
+on foot and press **J** to arm it. Retreat and press **J** again to trigger
+it remotely. Triggering before the first survivor enters the Basilica sends
+the patrol toward the clearing. Entering first sends it toward the return
+road. The patrol and truck are optional for completion.
+
+Both street-level doors lead to the sloping lower interior. Only the original
+garrison counts, including infected that chase someone outside. With three
+or fewer left and no new kill for 20 seconds, F4 marks approximate search
+areas. These refresh every 20 seconds and clear on a kill. Bring everyone
+home to finish the campaign.
+
+## Authoring and runtime
+
+The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
+uses `godollo.campaign` version 1. Launch it through the Campaign menu.
+Standalone `--scenario` files keep their own versions 4 through 7. The
+campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
+prepared equivalent and matching `.navmesh` beside it. In development these
+live under `output/mariabesnyo/`. Both clients and hosts include the raw LF
+campaign file in their resource fingerprints. Protocol 122 requires matching
+client and server builds.
+
+The definition orders three compiled mission IDs, `escape`, `supply` and
+`basilica`. Coordinates are runtime metres, X east and Z south. The authority
+resolves height and checks the driving corridor with a padded truck box and
+four wheel support samples every 25 cm. The house layout uses reachable
+room components, supported floors and a clear starting capsule. The Basilica
+has stacked door pairs on a hillside. Its high floor opens onto balconies.
+The server traces standing clearance from the two lower doors to place the
+garrison on connected ground beneath the slab.
+
+Each named zombie group has a matching release table. Movement is either
+`idle` on deployment or `travel` on approach, first driver occupancy or the
+decoy/entry decision. Each shared group adds the configured increment for
+each additional survivor up to its cap. The server freezes the count at deployment.
+All outdoor actors are present from the start. The authority stages routes
+on a shared navigation mesh, preserving ordinary reactions, existing chases
+and casualties. Late joiners receive personal setup without respawning groups.
+
+| Encounter | Solo | Extra per survivor | Cap |
+| --- | ---: | ---: | ---: |
+| Gardens | 6 | 2 | 16 |
+| Bend | 10 | 2 | 20 |
+| Asphalt crossing | 9 | 2 | 19 |
+| Cache lookouts | 4 | 1 | 8 |
+| Southern group | 10 | 3 | 25 |
+| Basilica garrison | 16 | 6 | 40 |
+| Road patrol | 12 | 4 | 32 |
+
+The loader lives in `multiplayer/campaign_config.*` and shares outdoor group
+parsing with `src/zombie_scenario_config.cpp`. Saves live in `multiplayer/campaign.*`.
+Under `multiplayer/server/`, `campaign_placement.cpp` resolves the level,
+`campaign_encounters.cpp` manages routes and objectives, `campaign_session.cpp`
+handles kits, interactions and guidance, and `world_mission.cpp` owns the
+briefing lifecycle. Mission revisions reject stale controls. Attempt changes
+clear interpolation history while retaining acknowledged asset metadata and
+monotonic actor revisions.
 
 ## Validation
 
-`test_campaign` covers isolated saves, legacy save loading, recent-run ordering,
-renaming, archiving/restoring, deletion, launch metadata, readiness/leader rules,
-late joining, abandon/retry, exact house populations, extraction consensus,
-repeated kicks and punches, collecting all supplies on one player, switching
-between individual weapons, retry stability and church completion. It uses a synthetic map by
-default:
+Build the campaign tests and run the synthetic fixtures, real-map integration
+and multiplayer loopback sessions from the project root.
 
-```
-./build/multiplayer/test_campaign assets/test.glb build/multiplayer/campaign-qa
+```bash
+cmake --build build -j4 --target test_campaign test_game_sessions
+ctest --test-dir build -R '^multiplayer_campaign(_level|_sessions)?$' --output-on-failure
 ```
 
-Add the real map as a fourth argument to exercise the installed geometry:
-
-```
-./build/multiplayer/test_campaign assets/test.glb build/multiplayer/campaign-real-qa output/mariabesnyo/mariabesnyo.glb
-```
+The two level-dependent checks are registered when the map is present at
+configure time. The real-map test uses the movement controller to walk through
+both open entrances and drives the truck in both directions with steering,
+throttle and braking. The fixtures cover legacy saves, retries, late arrivals,
+individual pickups, rack collection, charging, both patrol destinations,
+last-known positions and the distinction between patrol and garrison.
 
 `test_main_menu` checks campaign category layout and briefing controls, including
 leader permissions. An optional capture prefix exports the briefing and campaign

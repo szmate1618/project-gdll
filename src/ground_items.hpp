@@ -67,6 +67,10 @@ public:
     // the reach origin, since a held item can be lifted beyond ground reach.
     bool take(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
         const ItemPlacement& destination, glm::vec3 reachOrigin);
+    // Ordinary ungripped, unreserved pickup into the first fitting backpack cells.
+    bool takeToBackpack(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons, glm::vec3 feet) {
+        return store(id, inventory, weapons, feet, false);
+    }
     std::vector<GroundItem> nearby(glm::vec3 feet) const;
     std::vector<GroundItemPose> poses() const;
     bool discard(Weapons& weapons, PlayerInventory& inventory, const Camera& camera,

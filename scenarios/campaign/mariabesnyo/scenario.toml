@@ -1,0 +1,191 @@
+# Map features © OpenStreetMap contributors, ODbL 1.0, November 2026.
+# https://www.openstreetmap.org/copyright
+#
+# All positions use runtime [X east, Z south] in metres on this level.
+# Rectangles use [min_x, min_z, max_x, max_z]. Resolve Y on the server.
+# Mission IDs select compiled C++ handlers. Order here is story order.
+schema = "godollo.campaign"
+version = 1
+id = "mariabesnyo"
+title = "Máriabesnyő"
+level = "mariabesnyo/mariabesnyo.glb"
+
+[defaults]
+actor_slots = 256
+retry_layout = "same"
+extraction_radius_m = 15
+extraction_height_m = 5
+min_hostile_spawn_from_checkpoint_m = 25
+# Each encounter uses its solo count plus extra actors per additional
+# deployed survivor up to its cap. Freeze numbers when the attempt starts.
+
+[location.checkpoint]
+label = "Roadside checkpoint"
+xz = [60.7, -244.1]
+
+[location.cache]
+label = "Stranded kei truck"
+xz = [-350.0, 94.5]
+
+[location.basilica]
+label = "Nagyboldogasszony Basilica"
+building = "building_relation_4124682_0"
+
+# A route to show on F4 and validate offline. Players can leave it.
+# The truck starts facing the next point. The reverse route is for mission 3.
+[route.home]
+from = "cache"
+to = "checkpoint"
+vehicle = "japanese_kei_truck_1990s"
+via = [
+  [-345.4, 95.0], [-328.5, 95.7], [-314.7, 95.7], [-297.6, 94.7],
+  [-286.1, 93.4], [-275.4, 91.4], [-262.3, 88.4], [-243.5, 83.5],
+  [-231.8, 79.7], [-219.2, 75.0], [-202.9, 68.1], [-190.9, 62.2],
+  [-176.1, 54.0], [-156.3, 40.9], [-147.4, 34.1], [-133.8, 22.8],
+  [-112.7, 3.4], [-100.1, -8.9], [-78.7, -34.2], [-67.4, -49.1],
+  [-54.1, -69.3], [-42.0, -87.0], [26.3, -190.2]
+]
+
+# Each named outdoor group uses the existing zombie scenario fields.
+# All start visible in the world. A travel group waits in its starting
+# area with ordinary perception until its one-shot event releases it.
+# Players who intercept a group first face only the surviving members later.
+
+# 01. Get to the road. No kill requirement.
+[[mission]]
+id = "escape"
+title = "Escape the houses"
+briefing = "Take the knife. Listen at the door before you open it. Meet the others at the roadside checkpoint."
+finish = "checkpoint"
+
+[mission.houses]
+bounds = [-185, -710, 150, -450]
+max_separation_m = 180
+interior_per_house = 4
+safe_room = true
+min_enemy_distance_m = 4
+starting_item = "hunting_knife"
+# Only occupy houses with a checked escape route. Prefer a second way out.
+# Reserve spare houses for late joins. Populate each at first deployment.
+
+[mission.zombies.gardens]
+count = 6
+movement = "idle"
+spawn = [-69, -531, -38, -497]
+placement_search_radius = 3
+
+[mission.release.gardens]
+on = "deploy"
+extra_per_survivor = 2
+cap = 16
+
+[mission.zombies.bend]
+count = 10
+movement = "travel"
+spawn = [-40, -457, -21, -433]
+destination = [37, -437, 57, -412]
+placement_search_radius = 3
+
+[mission.release.bend]
+on = "approach_entered"
+center = [12.8, -439.8]
+radius_m = 80
+extra_per_survivor = 2
+cap = 20
+cue = "Footsteps are crossing the road below the houses."
+
+# 02. Retain all 16 supply tags, the specific truck and all survivors.
+[[mission]]
+id = "supply"
+title = "Supply run"
+briefing = "Collect the 16 supplies and drive home. Stay by the running truck to charge a decoy for the Basilica, or leave immediately."
+start = "checkpoint"
+target = "cache"
+finish = "checkpoint"
+
+[mission.truck]
+route = "home"
+cargo_layout = "three_racks"
+charge_seconds = 18
+reward_flag = "decoy_charged"
+# Rack labels reflect the original six firearms, six ammunition stacks,
+# and four grenade or knife entries. Individual pickups still work.
+# First occupation of the driver seat counts as ignition. Charge on site
+# while the truck is stationary and occupied. Driving away is always allowed.
+
+[mission.zombies.crossing]
+count = 9
+movement = "travel"
+spawn = [-91, -101, -75, -85]
+destination = [-32, -63, -16, -48]
+placement_search_radius = 3
+
+[mission.release.crossing]
+on = "approach_entered"
+center = [-8.0, -138.0]
+radius_m = 24
+extra_per_survivor = 2
+cap = 19
+cue = "A column is crossing the asphalt ahead."
+
+[mission.zombies.lookouts]
+count = 4
+movement = "idle"
+spawn = [-382, 78, -366, 98]
+placement_search_radius = 2
+
+[mission.release.lookouts]
+on = "deploy"
+extra_per_survivor = 1
+cap = 8
+
+[mission.zombies.south]
+count = 10
+movement = "travel"
+spawn = [-370, 124, -343, 141]
+destination = [-369, 99, -339, 112]
+placement_search_radius = 3
+
+[mission.release.south]
+on = "first_ignition"
+extra_per_survivor = 3
+cap = 25
+cue = "Movement in the trees south of the truck."
+
+# 03. Eliminate the garrison and return. The outdoor reserve is optional.
+[[mission]]
+id = "basilica"
+title = "Clear the Basilica"
+briefing = "Use the recovered truck or approach on foot. Eliminate the garrison and bring everyone back to the checkpoint. The road patrol is optional."
+start = "checkpoint"
+target = "basilica"
+finish = "checkpoint"
+
+[mission.sanctuary]
+reverse_route = "home"
+kit = "standard_basilica"
+garrison_solo = 16
+garrison_extra_per_survivor = 6
+garrison_cap = 40
+last_seen_threshold = 3
+last_seen_delay_seconds = 20
+bonus_flag = "decoy_charged"
+decoy_xz = [-385, 145]
+# Only IDs placed inside the Basilica count, even when they chase outside.
+# Mark the last few search areas after a lull. The truck is optional.
+
+[mission.zombies.reserve]
+count = 12
+movement = "travel"
+spawn = [-310, 114, -285, 139]
+destination = [-321, 68, -291, 91]
+placement_search_radius = 3
+
+[mission.release.reserve]
+on = "decoy_or_first_entry"
+decoy_destination = [-401, 132, -370, 158]
+extra_per_survivor = 4
+cap = 32
+cue = "Footsteps on the southern track."
+# Set the alarm in the southwest clearing before first entry to send
+# the reserve away from the junction. Otherwise it crosses the return road.

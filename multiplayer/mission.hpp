@@ -1,11 +1,13 @@
 #pragma once
+#include "map_mark.hpp"
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include <glm/vec3.hpp>
 
 namespace multiplayer {
-enum class MissionAction : std::uint8_t { Ready, Start, Abandon };
+enum class MissionAction : std::uint8_t { Ready, Start, Abandon, TakeSupplies, ArmDecoy, TriggerDecoy };
 struct MissionControl {
     MissionAction action = MissionAction::Ready;
     std::uint32_t revision = 0; // Reject delayed controls from a previous briefing/attempt.
@@ -24,6 +26,9 @@ struct MissionStatus {
     std::vector<std::string> buildings; // Explicit mission residency, including closed starting houses.
     bool campaign = false;
     std::uint32_t completed = 0;
+    std::vector<viewer::MapObjective> locations;
+    std::optional<MissionAction> interaction; // One server-authorized action at the observer’s position.
+    std::string hint;
     glm::vec3 extraction{0}, target{0};
 };
 } // namespace multiplayer

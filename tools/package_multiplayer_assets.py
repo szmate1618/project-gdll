@@ -288,7 +288,7 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
                                       ("test-scenarios", "racing", "training-missions"))):
         scenario_files.update(directory.glob("*.toml"))
     levels = {map_path}
-    # Built-in campaigns select their map without an authored scenario TOML.
+    # The campaign has its own schema, level and required outdoor navigation.
     # Include installed campaign content; packs without it retain the menu's
     # explicit unavailable state and never download or generate a level here.
     campaign_level = root / "output/mariabesnyo/mariabesnyo.glb"
@@ -296,6 +296,9 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
         collect_level_assets(assets, campaign_level, trees=trees, forests=forests, vegetation=vegetation)
         collect_navigation(assets, campaign_level)
         levels.add(campaign_level)
+    campaign = scenario_root / "campaign/mariabesnyo/scenario.toml"
+    if campaign in scenario_files and campaign_level in levels and not campaign_level.with_suffix(".navmesh").is_file():
+        raise ValueError("The installed Máriabesnyő campaign requires prepared navigation")
     for path in sorted(scenario_files):
         scenarios.append(assets.add(path).relative_to(root).as_posix())
         with path.open("rb") as stream:

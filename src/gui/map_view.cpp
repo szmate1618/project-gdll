@@ -40,6 +40,8 @@ public:
     HudRenderInterface* renderer = nullptr;
     const std::vector<MapPlayer>* players = nullptr;
     const std::vector<MapMark>* marks = nullptr;
+    const std::vector<MapObjective>* objectives = nullptr;
+    const std::vector<glm::dvec2>* road = nullptr;
     const std::vector<glm::dvec2>* checkpoints = nullptr;
     const std::uint64_t* selected = nullptr;
 protected:
@@ -66,7 +68,7 @@ protected:
             const auto d = (b - a) / length, n = glm::dvec2(-d.y, d.x) * width * .5;
             triangle(a-n, b-n, b+n, color); triangle(a-n, b+n, a+n, color);
         };
-        const auto line = [&](glm::dvec2 a, glm::dvec2 b, bool dashed) {
+        const auto line = [&](glm::dvec2 a, glm::dvec2 b, bool dashed, Rml::ColourbPremultiplied color) {
             // Clip before tessellating: zoomed/offscreen route points must not
             // draw over the surrounding HUD or create huge dashed meshes.
             const auto d = b-a;
@@ -85,12 +87,31 @@ protected:
             const auto direction = (b-a)/length;
             for (double t = 0; t < length; t += dashed ? 12*scale : length) {
                 const auto begin = a+direction*t, finish = a+direction*std::min(length, dashed ? t+7*scale : length);
-                stroke(begin, finish, 5*scale, outline); stroke(begin, finish, 2.5*scale, route);
+                stroke(begin, finish, 5*scale, outline); stroke(begin, finish, 2.5*scale, color);
             }
         };
+        const auto green = Rml::Colourb(99,222,184).ToPremultiplied();
+        if (road) for (std::size_t i=1; i<road->size(); ++i)
+            line(view->screenAt((*road)[i-1]),view->screenAt((*road)[i]),true,green);
+        if (objectives) for (const auto& mark : *objectives) {
+            const glm::dvec2 center(mark.position.x,mark.position.z);
+            const auto p=view->screenAt(center);
+            if (mark.radius>0) {
+                const double r=glm::length(view->screenAt(center+glm::dvec2(mark.radius,0))-p);
+                const auto edge=[&](int i) {
+                    const double a=i*glm::two_pi<double>()/40;
+                    return p+glm::dvec2(std::cos(a),std::sin(a))*r;
+                };
+                for (int i=0; i<40; ++i) line(edge(i),edge(i+1),false,route);
+            }
+            if (!inside(p,low+6*scale,high-6*scale)) continue;
+            const auto dx=glm::dvec2(4*scale,0),dy=glm::dvec2(0,4*scale);
+            triangle(p-dx,p-dy,p+dx,green);
+            triangle(p-dx,p+dx,p+dy,green);
+        }
         const auto& points = view->points();
-        for (std::size_t i = 1; i < points.size(); ++i) line(view->screenAt(points[i-1]), view->screenAt(points[i]), false);
-        if (const auto preview = view->preview()) line(view->screenAt(points.back()), view->screenAt(*preview), true);
+        for (std::size_t i = 1; i < points.size(); ++i) line(view->screenAt(points[i-1]), view->screenAt(points[i]), false, route);
+        if (const auto preview = view->preview()) line(view->screenAt(points.back()), view->screenAt(*preview), true, route);
         if (players && marks && checkpoints) appendMapMarkers(mesh, *this, *players, *marks, *checkpoints, [&](glm::dvec2 world, double yaw) {
             return view->marker(world, yaw);
         }, scale, false, selected ? *selected : 0);
@@ -124,6 +145,7 @@ MapViewUi::MapViewUi(Rml::ElementDocument& document, HudRenderInterface& rendere
     total_ = document.GetElementById("map-total"); hint_ = document.GetElementById("map-hint");
     if (!map || !total_ || !hint_) throw std::runtime_error("Incomplete map view layout");
     map->layers.bind(document,layers);
+    map->road = &route_; map->objectives = &objectives_;
     map_ = map; map->view = &view_; map->renderer = &renderer; map->players = &players_; map->marks = &marks_; map->checkpoints = &checkpoints_; map->selected = &selectedMark_;
 }
 void MapViewUi::setSource(const std::optional<MinimapSource>& source) {
@@ -141,6 +163,8 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
     const auto pointer = [&] { return glm::dvec2(presentation.scenePointer(normalizedPointer_.x,normalizedPointer_.y,width,height)); };
     view_.move(pointer());
     marks_ = state.mapMarks;
+    objectives_ = state.mapObjectives;
+    route_ = state.mapRoute;
     checkpoints_ = state.raceCheckpoints;
     if (std::none_of(marks_.begin(), marks_.end(), [&](const auto& mark) { return mark.id == selectedMark_; })) selectedMark_ = 0;
     players_ = state.mapPlayers;
@@ -154,6 +178,7 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
             for (const auto* id : controls) if (hit(*document_.GetElementById(id),pointer())) { pressedControl_ = id; break; }
             if (pressedControl_.empty()) {
                 if (!view_.measuring()) for (const auto& mark : marks_) {
+                    if (!mark.player) continue;
                     const auto marker = view_.marker({mark.position.x,mark.position.z}, -90);
                     if (marker && glm::length(marker->position-pointer()) <= 14*density) {
                         selectedMark_ = mark.id; pressedControl_ = "mark"; break;
@@ -201,6 +226,10 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
     std::string hovered;
     for (const auto& player : players_) if (const auto marker = view_.marker(player.position,player.yawDegrees))
         if (glm::length(marker->position-pointer()) < 15*density) hovered = player.label + (marker->atEdge ? " (OFFSCREEN)" : "");
+    for (const auto& location : objectives_) {
+        const auto p=view_.screenAt({location.position.x,location.position.z});
+        if (glm::distance(p,pointer())<10*density) hovered=location.label;
+    }
     text(*tooltip, hovered);
 }
 void MapViewUi::updateLabels() {
@@ -228,6 +257,15 @@ void MapViewUi::updateLabels() {
         element.SetProperty(Rml::PropertyId::Width,Rml::Property(float(w),Rml::Unit::PX));
     };
     const auto& points = view_.points();
+    // Keep nearby labels apart. Zooming resolves individual racks and doors.
+    for (const auto& location : objectives_) {
+        const auto p=view_.screenAt({location.position.x,location.position.z});
+        const auto before=used;
+        for (double offsetY : {12.,-30.,32.,-50.}) {
+            label(p+glm::dvec2(0,offsetY*density),location.label,16.+location.label.size()*6.5);
+            if (used!=before) break;
+        }
+    }
     // Point identities get priority over optional segment lengths.
     for (std::size_t i = 0; i < points.size(); ++i) label(view_.screenAt(points[i])+glm::dvec2(0,10*density),std::to_string(i+1),24);
     for (std::size_t i = 1; i < points.size(); ++i)

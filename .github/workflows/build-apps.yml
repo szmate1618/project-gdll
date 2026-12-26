@@ -166,6 +166,8 @@ jobs:
           Remove-Item "$package/data/assets/game-icons/game-icons-white-transparent.zip"
           Copy-Item gui/hud-icons.json, gui/character-faces.json, gui/README.md "$package/gui"
           Copy-Item inventory.toml, skills.toml, doors.toml $package
+          New-Item -ItemType Directory -Force "$package/scenarios/campaign/mariabesnyo"
+          Copy-Item scenarios/campaign/mariabesnyo/scenario.toml "$package/scenarios/campaign/mariabesnyo"
           Copy-Item assets/test.glb, assets/test.navmesh "$package/assets"
           Copy-Item assets/terrain "$package/assets" -Recurse
           Copy-Item multiplayer/windows/run-game.cmd $package

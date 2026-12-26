@@ -44,6 +44,7 @@ const CampaignRun* CampaignRunView::latestRun() const {
 }
 void CampaignRunView::refreshRuns() {
     try {
+        (void)campaignConfig(); // Keep an invalid installation local to the campaign screen.
         runs_ = CampaignSaves(setup_.campaignDirectory).list();
         loadError_.clear();
         if (!loaded_ && setup_.campaignRun.empty()) {
@@ -88,10 +89,11 @@ void CampaignRunView::refresh() {
         (run->archived ? " / ARCHIVED" : "") : "Choose another run, or create a new one.");
     text(element("campaign-last-played"), run ? lastPlayed(*run) + (run->lastPlayed ? (run->singlePlayer ? " / Single player" : " / Host game") : "") : "");
     const auto completed = run ? run->completed : 0;
-    text(element("campaign-next"), campaignMissionTitle(completed));
-    text(element("campaign-brief"), campaignMissionBriefing(completed));
+    text(element("campaign-next"), loadError_.empty() ? campaignMissionTitle(completed) : "Campaign unavailable");
+    text(element("campaign-brief"), loadError_.empty() ? campaignMissionBriefing(completed) : "");
     text(element("campaign-checkpoint"), run && run->archived ? "Restore this run in Manage to continue playing." :
         completed == campaignMissionCount ? "This run is complete. Start a new run to play again." :
+        run && completed==2 && run->decoyCharged ? "Decoy charged. Use it before anyone enters the Basilica." :
         "Progress saves between missions. Each mission starts from the beginning with its starting equipment.");
     element("campaign-manage").SetProperty("display", run && !creating ? "block" : "none");
     auto& name = dynamic_cast<Rml::ElementFormControlInput&>(element("campaign-name"));

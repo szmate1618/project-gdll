@@ -196,7 +196,7 @@ struct Hud::Impl {
             voiceView = std::make_unique<VoiceView>(*document);
             backdropColorProperty = Rml::StyleSheetSpecification::GetPropertyId("hud-backdrop-color");
             for (const char* id : {"freehand-pointer", "heading", "north-coordinate", "east-coordinate", "movement", "mode", "speed",
-                                    "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "replay-notice", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
+                                    "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "mission-objective", "mission-hint", "replay-notice", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
                 auto* element = document->GetElementById(id);
                 if (!element) throw std::runtime_error(std::string("Missing HUD element: ") + id);
                 elements.emplace(id, element);
@@ -506,6 +506,9 @@ struct Hud::Impl {
         }
         setText("capture", state.mouseCaptured ? "" : "CURSOR FREE");
         setText("prompt", state.prompt);
+        document->SetClass("mission-active", !state.missionObjective.empty() && screen==HudScreen::Gameplay);
+        setText("mission-objective", state.missionObjective);
+        setText("mission-hint", state.missionHint);
         setText("replay-notice", state.replayNotice);
         document->SetClass("replay-active", !state.replayNotice.empty());
         setText("bird-warning", state.birdWarning);

@@ -52,6 +52,10 @@
         <div class="weapon-divider"></div>
         <div class="ammo"><span id="loaded">--</span> / <span id="reserve">--</span></div>
     </div>
+    <div id="campaign-tracker">
+        <div id="mission-heading">MÁRIABESNYŐ   /   F4 MAP</div>
+        <div id="mission-objective"></div><div id="mission-hint"></div>
+    </div>
     <div id="prompt"></div>
     <div id="replay-notice"></div>
     <div id="bird-warning"></div>

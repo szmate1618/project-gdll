@@ -43,6 +43,8 @@ endif()
 file(COPY "${source_root}/data/assets/game-icons/hud" "${source_root}/data/assets/game-icons/character-faces" "${source_root}/data/assets/game-icons/license.txt"
     DESTINATION "${package}/data/assets/game-icons")
 file(COPY "${source_root}/gui/hud-icons.json" "${source_root}/gui/character-faces.json" "${source_root}/gui/README.md" DESTINATION "${package}/gui")
+file(COPY "${source_root}/scenarios/campaign/mariabesnyo/scenario.toml"
+    DESTINATION "${package}/scenarios/campaign/mariabesnyo")
 file(COPY "${source_root}/assets/test.glb" "${source_root}/assets/test.navmesh"
     DESTINATION "${package}/assets")
 foreach(weapon pistol submachine_gun shotgun sniper he_grenade molotov stake)
