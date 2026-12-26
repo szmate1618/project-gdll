@@ -23,9 +23,10 @@ int main(int argc,char** argv) {
             if (horde.movement != viewer::ZombieScenarioMovement::travel)
                 throw std::runtime_error("Travel validation requires movement = 'travel' for every group");
         if(!config.seed) throw std::runtime_error("Validation requires a seeded scenario");
-        options.zombieCount=config.count();auto mesh=options.map;mesh.replace_extension(".navmesh");
-        const auto population=[&](const auto& assets,const auto& world,const auto& model) {
-            auto layer=viewer::loadZombieScenario(assets,world,model,mesh,config);
+        const auto travelers=config.count();
+        options.zombieCount=travelers;auto mesh=options.map;mesh.replace_extension(".navmesh");
+        const auto population=[&](auto& assets,const auto& world,const auto& model,std::size_t dormant) {
+            auto layer=viewer::loadZombieScenario(assets,world,model,mesh,config,dormant);
             layer.setDistantScenarioTravelEnabled(mode!="full");return layer;
         };
         multiplayer::Scene scene(options,population);
@@ -46,7 +47,8 @@ int main(int argc,char** argv) {
         violations<<"frame,id,physical_depth,skin_depth,navmesh_inside,step,crowd_pairs\n";
         std::size_t physical=0,skin=0,outside=0,overspeed=0,pairs=0;
         float maximumDepth=0,maximumGroundError=0;
-        std::vector<glm::vec3> before(scene.zombies.instances.size());std::vector<std::size_t> near;
+        // The authority appends dormant interior slots after the scenario travelers.
+        std::vector<glm::vec3> before(travelers);std::vector<std::size_t> near;
         const viewer::ZombiePlayer player{scene.spawnEye-glm::vec3(0,1.7f,0),1.7f,1.8f};
         auto& clock=viewer::SimulationClock::instance();clock.reset();constexpr float dt=1.f/60;
         const unsigned frames=poses?1:600;
@@ -59,7 +61,7 @@ int main(int argc,char** argv) {
                 for(std::size_t id=0;id<before.size();++id) before[id]=glm::vec3(scene.zombies.instances[id].restRoot[3]);
                 clock.advance(dt);scene.zombies.updateBehavior(dt,player,*scene.collision,clock.seconds());
             }
-            for(std::size_t id=0;id<scene.zombies.instances.size();++id) {
+            for(std::size_t id=0;id<travelers;++id) {
                 const auto feet=glm::vec3(scene.zombies.instances[id].restRoot[3]);
                 float padded=0,depth=0;
                 for(const auto& c:scene.collision->contacts(feet,.3f,1.8f,.002f,.05f))
@@ -89,7 +91,7 @@ int main(int argc,char** argv) {
             }
         }
         std::ofstream summary(output/"summary.txt");
-        summary<<"frames="<<frames<<"\nactors="<<scene.zombies.instances.size()<<"\nphysical_samples="<<physical
+        summary<<"frames="<<frames<<"\nactors="<<travelers<<"\nphysical_samples="<<physical
                <<"\nskin_samples="<<skin<<"\nmax_physical_depth="<<maximumDepth<<"\noutside_navmesh="<<outside
                <<"\noverspeed="<<overspeed<<"\ncrowd_overlap_pairs="<<pairs<<"\nmax_ground_error="<<maximumGroundError<<'\n';
         if(scene.zombies.navigation()->stats().requests!=requests) throw std::runtime_error("Validation requested runtime paths");

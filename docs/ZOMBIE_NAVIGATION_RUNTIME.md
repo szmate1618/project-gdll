@@ -465,8 +465,9 @@ Each scenario route owns a bounded walking-ground cache for a 1 m square patch.
 It keeps up to 16 static support candidates across all heights, re-evaluating
 triangle coverage and the current height limits on every query. Leaving the
 patch or changing collision worlds refreshes it; overflowing patches use the
-full BVH. Live box support is always queried at its current pose. These caches
-preserve the existing slope, step, contact and crowd checks.
+full BVH. Live props use a [shared Box3D overlap check](SIMULATION_QUERIES.md#capsule-contacts-with-movable-props)
+on each query. An empty region skips separate prop, item and vehicle
+searches. These caches preserve the existing slope, step, contact and crowd checks.
 
 Movement streams contacts to select the first blocker or deepest blocking
 contact, retaining the existing collision predicate and deterministic tie key.

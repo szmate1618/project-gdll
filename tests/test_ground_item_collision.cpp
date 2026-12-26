@@ -2,7 +2,9 @@
 #include "collision_box.hpp"
 #include "collision_world.hpp"
 #include "physics_world.hpp"
+#include "vehicle_layer.hpp"
 
+#include <box3d/box3d.h>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -114,6 +116,72 @@ void capsuleContactOrder() {
     }
 }
 
+void liveMovementQueries() {
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    auto other = std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer props(physics), items(physics), foreignItems(other);
+    viewer::VehicleLayer cars(physics), foreignCars(other);
+    viewer::CollisionWorld world(viewer::Model{});
+    world.setVehicles(&cars);
+    world.setBoxes(&props);
+    world.setItemBoxes(&items);
+
+    viewer::WalkingGroundCache support;
+    viewer::ContactCandidates candidates;
+    const auto ground = [&] { return world.walkingGroundAt(0, 0, -2, 4, &support); };
+    const auto clear = [&] { return world.simpleTravelerClear({-2,0,0}, {2,0,0}, .3f, 1.8f, candidates); };
+    const auto blocked = [&](float x) {
+        return !world.contacts({x,0,0}, .3f, 1.8f, .002f, .05f, viewer::ContactPolicy::zombieEnvironment).empty();
+    };
+    bool reachedPlayer = false;
+    world.setCharacterContacts({&reachedPlayer, [](void* context, glm::vec3, float, float, float,
+                                                   viewer::ContactPolicy, viewer::ContactVisitor) {
+        *static_cast<bool*>(context) = true;
+    }});
+    world.contacts({}, .3f, 1.8f, .002f, .05f, viewer::ContactPolicy::zombie);
+    require(reachedPlayer && !ground() && clear(), "Empty prop space must still test player contacts");
+
+    // A cold empty query cannot prove anything about a later pose or new category.
+    viewer::BoxSpawnMotion motion;
+    motion.filter.categoryBits = 1ull << 47;
+    const auto item = items.add({0,.5f,0}, {1,1,1}, motion);
+    require(ground() && blocked(.7f) && !clear(), "New item category missing from movement queries");
+    const auto body = b3Shape_GetBody(items.colliderShape(item, 0));
+    physics->beginCraftingHold(body);
+    require(!ground() && !blocked(.7f) && !clear(), "Held items only invalidate the coarse travel shortcut");
+    physics->endCraftingHold(body);
+    require(ground() && blocked(.7f), "Released item must immediately support and block walking");
+    items.remove(item);
+    require(!ground() && !blocked(.7f) && clear(), "Removed item left stale movement contacts");
+
+    const auto car = cars.add({0,.68f,0});
+    const auto roof = ground();
+    require(roof && std::abs(roof->height - 1.56f) < .002f && blocked(.83f) && !clear(),
+            "Parked cars must supply roof support, capsule contacts and travel blockers");
+    require(world.contacts({.83f,0,0}, .3f, 1.8f, 0, 0, viewer::ContactPolicy::seatedLean).empty(),
+            "Seated lean must still ignore the car");
+    auto pose = cars.pose(car);
+    pose.chassis.center.z += 12;
+    for (auto& wheel : pose.wheels) wheel[3].z += 12;
+    cars.setPose(car, pose, {});
+    require(!ground() && !blocked(.83f) && clear(), "Replicated vehicle move left a stale blocker");
+
+    // Leave the original world empty at the probe. A query there alone would
+    // incorrectly reject a hit in a replacement layer owned by another world.
+    foreignItems.add({0,.5f,0}, {1,1,1});
+    world.setItemBoxes(&foreignItems);
+    require(ground() && blocked(.7f) && !clear(), "Missed a separate item world");
+    world.setItemBoxes(&items);
+    world.setBoxes(&foreignItems);
+    require(ground() && blocked(.7f) && !clear(), "Missed a separate prop world");
+    world.setBoxes(&props);
+    foreignCars.add({0,.68f,0});
+    world.setVehicles(&foreignCars);
+    require(ground() && blocked(.83f) && !clear(), "Missed a separate vehicle world");
+    world.setVehicles(nullptr);
+    require(!ground() && !blocked(.83f) && clear(), "Detached car still affected movement");
+}
+
 void rotatedCapsuleQueries() {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::BoxLayer props(physics);
@@ -168,6 +236,7 @@ int main() {
     try {
         compoundItems();
         capsuleContactOrder();
+        liveMovementQueries();
         rotatedCapsuleQueries();
         pushes();
         std::cout << "Ground item collision tests passed\n";

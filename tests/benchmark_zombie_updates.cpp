@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         if (!config.seed) throw std::runtime_error("Repeatable profiling requires a scenario seed");
         options.zombieCount=config.count();
         auto navmesh=options.map; navmesh.replace_extension(".navmesh");
-        const auto population=[&](const auto& assets, const auto& collision, const auto& model, std::size_t reserved=0) {
+        const auto population=[&](auto& assets, const auto& collision, const auto& model, std::size_t reserved=0) {
             auto layer=viewer::loadZombieScenario(assets,collision,model,navmesh,config,reserved);
             layer.setDistantScenarioTravelEnabled(modeName!="full");
             return layer;

@@ -10,6 +10,7 @@
 #include "box_layer.hpp"
 #include "vehicle_layer.hpp"
 
+#include <box3d/box3d.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -386,6 +387,37 @@ struct CollisionWorld::Impl {
         return {boxes, itemBoxes == boxes ? nullptr : itemBoxes};
     }
     VehicleLayer* vehicles = nullptr;
+    // The borrowed layers each keep their physics world for their lifetime.
+    // Only the world identity is reusable. Bodies can move between any two queries.
+    const PhysicsWorld* sharedPropWorld = nullptr;
+    void refreshPropWorld() {
+        sharedPropWorld = nullptr;
+        const PhysicsWorld* world = vehicles ? vehicles->physicsWorld().get() : nullptr;
+        int layers = vehicles ? 1 : 0;
+        for (const auto* layer : boxLayers()) if (layer) {
+            const auto* next = layer->physicsWorld().get();
+            if (world && world != next) return;
+            world = next;
+            ++layers;
+        }
+        if (layers > 1) sharedPropWorld = world;
+    }
+
+    bool mayHitProps(const Bounds& bounds) const {
+        if (!sharedPropWorld || !finite(bounds.low) || !finite(bounds.high)) return true;
+        // The default filter covers every layer's category mask, including
+        // newly added items. Only an empty query can skip the ordered tests.
+        const auto& lo = bounds.low;
+        const auto& hi = bounds.high;
+        bool hit = false;
+        b3World_OverlapAABB(sharedPropWorld->id(), {{lo.x,lo.y,lo.z}, {hi.x,hi.y,hi.z}},
+                            b3DefaultQueryFilter(), [](b3ShapeId, void* context) {
+            *static_cast<bool*>(context) = true;
+            return false;
+        }, &hit);
+        return hit;
+    }
+
     CharacterContactSource characters;
     std::unique_ptr<ShrubCover> shrubs;
     std::unique_ptr<CropCover> crops;
@@ -1014,11 +1046,13 @@ bool CollisionWorld::simpleTravelerClear(glm::vec3 start,glm::vec3 end,float rad
         return reject(Reject::door);
     if (!cache.trianglesComplete_) return reject(Reject::triangleCapacity);
     if (!cache.trunksComplete_) return reject(Reject::trunkCapacity);
-    for (const auto* boxes : impl_->boxLayers()) if (boxes) {
-        zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
-        if (!boxes->query(region.low,region.high).empty()) return reject(Reject::box);
+    if (impl_->mayHitProps(region)) {
+        for (const auto* boxes : impl_->boxLayers()) if (boxes) {
+            zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
+            if (!boxes->query(region.low,region.high).empty()) return reject(Reject::box);
+        }
+        if (impl_->vehicles && impl_->vehicles->overlaps(region.low,region.high)) return reject(Reject::vehicle);
     }
-    if (impl_->vehicles && impl_->vehicles->overlaps(region.low,region.high)) return reject(Reject::vehicle);
     const glm::dvec2 from(start.x,start.z),to(end.x,end.z);
     const auto pointDistance=[](glm::dvec2 p,glm::dvec2 a,glm::dvec2 b) {
         const auto d=b-a; const double length=glm::dot(d,d);
@@ -1176,13 +1210,19 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
         for (const auto& contact:dynamic) if (!visitor(contact)) return;
         dynamic.clear();
     }
-    for (const auto* boxes : impl_->boxLayers()) if (boxes) {
-        zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
-        if (!boxes->visitContacts(feet,radius,height,skin,visitor)) return;
-    }
-    if (impl_->vehicles && policy != ContactPolicy::seatedLean) {
-        impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
-        for (const auto& contact:dynamic) if (!visitor(contact)) return;
+    // Cover both layer queries. Boxes add (height + skin) to feet, while
+    // vehicles add them separately. The capsule axis bounds can round inward.
+    Bounds props{feet - glm::vec3(reach, skin, reach), feet + glm::vec3(reach, height + skin, reach)};
+    props.high.y = std::max(props.high.y, feet.y + height + skin);
+    if (impl_->mayHitProps(props)) {
+        for (const auto* boxes : impl_->boxLayers()) if (boxes) {
+            zombie_profile::Timer propTimer(zombie_profile::Stage::contactProps);
+            if (!boxes->visitContacts(feet,radius,height,skin,visitor)) return;
+        }
+        if (impl_->vehicles && policy != ContactPolicy::seatedLean) {
+            impl_->vehicles->appendContacts(feet,radius,height,skin,dynamic);
+            for (const auto& contact:dynamic) if (!visitor(contact)) return;
+        }
     }
     if ((policy == ContactPolicy::player || policy == ContactPolicy::zombie) && impl_->characters.capsule)
         impl_->characters.capsule(impl_->characters.context, feet, radius, height, skin, policy, visitor);
@@ -1253,12 +1293,13 @@ std::optional<GroundHit> CollisionWorld::queryGround(float x, float z, float min
         const auto support = impl_->runtime->queryGround(x, z, minY, maxY, false, foundationCaps, nullptr, false);
         if (support && (!result || support->height > result->height)) result = support;
     }
-    if (includeBoxes && !terrainOnly) for (const auto* boxes : impl_->boxLayers()) if (boxes) {
+    if (!includeBoxes || terrainOnly || !impl_->mayHitProps(region)) return result;
+    for (const auto* boxes : impl_->boxLayers()) if (boxes) {
         zombie_profile::Timer propTimer(zombie_profile::Stage::groundProps);
         const auto box = boxes->groundAt(x, z, minY, maxY);
         if (box && (!result || box->height > result->height)) result = box;
     }
-    if (includeBoxes && !terrainOnly && impl_->vehicles) {
+    if (impl_->vehicles) {
         const auto car=impl_->vehicles->groundAt(x,z,minY,maxY);
         if (car && (!result || car->height>result->height)) result=car;
     }
@@ -1407,7 +1448,10 @@ void CollisionWorld::setRuntimeGeometry(const Model& model) {
 }
 const CollisionWorld* CollisionWorld::runtimeGeometry() const { return impl_->runtime.get(); }
 std::uint64_t CollisionWorld::runtimeRevision() const { return impl_->runtimeRevision; }
-void CollisionWorld::setVehicles(VehicleLayer* vehicles) { impl_->vehicles=vehicles; }
+void CollisionWorld::setVehicles(VehicleLayer* vehicles) {
+    impl_->vehicles = vehicles;
+    impl_->refreshPropWorld();
+}
 VehicleLayer* CollisionWorld::vehicles() const { return impl_->vehicles; }
 void CollisionWorld::setCharacterContacts(CharacterContactSource source) { impl_->characters = source; }
 BoxLayer* CollisionWorld::boxes() const { return impl_->boxes; }
@@ -1437,8 +1481,14 @@ std::optional<CollisionWorld::FenceLip> CollisionWorld::fenceLip(glm::vec3 face,
     return result;
 }
 
-void CollisionWorld::setBoxes(BoxLayer* boxes) { impl_->boxes = boxes; }
-void CollisionWorld::setItemBoxes(BoxLayer* boxes) { impl_->itemBoxes = boxes; }
+void CollisionWorld::setBoxes(BoxLayer* boxes) {
+    impl_->boxes = boxes;
+    impl_->refreshPropWorld();
+}
+void CollisionWorld::setItemBoxes(BoxLayer* boxes) {
+    impl_->itemBoxes = boxes;
+    impl_->refreshPropWorld();
+}
 void CollisionWorld::pushBoxes(glm::vec3 feet, float radius, float height, glm::vec3 velocity, float dt) const {
     for (auto* boxes : impl_->boxLayers())
         if (boxes) boxes->push(feet, radius, height, velocity, dt);

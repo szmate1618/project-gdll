@@ -456,7 +456,15 @@ void passingClearanceWithProps() {
     require(profile.stages[std::size_t(viewer::zombie_profile::Stage::contactProps)].calls == 1,
             "A blocking prop must skip the remaining item layer");
     props.setPose(0, {8, .9f, 0}, {1, 0, 0, 0});
-    require(viewer::zombieHasPassingClearance({}, world), "Moving the blocker away must restore clearance");
+    viewer::zombie_profile::Profile empty;
+    {
+        viewer::zombie_profile::Capture capture(&empty);
+        require(viewer::zombieHasPassingClearance({}, world), "Moving the blocker away must restore clearance");
+        require(!world.walkingGroundAt(0, 0, -1, 2), "Moved prop still supports the old location");
+    }
+    require(empty.stages[std::size_t(viewer::zombie_profile::Stage::contactProps)].calls == 0 &&
+            empty.stages[std::size_t(viewer::zombie_profile::Stage::groundProps)].calls == 0,
+            "Empty space must skip both individual prop layers");
     items.add({-3, .9f, 0}, {.2f, 1.6f, .6f});
     require(!viewer::zombieHasPassingClearance({}, world), "A clear first layer must still check live items");
 }

@@ -77,6 +77,15 @@ clearance check can stop at the first **blocking** contact. A harmless floor
 or overhead contact still lets the caller inspect the next part. Callers
 that select the deepest penetration continue through all contacts.
 
+For movement contacts, ground support and coarse traveler sweeps,
+[CollisionWorld](../src/collision_world.cpp) checks for an empty region
+once when two or more distinct prop, ground item and vehicle layers share
+one Box3D world. The query accepts every shape category. A possible hit
+keeps the original layer order, ownership checks and narrow-phase tests.
+With separate worlds or just one layer it goes directly to those tests.
+Door and character contacts stay independent. The shared world identity
+is refreshed on attachment changes, and every query reads current bodies.
+
 `BoxLayer::query` collects each candidate body once. A single overlapping
 shape can admit an entire piece of furniture, so `BoxLayer::visitContacts`
 transforms its parts one at a time in authored order. For a box, the distance

@@ -6,6 +6,10 @@ dependency-free CSV report generator. Run commands from the repository root.
 These programs are opt-in experiments, not timing assertions in CTest.
 The CMake targets require `GD_VIEWER` and `BUILD_TESTING` (enabled by default).
 
+The [game performance investigation](benchmarks/game-performance-2026-12-26.md)
+compares distant scenery settings, terrain shading order, zombie collision
+queries and server physics worker counts on the same machine.
+
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer
 ticks and viewer link times. See [the build instructions](VIEWER.md#optional-cached-thinlto-on-linux)
@@ -1519,6 +1523,8 @@ occupied-cell map do not perform these lookups. The separate
 `crowd_neighbor_checks` column counts the actual body tests.
 The [cell reuse study](benchmarks/crowd-cell-reuse-2026-12-13.md) covers
 packed movement, sparse crowds and the two town scenarios.
+The [shared collision query comparison](benchmarks/game-performance-2026-12-26.md#zombie-collision-queries)
+checks contact order and movement alongside update and gameplay timings.
 The [distant fallback cadence benchmark](benchmarks/traveler-nav-cadence-2026-11-04.txt)
 records an aged control/cached comparison, route progress and collision limits.
 The startup and aged windows, a rejected slope shortcut and a 1,500-zombie
@@ -1557,6 +1563,8 @@ checks for 600 steps: physical contacts, padded contacts, navmesh containment,
 coordinate-precision-aware speed bounds, ground offsets and crowd separation.
 It does not run alongside timing measurements. An optional final-pose capture
 checks a saved variant against the same scene without advancing it.
+The validator reads the full capture, including reserved interior slots,
+and reports movement checks for the scenario travelers only.
 
 ```bash
 cmake --build build --target validate_zombie_travel -j4

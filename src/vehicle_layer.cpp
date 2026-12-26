@@ -159,6 +159,7 @@ void VehicleLayer::damageAt(std::size_t index, glm::vec3 local, float closingSpe
 std::uint64_t VehicleLayer::instanceId() const { return impl_->identity; }
 std::uint64_t VehicleLayer::poseRevision(std::size_t car) const { return impl_->cars.at(car)->revision; }
 std::size_t VehicleLayer::count() const { return impl_->cars.size(); }
+std::shared_ptr<PhysicsWorld> VehicleLayer::physicsWorld() const { return impl_->world; }
 std::size_t VehicleLayer::type(std::size_t car) const { return impl_->cars.at(car)->type; }
 const VehicleConfig& VehicleLayer::config(std::size_t car) const { return impl_->types.at(type(car)); }
 const VehicleCollision& VehicleLayer::collision(std::size_t car) const { return impl_->cars.at(car)->collision; }

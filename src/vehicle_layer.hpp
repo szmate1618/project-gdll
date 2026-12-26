@@ -46,6 +46,7 @@ public:
     std::uint64_t instanceId() const;
     std::uint64_t poseRevision(std::size_t car) const;
     std::size_t count() const;
+    std::shared_ptr<PhysicsWorld> physicsWorld() const;
     // Driver occupancy keeps detailed physics active. After release, brake and
     // settle before returning to static contacts; passengers do not activate it.
     void setDriven(std::size_t car, bool driven);
