@@ -490,9 +490,12 @@ void Renderer::resize(int width, int height) {
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorBuffer_, 0);
     configureSceneDepth();
-    // Both game clients install player eyesight before allocating the first
+    // Both clients configure weather and player eyesight before the first
     // scene target. Its contents are disposable until the first camera clear.
-    if (firstTarget && playerAttributes_ && !zombieBatches_.empty()) warmCombatDraws();
+    if (firstTarget) {
+        if (playerAttributes_ && !zombieBatches_.empty()) warmCombatDraws();
+        if (groundEffects_ && groundEffects_->debris) groundEffects_->debris->prepareDraw();
+    }
 }
 
 void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {

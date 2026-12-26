@@ -50,6 +50,8 @@ intervals were on frames 874 and 876, well after the last shot on 787.
 The largest was 38.54 ms. The benchmark also performs synchronous
 readbacks outside the timed blocks. Counting every frame after settling,
 the worst trial CPU frame was 41.88 ms on a readback frame.
+The [follow-up investigation](wind-debris-2026-12-27.md) traced the
+recurring frame 874 stall to the first wind-blown debris draw.
 
 ## What stalled
 

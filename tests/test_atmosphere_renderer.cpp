@@ -166,17 +166,25 @@ void checkGroundEffects() {
     viewer::CollisionWorld world(terrain);
     auto backdrop = card({0, 0, 0});
     backdrop.draws.front().transform = glm::scale(glm::translate(glm::mat4(1), {0, 0, -85}), glm::vec3(350));
+    GLuint query;
+    glGenQueries(1, &query);
+    const auto resizeDraws = [&](viewer::Renderer& scene, int w) {
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        scene.resize(w, height);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint primitives;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+        return primitives;
+    };
     viewer::Renderer renderer(backdrop, VIEWER_SHADER_DIR);
-    renderer.resize(width, height);
+    require(resizeDraws(renderer, width) == 0, "Disabled weather submitted startup geometry");
     renderer.setShadows(false);
     renderer.setGroundFog(false);
     renderer.setHaze(false);
     auto view = camera();
-    GLuint query;
-    glGenQueries(1, &query);
-    const auto frame = [&](double seconds) {
+    const auto capture = [&](viewer::Renderer& scene, double seconds) {
         glBeginQuery(GL_PRIMITIVES_GENERATED, query);
-        renderer.render(view, seconds);
+        scene.render(view, seconds);
         glEndQuery(GL_PRIMITIVES_GENERATED);
         GLuint primitives;
         glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
@@ -184,6 +192,7 @@ void checkGroundEffects() {
         glReadPixels(0, 0, width, height, GL_RED, GL_UNSIGNED_BYTE, red.data());
         return std::make_pair(primitives, red);
     };
+    const auto frame = [&](double seconds) { return capture(renderer, seconds); };
     const auto readDepth = [] {
         std::vector<float> depth(width * height);
         glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
@@ -239,7 +248,30 @@ void checkGroundEffects() {
     renderer.configureWeather(forecast, world, false, {});
     require(frame(0) == clear, "Prepared weather must skip all inactive effects");
     renderer.setWeather(forecast.at(60));
-    require(frame(0).first == debris.first, "Approaching wind must kick up debris before the rain");
+    const auto gust = frame(0);
+    require(gust.first == debris.first, "Approaching wind must kick up debris before the rain");
+    {
+        // The game configures weather before the first scene target. Compare
+        // with the renderer above, which enabled weather after allocation.
+        viewer::Renderer prepared(backdrop, VIEWER_SHADER_DIR);
+        prepared.setShadows(false);
+        prepared.setGroundFog(false);
+        prepared.setHaze(false);
+        prepared.configureWeather(forecast, world, false, {});
+        glDisable(GL_BLEND);
+        glEnable(GL_CULL_FACE);
+        glDepthMask(GL_TRUE);
+        require(resizeDraws(prepared, width - 1) > 0, "Missing first-target debris draw");
+        GLboolean depthWrite;
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+        require(!glIsEnabled(GL_BLEND) && glIsEnabled(GL_CULL_FACE) && depthWrite,
+                "Debris preparation leaked particle state");
+        require(resizeDraws(prepared, width) == 0, "Resizing repeated debris preparation");
+        require(capture(prepared, 0) == clear, "Debris preparation affected calm weather");
+        prepared.setWeather(forecast.at(60));
+        require(capture(prepared, 0) == gust && readDepth() == clearDepth,
+                "First gust changed after debris preparation");
+    }
     renderer.setWeather(forecast.at(115));
     const auto storm = frame(0);
     require(storm.first > debris.first, "Peak rain must draw streaks and ground impacts");

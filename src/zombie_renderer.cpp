@@ -371,12 +371,17 @@ void Renderer::updateZombies(const ZombieLayer& zombies) {
             const auto id = ids[i];
             const bool moving = changes.transformOnly(id);
 #if defined(__GNUC__) || defined(__clang__)
-            // Source IDs are usually consecutive, but writes fan out across
-            // the models' staging and bounds arrays. Prefetch those destinations.
+            // Moving actors read two cache lines at the start of each
+            // instance, then use per-model pose bounds to update world bounds.
             constexpr std::size_t ahead = 12;
             if (moving && i + ahead < ids.size()) {
-                const auto& next = zombieRenderStates_[ids[i + ahead]];
+                const auto nextId = ids[i + ahead];
+                const auto& next = zombieRenderStates_[nextId];
                 auto& batch = zombieBatches_[next.asset];
+                const auto& input = zombies.instances[nextId];
+                __builtin_prefetch(&input);
+                __builtin_prefetch(&input.walkSeconds);
+                __builtin_prefetch(&batch.poseBounds[next.local]);
                 __builtin_prefetch(&batch.staging[next.local], 1);
                 __builtin_prefetch(&batch.instanceBounds[next.local], 1);
             }

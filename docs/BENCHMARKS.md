@@ -21,6 +21,8 @@ the stall on the first pistol shot through the daylight and actor shaders.
 The [combat follow-up](benchmarks/combat-hitches-2026-12-26.md) measures
 the first stained actor, severed mesh and open wound in the same replay,
 including the cost of preparing those draws during loading.
+The [first wind gust](benchmarks/wind-debris-2026-12-27.md) explains the
+later frame 874 stall, benchmark readbacks and variation between launches.
 
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer
