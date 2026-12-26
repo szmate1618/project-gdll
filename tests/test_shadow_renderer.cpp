@@ -826,6 +826,46 @@ void checkRemoteFlashlights(const std::string& capture) {
     viewer::Renderer::checkErrors("remote flashlight regression");
 }
 
+void checkFlashlightWall(const std::string& capture) {
+    // A flat wall far from the map origin used to show stripes as the
+    // flashlight turned. With no blockers the beam must match shadows-off.
+    const glm::vec3 offset(1782.35f,134.f,-1911.38f);
+    viewer::Model model;
+    auto& wall = model.materials.emplace_back();
+    wall.doubleSided = true;
+    wall.baseColor = {.09f,.09f,.09f,1};
+    model.primitives.push_back(quad({{offset+glm::vec3(-16,-16,0),offset+glm::vec3(16,-16,0),
+        offset+glm::vec3(16,16,0),offset+glm::vec3(-16,16,0)}},{0,0,1},0));
+    model.draws.push_back({0,glm::mat4(1),"wall"});
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setNight(true);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    for (float angle : {0.f, 7.f, 16.f}) for (float distance : {1.f, 3.f, 7.f, 12.f, 18.f}) {
+        viewer::Camera camera;
+        camera.setPosition(offset+glm::vec3(0,0,distance));
+        camera.setOrientation(-90+angle,0);
+        const auto render = [&](bool shadows) {
+            renderer.setFlashlightShadows(shadows);
+            renderer.render(camera);
+            std::vector<unsigned char> data(width*height*3);
+            glReadBuffer(GL_COLOR_ATTACHMENT0);
+            glReadPixels(0,0,width,height,GL_RGB,GL_UNSIGNED_BYTE,data.data());
+            return data;
+        };
+        const auto clear = render(false);
+        const auto lit = render(true);
+        int dark = 0;
+        for (std::size_t i=0; i<lit.size(); i+=3) if (lit[i]+4 < clear[i]) ++dark;
+        require(clear[3*(width*(height/2)+width/2)] > 50, "Flashlight missed the test wall");
+        require(dark < 10, "Unobstructed wall self-shadowed under the flashlight");
+        if (!capture.empty() && angle==7 && distance==3)
+            renderer.writeScreenshot(capture+"-flashlight-wall.ppm");
+        viewer::Renderer::checkErrors("flat flashlight wall");
+    }
+}
+
 void checkFlashlightRange() {
     viewer::Camera camera;
     camera.setPosition({0, 1.7f, 0});
@@ -876,6 +916,7 @@ int main(int argc, char** argv) {
     glfwMakeContextCurrent(window);
     int result = 0;
     try {
+        checkFlashlightWall(argc>1 ? argv[1] : "");
         checkScene(false, false);
         checkScene(true, false);
         checkScene(false, true);

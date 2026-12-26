@@ -5701,7 +5701,9 @@ flashlight cone edges, camera tracking, range cutoff, and daylight restoration.
 cone without a GPU. `viewer_shadow_renderer` also checks flashlight shadows
 from opaque/alpha-mask geometry, moving doors, trees, and live ragdolls,
 including palette sharing during twilight, fade/cutoff, and restored GL state.
-It checks daylight shadows and remote beams at noon. `viewer_vehicle_renderer`
+It compares an unobstructed wall several kilometres from the map origin with
+flashlight shadows on and off, and checks daylight shadows and remote beams
+at noon. `viewer_vehicle_renderer`
 compares a shaded wall at noon with both lights off, the flashlight on and
 headlights on, including a check with the surface buffer enabled. It
 also checks the 2 m and 60 m limits, switching cars and disabling vehicle lighting.

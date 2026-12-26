@@ -340,7 +340,12 @@ void main() {
         worldPosition.xz += sway * bend * uTreeWind.z * (1.0 - smoothstep(2025.0, 10000.0, distance2));
     }
 #endif
-    gl_Position = uProjection * uView * worldPosition;
+    // Keep the near-plane term out of the kilometre-scale translation.
+    // In a perspective shadow map even tiny clip Z/W errors cause self-shadowing.
+    if (uShadowPass)
+        gl_Position = uProjection * (uView * worldPosition);
+    else
+        gl_Position = uProjection * uView * worldPosition;
     vWorldPosition = worldPosition.xyz;
 #if !TOWN_GEOMETRY
     vBodyStain = vec4(0.0);

@@ -224,7 +224,9 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
     glUniform1i(flashlightShadowMapLocation_, 4);
     glUniform2f(shadowHalfTexelLocation_, .5f / shadowMap_->resolution(),
                 .5f / NightLighting::flashlightShadowResolution);
-    const auto flashlightMatrix = flashlight.projectionView();
+    // Receivers subtract the light origin before projection. Combining the
+    // perspective depth terms with a large world translation loses precision.
+    const auto flashlightMatrix = flashlight.projection * glm::mat4(glm::mat3(flashlight.view));
     glUniformMatrix4fv(flashlightMatrixLocation_, 1, GL_FALSE, glm::value_ptr(flashlightMatrix));
     glUniform3fv(flashlightPositionLocation_, 1, glm::value_ptr(flashlight.position));
     glUniform3fv(muzzleFlashPositionLocation_, 1, glm::value_ptr(muzzleFlash_.position));

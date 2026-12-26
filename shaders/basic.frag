@@ -302,7 +302,7 @@ float sunlightVisibility(float sunFacing, float distanceFromEye) {
 
 float flashlightVisibility(float facing, float distanceFromLight) {
     if (!uFlashlightShadows || distanceFromLight >= uFlashlightShadowDistances.z) return 1.0;
-    vec4 clip = uFlashlightMatrix * vec4(vWorldPosition, 1.0);
+    vec4 clip = uFlashlightMatrix * vec4(vWorldPosition - uFlashlightPosition, 1.0);
     if (clip.w <= 0.0) return 1.0;
     vec3 coord = clip.xyz / clip.w * 0.5 + 0.5;
     if (any(lessThan(coord, vec3(0.0))) || any(greaterThan(coord, vec3(1.0)))) return 1.0;
