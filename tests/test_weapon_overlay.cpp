@@ -1,6 +1,7 @@
 #include "weapon_overlay.hpp"
 #include "../assets/player/work_gloves.hpp"
 #include "melee_grip.hpp"
+#include "inventory/item_config.hpp"
 #include "renderer.hpp"
 #include "player_body.hpp"
 #include "player_body_renderer.hpp"
@@ -306,6 +307,16 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("Grip did not recover with the firearm");
             }
         }
+        const auto blade = viewer::loadItem(std::filesystem::path(VIEWER_SHADER_DIR).parent_path()/"storage/items","hunting_knife");
+        const auto knife = blade.withCrafting(blade.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})}).renamed("hunting_knife_2");
+        const auto guard = viewer::swordMotion({},true);
+        const auto knifePose = viewer::animatedWeaponPose(viewer::swordRestPose(),guard);
+        const auto knifeGrip = viewer::weaponHands(viewer::craftedSlot,knifePose,0,&knife);
+        if (!knifeGrip.right || knifeGrip.left || knifeGrip.right->back.z < .88f ||
+            std::abs(glm::dot(knifeGrip.right->back,knifeGrip.right->axis)) > .001f)
+            throw std::runtime_error("Knife wrist should trail the handle toward the forearm");
+        withHands(viewer::craftedSlot,guard,"knife",&knife);
+        withHands(viewer::craftedSlot,viewer::swordMotion({{1,0},.36f,-1,viewer::MeleeAttack::Thrust},true),"knife-stab",&knife);
         withHands(2,motion.pose(2,10.36),"held-pumped");
         const auto rotated = glm::rotate(glm::mat4(1), glm::radians(90.f), glm::vec3(0,1,0));
         const auto start = viewer::weaponHands(2,rotated,0);

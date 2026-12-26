@@ -1361,8 +1361,11 @@ material uses the existing water draws and shadow samples. Older water
 companions receive the lake reflections immediately. Re-run water preparation
 to add their shoreline tints and downstream flow.
 
-When the camera goes below a mapped water surface, olive-brown distance fog
-fades in over the first 15 cm. Once submerged, nearby bed detail loses half
+As the camera crosses a mapped water surface, a waterline follows the
+intersection with the camera’s near plane. The submerged part of the view
+gets olive-brown distance fog immediately, even when the surface is too close
+to draw. Only split views need an extra depth copy and shading pass.
+Once submerged, nearby bed detail loses half
 its contrast in about 1.2 m and 90% in 4 m. The viewer samples the water
 triangle at the eye's horizontal position, so the transition follows sloping
 creeks and the edges of lakes and islands. Surfacing restores the current
@@ -3883,8 +3886,9 @@ away removes the sword; switching or cancelling stops further joint checks.
 Multiplayer uses server-owned damage and publishes the sword pose to other players.
 
 **Right click** makes Sword, Axe, or a gripped crafted item thrust along the
-view direction. Each press produces one attack; holding right click does not
-repeat it, and a press during windup, strike, or recovery is discarded. The
+view direction. **Hold right mouse with a knife** to stab again after each
+recovery. Release to finish the current stab and stop. Other weapons require
+a fresh press after recovery. The
 palm draws back, extends **0.48 m**, then returns to guard. The item's saved
 grip determines which end points forward, so a gripped spear-like assembly
 uses its actual shaft and tip geometry. Upper-body muscle mass increases

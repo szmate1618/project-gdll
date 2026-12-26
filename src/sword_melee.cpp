@@ -11,8 +11,12 @@ void SwordMelee::trigger(bool held) {
     if (!held) { armed_ = false; drag_ = {}; }
     held_ = held;
 }
-void SwordMelee::thrust(bool held) {
-    if (held && !thrustHeld_) thrustPressed_ = true;
+void SwordMelee::thrust(bool held, bool repeat) {
+    if (held && !thrustHeld_) {
+        thrustPressed_ = true;
+        repeatThrust_ = repeat;
+    }
+    if (!held) repeatThrust_ = false;
     thrustHeld_ = held;
 }
 void SwordMelee::drag(glm::vec2 pixels) {
@@ -21,7 +25,7 @@ void SwordMelee::drag(glm::vec2 pixels) {
 }
 bool SwordMelee::update(double seconds, float speedScale) {
     if (!std::isfinite(seconds) || !std::isfinite(speedScale) || speedScale <= 0) return false;
-    const bool thrust = thrustPressed_;
+    const bool thrust = thrustPressed_ || repeatThrust_;
     thrustPressed_ = false; // Presses during recovery are consumed, never queued.
     if (elapsed(seconds) < swordDurationSeconds) {
         drag_ = {}; // Recovery motion never queues or contributes to the next cut.
@@ -37,7 +41,7 @@ bool SwordMelee::update(double seconds, float speedScale) {
     return true;
 }
 void SwordMelee::cancel() {
-    armed_ = false; thrustPressed_ = false; drag_ = {}; startedAt_ = -std::numeric_limits<double>::infinity();
+    armed_ = false; thrustPressed_ = repeatThrust_ = false; drag_ = {}; startedAt_ = -std::numeric_limits<double>::infinity();
     stoppedElapsed_ = -1;
     // Keep the physical hold latched until a real release.
 }
@@ -61,9 +65,17 @@ glm::mat4 swordRestPose() {
     return glm::translate(glm::mat4(1), {.30f, -.20f, -.95f}) *
         glm::rotate(glm::mat4(1), glm::radians(-25.f), glm::vec3(1, 0, 0));
 }
-WeaponMotionPose swordMotion(const SwordPose& pose) {
+WeaponMotionPose swordMotion(const SwordPose& pose, bool knife) {
     WeaponMotionPose motion;
-    if (pose.elapsed < 0) return motion;
+    const auto rest = swordRestPose();
+    // A short handle can sit within bent-arm reach. Keep the blade upright
+    // and blend into the common contact path before the damaging interval.
+    const auto guard = knife ? glm::translate(glm::mat4(1),{.21f,-.19f,-.60f}) *
+        glm::rotate(glm::mat4(1),glm::radians(11.f),glm::vec3(1,0,0)) : rest;
+    if (pose.elapsed < 0) {
+        if (knife) motion.localTransform = glm::inverse(rest)*guard;
+        return motion;
+    }
     const float swingElapsed = pose.stoppedElapsed < 0 ? pose.elapsed : std::min(pose.elapsed, pose.stoppedElapsed);
     auto sampledPose = pose;
     sampledPose.elapsed = swingElapsed;
@@ -72,10 +84,11 @@ WeaponMotionPose swordMotion(const SwordPose& pose) {
         (swordDurationSeconds - swordWindupSeconds - swordCutSeconds), 0.f, 1.f);
     recovery = recovery * recovery * (3 - 2 * recovery);
     // Blend rigid rotations and positions back to guard after the damaging cut.
-    const auto rest = swordRestPose();
-    const auto rotation = glm::mat4_cast(glm::slerp(glm::quat_cast(swing), glm::quat_cast(rest), recovery));
+    if (knife && pose.elapsed < swordWindupSeconds)
+        recovery = 1.f-glm::smoothstep(0.f,swordWindupSeconds,pose.elapsed);
+    const auto rotation = glm::mat4_cast(glm::slerp(glm::quat_cast(swing), glm::quat_cast(guard), recovery));
     auto transform = rotation;
-    transform[3] = glm::mix(swing[3], rest[3], recovery);
+    transform[3] = glm::mix(swing[3], guard[3], recovery);
     motion.localTransform = glm::inverse(rest) * transform;
     return motion;
 }

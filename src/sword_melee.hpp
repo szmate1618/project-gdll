@@ -28,7 +28,7 @@ constexpr float swordBladeBase = 0.f, swordBladeTip = 1.04f;
 class SwordMelee {
 public:
     void trigger(bool held);
-    void thrust(bool held); // One forward thrust per secondary-button press.
+    void thrust(bool held, bool repeat = false); // Latch repeat on the press until release or cancellation.
     void drag(glm::vec2 pixels);
     bool update(double seconds, float speedScale = 1); // True once when a fresh gesture starts an attack.
     void cancel();
@@ -43,7 +43,7 @@ public:
     double startedAt() const { return startedAt_; }
 private:
     bool held_ = false, armed_ = false;
-    bool thrustHeld_ = false, thrustPressed_ = false;
+    bool thrustHeld_ = false, thrustPressed_ = false, repeatThrust_ = false;
     MeleeAttack attack_ = MeleeAttack::Swing;
     glm::vec2 drag_{0}, direction_{1, 0};
     double startedAt_ = -std::numeric_limits<double>::infinity();
@@ -52,7 +52,7 @@ private:
     float nextThrustPlaybackRate_ = 1;
 };
 glm::mat4 swordRestPose();
-WeaponMotionPose swordMotion(const SwordPose& pose);
+WeaponMotionPose swordMotion(const SwordPose& pose, bool knife = false);
 glm::mat4 swordTransform(const SwordPose& pose);
 // Continue a sampled authoritative pose, retaining its solid-contact clamp.
 SwordPose advanceMeleePose(SwordPose pose, double secondsSinceSample, float playbackRate = 1);

@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "shader_program.hpp"
 #include "occlusion_tiles.hpp"
 #include "triangle_height.hpp"
 
@@ -33,20 +34,77 @@ void Renderer::recordWaterFaces(std::size_t source, const Primitive& mesh, const
         waterFaces_.emplace(source, WaterFace{representative, surface.doubleSided});
 }
 
-void Renderer::updateWaterImmersion(glm::vec3 eye) {
-    if (waterTriangles_.empty()) return;
-    // Query upward from the actual eye, even when the surface is behind the camera.
-    waterIndex_.query({eye, {eye.x, std::numeric_limits<float>::max(), eye.z}}, waterCandidates_);
-    float depth = 0.f;
-    for (const auto i : waterCandidates_) {
-        const auto& t = waterTriangles_[i];
-        float height;
-        if (triangleHeightAtXZ(t[0], t[1], t[2], eye.x, eye.z, height))
-            depth = std::max(depth, height - eye.y);
+std::optional<glm::vec3> Renderer::updateWaterImmersion(glm::vec3 eye, const glm::mat4& view,
+                                                          const glm::mat4& projection) {
+    if (waterTriangles_.empty()) return {};
+    // The part of the lake between the eye and the near plane gets clipped.
+    // Test the plane against the local surface, including its creek gradient.
+    const float near = projection[3][2] / (projection[2][2]-1.f);
+    const float reach = near * glm::length(glm::vec3(1.f/projection[0][0],1.f/projection[1][1],1));
+    float depth = -std::numeric_limits<float>::infinity();
+    glm::vec3 normal(0,1,0);
+    if (cabinWaterDepth_) {
+        // Zero is also the dry cabin sentinel, even below an exterior lake.
+        if (*cabinWaterDepth_ > 0) depth = *cabinWaterDepth_;
+    } else {
+        waterIndex_.query({{eye.x,eye.y-reach,eye.z},{eye.x,std::numeric_limits<float>::max(),eye.z}}, waterCandidates_);
+        for (const auto i : waterCandidates_) {
+            const auto& t = waterTriangles_[i];
+            float height;
+            if (triangleHeightAtXZ(t[0],t[1],t[2],eye.x,eye.z,height) && height-eye.y > depth) {
+                depth = height-eye.y;
+                normal = glm::cross(t[1]-t[0],t[2]-t[0]);
+                normal /= normal.y;
+            }
+        }
     }
-    const float immersion = glm::smoothstep(0.f, .15f, cabinWaterDepth_.value_or(depth));
+    const auto n = glm::mat3(view)*normal;
+    // Signed water depth at any point (x,y) in normalized screen coordinates.
+    const glm::vec3 plane(-near*n.x/projection[0][0],-near*n.y/projection[1][1],depth+near*n.z);
+    const float span = std::abs(plane.x)+std::abs(plane.y);
+    const bool split = plane.z > -span && plane.z < span;
+    const float immersion = !split && (depth > 0 || plane.z > 0) ? 1.f : 0.f;
     if (distantCache_ && immersion != waterImmersion_) distantCache_->invalidate();
     waterImmersion_ = immersion;
+    if (split) return plane;
+    return {};
+}
+
+void Renderer::drawWaterline(glm::vec3 plane, const glm::mat4& projection) {
+    if (!waterlineProgram_) {
+        waterlineProgram_ = createShaderProgram(shaderDirectory_/"ambient_occlusion.vert",shaderDirectory_/"waterline.frag");
+        glGenVertexArrays(1,&waterlineVao_);
+    }
+    // Copy depth only on split frames. This works for both renderbuffer
+    // and texture attachments without sampling the active draw target.
+    glActiveTexture(GL_TEXTURE0);
+    if (!waterlineDepth_) {
+        glGenTextures(1,&waterlineDepth_);
+        glBindTexture(GL_TEXTURE_2D,waterlineDepth_);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT32F,width_,height_,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer_);
+    glBindTexture(GL_TEXTURE_2D,waterlineDepth_);
+    glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,width_,height_);
+    const auto water = waterAtmosphere();
+    const auto tint = water.backgroundSrgb();
+    const float offset = sceneReversedDepth ? projection[2][2] : (projection[2][2]-1.f)*.5f;
+    const float scale = sceneReversedDepth ? projection[3][2] : projection[3][2]*.5f;
+    glUseProgram(waterlineProgram_);
+    glUniform3fv(glGetUniformLocation(waterlineProgram_,"plane"),1,&plane.x);
+    glUniform4f(glGetUniformLocation(waterlineProgram_,"silt"),tint.x,tint.y,tint.z,water.density);
+    glUniform4f(glGetUniformLocation(waterlineProgram_,"projection"),1/projection[0][0],1/projection[1][1],offset,scale);
+    glFrontFace(GL_CCW);
+    glBindVertexArray(waterlineVao_);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    glBindTexture(GL_TEXTURE_2D,0);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
 }
 
 Renderer::TerrainPass Renderer::terrainPass(const glm::mat4& view, const glm::mat4& projection,

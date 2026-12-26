@@ -79,6 +79,13 @@ ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpT
             const auto& grips = crafted->grips();
             const auto toEye = modelToEye * craftedItemToGrip(*crafted);
             hands.right = contactHand(fittedItemGrip(*crafted, grips.front()), 1, toEye);
+            // The authored knife uses a vertical shaft. Keep the heel behind
+            // the handle, as for the sword, instead of pointing out to the side.
+            if (isKnife(crafted) && grips.size() == 1) {
+                hands.right->back = glm::normalize(glm::mat3(modelToEye) * back);
+                std::swap(hands.right->radii.x,hands.right->radii.y);
+                hands.right->pose = Pose::Knife;
+            }
             if (grips.size() > 1 && glm::distance(grips[0].position,grips[1].position) > .115f)
                 hands.left = contactHand(fittedItemGrip(*crafted, grips[1]), -1, toEye);
         }

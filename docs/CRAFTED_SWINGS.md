@@ -201,8 +201,10 @@ Melee and multiplayer playback regressions also cover the scaled timing.
 Right click thrusts with Sword, Axe, or any gripped crafted item. A spear-like
 assembly needs no separate item type: its saved grip and primitive geometry
 set the forward tip and physical reach. Left click and drag still select the
-existing directional swing. Each right press starts at most one thrust;
-presses during another attack are discarded, and holding does not repeat.
+existing directional swing. Knives repeat the thrust while the right button
+stays down. Each stab finishes recovery before the next one starts. Other
+melee weapons require a new press after recovery. Cancelling an attack
+requires releasing the button before another thrust can start.
 
 `src/melee_thrust.hpp/.cpp` moves the palm forward along eye-local -Z without
 active-strike rotation. The saved melee-local +Y shaft points forward. During

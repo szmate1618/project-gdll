@@ -363,6 +363,9 @@ void Renderer::release() noexcept {
     glDeleteBuffers(1, &vehicleInstanceBuffer_);
     releaseVehicleAssets();
     glDeleteTextures(1, &vehicleNoise_);
+    if (waterlineDepth_) glDeleteTextures(1,&waterlineDepth_);
+    if (waterlineProgram_) glDeleteProgram(waterlineProgram_);
+    if (waterlineVao_) glDeleteVertexArrays(1,&waterlineVao_);
     if (daylightVehicleProgram_) glDeleteProgram(daylightVehicleProgram_);
     vehicleNoise_ = daylightVehicleProgram_ = 0;
     vehiclePatches_.reset();
@@ -449,6 +452,10 @@ void Renderer::configureSceneDepth() {
     if (width_ <= 0 || height_ <= 0) return;
     const GLenum format = sceneDepthMode_ == SceneDepthMode::Conventional24
         ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT32F;
+    if (waterlineDepth_) {
+        glDeleteTextures(1,&waterlineDepth_);
+        waterlineDepth_ = 0;
+    }
     if (ambientOcclusion_) ambientOcclusion_->resize(width_, height_, format, colorBuffer_);
     if (ambientOcclusion_ || surfaceBuffer_) {
         GLuint depth = ambientOcclusion_ ? ambientOcclusion_->depthTexture() : 0;
@@ -741,7 +748,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (forestViewRange_) forestViewRange_->radius = oldForestDistance_;
     applyBasicSamplersAndVisibility();
     SunShadowView shadowView;
-    updateWaterImmersion(camera.position());
+    const auto view = camera.view();
+    const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
+    const auto waterline = updateWaterImmersion(camera.position(),view,projection);
     const auto lighting = lightingForFrame();
     const auto atmosphere = cameraAtmosphere();
     // Both camera paths support beams. Point lights need the general shader.
@@ -754,8 +763,6 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     sceneStats_.surfaces.active = surfaces != nullptr;
     indexedTrees_ = indexedTreeColor_.program && daylightTown_ && vegetationBends_.empty();
     insideSunShell_ = false;
-    const auto view = camera.view();
-    const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
     const auto projectionView = projection * view;
     if (playerAttributes_) actorEyesight_ = eyesightRenderSettings(*playerAttributes_, projection[1][1]);
     prepareForestView(camera);
@@ -1472,6 +1479,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
     }
     if (rain_ && weather_.rain > 0) drawRain(camera, animationSeconds, lighting, beams);
+    if (waterline) drawWaterline(*waterline,gpuProjection);
     glBindVertexArray(0);
 }
 

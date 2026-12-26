@@ -18,6 +18,11 @@ namespace viewer {
 class PlayerInventory;
 class WeaponReload;
 inline constexpr std::array<const char*, 7> weaponIds{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov", "stake"};
+inline bool isKnife(const Item* item) {
+    if (!item) return false;
+    const auto& id = item->prototype();
+    return id == "hunting_knife" || id == "knife" || id == "paring_knife" || id == "utility_knife";
+}
 std::optional<std::size_t> nativeWeaponSlot(const Item& item);
 constexpr std::size_t stakeSlot = 6;
 constexpr std::size_t handlingSlot = weaponIds.size() + 1;

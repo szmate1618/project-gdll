@@ -3060,7 +3060,7 @@ int run(const Options& options) {
             (!app.driver.occupied() || (!app.driver.busy() && !app.driver.thirdPerson() && app.weapons.slot() < 4)) &&
             viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt);
         auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
-            viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds())) :
+            viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds()),viewer::isKnife(app.weapons.meleeItem())) :
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());
         if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
         const auto escape = app.driver.traversalPose(cars);

@@ -1,4 +1,5 @@
 #include "collision_world.hpp"
+#include "interior_fixture.hpp"
 #include "ground_effect_grid.hpp"
 #include "renderer.hpp"
 
@@ -300,7 +301,36 @@ void checkLinearBlend() {
     viewer::Renderer::checkErrors("linear haze regression");
 }
 
-void checkUnderwaterFog() {
+void checkLakeBed(const char* capture) {
+    auto model = card({1,1,1});
+    model.draws.front().transform = glm::scale(glm::translate(glm::mat4(1),{0,0,-12}),{30,30,1});
+    interior_fixture::quad(model,{-10,0,-10},{-10,0,10},{10,0,10},{10,0,-10},"water_surface_lake");
+    interior_fixture::quad(model,{-10,-.5f,-10},{-10,-.5f,10},{10,-.5f,10},{10,-.5f,-10},"lake_bed");
+    interior_fixture::bounds(model);
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setGroundFog(false);
+    renderer.setDayNightLighting(viewer::dayNightLighting(16.0));
+    auto eye = camera();
+    eye.setOrientation(-90,0);
+    eye.setPosition({0,.001f,0});
+    for (auto mode : {renderer.sceneDepthMode(),viewer::SceneDepthMode::Conventional24}) {
+        renderer.setSceneDepthMode(mode);
+        renderer.render(eye);
+        const auto close = pixel(width/2,height/10), far = pixel(width/2,height*2/5);
+        require(close.r > far.r+30 && close.r < 225 && far.r < 130,
+                "Waterline must haze the clipped bed by distance under both depth conventions");
+        require(pixel(width/2,height*3/4).r > 250,"Waterline tinted the sky");
+    }
+    if (capture) renderer.writeScreenshot(std::string(capture)+"-bed.ppm");
+    eye.setOrientation(-90,-65);
+    renderer.render(eye);
+    require(renderer.cameraAtmosphere().density == .58f,"Looking down through a clipped surface exposed a dry bed");
+    viewer::Renderer::checkErrors("lake bed at the waterline");
+}
+
+void checkUnderwaterFog(const char* capture) {
     auto model = card({1, 1, 1});
     model.draws.front().transform = glm::scale(glm::translate(glm::mat4(1), {6, 3, -18}), {30, 30, 1});
     // Two disjoint water faces share a mirrored batch. The larger one slopes.
@@ -325,13 +355,22 @@ void checkUnderwaterFog() {
         return renderer.cameraAtmosphere();
     };
     const glm::vec3 silt(.055f, .065f, .031f);
-    require(fogAt({9,3.5f,-3}).density == air.density, "Eye on the sloped surface must stay in air");
+    fogAt({9,3.7f,-3});
     const auto dryPixel = pixel(width/2, height/2);
     require(dryPixel.r > 250, "Dry fog fixture must see the white card");
-    const auto halfway = fogAt({9,3.425f,-3});
-    require(std::abs(halfway.startDistance - air.startDistance * .5f) < .001f &&
-            glm::length(halfway.color - (air.color + silt) * .5f) < .001f,
-            "The first 15 cm of immersion must blend the air and water fog");
+    fogAt({9,3.51f,-3});
+    require(pixel(width/2,height/4).r < 155 && pixel(width/2,3*height/4).r > 250,
+            "The clipped lake bed must be tinted before the eye goes underwater");
+    fogAt({9,3.5f,-3});
+    require(pixel(width/4,height/2).r < 155 && pixel(3*width/4,height/2).r > 250,
+            "Waterline must follow the mirrored creek gradient");
+    if (capture) renderer.writeScreenshot(capture);
+    fogAt({9,3.49f,-3});
+    require(pixel(width/2,height/2).r < 155 && pixel(width/2,3*height/4).r > 250,
+            "Partly submerged view must preserve the air above the waterline");
+    const auto shallow = fogAt({.5f,2.91f,-3.5f});
+    require(shallow.density == .58f && shallow.startDistance == 0,
+            "A submerged near plane must receive full water fog immediately");
     const auto submerged = fogAt({9,3.2f,-3});
     require(submerged.density == .58f && submerged.startDistance == 0 && submerged.groundFog.density == 0 &&
             glm::length(submerged.color - silt) < .0001f, "Missing submerged haze");
@@ -566,7 +605,7 @@ void checkEmptyCapture(bool sky) {
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
     if (!glfwInit()) { std::cout << "SKIP: no display\n"; return 77; }
     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -581,7 +620,8 @@ int main() {
         checkGroundEffects();
         checkLayers();
         checkLinearBlend();
-        checkUnderwaterFog();
+        checkUnderwaterFog(argc > 1 ? argv[1] : nullptr);
+        checkLakeBed(argc > 1 ? argv[1] : nullptr);
         checkGroundLayers();
         checkGroundIntegral();
         checkNightLayers();

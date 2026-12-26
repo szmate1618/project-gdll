@@ -139,7 +139,13 @@ void append(Mesh& mesh, const ViewHand& hand, float side, const PlayerOutfit& ou
     const bool flat = hand.pose == Pose::Flat, open = flat || hand.pose == Pose::Relaxed;
     const float x = hand.radii.x, z = hand.radii.y;
     const bool round = hand.pose == Pose::Round;
-    const auto wrist = round ? p(.063f,-.015f,.064f) : p(.017f+.68f*x,-.012f,z+.061f);
+    auto wrist = round ? p(.063f,-.015f,.064f) : p(.017f+.68f*x,-.012f,z+.061f);
+    if (hand.pose == Pose::Knife) {
+        // As the point turns forward, let the heel trail the pommel.
+        // The finger pads stay wrapped around the same handle.
+        const float extension = glm::smoothstep(.2f,.98f,-axis.z);
+        wrist = glm::mix(wrist,hand.center+vec3(.046f,-.012f,.070f),extension);
+    }
     arm(mesh,side,wrist,axis,outfit);
     const auto knuckles = p(x+.014f,0,open ? -.024f : -.006f);
     fitted(mesh, outfit, axis, gloves::palm, {wrist+.01f*back, wrist,

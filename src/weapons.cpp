@@ -219,7 +219,7 @@ void Weapons::secondaryTrigger(bool held, double seconds) {
         punchDrag_.press(!held_ && !pressed_ && seconds >= equipped().readyAt);
     sword_.thrust(slot_ == swordSlot && held);
     axe_.thrust(slot_ == axeSlot && held);
-    crafted_.thrust(slot_ == craftedSlot && held);
+    crafted_.thrust(slot_ == craftedSlot && held, isKnife(craftedItem()));
     if (!std::isfinite(seconds)) { grenadeChargeAt_.reset(); return; }
     if (held) {
         const auto& weapon = equipped();

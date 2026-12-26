@@ -1396,7 +1396,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 const bool predictingMelee = localMeleeCommand || confirmedSwing.elapsed < 0;
                 if (directional && !predictingMelee && nextCommand.right) in.suppressRightUntilRelease |= in.rightHeld;
                 in.sword.thrust(directional && nextCommand.slot == in.equippedSlot &&
-                    nextCommand.right && predictingMelee && !nextCommand.objectHandling && !nextCommand.crafting);
+                    nextCommand.right && predictingMelee && !nextCommand.objectHandling && !nextCommand.crafting,
+                    viewer::isKnife(weaponDefinitions.meleeItem()));
                 if (!directional || nextCommand.slot != in.equippedSlot || nextCommand.cancelInteraction ||
                     nextCommand.objectHandling || nextCommand.crafting || nextCommand.reload ||
                     in.weaponSwitching || in.weaponReloading || in.driver.occupied()) {
@@ -1605,7 +1606,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     viewer::weaponViewVisible(weaponDefinitions.equipped().config, ownState.loaded, ownState.weaponCoolingDown);
                 auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot ||
                     (ownState.slot==viewer::swordSlot && ownState.sword.attack==viewer::MeleeAttack::Thrust)) && !in.temporaryHandling() ?
-                    viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,ownState.sword.playbackRate)) :
+                    viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,ownState.sword.playbackRate),
+                        viewer::isKnife(weaponDefinitions.meleeItem())) :
                     ownState.slot==viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
                     in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
                 if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);

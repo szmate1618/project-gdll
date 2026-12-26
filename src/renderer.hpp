@@ -882,7 +882,10 @@ private:
     float waterImmersion_ = 0.f;
     void recordWaterFaces(std::size_t source, const Primitive& mesh, const DrawGPU& draw,
                           std::vector<VisibilityBounds>& bounds);
-    void updateWaterImmersion(glm::vec3 eye);
+    GLuint waterlineProgram_ = 0, waterlineVao_ = 0, waterlineDepth_ = 0;
+    std::optional<glm::vec3> updateWaterImmersion(glm::vec3 eye, const glm::mat4& view, const glm::mat4& projection);
+    void drawWaterline(glm::vec3 plane, const glm::mat4& projection);
+    Atmosphere waterAtmosphere() const;
     enum class TerrainPass { Direct, AdaptiveDirect, Deferred };
     TerrainPass terrainPass(const glm::mat4& view, const glm::mat4& projection,
                             const OcclusionView* occlusion, bool cacheRequested) const;

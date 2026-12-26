@@ -195,13 +195,16 @@ Atmosphere Renderer::cameraAtmosphere() const {
     result.color = lighting.fogColor;
     if (!haze_) result.density = 0.f;
     if (!groundFog_) result.groundFog.density = 0.f;
-    if (waterImmersion_ > 0.f) {
-        const auto silt = glm::vec3(.055f, .065f, .031f) * lighting.unlitColor;
-        result.color = glm::mix(result.color, silt, waterImmersion_ * (1.f - lighting.nightBlend));
-        result.density = glm::mix(result.density, .58f, waterImmersion_);
-        result.startDistance *= 1.f - waterImmersion_;
-        result.groundFog.density *= 1.f - waterImmersion_;
-    }
+    return waterImmersion_ > 0 ? waterAtmosphere() : result;
+}
+
+Atmosphere Renderer::waterAtmosphere() const {
+    auto result = atmosphere_;
+    const auto lighting = lightingForFrame();
+    const auto silt = glm::vec3(.055f,.065f,.031f)*lighting.unlitColor;
+    result.color = glm::mix(lighting.fogColor,silt,1.f-lighting.nightBlend);
+    result.density = .58f;
+    result.startDistance = result.groundFog.density = 0;
     return result;
 }
 

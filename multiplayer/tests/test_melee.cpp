@@ -1,5 +1,6 @@
 #include "vehicle_access_fixture.hpp"
 #include "melee_grip.hpp"
+#include "inventory/item_config.hpp"
 #include "client/snapshots.hpp"
 #include "client/punch_prediction.hpp"
 #include "player_body_pose.hpp"
@@ -469,6 +470,39 @@ void axeAuthority(const Options& options) {
     command.sequence = freshCut + 1; command.cancelInteraction = true;
     world.submit(id, Commands{{command}}); world.step();
     require(wire(world.snapshot(id)).players[0].sword.elapsed == -1, "Cancellation must clear authoritative axe motion");
+}
+void knifeThrusts(const Options& options) {
+    Scene scene(options); openScene(scene);
+    scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
+    World world(scene); const auto id=world.join();
+    for (int tick=0;tick<5;++tick) world.step();
+    auto& player=const_cast<ServerPlayer&>(world.players().at(id));
+    const auto knife=viewer::loadItem(resourceRoot()/"storage/items","hunting_knife");
+    require(player.weapons.equipCrafted(knife.withCrafting(knife.inventory().model,
+            {viewer::modelYMeleeGrip({0,-.06f,0})}).renamed("hunting_knife_2")),"Cannot equip knife");
+    auto command=fists(1);
+    command.slot=viewer::craftedSlot;
+    command.right=true;
+    const auto step=[&] {
+        world.submit(id,Commands{{command}});
+        world.step();
+        ++command.sequence;
+    };
+    step();
+    require(player.shots==1,"Knife must stab on press");
+    for (int i=0;i<60;++i) step();
+    require(player.shots>=3 && player.shots<=5,"Knife must repeat only after each recovery");
+    const auto count=player.shots;
+    command.right=false;
+    for (int i=0;i<60;++i) step();
+    require(player.shots==count,"Knife continued after release");
+    command.right=true;
+    step();
+    command.cancelInteraction=true;
+    step();
+    command.cancelInteraction=false;
+    for (int i=0;i<60;++i) step();
+    require(player.shots==count+1,"Cancelled knife attacks require a new press");
 }
 void thrustAuthority(const Options& options) {
     for (const auto slot : {viewer::swordSlot, viewer::axeSlot, viewer::craftedSlot}) {
@@ -946,7 +980,7 @@ int main(int argc,char** argv) {
     try {
         require(argc==2,"Expected test map");
         Options options; options.map=argv[1]; options.zombieCount=0; options.trees=options.forests=false;
-        poseProtocol(); swordAuthority(options); axeAuthority(options); thrustAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
+        poseProtocol(); swordAuthority(options); axeAuthority(options); knifeThrusts(options); thrustAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
         authoritativeKick(options);
         directionalFists(options);

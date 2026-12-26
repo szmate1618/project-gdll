@@ -10,7 +10,7 @@ class Item;
 // Eye space in metres. Axis points from little finger to index finger,
 // back runs from the centre of the grip towards the heel of the hand.
 struct ViewHand {
-    enum class Pose { Wrap, Cup, Round, Relaxed, Flat };
+    enum class Pose { Wrap, Cup, Round, Relaxed, Flat, Knife };
     glm::vec3 center, axis, back;
     glm::vec2 radii{}; // Cross section across the palm and towards the wrist.
     Pose pose = Pose::Wrap;
