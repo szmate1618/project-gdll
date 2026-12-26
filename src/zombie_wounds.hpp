@@ -1,11 +1,13 @@
 #pragma once
 
 #include "animated_model.hpp"
+#include <memory>
 #include <unordered_map>
 
 namespace viewer {
 struct ZombieInstance;
 struct SkinningPalette;
+struct ZombieWoundSkin;
 enum class ZombieWoundRegion { torso, head };
 
 // Stable original triangle IDs, independent of animation, health and LOD.
@@ -22,6 +24,8 @@ struct ZombieWoundGeometry {
     std::size_t triangleCount = 0;
     // Anatomical closures of the intact surface, before any bullet damage.
     std::vector<std::array<Vertex, 3>> closures;
+    // Shared by all actors using this hit region. Render-only surfaces omit it.
+    std::shared_ptr<const ZombieWoundSkin> skin;
 };
 struct ZombieWound {
     std::uint64_t revision = 0;

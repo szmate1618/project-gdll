@@ -2,24 +2,15 @@
 #include "zombie_layer.hpp"
 #include "skinning_palette.hpp"
 #include "zombie_wound_surface.hpp"
+#include "zombie_wound_skinning.hpp"
 #include <algorithm>
 #include <cctype>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace viewer {
 namespace {
-glm::vec3 posedVertex(const AnimatedModel& asset, std::size_t p, std::size_t v,
-                      const std::vector<glm::mat4>& palette) {
-    const auto point = glm::vec4(asset.model.primitives[p].vertices[v].position, 1);
-    if (p >= asset.animation.size() || asset.animation[p].skinning.empty()) return glm::vec3(point);
-    glm::vec4 result(0);
-    const auto& skin = asset.animation[p].skinning[v];
-    for (std::size_t i = 0; i < skin.weights.size(); ++i)
-        if (skin.weights[i] > 0)
-            result += palette[skin.joints[i]] * point * skin.weights[i];
-    return glm::vec3(result);
-}
 std::vector<glm::mat4> referencePalette(const AnimatedModel& asset) {
     std::vector<glm::mat4> pose;
     pose.reserve(asset.skeleton.size());
@@ -58,7 +49,8 @@ bool zombieWoundBone(const AnimatedModel& asset, int bone, ZombieWoundRegion reg
     return name.find("spine") != std::string::npos || name.find("chest") != std::string::npos ||
         name.find("torso") != std::string::npos || name.find("pelvis") != std::string::npos;
 }
-ZombieWoundGeometry prepareZombieWoundRegion(const AnimatedModel& asset, ZombieWoundRegion region) {
+namespace {
+ZombieWoundGeometry prepareRegion(const AnimatedModel& asset, ZombieWoundRegion region) {
     ZombieWoundGeometry result;
     result.region = region;
     result.bone = asset.ragdollBones[std::size_t(region == ZombieWoundRegion::head ? RagdollPart::head : RagdollPart::torso)];
@@ -74,7 +66,7 @@ ZombieWoundGeometry prepareZombieWoundRegion(const AnimatedModel& asset, ZombieW
         result.referenceVertices.emplace_back();
         result.regionVertices.emplace_back();
         for (std::size_t v=0; v<primitive.vertices.size(); ++v) {
-            const auto point = posedVertex(asset, p, v, palette);
+            const auto point = posedWoundVertex(asset, p, v, palette);
             float weight = 0;
             if (p < asset.animation.size() && !asset.animation[p].skinning.empty()) {
                 const auto& skin = asset.animation[p].skinning[v];
@@ -97,9 +89,36 @@ ZombieWoundGeometry prepareZombieWoundRegion(const AnimatedModel& asset, ZombieW
     closeZombieWoundSurface(asset,result);
     return result;
 }
+// Rays and melee walk the same ordered set, including closures. Damage is
+// per actor and can change between queries, so it stays out of the shared mesh.
+template<class Visit>
+void visitSurface(const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
+                  const ZombieWound* wound, const SkinningPalette& palette, Visit visit) {
+    // Merged render surfaces normally never enter a hit query.
+    std::optional<ZombieWoundSkin> temporary;
+    if (!geometry.skin) temporary.emplace(asset, geometry);
+    const auto& skin = geometry.skin ? *geometry.skin : *temporary;
+    const auto points = skin.pose(asset, palette.bones);
+    for (const auto& face : skin.triangles) {
+        if (wound) {
+            if (face.id < geometry.triangleCount) {
+                if (wound->removedTriangles[face.id]) continue;
+            } else if (zombieWoundClosureRemoved(geometry.closures[face.id - geometry.triangleCount], *wound)) continue;
+        }
+        visit(points[face.points[0]], points[face.points[1]], points[face.points[2]]);
+    }
+}
+} // namespace
+
+ZombieWoundGeometry prepareZombieWoundRegion(const AnimatedModel& asset, ZombieWoundRegion region) {
+    auto result = prepareRegion(asset, region);
+    if (result.bone >= 0) result.skin = std::make_shared<ZombieWoundSkin>(asset, result);
+    return result;
+}
+
 ZombieWoundGeometry prepareZombieWoundSurface(const AnimatedModel& asset) {
-    auto result = prepareZombieWoundRegion(asset,ZombieWoundRegion::torso);
-    auto head = prepareZombieWoundRegion(asset,ZombieWoundRegion::head);
+    auto result = prepareRegion(asset,ZombieWoundRegion::torso);
+    auto head = prepareRegion(asset,ZombieWoundRegion::head);
     // Even a rig without an eligible region needs correspondence points for
     // severed triangles. Capture them while skinning weights are available.
     if (result.bone < 0 && head.referenceVertices.empty()) {
@@ -108,7 +127,7 @@ ZombieWoundGeometry prepareZombieWoundSurface(const AnimatedModel& asset) {
         for (std::size_t p = 0; p < asset.model.primitives.size(); ++p) {
             auto& points = result.referenceVertices.emplace_back();
             for (std::size_t v = 0; v < asset.model.primitives[p].vertices.size(); ++v)
-                points.push_back(posedVertex(asset, p, v, palette));
+                points.push_back(posedWoundVertex(asset, p, v, palette));
         }
         return result;
     }
@@ -133,26 +152,12 @@ std::vector<std::array<glm::vec3, 3>> zombieWoundTriangles(const AnimatedModel& 
 }
 std::vector<std::array<glm::vec3, 3>> zombieWoundTriangles(const AnimatedModel& asset,
         const ZombieWoundGeometry& geometry, const ZombieWound* wound, const SkinningPalette& skin) {
-    const auto& palette = skin.bones;
     std::vector<std::array<glm::vec3, 3>> result;
     if (geometry.bone < 0) return result;
-    for (std::size_t p = 0; p < asset.model.primitives.size(); ++p) {
-        const auto& primitive = asset.model.primitives[p];
-        std::vector<glm::vec3> points(primitive.vertices.size());
-        for (std::size_t v = 0; v < points.size(); ++v)
-            if (geometry.regionVertices[p][v]) points[v] = posedVertex(asset, p, v, palette);
-        for (std::size_t t = 0; t < primitive.indices.size(); t += 3) {
-            const auto id = geometry.triangleOffsets[p] + t / 3;
-            if (!geometry.regionTriangles[id] || (wound && wound->removedTriangles[id])) continue;
-            result.push_back({points[primitive.indices[t]], points[primitive.indices[t + 1]], points[primitive.indices[t + 2]]});
-        }
-    }
-    for (const auto& triangle : geometry.closures) {
-        if (wound && zombieWoundClosureRemoved(triangle, *wound)) continue;
-        std::array<glm::vec3, 3> points;
-        for (int i = 0; i < 3; ++i) points[i] = posedVertex(asset, triangle[i].primitive, triangle[i].vertex, palette);
-        result.push_back(points);
-    }
+    if (geometry.skin) result.reserve(geometry.skin->triangles.size());
+    visitSurface(asset, geometry, wound, skin, [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
+        result.push_back({a, b, c});
+    });
     return result;
 }
 
@@ -165,7 +170,6 @@ bool zombieWoundRay(const AnimatedModel& asset, const ZombieWoundGeometry& geome
 bool zombieWoundRay(const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
                     const ZombieWound* wound, const ZombieInstance& instance,
                     const SkinningPalette& skin, glm::vec3 origin, glm::vec3 direction, float& distance) {
-    const auto& palette = skin.bones;
     if (geometry.bone < 0) return false;
     // Work close to the actor to avoid precision loss at large map coordinates.
     const auto inverse = glm::inverse(glm::dmat4(instance.transform));
@@ -173,29 +177,13 @@ bool zombieWoundRay(const AnimatedModel& asset, const ZombieWoundGeometry& geome
     const auto d = glm::dvec3(inverse * glm::dvec4(direction,0));
     bool found = false;
     distance = std::numeric_limits<float>::max();
-    for (std::size_t p=0; p<asset.model.primitives.size(); ++p) {
-        const auto& primitive = asset.model.primitives[p];
-        std::vector<glm::vec3> points(primitive.vertices.size());
-        for (std::size_t v=0; v<points.size(); ++v)
-            if (geometry.regionVertices[p][v]) points[v] = posedVertex(asset, p, v, palette);
-        for (std::size_t t=0; t<primitive.indices.size(); t+=3) {
-            const auto id = geometry.triangleOffsets[p]+t/3;
-            if (!geometry.regionTriangles[id] || (wound && wound->removedTriangles[id])) continue;
-            float hit = 0;
-            if (rayTriangle(o,d,points[primitive.indices[t]],points[primitive.indices[t+1]],points[primitive.indices[t+2]],hit) && hit < distance) {
-                distance = hit; found = true;
-            }
-        }
-    }
-    for (const auto& triangle : geometry.closures) {
-        if (wound && zombieWoundClosureRemoved(triangle,*wound)) continue;
-        std::array<glm::vec3,3> points;
-        for (int i=0; i<3; ++i) points[i] = posedVertex(asset,triangle[i].primitive,triangle[i].vertex,palette);
+    visitSurface(asset, geometry, wound, skin, [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
         float hit = 0;
-        if (rayTriangle(o,d,points[0],points[1],points[2],hit) && hit < distance) {
-            distance = hit; found = true;
+        if (rayTriangle(o, d, a, b, c, hit) && hit < distance) {
+            distance = hit;
+            found = true;
         }
-    }
+    });
     return found;
 }
 bool ZombieWounds::hit(std::size_t id, const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
@@ -218,7 +206,7 @@ bool ZombieWounds::hit(std::size_t id, const AnimatedModel& asset, const ZombieW
         std::vector<bool> close(primitive.vertices.size());
         for (std::size_t v=0; v<close.size(); ++v) {
             if (!geometry.regionVertices[p][v]) continue;
-            const auto delta = metric * (glm::dvec3(posedVertex(asset, p, v, palette))-localHit);
+            const auto delta = metric * (glm::dvec3(posedWoundVertex(asset, p, v, palette))-localHit);
             close[v] = glm::dot(delta,delta) <= .1*.1 + 1e-9;
             const auto bit = vertexOffset + v;
             if (close[v] && !(wound.vertexMask[bit/8] & (1u << (bit%8)))) {

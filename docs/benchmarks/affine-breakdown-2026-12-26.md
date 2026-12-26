@@ -3,8 +3,8 @@
 **Reusing bone matrices saved 1.26 ms per target search.** Computing
 one product per bone leaves only a few microseconds to save by speeding
 up those products. The larger remaining opportunity is applying them to
-vertices. A temporary SIMD implementation reduced search time by about
-16% with either 48-byte or 64-byte matrices.
+vertices. A [follow-up with eight-vertex batches](#batching-hit-vertices)
+kept the 64-byte matrices and reduced search time from 1.684 to 0.593 ms.
 
 The experiments below used the [same seeded walk and machine](affine-transforms-2026-12-26.md#game-measurements)
 as the original comparison, with the [first-shot shader fix](first-shot-2026-12-26.md)
@@ -181,18 +181,117 @@ completed frame times was much larger. These walks provide no reliable
 evidence of an FPS gain from packing. All eight walks matched the
 reference gameplay checks and sampled images.
 
-### Further opportunities
+## Batching hit vertices
 
-Across the ten prepared zombie models, the head and torso regions contain
-17,422 selected vertex entries. Of these, 7,123 have one full-weight
-joint. Grouping by ordered joint indices within each model and region
-would put 15,720 entries into full batches of eight. Each batch could
-share the matrix loads while keeping individual vertex weights. All 1,554
-vertices referenced by triangles that close the wound surfaces were also
-in the selected sets. Retaining those transformed points through the
-closure tests could avoid computing them twice. These are counts of the
-intact geometry, independent of how often the game visits each model.
-Neither approach was timed.
+The [new CPU path](../../src/zombie_wound_skinning.cpp) groups vertices by
+their ordered sequence of positive-weight joints within a model's head or
+torso. Each AVX lane gets a separate position and weights. On the ten
+prepared models, 15,720 of 17,422 selected vertices fit into 1,965 batches
+of eight. The other 1,702 use the single-vertex path. Each query also
+reuses transformed points for the 1,554 corners of the intact closures.
+Individual wounds still refer to the original triangle and vertex IDs.
+
+The control here is `d3f4f5eb`, which already includes palette reuse, AVX
+bone products and the shader fix. All methods use the same 4×4 matrices.
+The [replay procedure](#replay-procedure) gave 48 matched searches per
+method. The table shows calling-thread time, including allocating and
+posing the points, testing triangles and choosing the closest hit.
+
+| Vertex method | Mean ms/search | p95 ms | Time saved vs control |
+| --- | ---: | ---: | ---: |
+| Original GLM, full mesh scans | 1.684 | 2.004 | — |
+| Single-vertex SIMD, full scans | 1.481 | 1.767 | 12.0% |
+| GLM, prepared regions | 1.058 | 1.267 | 37.1% |
+| Single-vertex SIMD, prepared regions | 0.881 | 1.051 | 47.7% |
+| Eight-wide AVX with single-vertex remainder | 0.593 | 0.712 | 64.8% |
+
+With SIMD enabled, walking only the prepared regions and reusing rim
+points saved 0.601 ms. Batching then saved another 0.288 ms (32.6% of
+the remaining search), winning all 48 comparisons. Total savings varied
+from 64.5% to 64.9% across launches. Before timing, each launch compared
+all 256,578 surviving triangles in 612 region queries against the original
+code, including vertex order and coordinates. All hits and poses matched.
+
+### Normal gameplay
+
+Eight walks used the [block schedule](#completed-frames-with-the-shader-fix-in-place)
+with one search per shot. In order, the four methods were the original
+loop, single-vertex SIMD, prepared regions with single-vertex SIMD, and
+the eight-wide path. The full change saved a median 1.02 ms per weapon
+update and 1.26 ms of CPU work on firing frames. Completed frame times
+averaged 5.532, 5.515, 5.550 and 5.556 ms respectively.
+
+Four additional pairs ran separate Release executables, alternating
+launch order. Only the common seed, trigger script and timing probes
+were added to the [crowded walk](affine-transforms-2026-12-26.md#reproduction).
+Each version contributed 48 shots and 3,072 timed frames.
+
+| Metric | Mean before → after, ms | p95 before → after, ms |
+| --- | ---: | ---: |
+| Weapon update on shots | 3.229 → 1.521 | 6.78 → 2.79 |
+| CPU work on shots | 13.115 → 11.348 | 60.54 → 63.14 |
+| CPU work across all timed frames | 5.633 → 5.410 | 9.83 → 9.78 |
+| GPU interval | 4.772 → 4.598 | 8.54 → 8.37 |
+| Presentation | 0.073 → 0.062 | 0.008 → 0.008 |
+
+Weapon time fell 44–56% across the four pairs. It improved on 44 of 48
+shots, with a median paired saving of 1.23 ms. CPU work on firing frames
+improved on 35 of 48 shots, with a median saving of 1.31 ms. The longest
+frames still include unrelated waits. CPU p99 across all timed frames fell
+from 13.13 to 12.57 ms. Two control GPU samples were unavailable.
+
+Completed frame time averaged 5.720 → 5.486 ms, but pairs ranged from
+15.0% faster to 9.3% slower. Only 12 of every 768 timed frames fired a
+shot. The per-shot improvement was repeatable. A sustained FPS improvement
+was inconclusive. The walks matched on shot frames, ragdolls, camera
+endpoints, travel, scene counts and pre-HUD color and depth samples.
+
+For the intermediate controls, keep the old triangle loops and substitute
+`posedWoundVertex` for the single-vertex test. For the two prepared
+single-vertex tests, retain a source index for every point in compact
+order. Use the original GLM or SIMD vertex function on each index instead
+of invoking `poseBatches`. Compare ordered output triangles before the
+timed searches and use the unmodified query path for the final paired runs.
+
+### Single-actor cost and preparation
+
+The [actor benchmark](../../tests/benchmark_actor_transforms.cpp) ran
+four alternating pairs pinned to CPU 4. Mean time to trace a single
+zombie fell from 58.75 to 13.94 µs. Melee query time fell from 118.10
+to 79.77 µs. All 32 measured rounds improved in both tests and the
+checksums matched. The separate dog trace averaged 14.98 → 14.97 µs.
+
+Preparing both hit regions for all ten models rose from 25.88 to
+26.51 ms. This measurement times the 20 calls to
+`prepareZombieWoundRegion` after loading the models, using the same two
+warmups and eight timed rounds per launch as the actor benchmark.
+The new data uses about 645 KiB shared across actors, including 8,188
+triangle records. This counts the objects and their vector capacities
+on the tested 64-bit build, excluding allocator and shared pointer
+overhead. Individual queries allocate a temporary array of positions.
+
+The [focused regression](../../tests/test_zombie_wound_skinning.cpp)
+covers eight influences, repeated joints, zero-weight gaps, partial
+batches, cross-primitive grouping and independent damage. It also passed
+with sanitizers on the AVX, SSE-only and portable implementations on
+the same x86 CPU.
+
+### Rendering controls
+
+The [map and open-field comparisons](affine-transforms-2026-12-26.md#reproduction)
+used separate Release builds without the scripted trigger or replay code.
+All 20 outdoor views matched on geometry, camera, image bytes and depth
+hashes. One pair of launches averaged 2.810 → 2.818 ms (+0.29%).
+
+Every timed open-field frame submitted all 100,000 actors in 10 draws
+and all captures matched. Four idle pairs averaged 6.076 → 6.285 ms
+(+3.45%). The change was +5.83% and +8.01% when the control ran first,
+and +0.98% and −0.68% with reversed order. CPU rendering rose from
+5.73 to 5.91 ms, while preparation stayed below 0.002 ms on average.
+Two moving pairs averaged 25.829 → 23.236 ms (−10.04%), with CPU
+preparation falling from 9.17 to 7.09 ms. Neither timed loop queries
+hit surfaces. These comparisons do not establish that the vertex code
+caused either change.
 
 ## Replay procedure
 
