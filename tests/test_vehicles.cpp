@@ -264,6 +264,10 @@ void player() {
     require(driver.toggleThirdPerson(f.cars, rig.camera(), f.world) && driver.thirdPerson(),
             "Driving must allow toggling third person");
     const auto pivot = f.cars.pose(0).chassis.center + glm::vec3(0, .65f, 0);
+    const auto heading = driver.mapHeading();
+    const auto forward = f.cars.pose(0).chassis.rotation * glm::vec3(0,0,-1);
+    require(heading && std::abs(*heading-glm::degrees(std::atan2(forward.z,forward.x))) < .001f,
+            "Third-person map marker must follow the chassis");
     const auto chase = rig.camera().position();
     require(chase.y > pivot.y + 1 && glm::distance(chase, pivot) > 5.5f &&
             glm::dot(glm::normalize(pivot - chase), rig.camera().direction()) > .999f,
@@ -271,10 +275,12 @@ void player() {
     require(glm::distance(driver.eyePosition(f.cars), seat) < .001f,
             "Third person must not move the driver or zombie perception target");
     rig.camera().look(160, 0); driver.updateCamera(f.cars, rig.camera(), f.world);
+    require(driver.mapHeading()==heading, "Orbiting turned the vehicle map marker");
     require(glm::distance(chase, rig.camera().position()) > .5f, "Mouse look must orbit the car in third person");
     require(driver.toggleThirdPerson(f.cars, rig.camera(), f.world) && !driver.thirdPerson() &&
             glm::distance(rig.camera().position(), seat) < .001f && rig.camera().pitchDegrees() == firstPitch,
             "Toggling back must restore the seat and first person pitch");
+    require(!driver.mapHeading(),"First person must restore camera-relative map heading");
     driver.toggleThirdPerson(f.cars, rig.camera(), f.world);
     require(driver.toggleDriving(f.cars) && driver.occupied(), "Stopping driving must retain the seat");
     const auto exit=viewer::vehicleExitState(f.cars,0,0,f.world,rig.player());

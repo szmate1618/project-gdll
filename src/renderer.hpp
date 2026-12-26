@@ -850,6 +850,7 @@ private:
                                  SceneryOcclusion* scenery = nullptr, bool expanded = false);
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
+    GLint propHighlightsLocation_ = -1;
     GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
     std::unique_ptr<AmbientOcclusion> ambientOcclusion_;
     std::unique_ptr<SurfaceBuffer> surfaceBuffer_;

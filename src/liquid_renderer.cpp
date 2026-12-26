@@ -112,9 +112,10 @@ LiquidRenderer::LiquidRenderer(const std::filesystem::path& shaders) {
     const ParticleDrawState state;
     try {
         program_=createShaderProgram(shaders/"basic.vert",shaders/"basic.frag",
-            "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0");
+            "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define PROP_HIGHLIGHTS");
         uniforms_=BasicShaderUniforms(program_);
         glUseProgram(program_);
+        glUniform1i(glGetUniformLocation(program_,"uPropHighlights"),GL_TRUE);
         // Standalone effects use the same daylight defaults as the scene.
         // Renderer replaces these with the complete current lighting each frame.
         const SunLighting sunlight;

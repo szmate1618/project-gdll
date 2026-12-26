@@ -91,7 +91,8 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         // actor, tree and effect programs never receive packed building data.
         const std::string buildingDefines = "#define PACKED_BUILDINGS 1";
         program_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                                       buildingDefines + "\n#define VEHICLE_BODY");
+                                       buildingDefines + "\n#define VEHICLE_BODY\n#define PROP_HIGHLIGHTS");
+        propHighlightsLocation_ = glGetUniformLocation(program_, "uPropHighlights");
         woundUniforms_ = BasicShaderUniforms(program_);
         static_cast<BasicShaderUniforms&>(*this) = woundUniforms_;
         // Compile during loading, keeping first-use compilation out of gameplay.
@@ -1349,10 +1350,12 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
         drawFloorplans();
+        glUniform1i(propHighlightsLocation_, GL_TRUE);
         drawBoxes(projectionView);
         drawDoodads(projectionView);
         if (indoorItems) drawDroppedWeapons(*indoorItems);
         else drawDroppedWeapons(prepareDroppedWeapons(projectionView));
+        glUniform1i(propHighlightsLocation_, GL_FALSE);
         drawWoundContents(projectionView);
         drawGrenades(projectionView);
 

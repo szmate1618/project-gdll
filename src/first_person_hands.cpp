@@ -71,7 +71,10 @@ ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpT
         hands.right = ViewHand{{0,0,.307f},-back,up,{.030f,.020f}};
         hands.left = ViewHand{{0,0,.038f},-back,-right,{.020f,.030f},Pose::Cup};
         break;
-    case swordSlot: case axeSlot:
+    case axeSlot:
+        hands.right = ViewHand{{0,-.092f,0},up,-right,{.019f,.018f}};
+        break;
+    case swordSlot:
         hands.right = ViewHand{{0,-.092f,0},up,back,{.019f,.018f}};
         break;
     case craftedSlot:

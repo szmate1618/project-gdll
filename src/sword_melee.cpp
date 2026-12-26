@@ -65,15 +65,18 @@ glm::mat4 swordRestPose() {
     return glm::translate(glm::mat4(1), {.30f, -.20f, -.95f}) *
         glm::rotate(glm::mat4(1), glm::radians(-25.f), glm::vec3(1, 0, 0));
 }
-WeaponMotionPose swordMotion(const SwordPose& pose, bool knife) {
+WeaponMotionPose swordMotion(const SwordPose& pose, MeleeGuard stance) {
     WeaponMotionPose motion;
     const auto rest = swordRestPose();
     // A short handle can sit within bent-arm reach. Keep the blade upright
     // and blend into the common contact path before the damaging interval.
-    const auto guard = knife ? glm::translate(glm::mat4(1),{.21f,-.19f,-.60f}) *
+    // The axe cuts along local +X. Turn that edge forward at rest while
+    // preserving the exact swept collider orientation throughout contact.
+    const auto guard = stance == MeleeGuard::Axe ? glm::rotate(rest,glm::radians(90.f),glm::vec3(0,1,0)) :
+        stance == MeleeGuard::Knife ? glm::translate(glm::mat4(1),{.21f,-.19f,-.60f}) *
         glm::rotate(glm::mat4(1),glm::radians(11.f),glm::vec3(1,0,0)) : rest;
     if (pose.elapsed < 0) {
-        if (knife) motion.localTransform = glm::inverse(rest)*guard;
+        if (stance != MeleeGuard::Sword) motion.localTransform = glm::inverse(rest)*guard;
         return motion;
     }
     const float swingElapsed = pose.stoppedElapsed < 0 ? pose.elapsed : std::min(pose.elapsed, pose.stoppedElapsed);
@@ -84,7 +87,7 @@ WeaponMotionPose swordMotion(const SwordPose& pose, bool knife) {
         (swordDurationSeconds - swordWindupSeconds - swordCutSeconds), 0.f, 1.f);
     recovery = recovery * recovery * (3 - 2 * recovery);
     // Blend rigid rotations and positions back to guard after the damaging cut.
-    if (knife && pose.elapsed < swordWindupSeconds)
+    if (stance != MeleeGuard::Sword && pose.elapsed < swordWindupSeconds)
         recovery = 1.f-glm::smoothstep(0.f,swordWindupSeconds,pose.elapsed);
     const auto rotation = glm::mat4_cast(glm::slerp(glm::quat_cast(swing), glm::quat_cast(guard), recovery));
     auto transform = rotation;

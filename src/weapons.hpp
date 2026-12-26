@@ -33,6 +33,10 @@ constexpr std::size_t craftedSlot = axeSlot + 1;
 constexpr std::size_t kickSlot = craftedSlot + 1;
 constexpr std::size_t equipmentSlotCount = kickSlot + 1;
 inline bool unarmedSlot(std::size_t slot) { return slot == punchSlot || slot == kickSlot; }
+inline MeleeGuard meleeGuard(std::size_t slot, const Item* item = nullptr) {
+    if (slot == axeSlot) return MeleeGuard::Axe;
+    return isKnife(item) ? MeleeGuard::Knife : MeleeGuard::Sword;
+}
 inline bool directionalMeleeSlot(std::size_t slot) { return slot == swordSlot || slot == axeSlot || slot == craftedSlot; }
 // Slots 0..6 are fixed weapon types. Ammo counts use rounds (shotgun shells),
 // not pellets. Configuration and starting inventory are read once at startup.

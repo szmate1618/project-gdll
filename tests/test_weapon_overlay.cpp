@@ -157,9 +157,9 @@ int main(int argc, char** argv) {
         if (swordRest.second != 56 || swordRest.second != swordWindup.second ||
             swordRest.first == swordWindup.first || swordWindup.first == swordCut.first)
             throw std::runtime_error("Sword must render a closed hexagonal blade and animate its directional cut");
-        const auto axeRest = render(viewer::axeSlot, {}, "rest");
-        const auto axeCut = render(viewer::axeSlot, viewer::swordMotion({{-1, 0}, .22f}), "cut");
-        const auto axeStop = render(viewer::axeSlot, viewer::swordMotion({{-1, 0}, .30f, .22f}), "stopped");
+        const auto axeRest = render(viewer::axeSlot, viewer::swordMotion({},viewer::MeleeGuard::Axe), "rest");
+        const auto axeCut = render(viewer::axeSlot, viewer::swordMotion({{-1, 0}, .22f},viewer::MeleeGuard::Axe), "cut");
+        const auto axeStop = render(viewer::axeSlot, viewer::swordMotion({{-1, 0}, .30f, .22f},viewer::MeleeGuard::Axe), "stopped");
         if (axeRest.second != 32 || axeRest.second != axeCut.second || axeRest.first == axeCut.first ||
             axeRest.first == swordRest.first || axeCut.first != axeStop.first)
             throw std::runtime_error("Axe must render its own head and handle and hold the blocked cut pose");
@@ -309,14 +309,14 @@ int main(int argc, char** argv) {
         }
         const auto blade = viewer::loadItem(std::filesystem::path(VIEWER_SHADER_DIR).parent_path()/"storage/items","hunting_knife");
         const auto knife = blade.withCrafting(blade.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})}).renamed("hunting_knife_2");
-        const auto guard = viewer::swordMotion({},true);
+        const auto guard = viewer::swordMotion({},viewer::MeleeGuard::Knife);
         const auto knifePose = viewer::animatedWeaponPose(viewer::swordRestPose(),guard);
         const auto knifeGrip = viewer::weaponHands(viewer::craftedSlot,knifePose,0,&knife);
         if (!knifeGrip.right || knifeGrip.left || knifeGrip.right->back.z < .88f ||
             std::abs(glm::dot(knifeGrip.right->back,knifeGrip.right->axis)) > .001f)
             throw std::runtime_error("Knife wrist should trail the handle toward the forearm");
         withHands(viewer::craftedSlot,guard,"knife",&knife);
-        withHands(viewer::craftedSlot,viewer::swordMotion({{1,0},.36f,-1,viewer::MeleeAttack::Thrust},true),"knife-stab",&knife);
+        withHands(viewer::craftedSlot,viewer::swordMotion({{1,0},.36f,-1,viewer::MeleeAttack::Thrust},viewer::MeleeGuard::Knife),"knife-stab",&knife);
         withHands(2,motion.pose(2,10.36),"held-pumped");
         const auto rotated = glm::rotate(glm::mat4(1), glm::radians(90.f), glm::vec3(0,1,0));
         const auto start = viewer::weaponHands(2,rotated,0);
@@ -334,6 +334,10 @@ int main(int argc, char** argv) {
             glm::distance(grip.left->radii,{.0175f,.0175f}) > .001f)
             throw std::runtime_error("Crafted grips must remain on the shaft in the equipped frame");
         withHands(viewer::craftedSlot,{},"held-pair",&paired);
+        const auto axeGuard = viewer::swordMotion({},viewer::MeleeGuard::Axe);
+        const auto axeGrip = viewer::weaponHands(viewer::axeSlot,viewer::animatedWeaponPose(viewer::swordRestPose(),axeGuard),0);
+        if (!axeGrip.right || axeGrip.right->back.z < .88f) throw std::runtime_error("Axe wrist must trail the handle");
+        withHands(viewer::axeSlot,axeGuard,"held-axe");
         withHands(viewer::swordSlot,viewer::swordMotion({{-1,0},.22f}),"held-cut");
         withHands(viewer::craftedSlot,viewer::swordMotion(thrust),"held-spear",&spear);
         glDeleteQueries(1, &query);

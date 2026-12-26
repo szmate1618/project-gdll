@@ -45,7 +45,7 @@ std::optional<RemoteWeaponSample> RemoteWeaponPlayback::sample(const PlayerState
     result.eyeToWorld = glm::inverse(eye.view());
     if (viewer::directionalMeleeSlot(player.slot)) {
         const auto pose = viewer::advanceMeleePose(player.sword, seconds - player.swordSampleSeconds, player.sword.playbackRate);
-        result.motion = viewer::swordMotion(pose);
+        result.motion = viewer::swordMotion(pose,viewer::meleeGuard(player.slot));
         return result;
     }
     const auto playback = players_.find(player.id);

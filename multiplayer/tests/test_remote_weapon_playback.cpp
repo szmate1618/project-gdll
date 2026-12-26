@@ -125,7 +125,7 @@ void thrustPlayback() {
         for (const float elapsed : {.04f,.2f,.46f,.64f,.7f}) {
             const double seconds=10+elapsed/rate;
             const auto remote=playback.sample(player,seconds);
-            const auto expected=viewer::swordMotion(local.pose(seconds)).localTransform;
+            const auto expected=viewer::swordMotion(local.pose(seconds),viewer::meleeGuard(slot)).localTransform;
             for (int column=0;column<4;++column)
                 require(remote && glm::length(remote->motion.localTransform[column]-expected[column])<1e-5f,
                         "Remote thrust must preserve attack kind and latched speed through recovery");

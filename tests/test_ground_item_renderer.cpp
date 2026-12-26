@@ -52,6 +52,13 @@ void verifyItemLighting(const std::filesystem::path& root,const viewer::Model& f
     cars.add({0,.7f,5}); race.updateVehicles(cars,0); race.render(eye); const auto headlights=pixels();
     if (!capture.empty() && !shadows && mode==viewer::SceneDepthMode::Conventional24)
         race.writeScreenshot(capture+"-"+id+"-headlights.ppm");
+    if (std::string(id)=="broom") {
+        // The middle of the wooden shaft is fully inside both beams.
+        const auto center = 3*(300*800+400);
+        for (const auto* lit : {&beam,&headlights})
+            require((*lit)[center] > (*lit)[center+2]+30 && (*lit)[center] > daylight[center],
+                    "Close beams washed the brown broom handle out to white");
+    }
     double daySum=0,nightSum=0,beamSum=0,headlightSum=0,sunFacingSum=0,sunAwaySum=0; std::size_t count=0;
     for (std::size_t i=0;i<daylight.size();i+=3) {
         if (std::abs(int(daylight[i])-background[i])+std::abs(int(daylight[i+1])-background[i+1])+

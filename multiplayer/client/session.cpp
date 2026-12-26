@@ -1607,7 +1607,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 auto heldMotion=(ownState.slot==viewer::axeSlot || ownState.slot==viewer::craftedSlot ||
                     (ownState.slot==viewer::swordSlot && ownState.sword.attack==viewer::MeleeAttack::Thrust)) && !in.temporaryHandling() ?
                     viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,ownState.sword.playbackRate),
-                        viewer::isKnife(weaponDefinitions.meleeItem())) :
+                        viewer::meleeGuard(ownState.slot,weaponDefinitions.meleeItem())) :
                     ownState.slot==viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
                     in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
                 if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
@@ -1702,6 +1702,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 hudState.forward = in.camera.direction();
                 hudState.position = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : in.camera.position();
                 hudState.yawDegrees = viewCamera.yawDegrees();
+                hudState.vehicleMapHeading = in.driver.mapHeading();
                 hudState.showLocalMapPlayer = prediction.ready();
                 hudState.raceCheckpoints.assign(options.raceCheckpoints.begin(), options.raceCheckpoints.end());
                 if (!snapshots.empty()) hudState.mapMarks = snapshots.latest().mapMarks;

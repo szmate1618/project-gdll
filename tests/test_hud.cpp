@@ -1400,6 +1400,15 @@ int main(int argc, char** argv) {
             hud.setMinimap(*mapSource, mapTexture);
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto fullMap = pixels(1280, 720);
+            const float originalYaw = state.yawDegrees;
+            state.vehicleMapHeading = originalYaw;
+            state.yawDegrees += 90;
+            clear(); hud.draw(state,1280,720); checkState();
+            require(fullMap == pixels(1280,720),"Orbiting the car rotated the full map marker");
+            state.vehicleMapHeading.reset();
+            clear(); hud.draw(state,1280,720); checkState();
+            require(fullMap != pixels(1280,720),"First-person map marker ignored camera yaw");
+            state.yawDegrees = originalYaw;
             require(!isColor(colorAt(fullMap,1280,720,400,205),{220,30,20}) &&
                     !isColor(colorAt(fullMap,1280,720,870,615),{220,210,20}),
                     "The 400 by 300 metre map needs margins above and below its square texture");

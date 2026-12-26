@@ -552,7 +552,9 @@ left-button drag pans without placing a measurement point. Zooming out fully
 fits the original image again. Opening the map centers on your current position
 as far as the image boundaries allow. While it stays open, **Center on me**
 recenters it explicitly.
-Your filled green triangle indicates position and facing direction. The client
+Your filled green triangle indicates position and facing direction. In third-person
+vehicle view, the triangle on both maps follows the front of the vehicle while
+the compass follows the camera. The client
 also shows light triangles for players in its existing interpolated snapshots;
 hovering a marker identifies it. Hollow edge triangles point toward offscreen
 players rather than showing their facing direction. These controls and markers
@@ -3955,7 +3957,8 @@ allowing the cut to continue out of a wall. Later obstacles still stop the cut,
 and wall occlusion still prevents damage through walls.
 
 
-**9**, then **left click** to confirm, equips the Axe melee skill. It uses the
+**9**, then **left click** to confirm, equips the Axe melee skill. Its edge faces
+forward at rest and turns into the chosen cut during windup. It uses the
 same hold-and-drag directions, threshold, timing and recovery as Sword. Its
 short cutting edge sits **5 cm ahead** of the solid axe head in the swing
 direction and alone checks for dismemberment. The solid head and handle stop

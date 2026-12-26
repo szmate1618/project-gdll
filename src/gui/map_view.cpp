@@ -137,7 +137,7 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
     checkpoints_ = state.raceCheckpoints;
     if (std::none_of(marks_.begin(), marks_.end(), [&](const auto& mark) { return mark.id == selectedMark_; })) selectedMark_ = 0;
     players_ = state.mapPlayers;
-    if (state.showLocalMapPlayer) players_.push_back({{state.position.x,state.position.z},state.yawDegrees,"YOU",true});
+    if (state.showLocalMapPlayer) players_.push_back({{state.position.x,state.position.z},state.vehicleMapHeading.value_or(state.yawDegrees),"YOU",true});
     constexpr std::array<const char*,5> controls{"map-measure", "map-clear", "map-center", "map-from-me", "map-delete-mark"};
     for (const auto& event : events) {
         switch (event.action) {

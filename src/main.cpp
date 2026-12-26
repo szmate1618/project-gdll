@@ -3061,7 +3061,7 @@ int run(const Options& options) {
             (!app.driver.occupied() || (!app.driver.busy() && !app.driver.thirdPerson() && app.weapons.slot() < 4)) &&
             viewer::weaponViewVisible(heldWeapon.config, heldWeapon.loaded, simulationClock.seconds() < heldWeapon.readyAt);
         auto heldMotion=viewer::directionalMeleeSlot(app.weapons.slot()) && !app.temporaryHandling() ?
-            viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds()),viewer::isKnife(app.weapons.meleeItem())) :
+            viewer::swordMotion(app.weapons.directionalMelee().pose(simulationClock.seconds()),viewer::meleeGuard(app.weapons.slot(),app.weapons.meleeItem())) :
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());
         if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
         const auto escape = app.driver.traversalPose(cars);
@@ -3203,6 +3203,7 @@ int run(const Options& options) {
         hudState.forward = app.rig.camera().direction();
         hudState.position = app.driver.occupied() ? app.driver.eyePosition(cars) : app.rig.camera().position();
         hudState.yawDegrees = viewCamera.yawDegrees();
+        hudState.vehicleMapHeading = app.driver.mapHeading();
         if (app.driver.occupied() && app.rig.player().water().breath == viewer::PlayerWater::fullBreath)
             hudState.movement = app.driver.status();
         else if (app.rig.walking() || app.driver.occupied()) hudState.movement = viewer::movementStatus(app.rig.player());

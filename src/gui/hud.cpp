@@ -472,7 +472,7 @@ struct Hud::Impl {
         minimap.center = {state.position.x, state.position.z};
         minimap.players = state.mapPlayers; minimap.marks = state.mapMarks;
         minimap.checkpoints = state.raceCheckpoints;
-        if (state.showLocalMapPlayer) minimap.players.push_back({minimap.center,state.yawDegrees,"YOU",true});
+        if (state.showLocalMapPlayer) minimap.players.push_back({minimap.center,state.vehicleMapHeading.value_or(state.yawDegrees),"YOU",true});
         // Coordinates remain local metres; the reference's latitude/longitude
         // cannot be inferred from a runtime position without map georeferencing.
         setText("north-coordinate", "N " + std::to_string(std::lround(-state.position.z)) + " m");

@@ -31,6 +31,8 @@ void geometry() {
     const auto item = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "axe");
     require(item.gameplay().melee && item.hasTag("bladed") && item.gameplay().ammoPerShot == 0,
             "Axe must be a bladed melee skill without ammunition");
+    const auto guard = viewer::swordRestPose() * viewer::swordMotion({},viewer::MeleeGuard::Axe).localTransform;
+    require(guard[0].z < -.9f && std::abs(guard[0].x)<.001f,"Resting axe must face forward");
     const auto model = viewer::makeAxeModel();
     require(model.primitives.size() == 3, "Axe needs a handle, solid head and cutting wedge");
     for (const auto& mesh : model.primitives) {
@@ -46,6 +48,9 @@ void geometry() {
     }
     for (const glm::vec2 direction : {glm::vec2(-1, 0), {1, 0}, {0, -1}, {0, 1}, glm::normalize(glm::vec2(1, 1))}) {
         const auto frame = viewer::swordTransform({direction, .20f});
+        const auto visible = viewer::swordRestPose() * viewer::swordMotion({direction,.20f},viewer::MeleeGuard::Axe).localTransform;
+        for (int column=0;column<4;++column)
+            require(glm::distance(visible[column],frame[column]) < 1e-5f,"Axe edge must match the collision path during a chop");
         const auto ahead = frame * glm::vec4(viewer::axeEdgeX, .86f, 0, 1);
         const auto body = frame * glm::vec4(viewer::axeHeadFront, .86f, 0, 1);
         const auto future = viewer::swordTransform({direction, .2001f}) * glm::vec4(viewer::axeHeadFront, .86f, 0, 1);

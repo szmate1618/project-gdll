@@ -76,6 +76,9 @@ uniform int uZombieTriangleOffset;
 uniform bool uZombieCullBackfaces;
 #endif
 
+#ifdef PROP_HIGHLIGHTS
+uniform bool uPropHighlights;
+#endif
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
@@ -1070,6 +1073,17 @@ void main() {
     light += vec3(1.15, 0.62, 0.21) * vStreetlight;
 #endif
     vec3 linearColor = max(color.rgb * light, vec3(0.0));
+#ifdef PROP_HIGHLIGHTS
+    // Close beams can saturate every channel. Roll off the peak above
+    // 0.75 in linear light and scale RGB together to retain material hue.
+    if (uPropHighlights) {
+        float peak = max(linearColor.r, max(linearColor.g, linearColor.b));
+        if (peak > .75) {
+            float excess = peak - .75;
+            linearColor *= (.75 + excess / (1.0 + 4.0 * excess)) / peak;
+        }
+    }
+#endif
 #if defined(VEHICLE_BODY) || defined(SURFACE_RESOLVE)
     linearColor += vec3(1.0,.012,.004) * lamps.x + vec3(1.0,.94,.82) * lamps.y;
 #endif
