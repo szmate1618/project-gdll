@@ -7,6 +7,7 @@
 #include "sleep_plan.hpp"
 #include "player_health.hpp"
 #include "../map_view.hpp"
+#include "../map_layers.hpp"
 #include "map_mark.hpp"
 #include <filesystem>
 #include <memory>
@@ -114,7 +115,7 @@ public:
     void refreshInventoryLayout(); // Call after applying an idle authoritative placement snapshot.
     // Borrow the terrain's uploaded OpenGL texture; its renderer must outlive
     // this HUD. The mapping is copied; no extra image decode/upload is needed.
-    void setMinimap(const MinimapSource& source, unsigned int texture);
+    void setMinimap(const MinimapSource& source, unsigned int texture, MapLayers layers = {});
     // Snapshot and upload loaded road surfaces once; the model need not outlive the HUD.
     void setMinimapRoads(const Model& model);
 private:

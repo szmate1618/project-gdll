@@ -156,6 +156,7 @@ struct Hud::Impl {
     std::unique_ptr<SleepDrawer> sleepDrawer;
     std::unique_ptr<MapViewUi> mapView;
     std::optional<MinimapSource> mapSource;
+    MapLayers mapLayers;
     std::unique_ptr<CommandWheelView> commandWheel;
     std::unique_ptr<HudBackdrop> backdrop;
     std::array<Rml::Element*, backdropGroups.size()> backdropElements{};
@@ -301,7 +302,7 @@ struct Hud::Impl {
                 if (selected == HudScreen::Settings) settingsView = std::make_unique<SettingsView>(*page, settings);
                 if (selected == HudScreen::Health) healthView = std::make_unique<HealthView>(*page);
                 if (selected == HudScreen::Map) {
-                    mapView = std::make_unique<MapViewUi>(*page, renderer);
+                    mapView = std::make_unique<MapViewUi>(*page, renderer, mapLayers);
                     mapView->setSource(mapSource);
                     page->SetClass("has-satellite", hasSatelliteImage);
                 }
@@ -654,7 +655,8 @@ void Hud::refreshInventoryLayout() {
     for (auto* page : impl_->screens)
         if (page && page->GetElementById("hotbar-slots")) populateActionHotbar(*page, impl_->inventory);
 }
-void Hud::setMinimap(const MinimapSource& source, unsigned int texture) {
+void Hud::setMinimap(const MinimapSource& source, unsigned int texture, MapLayers layers) {
+    impl_->mapLayers = std::move(layers);
     impl_->renderer.setMinimap(source, texture);
     impl_->hasSatelliteImage = texture != 0;
     impl_->mapSource = texture ? std::optional<MinimapSource>(source) : std::nullopt;

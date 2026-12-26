@@ -1,4 +1,7 @@
 #include "map_view.hpp"
+#include "map_layers.hpp"
+#include "crop_layer.hpp"
+#include "forest_layer.hpp"
 #include "minimap_fixture.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
@@ -14,6 +17,31 @@ void click(viewer::MapView& view, glm::dvec2 screen) { view.move(screen); view.p
 }
 int main() {
     try {
+        auto model = minimapFixture();
+        model.draws.front().name = "water_surface_pond";
+        for (float start : {0.f,13.f}) {
+            auto& panel = model.primitives.emplace_back();
+            for (auto p : {glm::vec3(0,0,0),glm::vec3(10,0,0),glm::vec3(10,2,0),glm::vec3(0,2,0)})
+                panel.vertices.emplace_back().position = p;
+            panel.indices = {0,1,2,2,3,0};
+            model.draws.push_back({model.primitives.size()-1,glm::translate(glm::mat4(1),{start,0,5}),"fence"});
+            model.draws.back().fence = true;
+        }
+        viewer::ForestLayer forest;
+        auto& patch = forest.patches.emplace_back();
+        patch.footprint.exterior = {{0,0},{10,0},{10,10},{0,10},{0,0}};
+        patch.footprint.holes = {{{2,2},{2,4},{4,4},{4,2},{2,2}}};
+        forest.patches.emplace_back().footprint.exterior = {{10,0},{20,0},{20,10},{10,10},{10,0}};
+        viewer::CropLayout crops;
+        auto& field = crops.fields.emplace_back();
+        for (double x : {0.,8.})
+            field.cells.emplace_back().footprint.exterior = {{x,0},{x+8,0},{x+8,8},{x,8},{x,0}};
+        const auto layers = viewer::prepareMapLayers(model,&forest,&crops);
+        require(layers.water.at(0).size()==4,"Water diagonal leaked into shoreline");
+        require(layers.forest.at(0).size()==10,"Forest tile seam or missing clearing");
+        require(layers.vegetation.at(0).size()==6 && layers.vegetation.at(0)[0].a.y==-8,"Field seam or inverted north");
+        require(layers.fences.size()==2 && layers.openings.size()==1,"Duplicate panels or missing opening");
+        near(layers.openings[0],{11.5,5},"Transformed gate midpoint");
         viewer::MapView view;
         // Máriabesnyő covers one column of four kilometre squares.
         auto campaign = minimapFixture();

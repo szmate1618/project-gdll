@@ -9,13 +9,14 @@
 namespace Rml { class Element; class ElementDocument; }
 namespace viewer {
 class HudRenderInterface;
+struct MapLayers;
 struct HudState;
 struct PresentationViewport;
 void registerMapViewElement();
 // Owns local presentation/measurement state; borrows the HUD document/backend.
 class MapViewUi {
 public:
-    MapViewUi(Rml::ElementDocument& document, HudRenderInterface& renderer);
+    MapViewUi(Rml::ElementDocument& document, HudRenderInterface& renderer, const MapLayers& layers);
     void setSource(const std::optional<MinimapSource>& source);
     void process(const std::vector<HudPointerEvent>& events, int width, int height,
                  const PresentationViewport& presentation, const HudState& state);

@@ -19,6 +19,10 @@ def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
     if not (package / "assets/terrain/Grass004_1K-JPG_Color.jpg").is_file():
         raise RuntimeError("Package is missing terrain grass detail")
+    map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
+    for layer in ("satellite", "forest", "vegetation", "water", "fences"):
+        if f'id="layer-{layer}"' not in map_ui:
+            raise RuntimeError(f"Missing packaged map layer control for {layer}")
     expected = {
         "README.txt": "ASSET AND DATA CREDITS",
         "OPENSTREETMAP.txt": "© OpenStreetMap contributors",

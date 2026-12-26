@@ -612,6 +612,8 @@ struct Graphics {
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
             &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, weather.changing || weather.treeWind);
         renderer->configureWeather(weather, *scene.collision, true, options.rainEffects);
+        auto mapLayers = viewer::prepareMapLayers(scene.model, scene.forests ? &*scene.forests : nullptr,
+                                                  scene.crops ? &*scene.crops : nullptr);
         if (scene.crops) {
             viewer::CropRenderOptions cover;
             cover.scrubClumps = true;
@@ -658,7 +660,7 @@ struct Graphics {
         briefing=std::make_unique<multiplayer::BriefingView>(multiplayer::resourceRoot()/"ui");
         in.briefingView=briefing.get();
         if (const auto minimap = viewer::findMinimapSource(scene.model)) {
-            hud->setMinimap(*minimap, renderer->sceneTexture(minimap->texture));
+            hud->setMinimap(*minimap, renderer->sceneTexture(minimap->texture), std::move(mapLayers));
             hud->setMinimapRoads(scene.model);
         }
         const viewer::FPSConfig playerConfig;

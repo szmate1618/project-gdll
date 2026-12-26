@@ -547,6 +547,15 @@ nearest filtering and original RGB colors, and draws no road overlay.
 Health and Map omit the action hotbar. Scenes without satellite imagery show
 `NO MAP AVAILABLE`.
 
+The F4 **Layers** checkboxes start with only the satellite image enabled.
+Selections survive closing the map during play and leave the minimap unchanged.
+Forest shows mapped patches with clearings. Low vegetation covers fields, reeds,
+hedges and the 8 m cells occupied by scrub. The standalone viewer needs
+`--crops` for this layer. Water follows the surface shoreline. Fences appear as
+orange lines with pale diamonds at likely openings. The exported panels lack
+gate tags, so the map pairs facing ends 0.6–8 m apart. Some gaps may be missed
+or marked incorrectly. Layers use the scene data loaded for the current level.
+
 On the F4 map, wheel scrolling zooms around the pointer (up to 32×), and a
 left-button drag pans without placing a measurement point. Zooming out fully
 fits the original image again. Opening the map centers on your current position

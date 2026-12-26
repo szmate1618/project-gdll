@@ -656,7 +656,16 @@ int main(int argc, char** argv) {
         {
             auto inventory = inventory_fixture::crowdedBackpack(std::filesystem::path(VIEWER_HUD_DIR).parent_path());
             viewer::Hud hud(VIEWER_HUD_DIR,inventory);
-            hud.setMinimap(*mapSource,mapTexture);
+            viewer::MapLayers layers;
+            const auto rectangle = [](float x,float z) -> viewer::MapBoundary {
+                return {{{x,z},{x+90,z}},{{x+90,z},{x+90,z+70}},{{x+90,z+70},{x,z+70}},{{x,z+70},{x,z}}};
+            };
+            layers.forest.push_back(rectangle(-180,-130));
+            layers.vegetation.push_back(rectangle(30,-130));
+            layers.water.push_back(rectangle(-180,30));
+            layers.fences = {{{20,60},{76,60}},{{84,60},{160,60}}};
+            layers.openings = {{80,60}};
+            hud.setMinimap(*mapSource,mapTexture,std::move(layers));
             viewer::HudState mapState;
             mapState.screen = viewer::HudScreen::Map;
             mapState.mapPlayers = {{{100,-75},0,"PLAYER 2",false},{{-100,75},90,"PLAYER 3",false}};
@@ -674,13 +683,32 @@ int main(int argc, char** argv) {
             require(mapPage, "Map page missing for mark deletion");
             auto* mapElement = mapPage->GetElementById("satellite-overview");
             const auto mapOffset = mapElement->GetAbsoluteOffset(Rml::BoxArea::Content), mapSize = mapElement->GetBox().GetSize(Rml::BoxArea::Content);
+            const auto toggle = [&](const char* id) {
+                auto* input = mapPage->GetElementById(id);
+                const auto p = input->GetAbsoluteOffset(Rml::BoxArea::Border);
+                click(p.x+6,p.y+6);
+            };
+            toggle("layer-satellite");
+            const auto blank = pixels(1280,720);
+            require(!isColor(colorAt(blank,1280,720,450,280),{220,30,20}),"Satellite checkbox ignored");
+            toggle("layer-forest");
+            toggle("layer-vegetation");
+            toggle("layer-water");
+            toggle("layer-fences");
+            const auto overlays = pixels(1280,720);
+            if (argc>1) capture((std::string(argv[1])+"-map-layers.ppm").c_str(),overlays,1280,720);
+            for (const auto p : {glm::ivec2(450,280),glm::ivec2(720,280),glm::ivec2(450,480)})
+                require(colorAt(overlays,1280,720,p.x,p.y)!=colorAt(blank,1280,720,p.x,p.y),"Missing area fill");
+            require(isColor(colorAt(overlays,1280,720,int(mapOffset.x+mapSize.x*.7f),
+                int(mapOffset.y+mapSize.y*.65f)),{255,241,189}),"Missing fence opening diamond");
+            for (auto id : {"layer-forest","layer-vegetation","layer-water","layer-fences","layer-satellite"}) toggle(id);
             click(mapOffset.x+mapSize.x*.5f, mapOffset.y+mapSize.y*.5f);
             require(!hud.takeMapMarkRemoval(), "Selecting a mark must not delete it");
             auto* deleteMark = mapPage->GetElementById("map-delete-mark");
             const auto deleteOffset = deleteMark->GetAbsoluteOffset(Rml::BoxArea::Border), deleteSize = deleteMark->GetBox().GetSize(Rml::BoxArea::Border);
             click(deleteOffset.x+deleteSize.x*.5f, deleteOffset.y+deleteSize.y*.5f);
             require(hud.takeMapMarkRemoval() == 42 && !hud.takeMapMarkRemoval(), "Delete selected mark must emit its stable identity once");
-            mapState.mapMarks.clear(); click(1000,300);
+            mapState.mapMarks.clear(); click(1000,500);
 
             move(100,169); draw();
             require(colorAt(pixels(1280,720),1280,720,55,160)[0] > colorAt(emptyMap,1280,720,55,160)[0] + 20,
@@ -702,7 +730,7 @@ int main(int argc, char** argv) {
             require(!isColor(colorAt(pixels(1280,720),1280,720,750,400),{231,205,101}),
                     "Map right click did not undo the last segment");
             click(750,520); click(750,520); // Last-point click finishes.
-            move(1000,300); draw();
+            move(1000,500); draw();
             // Compare whole frames after the toolbar hover has eased out.
             const auto settle = [&] { std::this_thread::sleep_for(std::chrono::milliseconds(150)); draw(); };
             settle();
@@ -722,13 +750,13 @@ int main(int argc, char** argv) {
             require(zoomed!=pixels(1280,720),"Map drag did not pan the zoomed image");
             click(100,253); // Clear (third toolbar button).
             move(640,400); hud.mouseWheel(-32); draw();
-            click(1000,300); // Release toolbar focus before comparing with the idle map.
+            click(1000,500); // Release toolbar focus before comparing with the idle map.
             settle();
             require(emptyMap==pixels(1280,720),"Clear/zoom-out did not restore the initial map");
             click(100,169); click(450,260); click(750,260);
             mapState.screen = viewer::HudScreen::Gameplay; draw();
             mapState.screen = viewer::HudScreen::Map; draw();
-            move(1000,300); draw();
+            move(1000,500); draw();
             settle();
             require(emptyMap==pixels(1280,720),"Unfinished map measurement survived closing the screen");
             // A different presentation aspect ratio must use the same fitted

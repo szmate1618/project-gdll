@@ -2553,12 +2553,14 @@ int run(const Options& options) {
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs,
                               options.weather.treeWind || options.weather.changing);
+    std::optional<viewer::CropLayout> mapCrops;
     if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None) {
         const auto textures = std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops";
-        auto layout = viewer::loadCropLayout(mapSource, textures, model);
-        viewer::setCropGameplay(layout,undergrowth,zombies ? &collision : nullptr);
-        renderer.loadCrops(std::move(layout), options.cropOptions);
+        mapCrops = viewer::loadCropLayout(mapSource, textures, model);
+        viewer::setCropGameplay(*mapCrops,undergrowth,zombies ? &collision : nullptr);
     }
+    auto mapLayers = viewer::prepareMapLayers(model, forests ? &*forests : nullptr, mapCrops ? &*mapCrops : nullptr);
+    if (mapCrops) renderer.loadCrops(std::move(*mapCrops), options.cropOptions);
     app.renderer = &renderer;
     if (doodads) {
         doodads->update(app.rig.camera().position(),physicsScene,doors);
@@ -2598,7 +2600,7 @@ int run(const Options& options) {
     hud.setGroundItems(groundItems, app.weapons, app.world);
     app.hud = &hud;
     if (const auto minimap = viewer::findMinimapSource(model)) {
-        hud.setMinimap(*minimap, renderer.sceneTexture(minimap->texture));
+        hud.setMinimap(*minimap, renderer.sceneTexture(minimap->texture), std::move(mapLayers));
         hud.setMinimapRoads(model);
     }
     const auto& playerConfig = app.rig.player().config();

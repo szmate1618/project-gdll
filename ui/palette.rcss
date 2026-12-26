@@ -117,3 +117,18 @@ body.loadout { background-color: #2b2d2fed; }
 }
 .action-slot:hover { background-color: #f5f6f21a; border-color: #f5f6f2b0; }
 .storage-item:hover { background-color: #f5f6f242; border-color: #ff938c; }
+
+#map-layers input { background-color: #232527; }
+#map-layers label:hover { background-color: #f5f6f214; }
+#layer-satellite { border-color: #f5f6f2; }
+#layer-forest { border-color: #46cf8a; }
+#layer-vegetation { border-color: #c3d95a; }
+#layer-water { border-color: #56bfff; }
+#layer-fences { border-color: #ff9966; }
+#map-layers input:checked { background-color: #f5f6f2; }
+#map-layers #layer-forest:checked { background-color: #46cf8a; }
+#map-layers #layer-vegetation:checked { background-color: #c3d95a; }
+#map-layers #layer-water:checked { background-color: #56bfff; }
+#map-layers #layer-fences:checked { background-color: #ff9966; }
+.layer-key { color: #f5f6f2bf; }
+.layer-key span { background-color: #fff1bd; }

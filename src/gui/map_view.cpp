@@ -1,4 +1,5 @@
 #include "gui/map_view.hpp"
+#include "gui/map_layers.hpp"
 #include "gui/hud.hpp"
 #include "map_markers.hpp"
 #include "gui/hud_render_interface.hpp"
@@ -35,6 +36,7 @@ class MapElement final : public Rml::Element {
 public:
     explicit MapElement(const Rml::String& tag) : Rml::Element(tag) {}
     MapView* view = nullptr;
+    MapLayerRenderer layers;
     HudRenderInterface* renderer = nullptr;
     const std::vector<MapPlayer>* players = nullptr;
     const std::vector<MapMark>* marks = nullptr;
@@ -46,8 +48,9 @@ protected:
         const auto region = view->imageRegion();
         if (!region) return;
         const auto rml = [](glm::dvec2 p) { return Rml::Vector2f(float(p.x), float(p.y)); };
-        renderer->drawSatelliteMap(rml(region->offset), rml(region->size), glm::vec2(region->uvOrigin), glm::vec2(region->uvExtent));
+        if (layers.satellite()) renderer->drawSatelliteMap(rml(region->offset), rml(region->size), glm::vec2(region->uvOrigin), glm::vec2(region->uvExtent));
         const double scale = GetContext()->GetDensityIndependentPixelRatio();
+        layers.render(*GetRenderManager(), *view, *region, scale);
         const auto low = region->offset, high = low + region->size;
         Rml::Mesh mesh;
         const auto route = GetProperty<Rml::Colourb>("map-line-color").ToPremultiplied();
@@ -116,13 +119,17 @@ void registerMapViewElement() {
     static Rml::ElementInstancerGeneric<MapElement> instancer;
     Rml::Factory::RegisterElementInstancer("satellite-map", &instancer);
 }
-MapViewUi::MapViewUi(Rml::ElementDocument& document, HudRenderInterface& renderer) : document_(document) {
+MapViewUi::MapViewUi(Rml::ElementDocument& document, HudRenderInterface& renderer, const MapLayers& layers) : document_(document) {
     auto* map = dynamic_cast<MapElement*>(document.GetElementById("satellite-overview"));
     total_ = document.GetElementById("map-total"); hint_ = document.GetElementById("map-hint");
     if (!map || !total_ || !hint_) throw std::runtime_error("Incomplete map view layout");
+    map->layers.bind(document,layers);
     map_ = map; map->view = &view_; map->renderer = &renderer; map->players = &players_; map->marks = &marks_; map->checkpoints = &checkpoints_; map->selected = &selectedMark_;
 }
-void MapViewUi::setSource(const std::optional<MinimapSource>& source) { view_.setSource(source); }
+void MapViewUi::setSource(const std::optional<MinimapSource>& source) {
+    view_.setSource(source);
+    static_cast<MapElement*>(map_)->layers.reset();
+}
 void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, int height,
                        const PresentationViewport& presentation, const HudState& state) {
     const auto offset = map_->GetAbsoluteOffset(Rml::BoxArea::Content), size = map_->GetBox().GetSize(Rml::BoxArea::Content);

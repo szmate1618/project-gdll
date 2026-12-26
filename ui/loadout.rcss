@@ -120,3 +120,11 @@ body.loadout { pointer-events: auto; }
 .inventory scrollbarvertical slidertrack { background-color: #2b2d2f; }
 .inventory scrollbarvertical sliderbar { min-height: 20dp; background-color: #f5f6f280; }
 .inventory scrollbarvertical sliderarrowdec, .inventory scrollbarvertical sliderarrowinc { height: 0dp; }
+
+#map-layers { display: none; position: absolute; right: 32dp; top: 54dp; width: 260dp; }
+.has-satellite #map-layers { display: block; }
+.layer-heading { font-size: 12dp; height: 30dp; }
+#map-layers label { display: block; font-size: 14dp; line-height: 38dp; cursor: pointer; }
+#map-layers input { width: 14dp; height: 14dp; border-width: 2dp; margin-right: 12dp; vertical-align: middle; cursor: pointer; }
+.layer-key { font-size: 11dp; margin-left: 34dp; line-height: 20dp; }
+.layer-key span { display: inline-block; width: 8dp; height: 8dp; margin-right: 9dp; transform: rotate(45deg); }

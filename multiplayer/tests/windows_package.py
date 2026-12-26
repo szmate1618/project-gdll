@@ -12,6 +12,10 @@ from vehicle_package import check_vehicle_package
 
 
 def check_contents(package):
+    map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
+    for layer in ("satellite", "forest", "vegetation", "water", "fences"):
+        if f'id="layer-{layer}"' not in map_ui:
+            raise RuntimeError(f"Missing packaged map layer control for {layer}")
     required = [
         "godollo_client.exe", "OpenAL32.dll", "run-game.cmd", "README.md",
         "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml",

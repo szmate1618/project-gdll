@@ -14,6 +14,15 @@
             <div id="map-preview-total"></div>
             <div id="map-player-label"></div>
         </div>
+        <div id="map-layers">
+            <div class="layer-heading">LAYERS</div>
+            <label><input id="layer-satellite" type="checkbox" checked="checked" />Satellite image</label>
+            <label><input id="layer-forest" type="checkbox" />Forest</label>
+            <label><input id="layer-vegetation" type="checkbox" />Low vegetation</label>
+            <label><input id="layer-water" type="checkbox" />Water</label>
+            <label><input id="layer-fences" type="checkbox" />Fences</label>
+            <div class="layer-key"><span></span>Gate or gap</div>
+        </div>
         <satellite-map id="satellite-overview"></satellite-map>
         <div id="map-hint"></div>
         <div id="map-unavailable">NO MAP AVAILABLE</div>
