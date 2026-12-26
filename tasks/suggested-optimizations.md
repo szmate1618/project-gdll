@@ -408,6 +408,21 @@ Measure startup, first-frame work and steady frames separately.
   fingerprints when separating textures from tree, vehicle, weapon and
   character models. Measure package size, load time and GPU memory.
 
+## 13. Avoid CPU readback during instant replay
+
+- [ ] **Prototype zero-copy capture in both OpenGL clients.** Start on Linux
+  by sharing FFmpeg VA-API surfaces with OpenGL via DMA-BUF and EGL. Have
+  the [capture shader](../shaders/replay_nv12.frag) write the NV12 planes
+  before HUD drawing. Reuse each surface only after rendering and encoding
+  have finished. On Windows, investigate Direct3D 11 texture sharing with
+  a hardware Media Foundation encoder. Keep the existing
+  [readback](../src/replay/capture.cpp) and [encoder](../src/replay/ffmpeg.cpp)
+  paths for unsupported hardware and drivers.
+  Compare recording off, current capture and shared surfaces at 1080p60.
+  Measure CPU time, frame-time spikes, 1% lows and missed capture frames.
+  After the 60-second buffer wraps, verify all three [export modes](../docs/REPLAY.md)
+  and check that gameplay and the transparent HUD stay in sync.
+
 ## Parallel physics
 
 - [x] [Shared simulation worlds](../src/physics_world.cpp) select the Box3D
