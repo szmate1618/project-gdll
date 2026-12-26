@@ -5,7 +5,8 @@ tested here had it disabled. Selecting **1000 m** with **Predict turns** on
 and **Use texture atlas** off reduced mean completed frame time by **14–18%**
 in three paired walks. New profiles already use this setting. On a dedicated
 server with hundreds of moving ragdolls, try six physics workers on this CPU.
-For renderer work, prioritize terrain hidden by trees.
+The [terrain follow-up](terrain-behind-trees-2026-12-26.md) measures the
+change to nearby tree depth in the viewer and multiplayer renderer.
 
 ## What changed at 720p
 
@@ -96,9 +97,9 @@ blocks. The two repeated routes reversed launch order.
 
 All 72 pre-HUD color and depth pairs matched. The forest saved 7.6% and
 7.8% in separate runs. The crowded street lost 1.9% once and tied on repeat.
-Test a forest-specific decision using visible vegetation coverage. Check
-actor feet, slopes, crop edges and the normal adaptive material before
-changing the [depth-equal pass](../../src/renderer.cpp).
+The [follow-up](terrain-behind-trees-2026-12-26.md) moves the existing
+tree depth pass in dense woods and keeps the original terrain material
+and [depth tests](../../src/renderer.cpp).
 
 ## Zombie collision queries
 

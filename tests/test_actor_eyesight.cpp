@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "interior_fixture.hpp"
 #include "physics_world.hpp"
+#include "tree_billboard_fixture.hpp"
 #include "vehicle_layer.hpp"
 
 #include <GLFW/glfw3.h>
@@ -534,7 +535,12 @@ void checkEarlyActorTerrain(viewer::SceneDepthMode mode) {
     actor.transform = actor.restTransform = actor.restRoot =
         glm::scale(glm::translate(glm::mat4(1),{0,1,-8}),glm::vec3(.25f));
     zombies.rebuildSpatialIndex();
-    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,nullptr,&zombies);
+    // Keep a dense set of cards at the actor's side as it approaches the camera.
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"near",{},billboard_test::asset()});
+    trees.instances.assign(24,billboard_test::instance(trees.assets.front().model,
+        glm::scale(glm::translate(glm::mat4(1),{.5f,0,-7.8f}),glm::vec3(.2f,.35f,.2f))));
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,&trees,&zombies);
     renderer.resize(width,height);
     renderer.setSceneDepthMode(mode);
     renderer.setShadows(false);
@@ -557,12 +563,21 @@ void checkEarlyActorTerrain(viewer::SceneDepthMode mode) {
             !renderer.sceneStats().terrainQueryIssued, "Expected the actor in front of full-resolution ground");
     renderer.setDeferredTerrain(std::nullopt);
     for (int i=0; i<10 && !renderer.sceneStats().halfResolutionTerrain; ++i) {
-        require(renderDepth()==reference && pixel()==actorColor && !renderer.sceneStats().deferredTerrain,
+        require(renderDepth()==reference && pixel()==actorColor && !renderer.sceneStats().deferredTerrain &&
+                !renderer.sceneStats().earlyTreeDepth,
                 "Adaptive terrain changed early actor colour, depth or draw order");
     }
     require(renderer.sceneStats().halfResolutionTerrain, "A small early actor disabled adaptive terrain");
     camera.setPosition({0,1,-7});
-    renderDepth();
+    renderer.setBeforeTerrain({});
+    const auto nearDepth = renderDepth();
+    std::vector<Pixel> original(width*height), actual(width*height);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,original.data());
+    renderer.setBeforeTerrain(viewer::treesBeforeShading);
+    require(renderDepth()==nearDepth && renderer.sceneStats().earlyTreeDepth,
+            "Nearby foliage must reject hidden terrain without changing actor depth");
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,actual.data());
+    require(actual==original, "Moving the leaf masks changed the foreground actor or terrain");
     require(!renderer.sceneStats().halfResolutionTerrain && !renderer.sceneStats().terrainQueryIssued &&
             !renderer.sceneStats().deferredTerrain, "Foreground actor should keep the direct terrain draw");
     camera.setPosition({0,2.2f,0});

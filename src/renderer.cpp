@@ -1141,9 +1141,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawCropColumns(nearQuery, vegetationOcclusion);
     }
     BeforeTerrain early;
+    bool treesPrepared = false;
+    const bool reuseTrees = reuseCaptureSelection && !restrictedView;
     const auto drawVegetation = [&](bool trees, bool volumes) {
-        if (trees) drawTrees(nearQuery, TreePass::Camera, vegetationOcclusion,
-                             reuseCaptureSelection && !restrictedView);
+        if (trees) {
+            if (treesPrepared) drawPreparedTrees(TreePass::Camera, TreeDepth::None);
+            else drawTrees(nearQuery, TreePass::Camera, vegetationOcclusion, reuseTrees);
+        }
         if (volumes) drawForests(nearQuery, false, cameraVisibility_.forests, vegetationOcclusion);
     };
     const auto drawEarlyVegetation = [&](bool trees, bool volumes) {
@@ -1220,14 +1224,27 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (reordered) glDepthFunc(sceneReversedDepth ? GL_GEQUAL : GL_LEQUAL);
         if (specialized) {
             const auto index = opaqueScene_.front();
+            // Keep the index ranges and vertex executable identical on both camera draws.
+            selectStaticChunks(index, nearQuery, sceneCulling_);
+            const bool liveGround = !surfaces && index == 0 && !staticChunks_[index]->counts.empty();
+            const auto pass = liveGround ? terrainPass(view, projection, occlusion, cacheRequested) : TerrainPass::Direct;
+            // Move only the existing biased leaf masks. Terrain still tests
+            // strictly against actors and wins ties with the later tree colour.
+            // Leave adaptive coverage measurements and half-size targets alone.
+            if (liveGround && pass == TerrainPass::Direct && !reordered && early.cards == TreeCardOrder::BeforeShading &&
+                treeDepthMode(TreePass::Camera, occlusion) == TreeDepth::Grouped) {
+                frame_stage_profile::Timer vegetation(frame_stage_profile::Stage::vegetation);
+                const auto depth = prepareTreeBatches(nearQuery, TreePass::Camera, occlusion, reuseTrees);
+                treesPrepared = true;
+                if (depth != TreeDepth::None) {
+                    drawPreparedTrees(TreePass::Camera, depth, true);
+                    sceneStats_.earlyTreeDepth = treeStats_.depthTriangles != 0;
+                }
+            }
             if (surfaces) prepareSurface(surfaces->terrain);
             else if (world.ground) prepareWorld(worldShading_->terrain);
             else if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
             else prepareTownShader(true);
-            // Keep the index ranges and vertex executable identical on both camera draws.
-            selectStaticChunks(index, nearQuery, sceneCulling_);
-            const auto pass = !surfaces && index == 0 && !staticChunks_[index]->counts.empty()
-                ? terrainPass(view, projection, occlusion, cacheRequested) : TerrainPass::Direct;
             if (pass != TerrainPass::Direct) {
                 auto& shading = *terrainShading_;
                 if (groundDetailEnabled_ && shading.chooseHalf(terrainMaterial_, sceneStats_)) {

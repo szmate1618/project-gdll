@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "interior_fixture.hpp"
 #include "tree_billboard_fixture.hpp"
 #include <GLFW/glfw3.h>
 #include <array>
@@ -205,9 +206,70 @@ void checkForestEdge() {
     }
     viewer::Renderer::checkErrors("forest edge density threshold");
 }
+
+void checkTerrainBehindCards() {
+    viewer::Model model;
+    model.materials.resize(2);
+    model.materials.front().baseColor = {.1f,.4f,.1f,1};
+    model.materials.back().baseColor = {.8f,.1f,.1f,1};
+    // Span more than 256 m to exercise the chunked daylight terrain shader.
+    interior_fixture::quad(model,{-60,0,-150},{-60,0,150},{60,0,150},{60,0,-150},"terrain");
+    // The wall and the cards meet the ground and share a plane. The wall
+    // must keep its original priority, including above the hole in the mask.
+    interior_fixture::quad(model,{-1,0,-6},{1,0,-6},{1,2,-6},{-1,2,-6},"building_test_walls");
+    model.primitives.back().material = 1;
+    interior_fixture::bounds(model);
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"mask",{},maskCard()});
+    const auto card = billboard_test::instance(trees.assets.front().model,
+        glm::translate(glm::mat4(1),{0,0,-6}));
+    trees.instances.assign(24,card);
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,&trees);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setPosition({0,3,0});
+    camera.setOrientation(-90,-12);
+    GLuint query;
+    glGenQueries(1,&query);
+    const auto capture = [&](viewer::BeforeTerrain order, GLuint& samples) {
+        renderer.setBeforeTerrain(order);
+        glBeginQuery(GL_SAMPLES_PASSED,query);
+        renderer.render(camera);
+        glEndQuery(GL_SAMPLES_PASSED);
+        glGetQueryObjectuiv(query,GL_QUERY_RESULT,&samples);
+        std::vector<float> depth(width*height);
+        glReadPixels(0,0,width,height,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+        return std::make_pair(pixels(),std::move(depth));
+    };
+    for (auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Conventional32,
+                      viewer::SceneDepthMode::Reversed32}) {
+        if (mode==viewer::SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
+        renderer.setSceneDepthMode(mode);
+        GLuint before,after;
+        const auto reference = capture({},before);
+        const auto stats = renderer.treeStats();
+        require(!renderer.sceneStats().earlyTreeDepth && stats.depthTriangles>0,
+                "Reference must draw the leaf masks after terrain");
+        require(capture(viewer::treesBeforeShading,after)==reference,
+                "Early leaf masks changed terrain through a hole, a wall tie or camera depth");
+        require(renderer.sceneStats().earlyTreeDepth && !renderer.sceneStats().deferredTerrain,
+                "Expected the tree depth pass before direct terrain");
+        require(after<before, "Direct terrain should reject samples behind leaves");
+        require(stats.drawCalls==renderer.treeStats().drawCalls && stats.triangles==renderer.treeStats().triangles,
+                "Moving the depth pass must not submit extra cards");
+    }
+    glDeleteQueries(1,&query);
+    renderer.setTreeDepthOrdering(false);
+    renderer.render(camera);
+    require(!renderer.sceneStats().earlyTreeDepth && !renderer.treeStats().depthTriangles,
+            "Unordered small batches should keep the colour-only pass");
+    viewer::Renderer::checkErrors("terrain behind masked cards");
+}
 void checks() {
     checkDenseCards();
     checkForestEdge();
+    checkTerrainBehindCards();
     viewer::Camera camera; camera.setPosition({0,3,0}); camera.setOrientation(-90,0);
     check(maskCard(),glm::translate(glm::mat4(1),{0,0,-40}),
           glm::scale(glm::translate(glm::mat4(1),{0,0,-8}),{-1,1,1}), camera,viewer::TreeBillboardMode::Full);

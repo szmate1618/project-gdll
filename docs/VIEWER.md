@@ -1779,8 +1779,11 @@ without changing the horizon or sunlight settings. See the
   frames or `adaptive` to select the default explicitly.
 - The viewer and multiplayer client default to [`shading`](benchmarks/terrain-order-2026-12-18.md).
   They draw tree cards after opaque buildings and roads but before deferred
-  terrain colour. Hills and walls can hide trees, and visible leaves can
-  hide ground. With single-pass terrain, tree cards still follow the ground.
+  terrain colour. In dense woods with direct, full-resolution daylight
+  terrain, they move just the [nearby tree depth pass](benchmarks/terrain-behind-trees-2026-12-26.md)
+  ahead of the ground. Opaque leaves can hide terrain while holes still
+  show it. Tree colour keeps its place after the ground. When measuring
+  coverage for adaptive single-pass shading, both tree draws stay later.
 - The standalone viewer accepts `--before-terrain normal` to restore the
   previous order. To draw objects before terrain depth, use `trees` for
   cards including street trees and shrubs, `columns` for forest volumes,

@@ -174,6 +174,13 @@ and buildings. This measures the work of the direct draw. At higher actor
 coverage the renderer skips the query and uses full resolution. Explicit
 terrain order overrides still take precedence.
 
+On that full-resolution path and on eligible uncached views, the
+[grouped tree depth pass](benchmarks/terrain-behind-trees-2026-12-26.md)
+can run before the terrain. The depth bias leaves the original colour
+draws in charge of ties. Both tree draws use the same camera selection
+and wind. Adaptive single-pass terrain keeps measuring ground before
+trees so the resolution thresholds still see the same inputs.
+
 Generated maps group most buildings before the roads. The live daylight
 pass shades this run without ground detail or water calculations. The
 run stops at the first ground or water material, so interleaved meshes

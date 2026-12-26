@@ -700,7 +700,7 @@ void printHelp() {
               << "  --no-sun-receiver-culling Disable default sunlight receiver culling\n"
               << "  --deferred-terrain / --no-deferred-terrain  Force late terrain shading on or off (default: automatic)\n"
               << "  --terrain-material MODE  Deferred terrain colour resolution (adaptive by default, full or half)\n"
-              << "  --before-terrain MODE  shading (default) draws trees just before deferred terrain colour\n"
+              << "  --before-terrain MODE  shading (default) uses tree depth before shading terrain where eligible\n"
               << "                         normal draws trees after terrain. Other modes are buildings, columns, trees, forest and both\n"
               << "  --benchmark-terrain-order 0|1  Alternate terrain modes every 12 walk frames, starting off or on\n"
               << "  --street-trial NAME  Override combined defaults with control or one isolated trial:\n"

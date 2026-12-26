@@ -203,9 +203,12 @@ colour and depth on both refresh and reuse in the first round. See the
 sample each order in every timing slot. In a separate run, use
 `--compare-terrain-shading --distant-cache` to alternate between the
 original `normal` baseline and the current `shading` default.
+Omit `--distant-cache` to test [early tree depth with direct terrain](benchmarks/terrain-behind-trees-2026-12-26.md).
+The `early_tree_depth` column marks frames that moved nearby leaf masks.
 The benchmark writes colour and depth comparisons to `terrain-order.csv`
 for two frames of each view, including capture and reuse when the scenery
-cache is active. The [report and commands](benchmarks/terrain-order-2026-12-18.md) combine
+cache is active. With `--turn --throughput` it also samples eleven more
+headings spaced 30 degrees apart. The [report and commands](benchmarks/terrain-order-2026-12-18.md) combine
 the [outdoor cameras](../tests/outdoor_views.txt) with [overhead and
 angled views](../tests/terrain_order_views.txt).
 

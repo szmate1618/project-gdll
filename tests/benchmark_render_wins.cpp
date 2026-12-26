@@ -205,7 +205,8 @@ bool compareTerrainOrder(std::ostream& out, const std::string& name, int frame, 
     const auto& stats = renderer.sceneStats();
     out << name << ',' << frame << ',' << renderer.distantCacheStats().refreshed
         << ',' << stats.deferredTerrain << ',' << stats.earlyBuildingDraws << ','
-        << renderer.forestStats().volumes << ',' << changed << ',' << largest << ',' << depth << '\n' << std::flush;
+        << renderer.forestStats().volumes << ',' << changed << ',' << largest << ',' << depth << ','
+        << stats.earlyTreeDepth << '\n' << std::flush;
     if (!out) throw std::runtime_error("Cannot save colour and depth comparisons");
     return (allowColour || !changed) && !depth;
 }
@@ -488,7 +489,7 @@ int main(int argc, char** argv) {
                      << "\nterrain_horizon=1\nsun_receiver_culling=1\nadaptive_scenery=1\n";
             comparisons.open(output/(nearScrub ? "scrub-near.csv" : adaptiveTerrain ? "terrain-materials.csv" : "terrain-order.csv"));
             if (!comparisons) throw std::runtime_error("Cannot write colour and depth comparisons");
-            comparisons << "view,frame,cache_refresh,deferred,building_calls_before_terrain,forest_volumes,rgb_pixels,max_channel_change,depth_pixels\n";
+            comparisons << "view,frame,cache_refresh,deferred,building_calls_before_terrain,forest_volumes,rgb_pixels,max_channel_change,depth_pixels,early_tree_depth\n";
         }
         if (fields) settings << "compare_crops=" << crops << "\ncompare_vegetation_cache=" << vegetationCache
                             << "\nground_fog=0\nsky=1\ncrop_roofs=trilinear\ncrops_sha256="
@@ -528,7 +529,7 @@ int main(int argc, char** argv) {
                 return camera;
             };
             // On turns, also sample the remaining eleven headings at 30 degree intervals.
-            const int checks = (sceneryTrial && turn) || (denseTrees && walk) ? 13 : 2;
+            const int checks = ((sceneryTrial || terrainOrder) && turn) || (denseTrees && walk) ? 13 : 2;
             std::vector<Capture> cacheReference(checks);
             using TreeCounts = std::array<std::size_t,5>;
             std::vector<TreeCounts> referenceTrees(checks);
@@ -734,7 +735,7 @@ int main(int argc, char** argv) {
                                 if (denseTrees) comparisons << ',' << gpuTrees->active();
                                 viewer::trial::cardDifferences(comparisons,reference,current);
                             } else if (terrainOrder || adaptiveTerrain || nearScrub) {
-                                mismatch |= !compareTerrainOrder(comparisons, caseName, 3*i, renderer, current,
+                                mismatch |= !compareTerrainOrder(comparisons, caseName, sampleFrame, renderer, current,
                                                                  reference, adaptiveTerrain);
                             } else if (variant && (current.rgb != reference.rgb || current.depth != reference.depth)) {
                                 throw std::runtime_error("Cached color/depth mismatch in " + caseName +

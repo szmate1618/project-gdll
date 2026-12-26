@@ -142,6 +142,7 @@ struct SceneRenderStats {
     std::size_t horizonBatches = 0, sunTrees = 0;
     bool deferredTerrain = false;
     bool halfResolutionTerrain = false;
+    bool earlyTreeDepth = false; // Nearby leaf masks before direct terrain shading.
     float terrainCoverage = -1.f; // Last usable fraction of camera samples, or unknown.
     int terrainQueryLag = 0;      // Frames for a newly received result, zero otherwise.
     bool terrainQueryIssued = false;
@@ -770,6 +771,13 @@ private:
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, TreePass pass,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
+    enum class TreeDepth { None, Grouped, Full };
+    TreeDepth treeDepthMode(TreePass pass, const OcclusionView* occlusion) const;
+    // Selection belongs to this pass. Depth and colour can be separated by
+    // town draws, but must consume the batches before another tree selection.
+    TreeDepth prepareTreeBatches(const glm::mat4& projectionView, TreePass pass,
+                                 const OcclusionView* occlusion, bool reuseCaptureSelection);
+    void drawPreparedTrees(TreePass pass, TreeDepth depth, bool depthOnly = false);
     void submitTreeBatches(bool indexed, TreePass pass, std::optional<std::size_t> depthGroup = std::nullopt);
     void drawCropRows();
     void drawCropColumns(const glm::mat4& projectionView, const OcclusionView* occlusion);
