@@ -9,10 +9,12 @@ namespace viewer {
 struct PlayerNoiseMotion {
     glm::vec3 feet{0};
     bool grounded = false, swimming = false;
+    bool quiet = false; // Crouched or prone.
+    float yawDegrees = 0;
 };
 
 // Silent simulation events, driven by actual movement in player physics steps.
-// Walking emits 1.5 footsteps/s, running 3/s, and landing emits one louder noise.
+// Use the locomotion stride interval without loading animation assets.
 class PlayerNoiseEmitter {
 public:
     std::vector<NoiseEvent> update(float seconds, const PlayerNoiseMotion& before,

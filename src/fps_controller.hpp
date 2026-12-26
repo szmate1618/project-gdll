@@ -145,7 +145,8 @@ public:
     // fits and a scene surface exists below. Failure leaves this player intact.
     bool startFalling(glm::vec3 eye, const CollisionWorld& world);
     void teleport(glm::vec3 feet);
-    PlayerLanding update(float dt, const FPSInput& input, const CollisionWorld& world);
+    // Replayed commands restore movement without consuming the live footstep clock.
+    PlayerLanding update(float dt, const FPSInput& input, const CollisionWorld& world, bool emitNoise = true);
     // Apply real impulses only on the standalone simulation or server.
     void pushObstacles(float dt, const FPSInput& input, const CollisionWorld& world, DoorLayer& doors) const;
     FPSState movementState() const;

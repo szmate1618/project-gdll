@@ -313,10 +313,10 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
         ++revision;
     }
 }
-bool VehiclePhysics::isOpenPanel(b3ShapeId shape) const {
-    for (const auto panel : openPanels)
-        if (B3_ID_EQUALS(panel, shape)) return true;
-    return false;
+VehiclePart VehiclePhysics::openPanel(b3ShapeId shape) const {
+    for (std::size_t i=0; i<openPanels.size(); ++i)
+        if (B3_ID_EQUALS(openPanels[i], shape)) return VehiclePart(i);
+    return VehiclePart::None;
 }
 void VehiclePhysics::setPanels(const VehiclePanels& state) {
     if (panels==state) return;

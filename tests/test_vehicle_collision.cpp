@@ -32,10 +32,11 @@ struct Fixture {
     Model model;
     std::shared_ptr<PhysicsWorld> physics = std::make_shared<PhysicsWorld>();
     VehicleLayer cars;
-    CollisionWorld world{model};
+    CollisionWorld world;
     PhysicsScene scene{physics,world,model.boundsMin,model.boundsMax};
     BoxLayer boxes{physics};
-    explicit Fixture(const VehicleConfig& type, bool lowBeam=false) : model(road(lowBeam)), cars(physics,{type}) {
+    explicit Fixture(const VehicleConfig& type, bool lowBeam=false, std::vector<TrunkCollider> trunks={})
+        : model(road(lowBeam)), cars(physics,{type}), world(model,trunks) {
         world.setVehicles(&cars);
         cars.add({0,vehiclePivotHeight,0});
     }
@@ -57,6 +58,25 @@ struct Fixture {
         return !hits.empty();
     }
 };
+
+void reverseIntoTree(const VehicleConfig& type) {
+    for (float lateral : {0.f,.55f}) {
+        Fixture f(type,false,{{{lateral,0,12},.12f,7}});
+        f.cars.setDriven(0,true);
+        f.tick(120);
+        f.cars.drive(0,-1,0,false);
+        float closest = 100;
+        for (int i=0;i<720;++i) {
+            f.tick(1);
+            const auto body = f.cars.pose(0).chassis;
+            const auto trunk = glm::conjugate(body.rotation)*(vec3(lateral,body.center.y,12)-body.center);
+            closest = std::min(closest,trunk.z-type.dimensions.z*.5f);
+            if (closest < .15f && f.cars.velocity(0).z < 1.f) break;
+        }
+        if (closest < .04f || closest > .2f)
+            throw std::runtime_error(type.id+" unexpected rear clearance "+std::to_string(closest));
+    }
+}
 
 void fleet(const VehicleConfig& type) {
     Fixture f(type);
@@ -349,6 +369,7 @@ int main() {
         for (const auto& type : types) {
             std::cout << type.id << '\n';
             fleet(type);
+            reverseIntoTree(type);
             if (type.id=="ural_4320") {
                 tandemMass(type);
                 tandemTires(type);

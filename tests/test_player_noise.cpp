@@ -43,9 +43,9 @@ void cadenceAndMovement() {
             events.insert(events.end(), emitted.begin(), emitted.end());
             feet = next;
         }
-        require(events.size() == (running ? 6 : 3), "Two seconds emit six running or three walking footsteps");
+        require(events.size() == (running ? 9 : 6), "Two seconds must follow the running and walking stride intervals");
         for (std::size_t step = 0; step < events.size(); ++step) {
-            require(std::abs(events[step].position.x - 2 * static_cast<float>(step + 1)) < 2e-4f,
+            require(std::abs(events[step].position.x - (running ? 1.32f : .8712f) * static_cast<float>(step + 1)) < 2e-4f,
                     "Footsteps occur along actual movement, not repeatedly at the frame endpoint");
             require(events[step].decibels == (running ? viewer::runningFootstepDecibels : viewer::walkingFootstepDecibels),
                     "Footstep loudness follows walk/run mode");
@@ -59,12 +59,12 @@ void cadenceAndMovement() {
     require(emitter.update(1, {{0, 0, 0}, true}, {{0, 0, 0}, true}, true).empty(), "Standing makes no footsteps");
     require(emitter.update(1, {{0, 0, 0}, false}, {{6, -2, 0}, false}, true).empty(), "Airborne motion makes no footsteps");
     require(emitter.update(1, {{0, 0, 0}, true}, {{0, 1, 0}, true}, false).empty(), "Vertical motion is not a footstep");
-    emitter.update(0.2f, {{0, 0, 0}, true}, {{1, 0, 0}, true}, false);
+    emitter.update(.15f, {{0, 0, 0}, true}, {{1, 0, 0}, true}, false);
     emitter.update(1, {{1, 0, 0}, true}, {{1, 0, 0}, true}, false);
-    require(emitter.update(0.2f, {{1, 0, 0}, true}, {{2, 0, 0}, true}, false).empty(),
+    require(emitter.update(.15f, {{1, 0, 0}, true}, {{2, 0, 0}, true}, false).empty(),
             "Stopping clears partial cadence; restarting does not replay stale footsteps");
     emitter.reset();
-    emitter.update(1.0f / 3, {{0, 0, 0}, true}, {{1, 0, 0}, true}, false);
+    emitter.update(.15f, {{0, 0, 0}, true}, {{1, 0, 0}, true}, false);
     require(emitter.update(1.0f / 6, {{1, 0, 0}, true}, {{2, 0, 0}, true}, true).size() == 1,
             "Changing speed retains fractional cadence and applies the new rate");
     emitter.reset();
@@ -106,10 +106,23 @@ void physicsIntegration() {
                     ++steps;
                 }
             }
-            require(steps == (running ? 6 : 3), "Fixed-step physics preserves cadence at low and high frame rates");
+            require(steps == (running ? 8 : 6), "Fixed-step physics preserves cadence at low and high frame rates");
             player.update(0, {}, world);
             require(player.noises().empty(), "No stale noises after an update without simulation time");
         }
+    }
+    for (bool prone : {false, true}) {
+        viewer::FPSController player;
+        require(player.spawn({0,5,0}, world), "Quiet movement needs ground");
+        viewer::FPSInput input{1,0,0};
+        input.crouch = !prone;
+        input.toggleProne = prone;
+        for (int i=0; i<180; ++i) {
+            player.update(1.f/60,input,world);
+            input.toggleProne = false;
+            require(player.noises().empty(), "Crouching and crawling must be silent");
+        }
+        require(player.feet().x > 1, "Quiet movement test must actually travel");
     }
     for (const bool jump : {false, true}) {
         viewer::FPSController player;

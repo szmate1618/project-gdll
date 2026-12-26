@@ -1,4 +1,5 @@
 #include "player_noise.hpp"
+#include "player_stride.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -42,12 +43,15 @@ std::vector<NoiseEvent> PlayerNoiseEmitter::update(float seconds, const PlayerNo
         return noises;
     }
     const glm::vec2 horizontal(delta.x, delta.z);
-    if (!before.grounded || !after.grounded || glm::dot(horizontal, horizontal) <= 1e-12f) {
+    const float speed = glm::length(horizontal) / seconds;
+    if (!before.grounded || !after.grounded || after.quiet || speed <= .08f) {
         reset();
         return noises;
     }
 
-    const double cadence = running ? 3.0 : 1.5;
+    const float yaw = glm::radians(after.yawDegrees);
+    const float lateral = std::abs(glm::dot(horizontal, glm::vec2(-std::sin(yaw),std::cos(yaw)))) / seconds;
+    const double cadence = 1. / PlayerStride(speed, lateral, 0).interval;
     const double initialPhase = footstepPhase_;
     footstepPhase_ += seconds * cadence;
     for (std::size_t step = 1; footstepPhase_ >= 1.0; ++step) {

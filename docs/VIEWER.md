@@ -2427,11 +2427,13 @@ the source without resetting the timer. A full sighting switches the zombie
 to ordinary chasing. See
 [interior navigation and membership](FLOORPLANS.md#interior-navigation-and-player-house-membership).
 
-Grounded player movement emits **1.5 walking footsteps/s** or **3 running
-footsteps/s**. These events come from actual displacement in fixed physics
-steps, keeping cadence independent of rendering frame rate. Standing still,
-being blocked by a wall, jumping/falling, and free-fly movement do not produce
-footsteps. A transition from airborne to grounded emits one landing noise,
+Standing footsteps follow the locomotion planner’s base stride interval.
+At steady forward speeds of 3 and 6 m/s, successive steps are about 290 and
+220 ms apart, respectively. Fixed physics steps measure displacement and
+sideways speed, so the server can reproduce the cadence without rendering
+a character. Crouching, crawling, standing still, pushing against a wall,
+jumping, falling and free flight produce no footsteps. Water splashes and
+foliage contacts have separate triggers. A transition from airborne to grounded emits one landing noise,
 including after a jump or fall. Spawning or switching into walking mode does
 not emit landing noise. The same actions also drive footsteps/landing playback
 through the separate [audio layer](AUDIO.md); muting or unavailable audio never
@@ -3056,6 +3058,11 @@ You can also tug a door by walking. A lowered window leaves a narrow strip
 above the sill so you can grab it again. The rear glass moves with a lifting
 hatch. The Fiat 126p variants have their luggage lid at the front. The trucks
 have cab doors and no luggage lid.
+
+When an open side door strikes a solid obstacle at a closing speed of at
+least 8 km/h, the impact can swing it partly or fully shut. Hits near the
+outer edge have more leverage. A blow in the opening direction leaves
+the angle unchanged. The door remains attached to the chassis.
 
 Bullets, hard melee strikes and fast prop impacts can break the glass.
 The crash of a breaking pane can attract nearby zombies.
@@ -4629,7 +4636,11 @@ before coming within 85 cm to stop against cover.
 
 While standing, hold **W** and tap **Space** within 1.2 m to cross a
 barrier, climb onto a stable surface or squeeze through an open or broken
-window. Approach within 25° of straight on. The controller checks overhead
+window. Approach within 25° of straight on. At an inside fence corner,
+you can also aim between the two spans. The player turns to cross one
+span if it supports both palms. When jumping from farther away, keep
+moving forward to catch a fence or low barrier that would block the jump.
+There’s no need to press Space again. The controller checks overhead
 clearance and the landing before committing. You can look around during
 the move. Weapons lower while your hands are busy.
 

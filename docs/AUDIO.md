@@ -483,6 +483,11 @@ firearm recoil, muzzle light and predicted bullet mist, even when audio is muted
 damage, wounds and ragdolls remain authoritative.
 
 Own footsteps, landings, door latches and foliage contacts also play locally.
+Only fresh movement advances the step timer. Replaying inputs after a server
+correction preserves its phase. Footsteps share the locomotion planner’s
+base cadence, including shorter sideways strides. Rendered foot placement
+can vary on stairs, slopes and turns. Crouched and prone movement is silent
+for footsteps, while splashes, landings and rustling remain audible.
 Other players' footsteps/landings and foliage contacts are reconstructed from
 interpolated movement, with initial baselines and teleport/vehicle resets.
 No movement-sound packets are sent.

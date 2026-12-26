@@ -28,6 +28,6 @@ private:
     std::uint64_t sequence_ = 0, resolved_ = 0;
     bool ready_ = false;
     std::uint32_t vehicle_ = noVehicle;
-    void move(const Command& command, const viewer::CollisionWorld& collision);
+    void move(const Command& command, const viewer::CollisionWorld& collision, bool emitNoise);
 };
 } // namespace multiplayer

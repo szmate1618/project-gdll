@@ -264,7 +264,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
     const bool bankClimb = water_.swimming && posture_ == 1 && jump && eyePosition().y >= surface->height;
     const bool catchLedge = !grounded_ && !water_.swimming && !vault_ && !jump && !traversal_.sideways &&
         !traversal_.grabDelay && !input.crouch && (input.forward >= .5f || std::abs(input.right) >= .5f) &&
-        verticalVelocity_ <= 2.f && verticalVelocity_ >= -5.f;
+        (verticalVelocity_ <= 2.f || input.forward >= .5f) && verticalVelocity_ >= -5.f;
     if (bankClimb || catchLedge || (!water_.swimming && !vault_ && (jump || vaultRunUp_ >= 1))) {
         // Ballistic height is proportional to the square of takeoff velocity.
         const float penalty = playerEquipmentPenalties(equipmentMassKg_, attributes_.lowerBodyMuscleMass()).jumpHeight;
@@ -286,7 +286,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
             takeoffStance_ = stance_;
             verticalVelocity_ = launch * (1 - .6f*wading);
             grounded_ = false;
-            exertion_.load += config_.exertion.jumpLoad;
+            if (!catchLedge) exertion_.load += config_.exertion.jumpLoad;
         }
     }
     if (vault_ && advanceVault(dt, world, input, jump)) {
@@ -552,7 +552,7 @@ void FPSController::rememberVehicle(const CollisionWorld& world) {
     vehicleSupport_ = VehicleSupport{cars->instanceId(), car, glm::conjugate(pose.rotation) * (feet_ - pose.center)};
 }
 
-PlayerLanding FPSController::update(float dt, const FPSInput& input, const CollisionWorld& world) {
+PlayerLanding FPSController::update(float dt, const FPSInput& input, const CollisionWorld& world, bool emitNoise) {
     PlayerLanding landing;
     drowningDamage_ = 0;
     noises_.clear();
@@ -579,10 +579,14 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
             feet_ + glm::vec3(0, eyeHeight(), 0), eyeHeight(), bodyYawDegrees_, world);
         const bool effort = input.run && (input.forward || input.right || input.jump || input.crouch);
         breathe(config_.fixedDt, mouthSubmerged(world), effort);
-        const auto emitted = noiseEmitter_.update(config_.fixedDt, before, {feet_, grounded_, water_.swimming},
-            input.run && (water_.swimming || stance_ == PlayerStance::Standing), world.water().immersion(feet_),
-            input.forward || input.right || input.jump || input.crouch);
-        noises_.insert(noises_.end(), emitted.begin(), emitted.end());
+        if (emitNoise) {
+            const bool quiet = stance_ != PlayerStance::Standing;
+            const auto emitted = noiseEmitter_.update(config_.fixedDt, before,
+                {feet_, grounded_, water_.swimming, quiet, bodyYawDegrees_},
+                input.run && (water_.swimming || !quiet), world.water().immersion(feet_),
+                input.forward || input.right || input.jump || input.crouch);
+            noises_.insert(noises_.end(), emitted.begin(), emitted.end());
+        }
         jumpQueued_ = false;
         accumulator_ -= config_.fixedDt;
     }

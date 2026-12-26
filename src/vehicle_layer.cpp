@@ -98,16 +98,32 @@ VehicleLayer::~VehicleLayer() { impl_->world->unregisterStepCallbacks(this); }
 void VehicleLayer::captureDamage() {
     if (impl_->cars.empty()) return;
     const auto events = b3World_GetContactEvents(impl_->world->id());
+    std::unordered_map<std::size_t,VehiclePanels> closing;
     for (int i = 0; i < events.hitCount; ++i) {
         const auto& hit = events.hitEvents[i];
         if (hit.approachSpeed < 8.f / 3.6f || !b3Shape_IsValid(hit.shapeIdA) || !b3Shape_IsValid(hit.shapeIdB)) continue;
         const auto a = b3Shape_GetBody(hit.shapeIdA), b = b3Shape_GetBody(hit.shapeIdB);
-        const auto apply = [&](b3BodyId body, b3BodyId other) {
+        const auto apply = [&](b3BodyId body, b3BodyId other, b3ShapeId shape, float sign) {
             const auto id = carForBody(body);
             if (!id || !B3_ID_EQUALS(body, impl_->cars[*id]->body)) return;
             const auto local=vector(b3Body_GetLocalPoint(body,hit.point));
             const auto normal=vector(b3Body_GetLocalVector(body,hit.normal));
             const float kg = b3Body_GetType(other) == b3_dynamicBody ? b3Body_GetMass(other) : 0;
+            const auto part = impl_->cars[*id]->openPanel(shape);
+            if (part < VehiclePart::Trunk) {
+                const auto index = partIndex(part);
+                const auto& hinge = panelLayout(*id).hinges[index];
+                // Contact normal points A to B. Only torque against the opening
+                // axis closes a door. A light prop transfers less momentum.
+                const float arm = sign * glm::dot(glm::cross(local-hinge.pivot,normal),hinge.axis);
+                const float transfer = kg > 0 ? kg/(kg+25.f) : 1.f;
+                const float fraction = std::clamp(arm * hit.approachSpeed * transfer / 5.f,0.f,1.f);
+                const int travel = panels(*id).travel[index] - int(std::round(255*fraction));
+                if (travel < panels(*id).travel[index]) {
+                    auto& target = closing.try_emplace(*id,panels(*id)).first->second.travel[index];
+                    target = std::min<int>(target,std::max(0,travel));
+                }
+            }
             if (WindowLayer::hardImpact(hit.approachSpeed,kg)) {
                 const auto& layout=panelLayout(*id);
                 for (const auto& a:layout.areas) {
@@ -123,8 +139,14 @@ void VehicleLayer::captureDamage() {
             if (!simulating(*id) || std::abs(normal.y) > .75f) return;
             damageAt(*id,local,hit.approachSpeed,kg);
         };
-        apply(a, b);
-        apply(b, a);
+        apply(a, b, hit.shapeIdA, 1);
+        apply(b, a, hit.shapeIdB, -1);
+    }
+    // Changing travel destroys contact shapes. Consume all hits first and
+    // preserve any glass broken by the same impact.
+    for (auto& [id,state] : closing) {
+        state.broken = panels(id).broken;
+        impl_->cars[id]->setPanels(state);
     }
 }
 
@@ -436,7 +458,7 @@ void VehicleLayer::appendContacts(glm::vec3 feet, float radius, float height, fl
         [](b3ShapeId s, void* context) {
             auto& query = *static_cast<Query*>(context);
             if (const auto id = query.layer->carForBody(b3Shape_GetBody(s))) {
-                if (id == query.throughOpening && !query.layer->impl_->cars[*id]->isOpenPanel(s)) return true;
+                if (id == query.throughOpening && query.layer->impl_->cars[*id]->openPanel(s) == VehiclePart::None) return true;
                 const auto hit = vehicleContact(s,query.feet,query.radius,query.height,query.skin);
                 if (hit) query.out->push_back(*hit);
             }

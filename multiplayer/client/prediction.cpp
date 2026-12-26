@@ -4,9 +4,9 @@
 #include <stdexcept>
 
 namespace multiplayer {
-void Prediction::move(const Command& command, const viewer::CollisionWorld& collision) {
+void Prediction::move(const Command& command, const viewer::CollisionWorld& collision, bool emitNoise) {
     if (vehicle_ == noVehicle) {
-        controller_.update(tickSeconds, command.movement, collision);
+        controller_.update(tickSeconds, command.movement, collision, emitNoise);
         return;
     }
     const auto* cars = collision.vehicles();
@@ -22,7 +22,7 @@ Command Prediction::advance(Command command, const viewer::CollisionWorld& colli
     command.sequence = ++sequence_;
     pending_.push_back(command);
     previousEye_ = eye();
-    move(command, collision);
+    move(command, collision, true);
     return command;
 }
 void Prediction::reconcile(const PlayerState& state, const viewer::CollisionWorld& collision) {
@@ -36,7 +36,7 @@ void Prediction::reconcile(const PlayerState& state, const viewer::CollisionWorl
     vehicle_ = state.vehicle;
     while (!pending_.empty() && pending_.front().sequence <= resolved_) pending_.pop_front();
     // Replaying only movement produces no audio, shots, or interaction requests.
-    for (const auto& command : pending_) move(command, collision);
+    for (const auto& command : pending_) move(command, collision, false);
     const auto correction = eye() - before;
     // Translate both endpoints together so the session's visual correction
     // cancels the same error at every alpha. Replays are not new render steps.

@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
             }
             audio.update(rig, nullptr, 1.f / 60);
         }
-        require(steps == 2 && audio.stats().effects > 0, "Walking produces audible steps without a zombie layer");
+        require(steps == 4 && audio.stats().effects > 0, "Walking produces audible steps without a zombie layer");
         std::cout << "Scene audio tests passed\n";
         return 0;
     } catch (const std::exception& error) {

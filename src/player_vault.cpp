@@ -23,6 +23,8 @@ constexpr float gateInset = 1.15f;
 constexpr float minWindowWidth = .55f, windowTuckWidth = .50f;
 constexpr float maxWindowShift = .12f;
 constexpr float maxLandingChange = .18f;
+// Allow the height of a jump above the far side when catching a vault.
+constexpr float maxCatchDrop = .95f;
 constexpr float maxArmImpairment = .6f;
 constexpr float runOutDistance = .24f, runOutStart = .60f;
 constexpr int pathSamples = 72;
@@ -122,7 +124,7 @@ PlayerVault::Style PlayerVault::style() const {
     if (surface == Surface::window) return Style::window;
     if (climb && ledge.y - landing.y > .5f) return Style::tailgate;
     if (climb) return caught || rise > maxClimb ? Style::ledge : Style::climb;
-    if (rise > maxHeight) return Style::straddle;
+    if (rise > maxHeight || (caught && ledge.y-landing.y > maxHeight)) return Style::straddle;
     return rise < .65f ? Style::hurdle : rise < .72f ? Style::speed : Style::twoHand;
 }
 
@@ -130,7 +132,7 @@ bool PlayerVault::valid() const {
     if (surface > Surface::vehicle || hands > Hands::right ||
         !(effort >= 0 && effort <= 1 && approachSpeed >= 0 && approachSpeed <= 12)) return false;
     if (fromWater && (!climb || surface != Surface::solid || foldsFlat() || caught)) return false;
-    if (caught && (!climb || foldsFlat() || fence())) return false;
+    if (caught && foldsFlat()) return false;
     const auto travel = crossingVector();
     const float distance = glm::length(travel);
     if (!(distance > .4f && distance < 2.55f)) return false;
@@ -155,8 +157,11 @@ bool PlayerVault::valid() const {
         return !fence() && rise >= minClimb && rise <= maxLedge && std::abs(beyond - inset) < .005f &&
             std::abs(landing.y - ledge.y) <= .045f;
     }
-    return beyond > .4f && beyond < 1.55f && rise > 0 && rise <= (surface == Surface::wire ? 2.f : maxClimb) &&
-           std::abs(landing.y - start.y) <= maxLandingChange;
+    const float limit = surface == Surface::wire ? 2.f : maxClimb;
+    return beyond > .4f && beyond < 1.55f && rise > 0 && rise <= limit &&
+           (!caught || ledge.y - landing.y <= limit) &&
+           landing.y - start.y <= maxLandingChange &&
+           start.y - landing.y <= (caught ? maxCatchDrop : maxLandingChange);
 }
 
 namespace {
@@ -334,7 +339,7 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
 
     // Find the closest face, then project the approach onto its normal.
     // The full path test below rejects any obstacle between here and there.
-    const auto probe = feet_ + (config_.stepHeight + .025f) * up;
+    const auto probe = feet_ + (airborne ? .04f : config_.stepHeight + .025f) * up;
     auto near = world.staticSurface(probe,probe+range*forward);
     const auto* boxes = world.boxes();
     if (boxes && boxes->count()) {
@@ -356,7 +361,27 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
             break;
         }
     }
-    if (!near || glm::dot(near->normal,forward) > -facingLimit || std::abs(near->normal.y) > .15f) return {};
+    // A diagonal approach to an inside corner has no head-on face.
+    // Require two converging panels, then cross the better aligned one.
+    if (!near && !allowClimb) return {};
+    if (!near || glm::dot(near->normal,forward) > -facingLimit) {
+        if (path.surface != Surface::solid) return {};
+        const auto side = glm::cross(forward,up);
+        const auto panel = [&](float offset) -> std::optional<Contact> {
+            const auto origin = probe + offset*side;
+            const auto hit = world.staticSurface(origin,origin+range*forward);
+            if (!hit || glm::dot(hit->normal,forward) > -.35f || std::abs(hit->normal.y) > .15f ||
+                offset*glm::dot(hit->normal,side) >= 0 ||
+                !world.fenceLip(hit->point,glm::cross(-hit->normal,up))) return {};
+            return hit;
+        };
+        const auto a = panel(-.18f);
+        if (!a) return {};
+        const auto b = panel(.18f);
+        if (!b || std::abs(glm::dot(a->normal,b->normal)) > .35f) return {};
+        near = glm::dot(a->normal,forward) < glm::dot(b->normal,forward) ? a : b;
+    }
+    if (std::abs(near->normal.y) > .15f) return {};
     forward = -glm::normalize(horizontal(near->normal));
     const auto face = probe + forward * glm::dot(near->point-probe,forward);
     const auto right = glm::cross(forward,up);
@@ -395,18 +420,29 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
     }
     const float rise = path.ledge.y - feet_.y;
     if (path.climb) {
-        if (!allowClimb || (rise <= maxClimb && rise > climbLimit) || (airborne && rise < 1.05f)) return {};
+        if (!allowClimb || (rise <= maxClimb && rise > climbLimit) ||
+            (airborne && (verticalVelocity_ > 2.f || rise < 1.05f))) return {};
         path.caught = airborne;
         const float inset = path.surface == Surface::solid ? platformInset : propInset;
         depth = inset + config_.radius + (path.surface == Surface::solid ? .10f : .01f);
         if (!land(face+inset*forward,path.ledge.y-.04f,path.ledge.y+.04f)) return {};
     } else {
-        if (airborne || water_.swimming || (!path.fence() && rise <= config_.highStepHeight)) return {};
-        if (rise > maxHeight) {
+        if (water_.swimming) return {};
+        if (airborne) {
+            const float toward = glm::dot(horizontalVelocity_,glm::vec2(forward.x,forward.z));
+            if (sideways || toward < 1.f || toward < .6f*speed) return {};
+            const float time = std::max(0.f,glm::distance(face,probe)-config_.radius)/toward;
+            if (rise <= time*(verticalVelocity_ - .5f*config_.gravity*time)) return {};
+            path.caught = true;
+        }
+        const float low = feet_.y-maxLandingChange-(airborne ? jumpRise : 0.f);
+        if (!land(face+(depth+config_.radius+.28f)*forward,low,feet_.y+maxLandingChange)) return {};
+        const float height = airborne ? std::max(rise,path.ledge.y-path.landing.y) : rise;
+        if (!path.fence() && height <= config_.highStepHeight) return {};
+        if (height > maxHeight) {
             const float limit = path.surface == Surface::wire ? std::min(2.f,jumpRise+1.3f) : climbLimit;
-            if (!allowClimb || rise > limit) return {};
-        } else if (rise > jumpRise+.30f) return {};
-        if (!land(face+(depth+config_.radius+.28f)*forward,feet_.y-maxLandingChange,feet_.y+maxLandingChange)) return {};
+            if (!allowClimb || height > limit) return {};
+        } else if (height > jumpRise+.30f) return {};
     }
     if (!supported(world,path,forward,depth)) return {};
     return finish();

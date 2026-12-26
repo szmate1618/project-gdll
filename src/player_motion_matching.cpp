@@ -7,15 +7,6 @@
 #include <limits>
 
 namespace viewer {
-PlayerStride::PlayerStride(float speed, float lateralSpeed, float crouch) {
-    shuffle = glm::smoothstep(.1f, .9f, lateralSpeed / std::max(.1f, speed));
-    const float cadence = glm::smoothstep(0.f, 5.f, speed);
-    interval = glm::mix(glm::mix(.42f, .22f, cadence), glm::mix(.28f, .165f, cadence), shuffle)
-               * (1.f - .24f * crouch);
-    contact = std::min({1.12f * interval, .66f / std::max(.1f, speed), .30f / std::max(.1f, lateralSpeed)});
-    widen = .4f * lateralSpeed * contact;
-}
-
 namespace {
 constexpr float searchInterval = .1f;
 glm::vec2 rightOf(glm::vec2 direction) { return {-direction.y, direction.x}; }

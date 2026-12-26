@@ -127,6 +127,14 @@ void protocol() {
         require(hang.vault && hang.vault->hanging() && hang.vault->hands == viewer::PlayerVault::Hands::left &&
             hang.vault->effort == .3f && hang.vault->approachSpeed == 4 && hang.injuryMovement.rightArm == .87f,
             "Correction lost an airborne one-handed catch");
+        m.vault->climb = false;
+        m.vault->surface = viewer::PlayerVault::Surface::fence;
+        m.vault->start.y = .65f;
+        m.vault->landing.y = 0;
+        const auto fence = encode(crossing);
+        const auto caught = std::get<Snapshot>(decode(fence.data(),fence.size())).players.front().movement;
+        require(caught.vault && caught.vault->caught && caught.vault->fence() && !caught.vault->hanging(),
+                "Correction lost an in-flight fence vault");
         m.vault->surface = static_cast<viewer::PlayerVault::Surface>(90);
         rejects([&] { encode(crossing); }, "Unknown traversal surface");
         m.vault.reset();
@@ -564,6 +572,21 @@ void prediction() {
     const auto model = ground(); viewer::CollisionWorld collision(model);
     viewer::FPSController server;
     require(server.spawn({0, 1.7f, 0}, collision), "Synthetic spawn failed");
+    {
+        Prediction live, replayed;
+        PlayerState start; start.id = 1; start.movement = server.movementState();
+        live.reconcile(start, collision); replayed.reconcile(start, collision);
+        Command run; run.movement.forward = 1; run.movement.run = true;
+        int steps = 0;
+        for (int tick=0; tick<90; ++tick) {
+            if (tick%3==0) replayed.reconcile(start, collision);
+            live.advance(run,collision); replayed.advance(run,collision);
+            require(live.controller().noises().size()==replayed.controller().noises().size(),
+                    "Prediction replay consumed a fresh footstep");
+            steps += int(live.controller().noises().size());
+        }
+        require(steps>=5, "Prediction must keep running footsteps audible");
+    }
     auto exhausted = server.movementState(); exhausted.exertion.stamina = .01f;
     server.restoreMovement(exhausted);
     PlayerState state; state.id = 1; state.movement = server.movementState();

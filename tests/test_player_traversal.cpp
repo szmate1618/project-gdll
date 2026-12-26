@@ -84,6 +84,31 @@ void timing() {
     require(restored.feet()==player.feet(),"Jump timing lost on correction");
 }
 
+void cornerAndJump() {
+    auto model = ground();
+    quad(model,{-4,0,0},{0,0,0},{0,1.3f,0},{-4,1.3f,0},"fences_wood");
+    quad(model,{0,0,0},{0,0,4},{0,1.3f,4},{0,1.3f,0},"fences_wood");
+    CollisionWorld world(model);
+    for (float distance : {.31f,.6f}) {
+        auto player = start(world,{-distance,.002f,distance});
+        player.update(tick,{1,0,-45,false,true},world);
+        const auto path = player.movementState().vault;
+        require(path && path->fence() && path->style()==PlayerVault::Style::straddle,"Missed inside corner");
+        finish(player,world);
+    }
+    for (float distance : {1.4f,2.7f}) {
+        auto player = start(world,{-2,.002f,5});
+        FPSInput run{1,0,-90,true};
+        for (int i=0; i<180 && player.feet().z>distance; ++i) player.update(tick,run,world);
+        player.update(tick,{1,0,-90,true,true},world);
+        require(!player.grounded() && !player.movementState().vault,"Expected free jump first");
+        for (int i=0; i<90 && !player.movementState().vault; ++i) player.update(tick,run,world);
+        const auto path = player.movementState().vault;
+        require(path && path->caught && path->fence(),"Missed airborne fence");
+        finish(player,world);
+        require(player.feet().z<-.5f,"Air vault landed on near side");
+    }
+}
 void panels() {
     for (float height : {.62f,.70f,.85f,1.45f,1.9f}) {
         auto model = ground();
@@ -379,6 +404,7 @@ void narrowWindows() {
 int main() try {
     timing();
     panels();
+    cornerAndJump();
     catches();
     props();
     passages();

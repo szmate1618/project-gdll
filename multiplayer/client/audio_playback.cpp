@@ -98,7 +98,7 @@ void ClientAudio::remoteMovement(const Scene& scene, const Snapshots& snapshots,
             // Water strokes and entries arrive as authoritative, deduplicated sound events.
             if (scene.collision->water().immersion(state.feet) > .04f) audio.steps.reset();
             else movementSounds(audio.steps.update(seconds, {audio.previous.feet, audio.previous.grounded},
-                                                     {state.feet, state.grounded}, running));
+                {state.feet, state.grounded, false, state.stance != viewer::PlayerStance::Standing, state.bodyYawDegrees}, running));
             if (const auto event = audio.shrubs.update(seconds,
                     shrubMotion(audio.previous, false), shrubMotion(state, running), scene.undergrowth))
                 viewer::playUndergrowth(system_, *event);

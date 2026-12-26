@@ -7,6 +7,7 @@
 #include "melee_windows.hpp"
 #include "melee_swing.hpp"
 #include "physics_world.hpp"
+#include "physics_scene.hpp"
 #include "physics_impacts.hpp"
 #include "player_interaction.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -54,6 +55,28 @@ struct Car {
     }
     unsigned travel(Part p) { return cars.panels(0).travel[partIndex(p)]; }
 };
+void doorImpact(const VehicleConfig& type) {
+    for (float direction : {-1.f,1.f}) for (float side : {-1.f,1.f}) {
+        auto model = street(false);
+        model.boundsMax.y = 8;
+        auto physics = std::make_shared<PhysicsWorld>();
+        CollisionWorld world(model,{{{side*1.35f,0,direction*3},.12f,5}});
+        PhysicsScene scene(physics,world,model.boundsMin,model.boundsMax);
+        VehicleLayer cars(physics,{type});
+        world.setVehicles(&cars);
+        cars.add({0,.8f,0});
+        cars.setDriven(0,true);
+        const auto part = side<0 ? Part::FrontLeft : Part::FrontRight;
+        cars.movePanel(0,part,255);
+        cars.setPose(0,cars.pose(0),{0,0,direction*7});
+        for (int i=0;i<60;++i) physics->step(1.f/60,[&](float dt) {
+            prepareVehicleScene(cars,scene);
+            cars.beforeStep(dt);
+        });
+        const auto travel = cars.panels(0).travel[partIndex(part)];
+        require(direction<0 ? travel<220 : travel==255,"Door impact reacted in the wrong direction");
+    }
+}
 void catalog(const VehicleConfig& type) {
     Car c(type);
     const auto& layout=c.cars.panelLayout(0);
@@ -582,6 +605,7 @@ int main(int argc,char** argv) {
         }
         const auto car=std::find_if(types.begin(),types.end(),[](const auto& type){return type.id=="toyota_corolla_1999";});
         require(car!=types.end(),"Missing test vehicle");
+        doorImpact(*car);
         intent(*car);
         driverControls(*car);
         emergencies(*car);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "player_stride.hpp"
 #include <array>
 #include <vector>
 #include <glm/gtc/quaternion.hpp>
@@ -8,14 +9,6 @@ namespace viewer {
 class PlayerGaits;
 struct PlayerGaitPose;
 struct PlayerLocomotionPose;
-
-// The live step planner and the in-place reference cycles use the same
-// contact durations. Times are seconds, lengths are metres.
-struct PlayerStride {
-    static constexpr float halfStance = .115f;
-    float interval, contact, widen, shuffle;
-    PlayerStride(float speed, float lateralSpeed, float crouch);
-};
 
 // Features use the current facing frame (forward, right, up). Positions
 // are relative to the root, velocities include root travel in m/s.

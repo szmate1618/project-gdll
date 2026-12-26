@@ -102,6 +102,26 @@ FPSInput sprint() {
     return input;
 }
 
+void airborneBarrier(int rate) {
+    for (float height : {.45f,.92f}) {
+        const auto world = barrier(height);
+        auto player = start(world,3.8f);
+        const float dt = 1.f/rate;
+        for (int i=0;i<rate && player.feet().z>2.45f;++i) player.update(dt,sprint(),world);
+        auto input = sprint();
+        input.jump = true;
+        player.update(dt,input,world);
+        require(!player.grounded() && !player.movementState().vault,"Expected ordinary takeoff");
+        bool caught = false;
+        for (int i=0;i<2*rate && !player.grounded();++i) {
+            player.update(dt,sprint(),world);
+            if (const auto path = player.movementState().vault) caught |= path->caught;
+        }
+        require(caught == (height>.7f),"Jump should only convert when the barrier blocks flight");
+        require(player.grounded() && player.feet().z<-.5f,"Running jump failed to clear barrier");
+    }
+}
+
 void automatic(int rate) {
     const auto world = barrier();
     auto player = start(world, 3.2f);
@@ -262,6 +282,7 @@ void blockedDuringFlight(bool climb) {
 int main() try {
     for (int rate : {30, 60, 120}) {
         automatic(rate);
+        airborneBarrier(rate);
         for (float z : {.302f, .6f, .84f}) {
             crossing(rate, z);
             for (float height : {1.6f, 2.10f, 2.25f}) ledge(rate, height, z);

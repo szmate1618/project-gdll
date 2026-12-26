@@ -71,10 +71,32 @@ void thresholdAndPublication() {
     }
 }
 void normalDrivingKnocksDown() {
-    Fixture f; f.tick(120); f.add({0,0,-12}); f.zombies.rebuildSpatialIndex();
-    f.cars.drive(0,1,0,false);
-    for(int n=0;n<240 && !f.zombies.instances[0].ragdoll;++n) f.tick(1);
-    require(f.zombies.ragdollCount()==1,"A normally accelerating car failed to ragdoll its victim");
+    for (float direction : {-1.f,1.f}) {
+        Fixture f; f.tick(120); f.add({0,0,-12*direction}); f.zombies.rebuildSpatialIndex();
+        f.cars.drive(0,direction,0,false);
+        for(int n=0;n<360 && !f.zombies.instances[0].ragdoll;++n) f.tick(1);
+        require(f.zombies.ragdollCount()==1,"A normally accelerating car failed to ragdoll its victim");
+    }
+}
+void reverseKeiTruck() {
+    const auto type=viewer::loadVehicleConfig(std::filesystem::path(TEST_VEHICLE_CONFIGS) / "japanese_kei_truck_1990s.toml");
+    for (float distance : {2.4f,12.f}) for (float x : {0.f,.55f}) {
+        Fixture f(false,true,type);
+        f.tick(120);
+        f.add({x,0,distance});
+        f.zombies.rebuildSpatialIndex();
+        f.cars.drive(0,-1,0,false);
+        for (int i=0;i<360 && !f.zombies.instances[0].ragdoll;++i) {
+            f.tick(1);
+            const auto body=f.cars.pose(0).chassis;
+            const auto feet=glm::vec3(f.zombies.instances[0].restRoot[3]);
+            const auto local=glm::conjugate(body.rotation)*(feet-body.center);
+            if (!f.zombies.instances[0].ragdoll && std::abs(local.x)<.69f)
+                require(local.z>type.dimensions.z*.5f+.18f,"Kei truck backed through a living zombie");
+        }
+        require(f.zombies.instances[0].ragdoll || f.zombies.instances[0].restRoot[3].z>distance+.1f,
+                "Reversing kei truck produced no response");
+    }
 }
 void fleetImpacts() {
     for (const auto& type : viewer::loadVehicleConfigs(TEST_VEHICLE_CONFIGS)) {
@@ -162,7 +184,7 @@ void scenarioKeepsNormalMovement() {
 }
 int main() {
     try {
-        thresholdAndPublication(); normalDrivingKnocksDown(); fleetImpacts(); raisedTruckBody(); sweptRotatedAndOccluded();
+        thresholdAndPublication(); normalDrivingKnocksDown(); reverseKeiTruck(); fleetImpacts(); raisedTruckBody(); sweptRotatedAndOccluded();
         livingCrowdStaysKinematic(); scenarioKeepsNormalMovement();
         std::cout<<"Restored swept vehicle/zombie contacts passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
