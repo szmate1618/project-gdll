@@ -224,9 +224,9 @@ public:
     void setExplosionLights(const std::vector<MuzzleFlashLight>& lights);
 
     void setCabinWaterDepth(std::optional<float> depth) { cabinWaterDepth_ = depth; }
-    // Remote driver IDs add headlights using the same live poses as the cars.
+    // A third-person camera can be pushed into the cabin by an obstruction.
     void updateVehicles(const VehicleLayer& vehicles, std::optional<std::size_t> driver = {},
-                        const std::vector<std::size_t>& remoteDrivers = {});
+                        const std::vector<std::size_t>& remoteDrivers = {}, bool thirdPerson = false);
     // Upscale the scene into a color-only target at window-framebuffer resolution.
     // Binds it for GUI drawing and fits the viewport to the scene for the reticle.
     // The HUD can reset the viewport to the full window; its input then uses
@@ -379,6 +379,7 @@ public:
     struct VehicleStats {
         std::array<std::size_t, 4> levels{};
         std::size_t triangles = 0, drawCalls = 0, distanceCulled = 0;
+        std::size_t cockpitDepthTriangles = 0; // Included in triangles.
         std::size_t instancedDrawCalls = 0, transparentDrawCalls = 0;
         std::size_t roundedWheelCars = 0, posedWheelCars = 0, wheelUploads = 0, residentWheelSets = 0;
         std::size_t contactPatches = 0, cabReflections = 0, smokePuffs = 0;
@@ -746,6 +747,7 @@ private:
         std::array<glm::vec4, maxHeadlightVehicles> headlightBounds{}, rearLampBounds{};
         std::array<glm::vec4, 4 * maxHeadlightVehicles> rearLamps{};
         int headlightCount = 0, rearLampGroupCount = 0;
+        bool driverHeadlights = false; // The first pair belongs to the occupied car.
         float flashlightFar = 0.f;
         float headlightNear = std::numeric_limits<float>::max();
         float headlightFar = 0.f;
@@ -754,6 +756,8 @@ private:
     SceneBeams sceneBeams(const Camera& camera, const Frustum& frustum) const;
     void addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 eye, const Frustum& frustum) const;
     void applyVehicleLights(const SceneBeams& beams);
+    glm::mat4 steeringWheelTransform(std::size_t car) const;
+    void drawCockpit(const SceneBeams* lighting);
     void drawRain(const Camera& camera, double seconds, const DayNightLighting& lighting, const SceneBeams& beams);
 
     void setupInstanceMatrices(ModelGPU& model, GLuint& buffer);
@@ -1019,6 +1023,7 @@ private:
     std::uint64_t vehicleSourceIdentity_ = 0;
     bool vehicleRangeLimited_ = false, vehicleInstancing_ = true;
     bool vehicleLighting_ = true;
+    bool vehicleThirdPerson_ = false, cameraInCabin_ = false;
     float vehicleProjectionScale_ = 1;
     GLuint vehicleInstanceBuffer_ = 0;
     std::vector<glm::mat4> vehicleChassisTransforms_, vehicleWheelTransforms_;

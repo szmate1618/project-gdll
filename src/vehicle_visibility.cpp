@@ -15,11 +15,12 @@ void Renderer::resetVehicleVisibility() {
     vehicleRangeCandidates_.clear(); visibleVehicles_.clear();
 }
 void Renderer::updateVehicles(const VehicleLayer& vehicles, std::optional<std::size_t> driver,
-                              const std::vector<std::size_t>& remoteDrivers) {
+                              const std::vector<std::size_t>& remoteDrivers, bool thirdPerson) {
     if (vehicleSource_ != &vehicles || vehicleSourceIdentity_ != vehicles.instanceId()) resetVehicleVisibility();
     vehicleSource_ = &vehicles;
     vehicleSourceIdentity_ = vehicles.instanceId();
     vehicleDriver_ = driver;
+    vehicleThirdPerson_ = thirdPerson;
     headlightVehicles_.clear();
     // Preserve the standalone parked-car light when the viewer is on foot.
     const auto addHeadlights = [&](std::size_t car) {
@@ -89,6 +90,7 @@ void Renderer::prepareVehicleDraws(const Camera& camera, const glm::mat4& projec
     vehicleEye_ = camera.position();
     vehicleProjectionScale_ = projection[1][1];
     vehicleStats_ = {};
+    cameraInCabin_ = false;
     if (vehiclePatches_) vehiclePatches_->beginFrame(vehicleEye_);
     // Retire the shared geometry after one full frame without a user in
     // any pass. Camera and shadow passes may need different sets of cars.
@@ -106,6 +108,15 @@ void Renderer::prepareVehicleDraws(const Camera& camera, const glm::mat4& projec
     }
     if (!vehicleSource_) return;
     syncVehicleInstances();
+    if (!vehicleThirdPerson_ && drivingSeat()) {
+        const auto& car = vehicleInstances_[*vehicleDriver_];
+        const auto eye = glm::transpose(glm::mat3(car.chassis)) * (vehicleEye_ - car.center);
+        const auto& seats = vehicleSource_->config(*vehicleDriver_).seats;
+        // Include a full seated lean, but exclude exterior and diagnostic views.
+        cameraInCabin_ = std::any_of(seats.begin(),seats.end(),[&](const auto& seat) {
+            return glm::distance(eye,seat.eyePosition) < .42f;
+        });
+    }
     vehicleRangeLimited_ = vehicleDistanceDetail_ && std::isfinite(vehicleProjectionScale_) && vehicleProjectionScale_ > 0;
     if (vehicleRangeLimited_) {
         const float radius = 300 * vehicleProjectionScale_ / std::sqrt(3.0f);

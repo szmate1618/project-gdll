@@ -1634,7 +1634,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.driver.firingCamera(*scene.vehicles, in.camera, *scene.collision).view() : viewCamera.view())));
                 renderer.resize(renderWidth, renderHeight); renderer.updateDoors(*scene.doors); renderer.updateBoxes(*scene.boxes);
                 renderer.updateVehicles(*scene.vehicles, in.driver.car(),
-                    multiplayer::remoteHeadlightVehicles(snapshots.players(), self));
+                    multiplayer::remoteHeadlightVehicles(snapshots.players(), self), in.driver.thirdPerson());
                 renderer.setCabinWaterDepth(in.driver.cameraWaterDepth(*scene.vehicles));
                 const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
                 renderer.setDayNightLighting(lighting);

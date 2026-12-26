@@ -1026,6 +1026,14 @@ other player is using a flashlight.
 A muzzle flash or explosion switches the renderer to the general lighting
 shader for that frame.
 
+In first person, the renderer writes the fitted cabin and steering wheel
+to the depth buffer before shading the scenery they hide. Glass stays in
+the transparent pass. The optional daylight surface buffer already delays
+lighting until after opaque geometry, so it skips the extra depth draw.
+The cabin and wheel ignore their own headlights while keeping light from
+other cars and handheld flashlights. **Alt** restores the ordinary exterior
+rendering path even if a wall pushes the chase camera close to a seat.
+
 For the normal CPU camera view, each branch of the tree index keeps a
 limit on how far the camera can move or turn before its visibility needs
 another check. A branch near one edge can often test just that plane.

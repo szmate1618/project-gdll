@@ -496,6 +496,74 @@ void drivingView(viewer::Renderer& renderer,viewer::VehicleLayer& cars) {
     equivalent(straight,pixels());
     renderer.updateVehicles(cars);
 }
+
+void cockpitLighting(viewer::Renderer& renderer, viewer::VehicleConfig config) {
+    // Put both pairs at the same spot near the eye to make illumination
+    // of the wheel hub easy to distinguish from the dark cabin at night.
+    const auto seat = config.seats.front().eyePosition;
+    config.headlights = {seat - glm::vec3(.1f,0,0), seat + glm::vec3(.1f,0,0)};
+    auto other = config;
+    const glm::vec3 offset(6,0,0);
+    for (auto& lamp : other.headlights) lamp -= offset;
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>(), {config,other});
+    const glm::vec3 center(0,.8f,0);
+    cars.add(center);
+    cars.add(center+offset,0,1);
+    viewer::Camera camera;
+    renderer.setNight(true);
+    renderer.updateVehicles(cars,0);
+    lookAt(camera,center+seat,center+seat+glm::vec3(0,0,-1));
+    renderer.render(camera);
+    require(renderer.drivingSeat() && renderer.vehicleStats().cockpitDepthTriangles>0,
+            "The occupied cockpit must hide scenery before lighting");
+    const auto forward = pixels();
+    const auto eye = camera.position();
+    lookAt(camera,eye,eye+renderer.drivingSeat()->wheelCenter);
+    const auto hub = [&] {
+        renderer.render(camera);
+        return int(pixels()[4*(320*960+480)]);
+    };
+    renderer.setVehicleLighting(false);
+    const auto dark = hub();
+    renderer.setVehicleLighting(true);
+    require(hub()==dark,"The car's own headlights lit the steering wheel");
+    // A wall can push the third-person camera right up to a seat.
+    renderer.updateVehicles(cars,0,{},true);
+    require(hub()>dark+10 && !renderer.vehicleStats().cockpitDepthTriangles,
+            "A close third-person camera inherited the cockpit lighting or depth pass");
+    renderer.updateVehicles(cars,0,{1});
+    const auto remote = hub();
+    require(remote>dark+10,"The cockpit lost illumination from another car");
+    auto pose = cars.pose(0);
+    pose.damage.bits = 15; // Both front corners crushed. The other pair now occupies slot zero.
+    cars.setPose(0,pose,{});
+    require(hub()==remote,"Removing broken headlights also removed the remote pair");
+    pose.damage.bits = 0;
+    cars.setPose(0,pose,{});
+    renderer.updateVehicles(cars,0);
+    lookAt(camera,eye,eye+glm::vec3(0,0,-1));
+    renderer.render(camera);
+    equivalent(forward,pixels());
+    const auto depthMode = renderer.sceneDepthMode();
+    renderer.setSceneDepthMode(viewer::SceneDepthMode::Conventional24);
+    renderer.render(camera);
+    equivalent(forward,pixels());
+    renderer.setSceneDepthMode(depthMode);
+
+    // The daylight surface buffer resolves the world before the cockpit.
+    // Neither the driver's glow nor stale depth should reach its hub.
+    lookAt(camera,eye,eye+renderer.drivingSeat()->wheelCenter);
+    renderer.setNight(false);
+    renderer.setSurfaceBuffer(true);
+    renderer.setVehicleLighting(false);
+    const auto daylight = hub();
+    renderer.setVehicleLighting(true);
+    require(hub()==daylight && !renderer.vehicleStats().cockpitDepthTriangles,
+            "The daylight surface buffer changed cockpit lighting or repeated its depth pass");
+    renderer.setSurfaceBuffer(false);
+    renderer.updateVehicles(cars);
+}
+
 void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::filesystem::path& output) {
     using Part=viewer::VehiclePart;
     const auto rest=cars.pose(0);
@@ -743,7 +811,8 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
                 "Forced LOD0 loaded close wheels at a distance");
         renderer.setVehicleDistanceDetail(true);
         renderer.updateVehicles(car,0); renderer.render(far);
-        require(renderer.vehicleStats().levels[0]==1,"Occupied car lost near detail");
+        require(renderer.vehicleStats().levels[0]==1 && !renderer.vehicleStats().cockpitDepthTriangles,
+                "Exterior view of an occupied car lost near detail or drew cockpit depth");
         renderer.updateVehicles(car);
         viewer::Camera shadowCamera; lookAt(shadowCamera,{5,3,-6},{0,1,0});
         renderer.setShadows(true); renderer.setNight(true); renderer.setFlashlightShadows(true); renderer.render(shadowCamera);
@@ -787,6 +856,7 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
             renderer.setVehicleInstancing(true);
             renderer.setVehicleDistanceDetail(true);
         }
+        if (type.id=="volkswagen_golf_mk1_1983") cockpitLighting(renderer,type);
         viewer::VehicleLayer rolling(physics,{type});
         rolling.add({0,.8f,0});
         renderer.updateVehicles(rolling);

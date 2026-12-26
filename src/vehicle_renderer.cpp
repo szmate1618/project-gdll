@@ -210,27 +210,17 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
             const float radius = instance.closeWheels ? 22.f : 18.f;
             instance.closeWheels = lod.wheels && distance < radius;
             auto& near = instance.lods->front();
-            bool inside = false;
-            if (near.interior && !shadowPass && vehicleDriver_==id && distance<near.radius) {
-                const auto eye = glm::transpose(glm::mat3(instance.chassis)) * (vehicleEye_-instance.center);
-                const auto& seats = vehicleSource_->config(id).seats;
-                // Include a full seated lean. The chase camera and nearby
-                // observers must still see the original exterior glass.
-                inside = std::any_of(seats.begin(),seats.end(),[&](const auto& seat) {
-                    return glm::distance(eye,seat.eyePosition)<.42f;
-                });
-            }
+            const bool inside = !shadowPass && cameraInCabin_ && vehicleDriver_==id;
             if (inside!=instance.panels.inside)
                 instance.panels.update(vehicleSource_->panelLayout(id),instance.panels.state,inside);
             const bool articulated=!instance.panels.passes.empty();
             if (articulated) lod.articulated.push_back(id);
-            // Share the close cabin even when LOD0 is disabled.
-            if (near.interior && (distance < near.radius || (articulated && level <= 1))) {
+            // The camera's own cockpit is drawn separately. Keep every other
+            // cabin (including the occupied car in shadow passes) batched.
+            if (!inside && near.interior && (distance < near.radius || (articulated && level <= 1))) {
                 auto& interior = *near.interior;
-                const auto eye = vehicleSource_->config(id).seats.front().eyePosition;
-                const float steer = frontAxleSteering(glm::mat3(instance.chassis),instance.wheels);
                 interior.cabins.push_back({instance.chassis,{}});
-                interior.wheels.push_back({instance.chassis*interior.seat.wheelTransform(eye,steer),{}});
+                interior.wheels.push_back({steeringWheelTransform(id),{}});
             }
             if (!instance.closeWheels || (instance.wheelsAtRest && !lod.wheels->rolling.rounded)) {
                 if (!articulated) lod.transforms.push_back({instance.chassis,instance.finish});
@@ -264,6 +254,45 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
     }
     submitVehicleDraws(shadowPass,deferredGlass);
 }
+
+glm::mat4 Renderer::steeringWheelTransform(std::size_t id) const {
+    const auto& car = vehicleInstances_[id];
+    const auto& seat = car.lods->front().interior->seat;
+    const auto eye = vehicleSource_->config(id).seats.front().eyePosition;
+    const float steer = frontAxleSteering(glm::mat3(car.chassis),car.wheels);
+    return car.chassis * seat.wheelTransform(eye,steer);
+}
+
+void Renderer::drawCockpit(const SceneBeams* lighting) {
+    const auto& car = vehicleInstances_[*vehicleDriver_];
+    const auto& lod = car.lods->front();
+    const auto& cabin = *lod.interior;
+    const auto& trim = lod.model.meshes[cabin.cabinMesh];
+    const auto& wheel = lod.model.meshes[cabin.wheelMesh];
+    glUniform1i(animatedLocation_,GL_FALSE);
+    glUniform1i(treeCanopyLocation_,GL_FALSE);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+
+    // The car body blocks its own headlight spill. Usually this removes all
+    // vehicle lighting here. In traffic mute just the driver's pair so that
+    // other cars, rear lamps and handheld lights still reach the interior.
+    const bool omit = lighting && vehicleLighting_ && lighting->driverHeadlights;
+    const bool onlyPair = omit && lighting->headlightCount == 1 && !lighting->rearLampGroupCount;
+    if (onlyPair) glUniform3f(beamRangesLocation_, lighting->flashlightFar, 0.f, 0.f);
+    else if (omit) {
+        constexpr GLfloat off[8]{};
+        glUniform4fv(headlightPositions_, 2, off);
+    }
+    drawVehicleMesh(lod.model,trim,car.chassis,false);
+    drawVehicleMesh(lod.model,wheel,steeringWheelTransform(*vehicleDriver_),false);
+    if (onlyPair)
+        glUniform3f(beamRangesLocation_, lighting->flashlightFar, lighting->headlightNear, lighting->headlightFar);
+    else if (omit)
+        glUniform4fv(headlightPositions_, 2, glm::value_ptr(lighting->headlights[0]));
+    if (!lighting) vehicleStats_.cockpitDepthTriangles = (trim.count + wheel.count) / 3;
+}
+
 void Renderer::drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
                                bool shadowPass, bool twoSided) {
     glUniform1i(instancedLocation_,GL_FALSE);
@@ -498,6 +527,7 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
         pair[side] = glm::vec4(position, range);
     }
     if (pair[0].w > 0.f || pair[1].w > 0.f) {
+        if (driving) beams.driverHeadlights = true;
         beams.directions[front] = direction;
         ++beams.headlightCount;
         if (front > 0 && vehicleLighting_) {

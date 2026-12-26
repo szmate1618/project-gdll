@@ -3085,7 +3085,7 @@ int run(const Options& options) {
         renderer.setWaterEffects(collision.water(),simulationClock.seconds());
         renderer.updateBoxes(boxes);
         if (doodads) renderer.updateDoodads(*doodads);
-        renderer.updateVehicles(cars, app.driver.car());
+        renderer.updateVehicles(cars, app.driver.car(), {}, app.driver.thirdPerson());
         renderer.setCabinWaterDepth(app.driver.cameraWaterDepth(cars));
         fireEffects.receive(grenades.molotovImpacts(simulationClock.seconds()),simulationClock.seconds(),
             simulationClock.seconds(),simulationClock.seconds(),

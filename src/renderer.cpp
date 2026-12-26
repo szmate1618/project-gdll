@@ -1069,20 +1069,25 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     // Both light passes have finished with the item instance buffers. Keep
     // the camera batches intact through the normal colour draw below.
     std::optional<ItemBatches> indoorItems;
-    if (!surfaces && insideSunShell_ && groundSource_ && groundSource_->count() &&
-        (beams.flashlightFar > 0.f || beams.headlightNear < nightLighting_.flashlightRange)) {
+    const bool checkItems = insideSunShell_ && groundSource_ && groundSource_->count() &&
+        (beams.flashlightFar > 0.f || beams.headlightNear < nightLighting_.flashlightRange);
+    if (!surfaces && (cameraInCabin_ || checkItems)) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
-        indoorItems = prepareDroppedWeapons(projectionView, true);
-        // A screen's worth of projected box faces justifies a second draw.
+        if (checkItems) {
+            indoorItems = prepareDroppedWeapons(projectionView, true);
+            // A screen's worth of projected box faces justifies a second draw.
+            sceneStats_.earlyItemDepth = indoorItems->projectedArea * projection[0][0] * projection[1][1] >= 1.f;
+        }
+        // Only opaque cabin trim and the steering wheel can hide scenery here.
         // Bias depth away so the original order still decides coplanar ties.
-        if (indoorItems->projectedArea * projection[0][0] * projection[1][1] >= 1.f) {
-            sceneStats_.earlyItemDepth = true;
+        if (cameraInCabin_ || sceneStats_.earlyItemDepth) {
             selectBasicShader();
             glUniform1i(shadowPassLocation_, GL_TRUE);
             glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
             glEnable(GL_POLYGON_OFFSET_FILL);
             glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
-            drawDroppedWeapons(*indoorItems, true);
+            if (cameraInCabin_) drawCockpit(nullptr);
+            if (sceneStats_.earlyItemDepth) drawDroppedWeapons(*indoorItems, true);
             glDisable(GL_POLYGON_OFFSET_FILL);
             glPolygonOffset(0, 0);
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1353,10 +1358,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
 
         if (streetlightFrame_ && vehicleSource_) selectReceiverShader(ActorMode::Mixed, false);
         else if (vehicleSource_ && daylightVehicleProgram_ && daylightTown_ && !insideSunShell_ &&
-                 !forestViewRange_ && (!surfaces || !deferredGlass.empty())) {
+                 !forestViewRange_ && (!surfaces || cameraInCabin_ || !deferredGlass.empty())) {
             bindBasicProgram(daylightVehicleProgram_, daylightVehicleUniforms_);
             prepareCameraProgram();
         }
+        // The optional surface buffer shades all its records with the same
+        // lights, so draw the occupied cockpit forward in either path.
+        if (cameraInCabin_) drawCockpit(&beams);
         if (surfaces) drawVehicleGlass(deferredGlass);
         else drawVehicles(projectionView);
         if (activeBasicProgram_ != program_) selectBasicShader();
