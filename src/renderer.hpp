@@ -344,6 +344,8 @@ public:
     const StreetlightRenderer* streetlightFrame() const { return streetlightFrame_; }
     void setRain(bool enabled, RainEffects effects = {});
     void setFlashlightDust(bool enabled) { flashlightDustEnabled_ = enabled; }
+    void setVehicleLighting(bool enabled) { vehicleLighting_ = enabled; }
+    bool vehicleLightingEnabled() const { return vehicleLighting_; }
     void setHaze(bool enabled) { haze_ = enabled; }
     // The existing grass comparison switch covers all decorative ground detail.
     void setTerrainGrass(bool enabled);
@@ -729,24 +731,28 @@ private:
     void syncVehicleInstances();
     void loadVehicleRenderAsset(const VehicleConfig& config);
     void initializeVehicleInstances(ModelGPU& model, GLuint& buffer, bool body = false);
-    struct Headlights {
-        std::array<glm::vec3, 2> positions;
-        std::array<bool, 2> enabled;
-        glm::vec3 direction;
-    };
     struct SceneBeams {
         FlashlightView flashlight;
         bool handheld = false;
-        std::array<Headlights, maxHeadlightVehicles> headlights{};
-        std::array<glm::vec4, 4*maxHeadlightVehicles> rearLamps{};
-        int rearLampCount = 0;
+        // The surface shader gets compact lists of visible front and rear groups.
+        // Rain samples particle centres that can lie outside the camera frustum.
+        struct RainHeadlights {
+            std::array<glm::vec4, 2> lamps;
+            glm::vec3 direction;
+        };
+        std::array<RainHeadlights, maxHeadlightVehicles> rainHeadlights{};
+        std::array<glm::vec4, 2 * maxHeadlightVehicles> headlights{};
+        std::array<glm::vec3, maxHeadlightVehicles> directions{};
+        std::array<glm::vec4, maxHeadlightVehicles> headlightBounds{}, rearLampBounds{};
+        std::array<glm::vec4, 4 * maxHeadlightVehicles> rearLamps{};
+        int headlightCount = 0, rearLampGroupCount = 0;
         float flashlightFar = 0.f;
         float headlightNear = std::numeric_limits<float>::max();
         float headlightFar = 0.f;
         float reach() const { return std::max(flashlightFar, headlightFar); }
     };
-    SceneBeams sceneBeams(const Camera& camera) const;
-    Headlights vehicleHeadlights(std::size_t car) const;
+    SceneBeams sceneBeams(const Camera& camera, const Frustum& frustum) const;
+    void addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 eye, const Frustum& frustum) const;
     void applyVehicleLights(const SceneBeams& beams);
     void drawRain(const Camera& camera, double seconds, const DayNightLighting& lighting, const SceneBeams& beams);
 
@@ -1012,6 +1018,7 @@ private:
     VisibilityBounds vehicleRange_;
     std::uint64_t vehicleSourceIdentity_ = 0;
     bool vehicleRangeLimited_ = false, vehicleInstancing_ = true;
+    bool vehicleLighting_ = true;
     float vehicleProjectionScale_ = 1;
     GLuint vehicleInstanceBuffer_ = 0;
     std::vector<glm::mat4> vehicleChassisTransforms_, vehicleWheelTransforms_;

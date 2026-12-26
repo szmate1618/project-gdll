@@ -9,6 +9,9 @@
 
 namespace viewer {
 namespace {
+// Allow 1 cm for float32 rounding at the clip planes.
+constexpr float planeTolerance = 0.01f;
+
 std::uint64_t newRevision() {
     static std::atomic<std::uint64_t> next{1};
     return next.fetch_add(1, std::memory_order_relaxed);
@@ -55,13 +58,47 @@ bool Frustum::intersects(const glm::vec3& minimum, const glm::vec3& maximum) con
     const float halfZ = (maximum.z - minimum.z) * 0.5f;
     // Match classify's plane order, arithmetic and 1 cm tolerance without
     // computing containment or query statistics for a boolean overlap test.
-    constexpr float tolerance = 0.01f;
     const auto* absoluteNormal = absoluteNormals_.data();
     for (const auto& plane : planes_) {
         const auto& normal = *absoluteNormal++;
         const float distance = (plane.x * centerX + plane.y * centerY) + plane.z * centerZ + plane.w;
         const float radius = (normal.x * halfX + normal.y * halfY) + normal.z * halfZ;
-        if (distance + radius < -tolerance) return false;
+        if (distance + radius < -planeTolerance) return false;
+    }
+    return true;
+}
+
+bool Frustum::intersectsSphere(glm::vec3 center, float radius) const {
+    const glm::vec4 point(center, 1.f);
+    radius += planeTolerance;
+    for (const auto& plane : planes_)
+        if (glm::dot(plane, point) < -radius) return false;
+
+    // Behind the eye a sphere can cross each plane separately yet miss the
+    // view. Only its cap in front of the near plane can touch the image.
+    const glm::vec3 nearNormal(planes_[4]);
+    const float behind = -glm::dot(planes_[4], point);
+    if (behind <= 0.f) return true;
+    const float rimSquared = radius * radius - behind * behind;
+    for (int i = 0; i < 4; ++i) {
+        const float cosine = glm::dot(nearNormal, glm::vec3(planes_[i]));
+        // If the sphere's extreme point survives clipping it already passed.
+        // Otherwise the furthest point towards this plane is on the cap rim.
+        if (behind <= radius * cosine) continue;
+        const float distance = glm::dot(planes_[i], point) + behind * cosine;
+        if (distance < 0.f && distance * distance > rimSquared * (1.f - cosine * cosine)) return false;
+    }
+    return true;
+}
+
+bool Frustum::intersectsCone(glm::vec3 apex, glm::vec3 axis, float length, float baseRadius) const {
+    // A plane must exclude both the tip and the entire base disk to reject.
+    for (const auto& plane : planes_) {
+        const float tip = glm::dot(plane, glm::vec4(apex, 1.f)) + planeTolerance;
+        if (tip >= 0.f) continue;
+        const float cosine = glm::dot(glm::vec3(plane), axis);
+        const float base = tip + length * cosine;
+        if (base < 0.f && base * base > baseRadius * baseRadius * (1.f - cosine * cosine)) return false;
     }
     return true;
 }
@@ -72,8 +109,6 @@ Frustum::Relation Frustum::classify(const glm::vec3& minimum, const glm::vec3& m
                                    std::size_t& temporalRejects) const {
     const auto center = (minimum + maximum) * 0.5f;
     const auto halfSize = (maximum - minimum) * 0.5f;
-    // Prevent float32 bounds from popping at clip planes; 1 cm is negligible at town scale.
-    constexpr float tolerance = 0.01f;
     bool inside = true;
     // Swap the previous rejecting plane to the front. Every plane is still
     // evaluated at most once; accepted hints never skip the remaining planes.
@@ -86,7 +121,7 @@ Frustum::Relation Frustum::classify(const glm::vec3& minimum, const glm::vec3& m
         const auto normal = glm::vec3(plane);
         const float distance = glm::dot(normal, center) + plane.w;
         const float radius = glm::dot(glm::abs(normal), halfSize);
-        if (distance + radius < -tolerance) {
+        if (distance + radius < -planeTolerance) {
             testedPlanes += test + 1;
             if constexpr (Temporal) {
                 if (test == 0) ++temporalRejects;
@@ -94,7 +129,7 @@ Frustum::Relation Frustum::classify(const glm::vec3& minimum, const glm::vec3& m
             }
             return Relation::Outside;
         }
-        if (distance - radius < tolerance) inside = false;
+        if (distance - radius < planeTolerance) inside = false;
     }
     testedPlanes += planes_.size();
     return inside ? Relation::Inside : Relation::Intersecting;

@@ -12,7 +12,7 @@ bool same(const viewer::Settings& first, const viewer::Settings& second) {
     const auto& a = first.graphics; const auto& b = second.graphics;
     return a.fullscreen == b.fullscreen && a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
         a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail &&
-        a.ambientOcclusion == b.ambientOcclusion && a.sceneryAtlas == b.sceneryAtlas &&
+        a.ambientOcclusion == b.ambientOcclusion && a.vehicleLighting == b.vehicleLighting && a.sceneryAtlas == b.sceneryAtlas &&
         a.predictiveScenery == b.predictiveScenery && a.gpuQueueLimit == b.gpuQueueLimit &&
         a.worldShadingCache == b.worldShadingCache && first.audio.volume == second.audio.volume && first.audio.voice == second.audio.voice;
 }
@@ -37,6 +37,8 @@ int main() {
         require(!viewer::loadSettings(path), "Missing settings must use defaults");
         require(!std::filesystem::exists(path.parent_path()), "Reading missing settings must not create directories");
         viewer::Settings chosen;
+        require(chosen.graphics.vehicleLighting, "Vehicle lighting must default to on");
+        chosen.graphics.vehicleLighting = false;
         chosen.graphics.fullscreen = true; chosen.graphics.resolution = 2; chosen.graphics.distantScenery = 0;
         chosen.graphics.shadowCasters = viewer::ShadowCasters::Npcs; chosen.graphics.skipHighestDetail = true;
         chosen.graphics.ambientOcclusion = true;
@@ -92,6 +94,7 @@ int main() {
                 oldSettings->graphics.distantScenery == viewer::distantSceneryDisabledIndex,
                 "Preserve an older disabled cache and default to the single image");
         require(oldSettings && !oldSettings->graphics.ambientOcclusion, "Older settings must default ambient occlusion to off");
+        require(oldSettings->graphics.vehicleLighting, "Older settings must default vehicle lighting to on");
         require(oldSettings && oldSettings->graphics.worldShadingCache, "Older settings must enable world shading by default");
         require(oldSettings->graphics.predictiveScenery && oldSettings->graphics.gpuQueueLimit == 0,
                 "Older settings must enable prediction and keep driver scheduling");
@@ -121,6 +124,7 @@ int main() {
                 {"[audio]", "gpu_queue_limit = 1.5\n[audio]"},
                 {"[audio]", "world_shading_cache = 'false'\n[audio]"},
                 {"[audio]", "ambient_occlusion = 'false'\n[audio]"},
+                {"[audio]", "vehicle_lighting = 'false'\n[audio]"},
                 {"volume = 0.6", "volume = -0.1"}, {"volume = 0.6", "volume = 1.1"},
                 {"volume = 0.6", "volume = nan"}, {"volume = 0.6", "volume = inf"},
                 {"volume = 0.6", "volume = 'loud'"}, {"[audio]", "[missing]"}}) {

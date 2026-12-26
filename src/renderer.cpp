@@ -794,7 +794,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
     if (sunlight) shadowView = sunShadowView(camera.position(), lighting.sun.direction,shadowMap_->resolution());
     const bool castShadows = sunlight && shadows_ && shadowPassLocation_ >= 0;
-    const auto beams = sceneBeams(camera);
+    const Frustum cameraFrustum(projectionView);
+    const auto beams = sceneBeams(camera, cameraFrustum);
     const auto& flashlight = beams.flashlight;
     const bool flashlightCasting = beams.handheld && shadows_ && flashlightShadows_ &&
         shadowPassLocation_ >= 0 && flashlightShadowsLocation_ >= 0;
@@ -805,9 +806,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const Frustum lightFrustum(receivers ? receivers->query : shadowView.projectionView());
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombiePreparation);
-        prepareZombieDraws(Frustum(projectionView), castShadows ? &lightFrustum : nullptr, camera, projection, animationSeconds, flashlightCasting ? &flashlightFrustum : nullptr);
+        prepareZombieDraws(cameraFrustum, castShadows ? &lightFrustum : nullptr, camera, projection, animationSeconds, flashlightCasting ? &flashlightFrustum : nullptr);
     }
-    prepareDogDraws(Frustum(projectionView), castShadows && zombieShadows_ ? &lightFrustum : nullptr,
+    prepareDogDraws(cameraFrustum, castShadows && zombieShadows_ ? &lightFrustum : nullptr,
         flashlightCasting && zombieShadows_ ? &flashlightFrustum : nullptr, camera, animationSeconds);
     if (castShadows) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::shadows);

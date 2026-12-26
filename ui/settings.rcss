@@ -12,7 +12,8 @@
 #graphics-lod-row { top: 377dp; padding-top: 10dp; }
 #graphics-world-row { top: 435dp; padding-top: 10dp; }
 #graphics-lod-row .settings-label, #graphics-world-row .settings-label { top: 13dp; }
-#graphics-ao-row { top: 477dp; }
+#graphics-lighting-row { top: 477dp; }
+#graphics-lighting-row .graphics-checkbox:first-child { width: 210dp; }
 #graphics-reset, #audio-reset { position: absolute; right: 20dp; bottom: 14dp; width: 180dp; height: 30dp; line-height: 30dp; border: 1dp #f5f6f24d; background-color: #2b2d2f; color: #f5f6f2bf; font-size: 11dp; text-align: center; cursor: pointer; }
 #graphics-reset:hover, #audio-reset:hover { background-color: #f5f6f21a; color: #f5f6f2; border-color: #ec6962; }
 .graphics-mode { display: flex; }

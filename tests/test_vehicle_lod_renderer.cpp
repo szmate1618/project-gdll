@@ -390,10 +390,14 @@ void frontLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std:
         require(count[0]>10 && count[1]>10,"Front lenses did not emit on both sides");
     };
     bright(on);
+    renderer.setVehicleLighting(false);
+    renderer.render(camera);
+    bright(pixels());
     renderer.setSurfaceBuffer(true);
     renderer.render(camera);
     bright(pixels());
     renderer.setSurfaceBuffer(false);
+    renderer.setVehicleLighting(true);
     renderer.setNight(false);
     renderer.setFlashlight(true);
 }
@@ -418,14 +422,17 @@ void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::
     renderer.setVehicleInstancing(true);
     const auto white = show(false,true);
     require(renderer.vehicleStats().drawCalls==draws,"Rear lights split the body batch");
-    std::array<int,2> stops{}, reversing{};
-    for (std::size_t i=0; i<off.size(); i+=4) {
-        const auto side = (i/4)%960 < 480 ? 0 : 1;
-        if (red[i]>off[i]+50 && red[i]>red[i+1]+90) ++stops[side];
-        if (white[i+1]>off[i+1]+50 && white[i+2]>off[i+2]+50) ++reversing[side];
-    }
-    for (int side : {0,1})
-        require(stops[side]>10 && reversing[side]>10,"Missing brake or reverse light on a fitted body");
+    const auto checkLenses = [](const auto& dark, const auto& brake, const auto& reverse) {
+        std::array<int,2> stops{}, reversing{};
+        for (std::size_t i=0; i<dark.size(); i+=4) {
+            const auto side = (i/4)%960 < 480 ? 0 : 1;
+            if (brake[i]>dark[i]+50 && brake[i]>brake[i+1]+90) ++stops[side];
+            if (reverse[i+1]>dark[i+1]+50 && reverse[i+2]>dark[i+2]+50) ++reversing[side];
+        }
+        for (int side : {0,1})
+            require(stops[side]>10 && reversing[side]>10,"Missing brake or reverse light on a fitted body");
+    };
+    checkLenses(off,red,white);
     renderer.setNight(true);
     const auto both = show(true,true);
     renderer.writeScreenshot(output/(type.id+"-lights.ppm"));
@@ -437,6 +444,12 @@ void rearLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std::
                     "Night lighting or surface storage lost lamp emission");
     }
     renderer.setSurfaceBuffer(false);
+    // Isolate the lenses from light cast onto the bumper and the road.
+    renderer.setVehicleLighting(false);
+    const auto dark = show(false,false);
+    const auto brake = show(true,false);
+    checkLenses(dark,brake,show(false,true));
+    renderer.setVehicleLighting(true);
     renderer.setNight(false);
     renderer.setFlashlight(true);
     show(false,false);

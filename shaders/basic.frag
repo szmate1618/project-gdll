@@ -175,11 +175,13 @@ uniform vec4 uGroundFog; // Base Y, inverse layer height, base density, clear di
 uniform float uNightBlend;
 uniform vec3 uUnlitLight;
 uniform float uBeamExposure;
-uniform vec3 uBeamRanges; // Eye distances in meters: flashlight far, headlight near and far.
+uniform vec3 uBeamRanges; // Eye distances in meters: flashlight far, vehicle lights near and far.
 uniform int uHeadlightVehicleCount;
-uniform int uRearLampCount;
-uniform vec4 uRearLamps[32]; // XYZ world position, W selects brake (0) or reverse (1).
-uniform vec4 uHeadlightPositions[16]; // XYZ position, W enabled. Two emitters per car.
+uniform int uRearLampGroupCount;
+// XYZ world center, W squared radius. Rear groups only include active cars.
+uniform vec4 uHeadlightBounds[8], uRearLampBounds[8];
+uniform vec4 uRearLamps[32]; // XYZ position, W enabled. Brake pair then reverse pair.
+uniform vec4 uHeadlightPositions[16]; // XYZ position, W range in metres (zero if broken or culled).
 uniform vec3 uHeadlightDirections[8];
 uniform vec3 uFlashlightPosition;
 uniform vec3 uFlashlightDirection;
@@ -340,24 +342,46 @@ vec3 flashlight(vec3 normal) {
     return light;
 }
 
+float pointFalloff(vec3 normal, vec3 toLight, float distanceFromLight, float range) {
+    float rangeFade = 1.0 - smoothstep(range * 0.75, range, distanceFromLight);
+    float facing = uUnlit ? 1.0 : max(dot(normal, toLight / max(distanceFromLight, 0.001)), 0.0);
+    return rangeFade * facing / (1.0 + distanceFromLight * distanceFromLight);
+}
+
 vec3 pointLight(vec3 normal, vec3 position, vec3 color, float range) {
     if (all(equal(color, vec3(0.0)))) return vec3(0.0);
     vec3 toLight = position - vWorldPosition;
     float distanceFromLight = length(toLight);
     if (distanceFromLight >= range) return vec3(0.0);
-    float rangeFade = 1.0 - smoothstep(range * 0.75, range, distanceFromLight);
-    float facing = uUnlit ? 1.0 : max(dot(normal, toLight / max(distanceFromLight, 0.001)), 0.0);
-    return color * (rangeFade * facing / (1.0 + distanceFromLight * distanceFromLight));
+    return color * pointFalloff(normal, toLight, distanceFromLight, range);
+}
+
+bool inLightBounds(vec4 bounds) {
+    vec3 offset = vWorldPosition - bounds.xyz;
+    return dot(offset, offset) < bounds.w;
+}
+
+const float vehicleLightRange = 2.0;
+
+void addRearLights(inout vec3 light, vec3 normal, int group) {
+    int first = 4 * group;
+    for (int side = 0; side < 2; ++side) {
+        vec4 brake = uRearLamps[first + side];
+        vec4 reverse = uRearLamps[first + 2 + side];
+        if (brake.w > 0.0)
+            light += pointLight(normal, brake.xyz, vec3(1.55, .025, .008), vehicleLightRange);
+        if (reverse.w > 0.0)
+            light += pointLight(normal, reverse.xyz, vec3(1.35, 1.27, 1.1), vehicleLightRange);
+    }
 }
 
 const float headlightOuter = 0.9063;
-const float headlightRange = 60.0;
 
-vec3 headlightBeam(vec3 normal, vec3 offset, float distance, vec3 direction) {
+vec3 headlightBeam(vec3 normal, vec3 offset, float distance, vec3 direction, float range) {
     vec3 ray = offset / max(distance, 0.001);
     float cone = smoothstep(headlightOuter, 0.9781, dot(ray, direction));
     float facing = uUnlit ? 1.0 : max(dot(normal, -ray), 0.0);
-    float fade = 1.0 - smoothstep(45.0, headlightRange, distance);
+    float fade = 1.0 - smoothstep(0.75 * range, range, distance);
     return vec3(7.0, 6.7, 5.8) * (cone * facing * fade / (1.0 + 0.012 * distance * distance));
 }
 
@@ -369,13 +393,16 @@ void addHeadlights(inout vec3 light, vec3 normal, int car) {
     vec3 b = vWorldPosition - right.xyz;
     float da = length(a), db = length(b);
     // Both lamps face the same way. Test each cone before normalizing its ray.
-    bool litA = left.w > 0.0 && da < headlightRange && dot(a, direction) > headlightOuter * da;
-    bool litB = right.w > 0.0 && db < headlightRange && dot(b, direction) > headlightOuter * db;
-    // Local spill around the lens also illuminates surfaces outside the cone.
-    if (left.w > 0.0 && da < 3.5) light += pointLight(normal,left.xyz,vec3(1.7,1.6,1.4),3.5);
-    if (right.w > 0.0 && db < 3.5) light += pointLight(normal,right.xyz,vec3(1.7,1.6,1.4),3.5);
-    if (litA) light += headlightBeam(normal, a, da, direction);
-    if (litB) light += headlightBeam(normal, b, db, direction);
+    bool litA = da < left.w && dot(a, direction) > headlightOuter * da;
+    bool litB = db < right.w && dot(b, direction) > headlightOuter * db;
+    // Reuse the cone distances for the short, omnidirectional spill.
+    const vec3 tint = vec3(1.7, 1.6, 1.4);
+    if (left.w > 0.0 && da < vehicleLightRange)
+        light += tint * pointFalloff(normal, -a, da, vehicleLightRange);
+    if (right.w > 0.0 && db < vehicleLightRange)
+        light += tint * pointFalloff(normal, -b, db, vehicleLightRange);
+    if (litA) light += headlightBeam(normal, a, da, direction, left.w);
+    if (litB) light += headlightBeam(normal, b, db, direction, right.w);
 }
 
 vec3 beamLighting(vec3 normal, float distanceFromEye) {
@@ -386,16 +413,14 @@ vec3 beamLighting(vec3 normal, float distanceFromEye) {
             dot(offset, uFlashlightDirection) > uFlashlightCone.z * length(offset)))
         beams = flashlight(normal);
     if (distanceFromEye >= uBeamRanges.y && distanceFromEye < uBeamRanges.z) {
-        // Keep the common single car on constant uniform indices.
+        // The common single car already passed the eye-distance test.
+        // Keep its two lamps on constant indices and bound additional cars.
         vec3 lamps = vec3(0.0);
-        addHeadlights(lamps, normal, 0);
+        if (uHeadlightVehicleCount > 0) addHeadlights(lamps, normal, 0);
         for (int i = 1; i < uHeadlightVehicleCount; ++i)
-            addHeadlights(lamps, normal, i);
-        for (int i = 0; i < uRearLampCount; ++i) {
-            vec4 source = uRearLamps[i];
-            vec3 tint = mix(vec3(1.55,.025,.008),vec3(1.35,1.27,1.1),source.w);
-            lamps += pointLight(normal,source.xyz,tint,mix(2.5,4.0,source.w));
-        }
+            if (inLightBounds(uHeadlightBounds[i])) addHeadlights(lamps, normal, i);
+        for (int i = 0; i < uRearLampGroupCount; ++i)
+            if (inLightBounds(uRearLampBounds[i])) addRearLights(lamps, normal, i);
         beams += lamps;
     }
     return uBeamExposure * beams;
@@ -800,12 +825,16 @@ vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFr
             }
         }
     }
-    // Reuse the white emission channel in both direct and deferred passes.
+    // Emitters sit ahead of the bumper. Project back onto recessed lenses
+    // so they glow even when illumination of the surrounding scene is off.
     if (p.z < -.72*uVehicleDamageFit.y) {
         for (int i = 0; i < 2*uHeadlightVehicleCount; ++i) {
             vec4 lamp = uHeadlightPositions[i];
-            float d = distance(vWorldPosition,lamp.xyz);
-            if (lamp.w > 0.0 && d < .14) return vec2(0,1.0-smoothstep(.075,.14,d));
+            if (lamp.w == 0.0) continue;
+            vec3 offset = vWorldPosition - lamp.xyz;
+            vec3 direction = uHeadlightDirections[i / 2];
+            float d = length(offset - direction * clamp(dot(offset, direction), -.4, 0.0));
+            if (d < .11) return vec2(0,1.0-smoothstep(.055,.11,d));
         }
     }
     if (p.z <= uRearPanel.y || (flags & 3) == 0) return vec2(0);

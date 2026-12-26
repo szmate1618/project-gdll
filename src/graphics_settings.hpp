@@ -28,6 +28,7 @@ struct GraphicsSettings {
     ShadowCasters shadowCasters = ShadowCasters::Objects;
     bool skipHighestDetail = false;
     bool ambientOcclusion = false;
+    bool vehicleLighting = true;
     bool sceneryAtlas = false;
     bool worldShadingCache = true;
     bool predictiveScenery = true;

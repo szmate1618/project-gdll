@@ -126,13 +126,15 @@ void checkRainBeams() {
     renderer.setNight(true);
     const auto dark = frame();
     renderer.updateVehicles(cars, {}, {1});
+    require(frame() == dark, "On foot, headlights over two metres behind the camera must leave the rain unlit");
+    renderer.updateVehicles(cars, 1);
     const auto lit = frame();
     require(changed(lit, dark) > 300 && addedBrightness(lit, dark, 240, 400, 150, 300) > .2,
-            "An on-foot observer must see rain lit by another car");
-    // Two closer cars facing away must displace the more distant pair,
-    // unless that pair belongs to the local driver.
-    renderer.updateVehicles(cars, {}, {1, 3, 4});
-    require(frame() == dark, "Select the nearest two cars by lamp position");
+            "The occupied car must illuminate rain beyond two metres");
+    renderer.setVehicleLighting(false);
+    require(frame() == dark, "Disabling vehicle lighting must also remove headlight illumination from rain");
+    renderer.setVehicleLighting(true);
+    // Two closer cars facing away must leave the driver's beams active.
     renderer.updateVehicles(cars, 1, {1, 3, 4});
     renderer.setFlashlight(true);
     require(frame() == lit, "Drivers must see the same headlight pair without a duplicate or a held flashlight");
@@ -147,7 +149,7 @@ void checkRainBeams() {
     auto pose = cars.pose(1);
     pose.chassis.rotation = glm::angleAxis(glm::radians(180.f), glm::vec3(0, 1, 0));
     cars.setPose(1, pose, {});
-    renderer.updateVehicles(cars, {}, {1});
+    renderer.updateVehicles(cars, 1);
     require(frame() == dark, "Rain lighting must turn with the car");
 
     viewer::FlashlightView light;
@@ -158,6 +160,11 @@ void checkRainBeams() {
     require(addedBrightness(right, dark, width/2, width, 0, height) > .1 &&
             addedBrightness(right, dark, 0, width/2, 0, height) == 0,
             "A remote flashlight must brighten rain only in its own beam");
+    renderer.setVehicleLighting(false);
+    renderer.updateVehicles(cars, 2);
+    require(frame() == right, "Disabling vehicle lighting must preserve flashlight illumination of rain");
+    renderer.setVehicleLighting(true);
+    renderer.updateVehicles(cars);
     auto away = light;
     away.direction = {0, 0, 1};
     away.position.z = 2;

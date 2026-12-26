@@ -88,14 +88,14 @@ struct NearbySources {
 
 void Renderer::drawRain(const Camera& camera, double seconds, const DayNightLighting& lighting, const SceneBeams& scene) {
     RainBeams beams;
-    if (scene.reach() > 0.f) {
-        const auto add = [&](glm::vec3 position, glm::vec3 direction, float distance, bool headlight) {
+    if (scene.flashlightFar > 0.f || (vehicleLighting_ && !headlightVehicles_.empty())) {
+        const auto add = [&](glm::vec3 position, glm::vec3 direction, float distance, float headlightRange) {
             const float fade = 1.f - glm::smoothstep(.8f * rainLightCutoff, rainLightCutoff, distance);
             beams.positions[beams.count] = glm::vec4(position, fade * lighting.beamExposure());
-            beams.directions[beams.count] = glm::vec4(direction, headlight ? 1.f : 0.f);
+            beams.directions[beams.count] = glm::vec4(direction, headlightRange);
             ++beams.count;
         };
-        if (scene.handheld) add(scene.flashlight.position, scene.flashlight.direction, 0.f, false);
+        if (scene.handheld) add(scene.flashlight.position, scene.flashlight.direction, 0.f, 0.f);
 
         NearbySources<const FlashlightView*, RainBeams::nearbyFlashlights> handhelds;
         for (std::size_t i = 0; i < remoteFlashlightCount_; ++i) {
@@ -104,19 +104,20 @@ void Renderer::drawRain(const Camera& camera, double seconds, const DayNightLigh
             if (distance < rainLightCutoff) handhelds.offer(distance, &light);
         }
         for (const auto& entry : handhelds.entries)
-            if (entry.source) add(entry.source->position, entry.source->direction, entry.distance, false);
+            if (entry.source) add(entry.source->position, entry.source->direction, entry.distance, 0.f);
 
-        NearbySources<Headlights, RainBeams::nearbyCars> cars;
-        for (std::size_t i = 0; i < headlightVehicles_.size(); ++i) {
-            const auto& lights = scene.headlights[i];
-            if (!lights.enabled[0] && !lights.enabled[1]) continue;
-            const auto center = .5f * (lights.positions[0] + lights.positions[1]);
-            cars.offer(headlightVehicles_[i] == vehicleDriver_ ? 0.f : glm::distance(camera.position(), center), lights);
+        NearbySources<std::size_t, RainBeams::nearbyCars> cars;
+        for (std::size_t i = 0; vehicleLighting_ && i < headlightVehicles_.size(); ++i) {
+            const auto& [left, right] = scene.rainHeadlights[i].lamps;
+            if (left.w == 0.f && right.w == 0.f) continue;
+            const auto center = .5f * glm::vec3(left + right);
+            cars.offer(headlightVehicles_[i] == vehicleDriver_ ? 0.f : glm::distance(camera.position(), center), i);
         }
         for (const auto& entry : cars.entries) {
             if (entry.distance >= rainLightCutoff) break;
-            for (std::size_t i = 0; i < entry.source.positions.size(); ++i)
-                if (entry.source.enabled[i]) add(entry.source.positions[i], entry.source.direction, entry.distance, true);
+            const auto& pair = scene.rainHeadlights[entry.source];
+            for (const auto& lamp : pair.lamps)
+                if (lamp.w > 0.f) add(glm::vec3(lamp), pair.direction, entry.distance, lamp.w);
         }
     }
     TireSpray spray;

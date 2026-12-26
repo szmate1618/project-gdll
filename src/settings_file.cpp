@@ -48,6 +48,7 @@ GraphicsSettings parseGraphics(const toml::table& table) {
     }
     if (table.contains("world_shading_cache")) result.worldShadingCache = required<bool>(table, "world_shading_cache");
     if (table.contains("ambient_occlusion")) result.ambientOcclusion = required<bool>(table, "ambient_occlusion");
+    if (table.contains("vehicle_lighting")) result.vehicleLighting = required<bool>(table, "vehicle_lighting");
     const auto resolution = required<std::string>(table, "render_resolution");
     const auto distance = required<std::int64_t>(table, "distant_scenery_meters");
     const auto casters = required<std::string>(table, "shadow_casters");
@@ -141,6 +142,7 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                    << "\ngpu_queue_limit = " << settings.gpuQueueLimit
                    << "\nworld_shading_cache = " << (settings.worldShadingCache ? "true" : "false")
                    << "\nambient_occlusion = " << (settings.ambientOcclusion ? "true" : "false")
+                   << "\nvehicle_lighting = " << (settings.vehicleLighting ? "true" : "false")
                    << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';
             const auto& voice = preferences.audio.voice;
             output << "\n[audio.voice]\nmode = \"" << voiceModes.at(static_cast<int>(voice.mode))

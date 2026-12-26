@@ -15,7 +15,7 @@ flat in vec2 vSpray;
 uniform float uNightBlend;
 uniform int uBeamCount;
 uniform vec4 uBeamPositions[MAX_RAIN_BEAMS];  // World position and exposure times distance fade.
-uniform vec4 uBeamDirections[MAX_RAIN_BEAMS]; // Direction and headlight flag.
+uniform vec4 uBeamDirections[MAX_RAIN_BEAMS]; // Direction and headlight range (zero for flashlights).
 uniform vec3 uFlashlightColor;
 uniform vec3 uFlashlightCone;
 out vec4 fragColor;
@@ -50,8 +50,9 @@ void main() {
         float alignment = dot(fromLight, uBeamDirections[i].xyz) / max(distanceFromLight, 0.001);
         // Match the scene's beam profiles. Drops scatter a fraction of
         // the incident light without a surface normal or a shadow lookup.
-        bool car = uBeamDirections[i].w > 0.5;
-        vec3 profile = car ? vec3(60.0, 0.9781, 0.9063) : uFlashlightCone;
+        float headlightRange = uBeamDirections[i].w;
+        bool car = headlightRange > 0.0;
+        vec3 profile = car ? vec3(headlightRange, 0.9781, 0.9063) : uFlashlightCone;
         float cone = smoothstep(profile.z, profile.y, alignment);
         float fade = 1.0 - smoothstep(profile.x * 0.75, profile.x, distanceFromLight);
         float falloff = car ? 0.012 : 0.025;

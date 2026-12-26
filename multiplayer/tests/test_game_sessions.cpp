@@ -103,20 +103,21 @@ void parser() {
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
     saved.graphics.skipHighestDetail = true; saved.graphics.ambientOcclusion = true; saved.graphics.sceneryAtlas = true;
     saved.graphics.worldShadingCache = false;
+    saved.graphics.vehicleLighting = false;
     saved.graphics.predictiveScenery = false;
     saved.graphics.gpuQueueLimit = 3;
     const auto restored = parse({"game"}, saved).scene;
     require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) &&
             restored.graphics.distantScenery == 0 && restored.graphics.sceneryAtlas && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
             restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion && !restored.graphics.worldShadingCache &&
-            !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
+            !restored.graphics.vehicleLighting && !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
             restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache",
                                    "--predictive-scenery", "--gpu-queue-limit", "1"}, saved).scene;
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
             viewer::distantSceneryDistances.at(overridden.graphics.distantScenery) == 1000 &&
             overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion && !overridden.graphics.worldShadingCache &&
-            overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
+            !overridden.graphics.vehicleLighting && overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
             overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");
     saved.graphics.fullscreen = true;

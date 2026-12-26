@@ -15,6 +15,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
     settings_.shadowCasters = renderer.shadowCasters();
     settings_.skipHighestDetail = renderer.skipHighestDetail();
     settings_.ambientOcclusion = renderer.ambientOcclusionEnabled();
+    settings_.vehicleLighting = renderer.vehicleLightingEnabled();
     settings_.sceneryAtlas = renderer.sceneryAtlasEnabled();
     settings_.predictiveScenery = renderer.predictiveSceneryEnabled();
     settings_.gpuQueueLimit = renderer.frameQueue().limit();
@@ -45,6 +46,7 @@ void applyRendererSettings(Renderer& renderer, const Model& model, const Graphic
     renderer.setShadowCasters(next.shadowCasters);
     renderer.setSkipHighestDetail(next.skipHighestDetail);
     renderer.setAmbientOcclusion(next.ambientOcclusion);
+    renderer.setVehicleLighting(next.vehicleLighting);
     renderer.setWorldShadingCache(next.worldShadingCache, model);
 }
 void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {

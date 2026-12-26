@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "graphics_settings.hpp"
 #include "vehicle_layer.hpp"
 #include "physics_world.hpp"
 #include "vehicle_player.hpp"
@@ -61,6 +62,25 @@ void daylightBeams() {
     renderer.render(camera);
     require(renderer.sceneStats().surfaces.active && glm::length(pixel(camera, target) - lit) < 3,
             "Daylight surface resolve must retain the headlight beams");
+
+    // Both cars are behind the observer. Their lamps are about 52 m
+    // and 62 m from the wall, which stays only 10 m from the camera.
+    cars.add({0, .8f, 44}); cars.add({0, .8f, 54});
+    renderer.setNight(true);
+    const auto driving = [&](std::size_t car) {
+        renderer.updateVehicles(cars, car);
+        renderer.render(camera);
+        return pixel(camera, target);
+    };
+    renderer.setVehicleLighting(false);
+    const auto unlit = driving(1);
+    viewer::RuntimeGraphicsSettings graphics(glfwGetCurrentContext(), renderer, model, false);
+    auto options = graphics.settings();
+    require(!options.vehicleLighting, "Graphics menu must reflect the current vehicle lighting state");
+    options.vehicleLighting = true;
+    graphics.apply(options);
+    require(driving(1).r > unlit.r + 10 && glm::length(driving(2) - unlit) < 2,
+            "The 60 m beam cutoff must be measured from the headlamps");
     viewer::Renderer::checkErrors("daylight beams");
 }
 
@@ -92,11 +112,141 @@ void lampSpill(const viewer::Model& model) {
     cars.setPose(0,pose,{}); renderer.render(camera);
     const auto white=pixel(camera,rear);
     require(white.b>off.b+15,"Reverse lights must spill white light");
+    pose.brakeLights=true;
+    cars.setPose(0,pose,{}); renderer.render(camera);
+    const auto both=pixel(camera,rear);
+    require(both.r>white.r+10 && both.b>red.b+10,"Brake and reverse lamps must illuminate the same surface together");
+    renderer.setVehicleLighting(false); renderer.render(camera);
+    require(glm::length(pixel(camera,front)-dark)<2 && glm::length(pixel(camera,rear)-off)<2,
+            "Disabling vehicle lighting must clear front, brake and reverse spill immediately");
+    renderer.setVehicleLighting(true); renderer.render(camera);
+    require(glm::length(pixel(camera,rear)-both)<2,"Re-enabling vehicle lighting must restore active lamps");
+    pose.brakeLights=false;
     pose.damage.bits = 3u << (2*viewer::VehicleDamage::RearRight);
     cars.setPose(0,pose,{}); renderer.render(camera);
     require(pixel(camera,rear).b+15<white.b,"Broken rear lamp still illuminates the road at full strength");
     viewer::Renderer::checkErrors("vehicle point lighting");
 }
+
+int lightCount(const char* uniform) {
+    GLint program = 0, count = -1;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    glGetUniformiv(program, glGetUniformLocation(program, uniform), &count);
+    return count;
+}
+
+void vehicleLampFrustum(const viewer::Model& model) {
+    viewer::VehicleConfig config;
+    config.id = "volkswagen_golf_mk1_1983";
+    config.dimensions.z = 3.815f;
+    config.headlights = {{{-.6764f, -.0333f, -1.9275f}, {.6764f, -.0333f, -1.9275f}}};
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics, {config});
+    cars.add({0, .8f, 0}, glm::radians(30.f));
+    auto pose = cars.pose(0);
+    pose.brakeLights = pose.reverseLights = true;
+    cars.setPose(0, pose, {});
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setNight(true); renderer.setShadows(false); renderer.setFlashlight(false);
+    renderer.updateVehicles(cars, 0);
+    viewer::Camera camera;
+    const auto& box = pose.chassis;
+    camera.setPosition(box.center + box.rotation * glm::vec3(-.367f, .535f, -.025f));
+    const auto checkView = [&](glm::vec3 direction, int front, int rear) {
+        renderer.render(camera.aimed(box.rotation * direction));
+        require(lightCount("uHeadlightVehicleCount") == front, "Unexpected headlight count after looking around");
+        require(lightCount("uRearLampGroupCount") == rear, "Unexpected rear lamp count after looking around");
+    };
+    checkView({0,0,-1}, 1, 0);
+    checkView({0,0,1}, 0, 1);
+    checkView({0,-.176f,1}, 0, 1);
+    checkView({0,0,-1}, 1, 0);
+
+    // Look down just behind the car. The lenses are above the top edge of
+    // the image, but their 2 m spheres overlap the visible ground.
+    camera.setPosition(box.center + box.rotation * glm::vec3(1.2f, .9f, 3.2f));
+    camera = camera.aimed(box.rotation * glm::vec3(0, -1, -.02f));
+    const auto road = box.center + box.rotation * glm::vec3(1.2f, -.8f, 2.7f);
+    renderer.setVehicleLighting(false); renderer.render(camera);
+    const auto dark = pixel(camera, road);
+    renderer.setVehicleLighting(true); renderer.render(camera);
+    const auto lit = pixel(camera, road);
+    require(lightCount("uHeadlightVehicleCount") == 0 && lit.r > dark.r + 20 && lit.b > dark.b + 15,
+            "Off-screen rear lamps must keep lighting visible ground inside their radius");
+
+    // The front cones point away but the right lamp's spill reaches the road.
+    camera.setPosition(box.center + box.rotation * glm::vec3(1.5f, .9f, -1.5f));
+    camera = camera.aimed(box.rotation * glm::vec3(0, -1.2f, 1));
+    const auto side = box.center + box.rotation * glm::vec3(1.36f, -.8f, -.9f);
+    renderer.setVehicleLighting(false); renderer.render(camera);
+    const auto unlit = pixel(camera, side);
+    renderer.setVehicleLighting(true); renderer.render(camera);
+    require(pixel(camera, side).b > unlit.b + 15, "Culling a cone also culled its visible spill");
+    viewer::Renderer::checkErrors("vehicle lamp frustum");
+}
+
+void lampRanges(const viewer::Model& model) {
+    viewer::VehicleConfig config;
+    config.id = "volkswagen_golf_mk1_1983";
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics, {config});
+    cars.add({0, .8f, 0});
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setNight(true); renderer.setFlashlight(false); renderer.setShadows(false);
+    renderer.setHaze(false); renderer.setGroundFog(false);
+    viewer::Camera camera;
+    camera.setPosition({0, 12, 0}); camera.setOrientation(-90, -89);
+    const auto signals = [&](std::size_t car, bool brake, bool reverse) {
+        auto pose = cars.pose(car);
+        pose.brakeLights = brake;
+        pose.reverseLights = reverse;
+        cars.setPose(car, pose, {});
+        renderer.render(camera);
+    };
+    // Sample the floor to the right of each lens, outside the forward cones.
+    // Each pair straddles the specified reach, accounting for the lens height.
+    const glm::vec3 nearFront(2.15f, 0, -1.83f), farFront(2.55f, 0, -1.83f);
+    const glm::vec3 nearRear(2.05f, 0, 1.86f), farRear(2.55f, 0, 1.86f);
+    renderer.updateVehicles(cars, cars.count());
+    renderer.render(camera);
+    const auto dark = pixel(camera, farFront);
+    renderer.updateVehicles(cars, 0);
+    signals(0, true, false);
+    require(pixel(camera, nearFront).b > dark.b + 5 && glm::length(pixel(camera, farFront) - dark) < 2,
+            "Headlight spill must stop at 2 m even with long beams");
+    require(pixel(camera, nearRear).r > dark.r + 10 && glm::length(pixel(camera, farRear) - dark) < 2,
+            "Brake light spill must stop at 2 m");
+    signals(0, false, true);
+    require(pixel(camera, nearRear).b > dark.b + 5 && glm::length(pixel(camera, farRear) - dark) < 2,
+            "Reverse light spill must stop at 2 m");
+
+    // Both rear groups can reach the same patch. The second car has no
+    // working headlights and must keep its own rear lights at a distance.
+    cars.add({3.8f, .8f, 0});
+    auto pose = cars.pose(1);
+    pose.damage.bits = 15; // Both front corners crushed.
+    cars.setPose(1, pose, {});
+    camera.setPosition({1.9f, 72, 2.4f});
+    const glm::vec3 overlap(1.9f, 0, 2.4f);
+    renderer.updateVehicles(cars, 0, {1});
+    signals(0, true, false);
+    const auto red = pixel(camera, overlap);
+    const auto draws = renderer.vehicleStats().drawCalls;
+    signals(1, false, true);
+    const auto both = pixel(camera, overlap);
+    require(both.b > red.b + 15 && renderer.vehicleStats().drawCalls == draws,
+            "Overlapping vehicle lights must add without drawing the cars again");
+    signals(0, false, false);
+    const auto white = pixel(camera, overlap);
+    require(both.r > white.r + 10 && white.b > dark.b + 15,
+            "Removing the first brake pair must preserve the distant car's reverse lights");
+    signals(1, false, false);
+    require(glm::length(pixel(camera, overlap) - dark) < 2, "Last rear light group remained active");
+    viewer::Renderer::checkErrors("vehicle light ranges and overlap");
+}
+
 void remoteHeadlights(const viewer::Model& model) {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars(physics);
@@ -107,18 +257,36 @@ void remoteHeadlights(const viewer::Model& model) {
     renderer.resize(width, height); renderer.setNight(true); renderer.setShadows(false);
     renderer.setHaze(false); renderer.setGroundFog(false); renderer.setFlashlight(false);
     const glm::vec3 localRoad(-15, 0, -12), remoteRoad(15, 0, -12), turnedRoad(3, 0, -12);
+    const glm::vec3 nearby(15.64f, 0, -3.1f), beyond(15.64f, 0, -4.f);
     renderer.updateVehicles(cars); renderer.render(camera);
     const auto dark = pixel(camera, remoteRoad);
     const auto local = pixel(camera, localRoad);
+    const auto nearDark = pixel(camera, nearby), beyondDark = pixel(camera, beyond);
     renderer.updateVehicles(cars, {}, {1}); renderer.render(camera);
+    const auto spill = pixel(camera, nearby);
+    require(glm::length(spill) > glm::length(nearDark) + 30 &&
+            glm::length(pixel(camera, beyond) - beyondDark) < 2 && glm::length(pixel(camera, remoteRoad) - dark) < 2,
+            "On foot, another car must light only the first two metres from its lamps");
+    // Sample from above the lit patch so the hood cannot hide it.
+    viewer::Camera close;
+    close.setPosition({15, 7, -3.1f}); close.setOrientation(-90, -89);
+    renderer.render(close);
+    require(lightCount("uHeadlightVehicleCount") == 1, "The off-screen parked pair was not removed");
+    require(glm::length(pixel(close, nearby)) > glm::length(nearDark) + 30,
+            "Culling the first car lost illumination from the visible remote pair");
+    close.setOrientation(90, 0); renderer.render(close);
+    require(lightCount("uHeadlightVehicleCount") == 0, "Off-screen parked and remote pairs remained active");
+    renderer.updateVehicles(cars, 0, {1}); renderer.render(camera);
+    require(glm::length(pixel(camera, localRoad)) > glm::length(local) + 30 &&
+            glm::length(pixel(camera, nearby) - spill) < 2 && glm::length(pixel(camera, beyond) - beyondDark) < 2,
+            "Only the occupied car gets long beams, even with other lights inside its distance bounds");
+    renderer.updateVehicles(cars, 1, {0}); renderer.render(camera);
     const auto remote = pixel(camera, remoteRoad);
-    require(glm::length(remote) > glm::length(dark) + 30,
-            "On-foot observers must see headlights from another car besides the first parked car");
-    require(glm::length(pixel(camera, localRoad) - local) < 2,
-            "Remote headlights must retain the existing car's separate beam");
+    require(glm::length(remote) > glm::length(dark) + 30 && glm::length(pixel(camera, localRoad) - local) < 2,
+            "Changing cars must transfer the long beams");
     renderer.writeScreenshot("vehicle-remote-headlights.ppm");
     // Both lamps are more than 60 m from this observer. The road is still in
-    // range of the remote car and well outside the observer's flashlight.
+    // range of the occupied car and well outside the observer's flashlight.
     viewer::Camera distant;
     distant.setPosition({15, 40, 78});
     distant = distant.aimed(remoteRoad - distant.position());
@@ -126,20 +294,19 @@ void remoteHeadlights(const viewer::Model& model) {
     renderer.updateVehicles(cars);
     renderer.render(distant);
     const auto distantDark = pixel(distant, remoteRoad);
-    renderer.updateVehicles(cars, {}, {1});
+    renderer.updateVehicles(cars, 1);
     renderer.render(distant);
     require(glm::length(pixel(distant, remoteRoad)) > glm::length(distantDark) + 30,
-            "A distant observer must still see the road lit by the remote car");
+            "A distant camera must still see the road lit by the occupied car");
     renderer.setFlashlight(false);
-    renderer.updateVehicles(cars, 0, {1}); renderer.render(camera);
-    require(glm::length(pixel(camera, remoteRoad) - remote) < 2,
-            "Drivers must also see the other car's headlights");
     renderer.updateVehicles(cars, 1, {1, 999}); renderer.render(camera);
     require(glm::length(pixel(camera, remoteRoad) - remote) < 2,
             "Sharing a car must not double its headlights; unavailable cars must be ignored");
+    renderer.updateVehicles(cars, {}, {1}); renderer.render(camera);
+    require(glm::length(pixel(camera, remoteRoad) - dark) < 2 && glm::length(pixel(camera, nearby) - spill) < 2,
+            "Leaving the car must restore short-range lighting");
     renderer.updateVehicles(cars); renderer.render(camera);
-    require(glm::length(pixel(camera, remoteRoad) - dark) < 2,
-            "Removing a remote driver must clear its previous beam");
+    require(glm::length(pixel(camera, nearby) - nearDark) < 2, "Removing a remote driver must clear its spill");
     const auto beforeTurn = pixel(camera, turnedRoad);
     auto pose = cars.pose(1);
     const auto previousCenter = pose.chassis.center;
@@ -149,9 +316,9 @@ void remoteHeadlights(const viewer::Model& model) {
         glm::mat4_cast(pose.chassis.rotation) * glm::translate(glm::mat4(1), -previousCenter);
     for (auto& wheel : pose.wheels) wheel = turn * wheel;
     cars.setPose(1, pose, {});
-    renderer.updateVehicles(cars, {}, {1}); renderer.render(camera);
+    renderer.updateVehicles(cars, 1); renderer.render(camera);
     require(glm::length(pixel(camera, turnedRoad)) > glm::length(beforeTurn) + 30,
-            "Remote beams must translate and rotate with the displayed car rather than the observer");
+            "Beams must translate and rotate with the displayed car");
     const auto both = glm::length(pixel(camera, turnedRoad));
     cars.damageAt(1, {-.7f,0,-1.7f}, 17);
     renderer.render(camera);
@@ -332,6 +499,8 @@ void run() {
     viewer::Renderer::checkErrors("vehicle box, tires, lights and shadow passes");
     daylightBeams();
     lampSpill(model);
+    vehicleLampFrustum(model);
+    lampRanges(model);
     remoteHeadlights(model);
     floodedCabin();
     waterParticles();

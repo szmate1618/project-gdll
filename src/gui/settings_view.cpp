@@ -31,6 +31,7 @@ void SettingsView::setSettings(const Settings& settings) {
         settings_.graphics.distantScenery == settings.graphics.distantScenery && settings_.graphics.shadowCasters == settings.graphics.shadowCasters &&
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
         settings_.graphics.ambientOcclusion == settings.graphics.ambientOcclusion &&
+        settings_.graphics.vehicleLighting == settings.graphics.vehicleLighting &&
         settings_.graphics.sceneryAtlas == settings.graphics.sceneryAtlas &&
         settings_.graphics.predictiveScenery == settings.graphics.predictiveScenery &&
         settings_.graphics.gpuQueueLimit == settings.graphics.gpuQueueLimit &&
@@ -99,6 +100,7 @@ void SettingsView::refresh() {
     };
     checkbox("graphics-lod", settings_.graphics.skipHighestDetail);
     checkbox("graphics-ao", settings_.graphics.ambientOcclusion);
+    checkbox("graphics-vehicle-lighting", settings_.graphics.vehicleLighting);
     checkbox("graphics-atlas", settings_.graphics.sceneryAtlas);
     checkbox("graphics-predictive", settings_.graphics.predictiveScenery);
     checkbox("graphics-world-shading", settings_.graphics.worldShadingCache);
@@ -147,6 +149,7 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
         else if (id == "graphics-predictive") settings_.graphics.predictiveScenery = target->HasAttribute("checked");
         else if (id == "graphics-world-shading") settings_.graphics.worldShadingCache = target->HasAttribute("checked");
         else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = target->HasAttribute("checked");
+        else if (id == "graphics-vehicle-lighting") settings_.graphics.vehicleLighting = target->HasAttribute("checked");
         else {
             const auto* input = dynamic_cast<Rml::ElementFormControlInput*>(target);
             if (!input) return;

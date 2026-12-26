@@ -62,10 +62,11 @@
                         <label class="graphics-checkbox"><input id="graphics-world-shading" type="checkbox" />Reuse shading on nearby walls and ground in daylight</label>
                     </div>
                 </div>
-                <div class="settings-row" id="graphics-ao-row">
-                    <div class="settings-label">Ambient occlusion</div>
-                    <div class="settings-control">
-                        <label class="graphics-checkbox"><input id="graphics-ao" type="checkbox" />Add soft shading where surfaces meet</label>
+                <div class="settings-row" id="graphics-lighting-row">
+                    <div class="settings-label">Lighting</div>
+                    <div class="settings-control graphics-mode">
+                        <label class="graphics-checkbox"><input id="graphics-ao" type="checkbox" />Ambient occlusion</label>
+                        <label class="graphics-checkbox"><input id="graphics-vehicle-lighting" type="checkbox" />Vehicle lights illuminate surroundings</label>
                     </div>
                 </div>
             </div>

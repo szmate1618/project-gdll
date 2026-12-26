@@ -1,6 +1,4 @@
 #include "renderer.hpp"
-#include "vehicle_appearance.hpp"
-#include "vehicle_layer.hpp"
 #include "ground_detail.hpp"
 #include "gpu_timer.hpp"
 
@@ -16,7 +14,7 @@ void Renderer::setRemoteFlashlights(const std::vector<FlashlightView>& lights) {
     std::copy_n(lights.begin(), remoteFlashlightCount_, remoteFlashlights_.begin());
 }
 
-Renderer::SceneBeams Renderer::sceneBeams(const Camera& camera) const {
+Renderer::SceneBeams Renderer::sceneBeams(const Camera& camera, const Frustum& frustum) const {
     SceneBeams beams;
     beams.flashlight = flashlightView(camera, nightLighting_);
     beams.handheld = flashlightEnabled_ && !vehicleDriver_;
@@ -29,36 +27,8 @@ Renderer::SceneBeams Renderer::sceneBeams(const Camera& camera) const {
     if (beams.handheld) includeFlashlight(beams.flashlight.position);
     for (std::size_t i = 0; i < remoteFlashlightCount_; ++i)
         includeFlashlight(remoteFlashlights_[i].position);
-    constexpr float headlightRange = 60.f; // Matches basic.frag and rain.frag.
-    for (std::size_t i = 0; i < headlightVehicles_.size(); ++i) {
-        auto& lights = beams.headlights[i];
-        const auto car = headlightVehicles_[i];
-        lights = vehicleHeadlights(car);
-        const auto pose = vehicleSource_->pose(car);
-        const auto& config = vehicleSource_->config(car);
-        const auto* fit = vehicleAppearance(config.id);
-        if (fit && (pose.brakeLights || pose.reverseLights)) {
-            for (float side : {-1.f,1.f}) {
-                if (pose.damage.level(side < 0 ? VehicleDamage::RearLeft : VehicleDamage::RearRight) == 3) continue;
-                const auto add = [&](glm::vec4 lens, float reverse) {
-                    const glm::vec3 local(fit->centerX+side*lens.x,lens.y,config.dimensions.z*.5f+.06f);
-                    const auto position = pose.chassis.center + pose.chassis.rotation*local;
-                    beams.rearLamps[beams.rearLampCount++] = glm::vec4(position,reverse);
-                    const float distance = glm::distance(eye,position);
-                    beams.headlightNear = std::min(beams.headlightNear,distance-4.f);
-                    beams.headlightFar = std::max(beams.headlightFar,distance+4.f);
-                };
-                if (pose.brakeLights) add(fit->brake,0);
-                if (pose.reverseLights) add(fit->reverse,1);
-            }
-        }
-        for (std::size_t lamp = 0; lamp < lights.positions.size(); ++lamp) {
-            if (!lights.enabled[lamp]) continue;
-            const float distance = glm::distance(eye, lights.positions[lamp]);
-            beams.headlightNear = std::min(beams.headlightNear, distance - headlightRange);
-            beams.headlightFar = std::max(beams.headlightFar, distance + headlightRange);
-        }
-    }
+    for (std::size_t i = 0; i < headlightVehicles_.size(); ++i)
+        addVehicleLights(beams, i, eye, frustum);
     return beams;
 }
 

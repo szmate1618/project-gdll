@@ -1398,8 +1398,10 @@ remain server-authoritative, so their response still includes network and
 server-update delays. Mouse look remains local. Driving commands are
 retained/resubmitted normally but never replayed as walking movement. Lighting
 uses the shared server tick and matching day/night settings. Headlights work at
-any hour, including while parked. Other drivers' paired headlights illuminate the scene for
-on-foot observers, passengers and drivers alike. Beams follow each car's
+any hour, including while parked. Your occupied car's forward beams reach
+60 m. Other cars' headlights and all nearby light from brake and reverse
+lamps reach 2 m. **F12 → Graphics → Lighting** lets you disable this
+illumination locally while keeping the lenses lit. Beams follow each car's
 displayed chassis pose and configured lamp positions, independently of players'
 held-flashlight toggles. Driver-seat occupancy selects the additional remote
 lights.

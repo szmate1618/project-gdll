@@ -318,6 +318,12 @@ void testIntersectionPredicate() {
         const auto crossing = box(point, glm::vec3(.03f));
         require(unit.intersects(crossing.minimum, crossing.maximum),
                 "Boolean frustum test rejected bounds crossing a plane with an outside center");
+        point[axis] = side * 3.f;
+        require(unit.intersectsSphere(point, 2.f), "A tangent light sphere must survive clipping");
+        point[axis] = side * 3.005f;
+        require(unit.intersectsSphere(point, 2.f), "Sphere culling lost the 1 cm tolerance");
+        point[axis] = side * 3.02f;
+        require(!unit.intersectsSphere(point, 2.f), "A fully outside sphere must be rejected");
     }
 
     // The boolean fast path must agree with full classification for perspective,
@@ -339,6 +345,36 @@ void testIntersectionPredicate() {
             require(frustum.intersects(bound.minimum, bound.maximum) ==
                         (frustum.classify(bound.minimum, bound.maximum) != viewer::Frustum::Relation::Outside),
                     "Boolean frustum test disagreed with full classification");
+    }
+}
+
+void testLightVolumes() {
+    const viewer::Frustum unit(glm::mat4(1));
+    require(unit.intersectsCone({3,0,1}, {0,0,-1}, 2, 2),
+            "An off-screen cone with a rim touching a side plane must survive");
+    require(!unit.intersectsCone({3,0,1}, {0,0,-1}, 2, 1.97f),
+            "A cone entirely beyond a side plane must be rejected");
+    const viewer::Frustum view(perspective(60, 16.f/9, .1f, 100));
+    require(view.intersectsCone({0,0,5}, {0,0,-1}, 60, 28),
+            "A beam behind the camera can illuminate the scene ahead");
+    require(!view.intersectsCone({0,0,1}, {0,0,1}, 60, 28),
+            "A beam pointing away behind the eye should be rejected");
+    require(!view.intersectsSphere({0,-.55f,1.9f}, 2.f),
+            "A sphere reaching the near plane below the image should be rejected");
+    require(view.intersectsSphere({0,-.05f,1.9f}, 2.f),
+            "A sphere touching the visible part of the near plane must survive");
+
+    // Place a point on each light volume exactly at a corner of the near
+    // plane. Even an oblique beam grazing that single point must survive.
+    const auto unproject = glm::inverse(perspective(60, 16.f/9, .1f, 100));
+    for (float x : {-1.f, 1.f}) for (float y : {-1.f, 1.f}) {
+        const auto corner = unproject * glm::vec4(x, y, -1, 1);
+        const auto point = glm::vec3(corner) / corner.w;
+        const auto axis = glm::normalize(glm::vec3(-x, -y, 3));
+        const auto radial = glm::normalize(glm::cross(axis, glm::vec3(0, y, 0)));
+        require(view.intersectsSphere(point + 2.f * axis, 2.f), "Near corner clipped a touching sphere");
+        require(view.intersectsCone(point - 60.f * axis - 28.f * radial, axis, 60, 28),
+                "Near corner clipped a touching cone");
     }
 }
 
@@ -515,6 +551,7 @@ int main() {
         testAppendEmptyAndAabbQueries();
         testBoundariesAndDegenerateFrusta();
         testIntersectionPredicate();
+        testLightVolumes();
         testHorizontalRangeAndFrustumBypass();
         testContinuousQueries();
         std::cout << "Visibility temporal coherence tests passed\n";

@@ -632,6 +632,12 @@ Only visible geometry contributes, so shading can change near the screen edges.
 The effect runs before glass, rain and the HUD. Switching it off releases the
 extra render targets and skips both passes.
 
+**Vehicle lights illuminate surroundings** is on by default, including for
+older settings files without `graphics.vehicle_lighting`. Turn it off under
+**F12 → Graphics → Lighting** to stop headlights, brake lights and reverse
+lights from lighting nearby surfaces and rain. Working lenses still glow.
+The change takes effect immediately and applies only to your view.
+
 In multiplayer, the Audio tab also controls Opus voice mode, incoming voice volume,
 microphone sensitivity, activation level and pause allowance, with a microphone
 test. See [voice controls and limits](AUDIO.md#multiplayer-voice-chat).
@@ -662,7 +668,8 @@ a temporary file and replace the previous save atomically.
 
 **Reset Graphics** applies and saves Maximized, 1280x720, driver-managed GPU queue,
 single-image caching at 1000 m with turn prediction,
-+Objects shadow casters, highest detail allowed, world shading cache on and ambient occlusion off.
++Objects shadow casters, highest detail allowed, world shading cache and
+vehicle lighting on, and ambient occlusion off.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
 For reproducible in-game captures, use `--hud-screen inventory`,
@@ -998,12 +1005,24 @@ layer exceeds the device's texture buffer limit, the renderer streams the
 full records as it does for twilight, night and blast motion. Direct
 rendering and distant captures use the same selection.
 
-Flashlights and headlights work in the daylight shader. The renderer
-computes the nearest and farthest distances from the camera that the
-headlights can illuminate. A distant parked car therefore costs no
-headlight shading on nearby surfaces. Each lamp keeps its own cone
-and damage state. The shader also skips the local flashlight outside
-its cone when no other player is using a flashlight.
+Flashlights and vehicle lights work in the daylight shader. Up to eight
+cars contribute their lights in the same surface lighting pass. Every
+frame the renderer checks the occupied car's forward cones and the 2 m
+spheres around working lamps on all selected cars against the camera
+frustum. It keeps a 1 cm margin at the clip planes. A cone can reach
+the road from outside the view. If it misses, the headlight can still
+illuminate visible surfaces within 2 m. Looking back can therefore skip
+both forward beams while retaining the brake and reverse lights.
+Rain uses the original lamp positions and ranges because the centre
+of a visible spray particle or streak can be outside the frame.
+The renderer then bounds the possible camera distances of lit surfaces.
+For each additional car, the shader checks a sphere around its two
+headlight cones. Each car with active brake or reverse lights gets a
+separate sphere for those lamps. Inside these bounds, each
+lamp keeps its own range, falloff and damage state. Range is measured
+from the lamp, so a distant observer can still see the illuminated road.
+The shader also skips the local flashlight outside its cone when no
+other player is using a flashlight.
 A muzzle flash or explosion switches the renderer to the general lighting
 shader for that frame.
 
@@ -3223,7 +3242,7 @@ draw and 22 m cutoff, leaving the view from inside the cab unobstructed.
 The red brake lights follow braking, including automatic braking during a
 direction change. White lights follow the engaged reverse gear. Both can
 light together. Each working lamp brightens its lens and casts unshadowed
-light nearby. Red brake lights reach 2.5 m and white reverse lights reach 4 m.
+light up to 2 m away when vehicle lighting is enabled.
 Leaving the driver's seat switches off both rear lights.
 
 Vehicle definitions set per-type length, fitted bounds, tire dimensions and
@@ -3380,11 +3399,13 @@ and authoritative multiplayer server use the same capture/resolve sequence.
 The original approximate slow-push response is restored; it is not a full
 Box3D crowd-pressure solver.
 
-The headlamp lenses glow and cast light within 3.5 m, including outside
-the beams. Two warm headlight beams originate just ahead of the front of the box, aimed
-about three degrees downward and fading out at 60 m. They follow the chassis
-day and night, including while parked. While driving they replace the camera
-flashlight. Headlights illuminate rain and have no separate shadow maps.
+Working headlights cast light up to 2 m from each lamp, including to the
+sides and underneath. Only the car you occupy has longer forward beams.
+They aim about three degrees downward and fade out at 60 m. When you
+get out, parked cars and other drivers' cars keep the 2 m limit in all
+directions. The beams follow the chassis day and night. Sitting in a car
+switches off your handheld flashlight. Headlights illuminate rain and
+have no separate shadow maps.
 The sun and flashlight shadow passes include the car.
 The multiplayer server uses the same swept chassis response and
 replicates accepted zombie transforms and ragdoll poses; clients do not run
@@ -5667,7 +5688,7 @@ including palette sharing during twilight, fade/cutoff, and restored GL state.
 It checks daylight shadows and remote beams at noon. `viewer_vehicle_renderer`
 compares a shaded wall at noon with both lights off, the flashlight on and
 headlights on, including a check with the surface buffer enabled. It
-also checks that a distant observer sees the road lit by a remote car.
+also checks the 2 m and 60 m limits, switching cars and disabling vehicle lighting.
 For synthetic flashlight captures, run
 `./build/test_shadow_renderer build/flashlight-check`; it writes `.on.ppm` and
 `.off.ppm` comparisons.
