@@ -275,7 +275,8 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
         const auto texelSize = upload.fullPrecision ? 16 : 8;
         if (upload.texels.size() / texelSize > static_cast<std::size_t>(maximumTexels))
             throw std::runtime_error("Zombie animation exceeds this GPU's texture buffer capacity");
-        geometry.animationLayouts[p] = {static_cast<GLint>(count), static_cast<GLint>(upload.positionsPerFrame)};
+        const auto positions = static_cast<GLint>(upload.positionsPerFrame);
+        geometry.animationLayouts[p] = {static_cast<GLint>(count), positions, positions > 0};
         geometry.skinningEnabled[p] = skinning.empty() ? 0 : 1;
         glBindVertexArray(mesh.vao);
         bindZombieInstances(geometry.instanceBuffer, 0);
@@ -1029,7 +1030,7 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
                     glBindTexture(GL_TEXTURE_BUFFER, batch.palettes->texture());
                     glActiveTexture(GL_TEXTURE0);
                     const auto layout = geometry.animationLayouts[p];
-                    glUniform2i(animationLayoutLocation_, layout.x, layout.y);
+                    glUniform3i(animationLayoutLocation_, layout.x, layout.y, layout.z);
                     glUniform1i(skinningLocation_, geometry.skinningEnabled[p]);
                     glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
                     glBindVertexArray(mesh.vao);

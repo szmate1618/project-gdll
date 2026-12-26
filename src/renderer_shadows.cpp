@@ -21,6 +21,8 @@ Renderer::SceneBeams Renderer::sceneBeams(const Camera& camera, const Frustum& f
     // Bound the distance of possible receivers from the eye once per frame.
     // A parked car far away should cost no headlight work on nearby surfaces.
     const auto eye = camera.position();
+    if (muzzleFlash_.color != glm::vec3(0))
+        beams.muzzleFlashFar = glm::distance(eye, muzzleFlash_.position) + muzzleFlash_.range;
     const auto includeFlashlight = [&](glm::vec3 origin) {
         beams.flashlightFar = std::max(beams.flashlightFar, glm::distance(eye, origin) + nightLighting_.flashlightRange);
     };
@@ -231,7 +233,7 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
     glUniform3fv(flashlightPositionLocation_, 1, glm::value_ptr(flashlight.position));
     glUniform3fv(muzzleFlashPositionLocation_, 1, glm::value_ptr(muzzleFlash_.position));
     glUniform3fv(muzzleFlashColorLocation_, 1, glm::value_ptr(muzzleFlash_.color));
-    glUniform1f(muzzleFlashRangeLocation_, muzzleFlash_.range);
+    glUniform2f(muzzleFlashRangeLocation_, muzzleFlash_.range, beams.muzzleFlashFar);
     glUniform1i(explosionCountLocation_, static_cast<GLint>(explosionLightCount_));
     for (std::size_t i = 0; i < explosionLightCount_; ++i) {
         const auto& light = explosionLights_[i];

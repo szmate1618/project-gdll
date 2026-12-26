@@ -478,6 +478,14 @@ void check(const std::filesystem::path& output) {
     require(difference(on,lit,camera,-6) == 0, "Grass outside the light must keep its detail");
     renderer.setExplosionLights({});
     require(on == capture(renderer,camera,true), "Grass must return to daylight when the point light ends");
+    renderer.setMuzzleFlash({{-10,1,0}, glm::vec3(1), 3});
+    const auto muzzle = capture(renderer,camera,true);
+    require(difference(on,muzzle,camera,-10) > 1 && difference(on,muzzle,camera,-6) == 0,
+            "Muzzle flash must illuminate only the nearby grass");
+    // The daylight and general programs can round differently at an 8-bit boundary.
+    for (std::size_t i=0; i<lit.size(); ++i)
+        require(std::abs(int(muzzle[i])-int(lit[i]))<=1, "Muzzle and explosion falloff differ on grass");
+    renderer.setMuzzleFlash({});
     require(off == capture(renderer,camera,false), "Disabling grass must restore the original terrain exactly");
     camera.setPosition({0,80,0});
     require(capture(renderer,camera,false) == capture(renderer,camera,true), "Distant terrain must retain the original color");

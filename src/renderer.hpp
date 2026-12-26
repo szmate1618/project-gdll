@@ -635,8 +635,8 @@ private:
         std::vector<GLuint> skinningBuffers;
         std::vector<GLint> skinningEnabled;
         GLint skinningBoneCount = 0;
-        // Per primitive: vertices per frame, shared position count (zero for pairs).
-        std::vector<glm::ivec2> animationLayouts;
+        // Per primitive, matching uAnimationLayout in basic.vert.
+        std::vector<glm::ivec3> animationLayouts;
         GLsizei count = 0;
         GLint frameCount = 0;
         GLsizei cameraCount = 0, earlyCameraCount = 0;
@@ -750,6 +750,7 @@ private:
         int headlightCount = 0, rearLampGroupCount = 0;
         bool driverHeadlights = false; // The first pair belongs to the occupied car.
         float flashlightFar = 0.f;
+        float muzzleFlashFar = 0.f;
         float headlightNear = std::numeric_limits<float>::max();
         float headlightFar = 0.f;
         float reach() const { return std::max(flashlightFar, headlightFar); }

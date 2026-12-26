@@ -64,10 +64,11 @@ earlier exploratory pairs had random severed-part motion and produced
 different images even between control launches. The table uses only runs
 with both shot spread and severed-part motion seeded identically.
 
-One large hitch persists. On the frame immediately after the first shot,
+One large hitch remained in both builds. On the frame immediately after the first shot,
 preparation alone took 609–614 ms on the control and 595–617 ms on the
 optimized build. The full-run averages include this frame. The timing
-identifies the stage, but does not isolate a particular call within it.
+identified the stage. A [follow-up investigation](first-shot-2026-12-26.md)
+isolated the cause and measured the fix.
 
 ### Where frame time went
 

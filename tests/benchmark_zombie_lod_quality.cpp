@@ -204,7 +204,7 @@ public:
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, mat.baseColorTexture >= 0 ? textures_.at(static_cast<std::size_t>(mat.baseColorTexture)) : 0);
             glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_BUFFER, mesh.animationTexture);
-            glUniform2i(location("uAnimationLayout"), mesh.vertexCount, 0);
+            glUniform3i(location("uAnimationLayout"), mesh.vertexCount, 0, 0);
             if (mat.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
             glBindVertexArray(mesh.vao);
             glDrawElementsInstanced(GL_TRIANGLES, mesh.count, GL_UNSIGNED_INT, nullptr, 1);

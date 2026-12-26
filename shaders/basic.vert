@@ -83,7 +83,9 @@ uniform vec3 uTreeBillboardPivot;
 uniform vec3 uEye;
 uniform samplerBuffer uAnimation;
 uniform int uAnimationCount;
-uniform ivec2 uAnimationLayout; // Vertex count and shared position count (zero for pairs).
+// Branch on the format flag, never the counts. Drivers can specialize
+// branches on uniform values, otherwise compiling a variant per mesh.
+uniform ivec3 uAnimationLayout; // Vertex count, shared position count, uses shared positions.
 #ifdef BAKED_ACTORS
 const bool uSkinningEnabled = false;
 #else
@@ -185,7 +187,7 @@ void animationSample(int frame, out vec3 position, out vec3 normal) {
     normal = vec3(0.0);
     int vertices = uAnimationLayout.x;
     int positions = uAnimationLayout.y;
-    if (positions > 0) {
+    if (uAnimationLayout.z != 0) {
         int base = frame * (positions + (vertices + 1) / 2);
         position = texelFetch(uAnimation, base + int(aJoints0.y >> 16u)).xyz;
         if (!uShadowPass) {
@@ -241,7 +243,7 @@ void main() {
             uint joint = influence < 4 ? aJoints0[influence] : aJoints1[influence - 4];
             float weight = influence < 4 ? aWeights0[influence] : aWeights1[influence - 4];
             if (influence == 0) joint &= 0xffffffu;
-            if (influence == 1 && uAnimationLayout.y > 0) joint &= 0xffffu;
+            if (influence == 1 && uAnimationLayout.z != 0) joint &= 0xffffu;
             if (weight > 0.0 && int(joint) < uSkinningBoneCount) {
                 int texel = (int(aBoneAndStains.x) + int(joint)) * 4;
                 mat4 bone = mat4(texelFetch(uSkinningBones, texel),

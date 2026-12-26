@@ -751,10 +751,10 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         require(changed>600,"Damage had no visible effect");
         // A distant light selects the general program without lighting this car.
         // Match the daylight path, including wheel cutouts and sorted glass.
-        renderer.setMuzzleFlash({{0,500,0},{1,1,1},1.f});
+        renderer.setExplosionLights({{{0,500,0},{1,1,1},1.f}});
         renderer.render(camera,1);
         equivalent(dented,pixels());
-        renderer.setMuzzleFlash({});
+        renderer.setExplosionLights({});
         renderer.setVehicleInstancing(false); renderer.render(camera,1); equivalent(dented,pixels());
         renderer.setVehicleInstancing(true);
         renderer.setSurfaceBuffer(true); renderer.render(camera,1);

@@ -126,7 +126,7 @@ void Renderer::drawDogs(ZombiePass pass) {
             glUniform1i(skinningLocation_,geometry.skinningEnabled[p]);
             glUniform1i(skinningBoneCountLocation_,geometry.skinningBoneCount);
             const auto layout = geometry.animationLayouts[p];
-            glUniform2i(animationLayoutLocation_, layout.x, layout.y);
+            glUniform3i(animationLayoutLocation_, layout.x, layout.y, layout.z);
             glBindVertexArray(mesh.vao);
             glDrawElementsInstanced(GL_TRIANGLES,mesh.count,GL_UNSIGNED_INT,nullptr,static_cast<GLsizei>(visible.size()));
             if (pass == ZombiePass::Surface) sceneStats_.surfaces.actorTriangles += visible.size() * (mesh.count/3);
