@@ -9,6 +9,7 @@
 #include "action_selection.hpp"
 #include "client/snapshots.hpp"
 #include "client/host_setup.hpp"
+#include "vehicle_access_fixture.hpp"
 #include "json.hpp"
 #include "../../tests/house_fixture.hpp"
 #include <chrono>
@@ -325,6 +326,48 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
             "Discarding a knife must leave campaign fists usable and preserve the other knife");
     select(2, 1); attack(29);
 }
+void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
+    auto& player=const_cast<ServerPlayer&>(world.players().at(id));
+    const auto start=scene.vehicles->pose(0);
+    // The fixture supplies the cab approach in X/Z. Use the actual road
+    // elevation here, since the campaign has already deployed the player.
+    const auto spawn=scene.spawnEye;
+    const auto enter=vehicle_fixture::approach(scene,0);
+    const auto door=scene.spawnEye;
+    scene.spawnEye=spawn;
+    const auto floor=scene.collision->walkingGroundAt(door.x,door.z,start.chassis.center.y-3,start.chassis.center.y);
+    require(bool(floor),"No ground by the campaign truck's driver door");
+    player.controller.teleport({door.x,floor->height+.05f,door.z});
+    vehicle_fixture::walk(world,id,enter);
+    const auto seated=world.snapshot(id);
+    require(seated.players.at(0).vehicle==0 && seated.players.at(0).seat==0,"Could not board the Basilica truck");
+    Command drive;
+    drive.sequence=vehicle_fixture::drive(world,id);
+    drive.movement.forward=1;
+    drive.preserveEquippedSlot=true;
+    for (int tick=0;tick<120;++tick) {
+        ++drive.sequence;
+        world.submit(id,Commands{{drive},0,ReplicationView{player.camera.position()},seated.missionAttempt});
+        world.step();
+    }
+    const auto moving=world.snapshot(id);
+    require(world.missionStatus(id).running && moving.players.at(0).driving && player.replicationView &&
+        glm::distance(start.chassis.center,scene.vehicles->pose(0).chassis.center)>3,
+        "Basilica mission stopped or lost its driver on departure");
+    world.missionControl(id,{MissionAction::Abandon,moving.missionRevision,false});
+    const auto briefing=world.missionStatus(id);
+    require(briefing.briefing && briefing.completed==2,"Abandoning the moving truck advanced the campaign");
+    world.missionControl(id,{MissionAction::Ready,briefing.revision,true});
+    world.missionControl(id,{MissionAction::Start,briefing.revision,false});
+    world.step();
+    const auto retry=world.snapshot(id);
+    require(world.missionStatus(id).running && retry.missionAttempt==moving.missionAttempt+1 &&
+        retry.players.at(0).vehicle==noVehicle && !retry.players.at(0).driving &&
+        scene.vehicles->pose(0).chassis.center==start.chassis.center && !scene.vehicles->simulating(0),
+        "Retry failed to separate the driver and restore the parked truck");
+    require(!player.replicationView,"Retry retained the driver's old camera for visibility");
+}
+
 void lobby(Scene& scene) {
     scene.campaignMode=false;
     World world(scene,{true,"Fixture mission","Wait for the team",{},{}});
@@ -468,6 +511,7 @@ int main(int argc,char** argv) {
             world.missionControl(id,{MissionAction::Ready,revision,true});
             world.missionControl(id,{MissionAction::Start,revision,false});
             if (!world.missionStatus(id).running) throw std::runtime_error(world.missionStatus(id).notice);
+            retryBasilicaDrive(scene,world,id);
             auto& player=const_cast<ServerPlayer&>(world.players().at(id));
             const auto basilica=world.missionStatus(id);
             for (const auto& mark : basilica.locations) if (mark.label=="Decoy clearing") player.controller.teleport(mark.position);

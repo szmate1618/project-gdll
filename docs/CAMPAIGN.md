@@ -160,7 +160,8 @@ Under `multiplayer/server/`, `campaign_placement.cpp` resolves the level,
 handles kits, interactions and guidance, and `world_mission.cpp` owns the
 briefing lifecycle. Mission revisions reject stale controls. Attempt changes
 clear interpolation history while retaining acknowledged asset metadata and
-monotonic actor revisions.
+monotonic actor revisions. Visibility starts from the new spawn camera. A
+restarted truck returns to parked physics with no pending gear change.
 
 ## Validation
 
@@ -175,9 +176,22 @@ ctest --test-dir build -R '^multiplayer_campaign(_level|_sessions)?$' --output-o
 The two level-dependent checks are registered when the map is present at
 configure time. The real-map test uses the movement controller to walk through
 both open entrances and drives the truck in both directions with steering,
-throttle and braking. The fixtures cover legacy saves, retries, late arrivals,
-individual pickups, rack collection, charging, both patrol destinations,
-last-known positions and the distinction between patrol and garrison.
+throttle and braking. A separate server test boards the Basilica truck and
+retries while driving. The loopback test starts, abandons and retries each
+mission, checking the connection and saved progress. The fixtures also cover
+legacy saves, late arrivals, team extraction, individual pickups, rack
+collection, interrupted charging, both patrol destinations, last-known
+positions and the distinction between patrol and garrison.
+
+To check vehicle and actor updates around a retry, including delayed packets
+and reused actor IDs, run the focused playback and replication suites.
+
+```bash
+cmake --build build -j4 --target test_vehicle_parking test_vehicle_playback \
+  test_vehicle_replication test_replication test_zombie_selection test_zombie_playback
+ctest --test-dir build --output-on-failure \
+  -R '^(viewer_vehicle_parking|multiplayer_(vehicle_playback|vehicle_replication|replication|zombie_selection|zombie_playback))$'
+```
 
 `test_main_menu` checks campaign category layout and briefing controls, including
 leader permissions. An optional capture prefix exports the briefing and campaign

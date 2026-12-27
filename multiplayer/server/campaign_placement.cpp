@@ -296,7 +296,6 @@ void CampaignSession::prepareTruck() {
     for (auto& wheel : pose.wheels) wheel = change * wheel;
     pose.chassis.center = center;
     pose.chassis.rotation = rotation;
-    scene_.vehicles->setDriven(*truck_,false);
-    scene_.vehicles->setPose(*truck_,pose,{});
+    scene_.vehicles->resetParked(*truck_,pose);
 }
 } // namespace multiplayer

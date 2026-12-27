@@ -67,6 +67,8 @@ void World::prepareMission() {
         player.started=false; player.triggerNeedsRelease=true;
         if (!player.pending.empty()) player.resolved=player.pending.rbegin()->first;
         player.pending.clear(); player.held={};
+        // Use the new spawn camera until this attempt reports its own view.
+        player.replicationView.reset();
         player.replication.resetMission();
         player.signals.clear(); player.campaignSlot.reset();
     }
@@ -89,9 +91,8 @@ void World::prepareMission() {
         for (const auto& pose:scene_.groundItems->poses()) scene_.groundItems->erase(pose.entry.id);
         for (const auto& pose:startingItems_)
             scene_.groundItems->add(pose.entry.item,pose.entry.quantity,pose.entry.weapon,pose.body.center,{},pose.body.rotation);
-        for (std::size_t car=0;car<startingVehicles_.size();++car) {
-            scene_.vehicles->setDriven(car,false); scene_.vehicles->setPose(car,startingVehicles_[car],{});
-        }
+        for (std::size_t car=0;car<startingVehicles_.size();++car)
+            scene_.vehicles->resetParked(car,startingVehicles_[car]);
         if (arena_) arena_=std::make_unique<ArenaSession>(scene_);
     }
     interiors_.resetFurniture();

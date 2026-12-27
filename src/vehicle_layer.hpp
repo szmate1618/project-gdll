@@ -63,6 +63,9 @@ public:
     bool breakPane(std::size_t car, VehiclePart part);
     // Replicated rigid poses for clients that do not step vehicle physics.
     void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity);
+    // Authority respawn. Discard driver inputs, gear changes and suspension
+    // physics immediately, even when the previous driver was still moving.
+    void resetParked(std::size_t car, const VehiclePose& start);
     glm::vec3 velocity(std::size_t car) const;
     glm::vec3 pointVelocity(std::size_t car, glm::vec3 point) const;
     // Authority only. Local metres relative to the chassis at the time of contact.

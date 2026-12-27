@@ -260,6 +260,16 @@ void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 v
     // Mission restarts may reposition an already parked vehicle.
     impl_->checkedPlacements = std::min(impl_->checkedPlacements,index);
 }
+void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start) {
+    setPose(index,start,{});
+    setDriven(index,false);
+    impl_->cars[index]->hotSeconds=0;
+    if (simulating(index)) {
+        impl_->park(index);
+        auto& active=impl_->simulated;
+        active.erase(std::remove(active.begin(),active.end(),index),active.end());
+    }
+}
 glm::vec3 VehicleLayer::pointVelocity(std::size_t index, glm::vec3 p) const {
     const auto& car=*impl_->cars.at(index);
     return car.detailed?vector(b3Body_GetWorldPointVelocity(car.body,{p.x,p.y,p.z})):car.replicatedVelocity;

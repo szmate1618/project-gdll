@@ -109,6 +109,32 @@ void transitions() {
     cars.setDriven(0,false); tick(360);
     require(!cars.simulating(0),"A second parking transition failed");
 }
+void respawnWhileDriving() {
+    auto world=std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(world);
+    cars.add({0,.8f,0}); cars.add({20,.8f,0});
+    const auto start=cars.pose(0);
+    cars.drive(1,1,0,false);
+    cars.setPose(1,cars.pose(1),{0,0,-6});
+    const auto otherRevision=cars.poseRevision(1);
+    for (int attempt=0;attempt<3;++attempt) {
+        cars.drive(0,-1,1,false);
+        auto moved=start;
+        moved.chassis.center.z+=10;
+        for (auto& wheel:moved.wheels) wheel[3].z+=10;
+        cars.setPose(0,moved,{0,0,4});
+        require(b3World_GetCounters(world->id()).jointCount==8,"Respawned car could not reactivate its wheels");
+        cars.resetParked(0,start);
+        cars.resetParked(0,start); // A second reset can arrive before another driver enters.
+        const auto count=b3World_GetCounters(world->id());
+        require(count.bodyCount==6 && count.jointCount==4 && cars.simulatedCars()==std::vector<std::size_t>{1},
+            "Respawn leaked suspension bodies or changed the other car's active status");
+        require(cars.velocity(0)==glm::vec3(0) && cars.pose(0).chassis.center==start.chassis.center &&
+            sameWheels(cars.pose(0).wheels,start.wheels),"Respawn did not restore the parked pose");
+        require(cars.poseRevision(1)==otherRevision && cars.velocity(1).z==-6,
+            "Resetting a car interrupted another driver");
+    }
+}
 void grenadeCategoryContact() {
     auto world=std::make_shared<viewer::PhysicsWorld>();
     viewer::VehicleLayer cars(world);cars.add({0,.68f,0});
@@ -258,6 +284,6 @@ void startingAgainstBumper() {
 }
 }
 int main() {
-    try { parkedFleet(); transitions(); grenadeCategoryContact(); replicationAndAir(); sweptActivation(); pileupAndSettling(); settlingTarget(); startingAgainstBumper(); rearLights(); }
+    try { parkedFleet(); transitions(); respawnWhileDriving(); grenadeCategoryContact(); replicationAndAir(); sweptActivation(); pileupAndSettling(); settlingTarget(); startingAgainstBumper(); rearLights(); }
     catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }

@@ -126,8 +126,13 @@ void gridChecks(const std::filesystem::path& root, const viewer::RaceScenarioCon
     pose.chassis.center+=glm::vec3(offset); for (auto& wheel:pose.wheels) wheel[3]+=offset;
     scene.vehicles->setPose(0,pose,{});
     world.step(); require(world.snapshot(first).players[0].race->completedLaps==1,"Authority did not advance ordered race gates");
+    scene.vehicles->drive(0,-1,0,false);
+    scene.vehicles->beforeStep(tickSeconds);
+    require(scene.vehicles->powertrain(0).pendingGear<0,"Race driver did not start shifting into reverse");
     world.leave(first); const auto replacement=world.join();
     const auto reused=world.snapshot(replacement).players.back();
+    require(scene.vehicles->powertrain(0).pendingGear==1 && scene.vehicles->simulating(0) && scene.vehicles->simulating(1),
+        "Replacement driver inherited a gear change or disabled another car");
     require(replacement>second && reused.vehicle==0 && reused.race->completedLaps==0 &&
         std::abs(scene.vehicles->pose(0).chassis.center.z+5)<.001f,"Disconnect did not reuse and reset its grid slot");
 }

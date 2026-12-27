@@ -62,16 +62,15 @@ void campaignSessions(const std::filesystem::path& map) {
             waitFor([&] { poll(); return player.snapshots>=received+3; },"Campaign host stopped after its first gameplay snapshot");
         };
         start();
-        if (mission==0) {
-            player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Abandon,player.mission.revision,false},true);
-            waitFor([&] { poll(); return player.mission.briefing; },"Campaign abandon did not return to briefing");
-            start();
-            require(player.snapshotState->missionAttempt==2 && saves.read(run.id).completed==0,"Campaign retry lost attempt/progress state");
-        }
+        player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Abandon,player.mission.revision,false},true);
+        waitFor([&] { poll(); return player.mission.briefing; },"Campaign abandon did not return to briefing");
+        start();
+        require(player.snapshotState->missionAttempt==2 && saves.read(run.id).completed==mission,
+            "Campaign retry lost attempt/progress state");
         server.requestStop();
     }
     std::filesystem::remove_all(directory);
-    std::cout << "All campaign missions transmit targets and remain connected after Start Mission\n";
+    std::cout << "All campaign missions transmit targets and remain connected after starting and retrying\n";
 }
 void parser() {
     const auto parse = [](std::vector<std::string> values, const std::optional<viewer::Settings>& saved = {}) {

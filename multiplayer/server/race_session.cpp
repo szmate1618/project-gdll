@@ -77,8 +77,7 @@ void RaceSession::join(std::uint32_t player, VehicleSeats& seats, viewer::FPSCon
         return entry.second.slot == slot;
     }))) ++slot;
     if (slot == grid_.size()) throw std::runtime_error("Race starting grid is full");
-    scene_.vehicles->setDriven(slot, false);
-    scene_.vehicles->setPose(slot, grid_[slot], glm::vec3(0));
+    scene_.vehicles->resetParked(slot, grid_[slot]);
     seats.assign(player, slot, 0, controller, camera);
     const auto position = glm::vec2(grid_[slot].chassis.center.x, grid_[slot].chassis.center.z);
     players_.emplace(player, Participant{slot, RaceProgressTracker(*scene_.race, position, now)});

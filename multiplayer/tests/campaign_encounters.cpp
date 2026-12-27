@@ -124,6 +124,42 @@ void definitionChecks(const std::filesystem::path& directory) {
     reject("last_seen_threshold","last_sean_threshold");
     reject("60.7, -244.1","60.7, true");
 }
+
+void checkTeamExtraction(CampaignSession& session,CampaignParticipant player) {
+    player.feet=session.extraction();
+    auto other=player;
+    check(!session.update({}),"Empty team completed the escape");
+    other.feet.z+=15.1f;
+    check(!session.update({player,other}),"Extraction left a teammate outside the circle");
+    other.feet=player.feet+glm::vec3(0,5.1f,0);
+    check(!session.update({player,other}),"Extraction counted a teammate on another floor");
+    other.feet=player.feet+glm::vec3(0,4.9f,14.9f);
+    other.alive=false;
+    check(!session.update({player,other}),"Extraction counted a dead teammate");
+    other.alive=true;
+    check(session.update({player,other}),"Two living players inside the checkpoint could not extract");
+}
+
+void retryTruck(CampaignSession& session,viewer::VehicleLayer& cars) {
+    const auto start=cars.pose(0);
+    cars.drive(0,-1,1,false);
+    cars.beforeStep(tickSeconds);
+    check(cars.powertrain(0).pendingGear<0,"Truck never started selecting reverse");
+    auto damaged=cars.pose(0);
+    damaged.damage.bits=2;
+    damaged.water={.75f,true};
+    damaged.brakeLights=true;
+    cars.setPose(0,damaged,{3,0,0});
+    session.prepare(1,1,false);
+    const auto fresh=cars.pose(0);
+    const auto engine=cars.powertrain(0);
+    check(cars.count()==1 && fresh.chassis.center==start.chassis.center && cars.velocity(0)==glm::vec3(0) &&
+        !fresh.damage.bits && !fresh.water.stalled && !fresh.water.fill && !fresh.brakeLights,
+        "Retry did not restore the original supply truck");
+    check(engine.gear==1 && engine.pendingGear==1 && !engine.shiftRemaining,
+        "Retry carried the previous driver's reverse shift into the new truck");
+    check(!cars.simulating(0) && cars.simulatedCars().empty(),"Retry left the parked truck in the active physics list");
+}
 }
 
 void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& directory,bool actualMap) {
@@ -158,6 +194,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     survivor.feet={12.8f,0,-439.8f};
     wait(1);
     check(traveling(scene)==10,"Bend approach did not release its column");
+    checkTeamExtraction(session,survivor);
     session.prepare(0,1,false);
     check(session.spawn(0)==first && !traveling(scene),"Retry changed the starting house or kept a released path");
     session.prepare(0,8,false);
@@ -195,12 +232,23 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     wait(600);
     check(!session.charged(),"Interrupted charge kept running");
     survivor.driving=true;
+    const auto parked=scene.vehicles->pose(0);
+    scene.vehicles->setPose(0,parked,{.4f,0,0});
+    wait(600);
+    check(!session.charged(),"Moving truck charged the decoy");
+    auto outside=parked;
+    outside.chassis.center.x+=10;
+    for (auto& wheel:outside.wheels) wheel[3].x+=10;
+    scene.vehicles->setPose(0,outside,{});
+    wait(600);
+    check(!session.charged(),"Parking away from the cache charged the decoy");
+    scene.vehicles->setPose(0,parked,{});
     wait(539);
     check(!session.charged() && traveling(scene)==17,"The second ignition released the group again or granted early charge");
     wait(1);
     check(session.charged(),"Stationary driver failed to charge the decoy in 18 seconds");
     survivor.driving=false;
-    session.prepare(1,1,false);
+    retryTruck(session,*scene.vehicles);
     check(!session.charged() && !traveling(scene) && living(scene)==23,"Retry leaked the optional reward or previous actors");
     survivor.feet=location(status(),"Firearms");
     viewer::PlayerInventory noPack({inventory.storage().equipment,std::nullopt},{});
@@ -214,9 +262,10 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     }
     check(inventory.items().size()==16 && scene.groundItems->count()==0 && status().objective.find("16/16")!=std::string::npos,
         "Take what fits failed to count all independent items");
+    survivor.feet=session.extraction();
+    check(!session.update(team),"Returning all supplies without the truck completed the run");
     if (actualMap) {
         driveRoad(scene,false);
-        survivor.feet=session.extraction();
         check(session.update(team),"Returning a driven truck and all supplies did not complete the run");
     }
 
@@ -228,24 +277,38 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(living(scene)==28 && !traveling(scene),"Solo garrison and reserve must be separate");
     if (actualMap) walkEntrances(scene,status());
     const auto reserve=scene.zombies.instances[16].restRoot;
+    const auto patrolOnRoad=[&] {
+        const auto* destination=scene.zombies.scenarioDestination(16);
+        return traveling(scene)==12 && destination && destination->z<92;
+    };
     use(MissionAction::ArmDecoy);
     check(status().interaction!=MissionAction::TriggerDecoy,"Decoy armed outside the clearing");
     survivor.feet=location(status(),"Decoy clearing");
     use(MissionAction::ArmDecoy);
     survivor.feet=session.extraction();
     check(status().interaction==MissionAction::TriggerDecoy,"Remote activation unavailable after retreat");
-    use(MissionAction::TriggerDecoy);
+    session.interact(MissionAction::TriggerDecoy,survivor.feet,false,inventory,weapons);
     survivor.feet=glm::vec3(scene.zombies.instances[0].restRoot[3]);
     wait(1);
-    check(traveling(scene)==12 && scene.zombies.scenarioDestination(16)->x<-370,"Accepted decoy lost to simultaneous entry");
+    const auto* diverted=scene.zombies.scenarioDestination(16);
+    check(traveling(scene)==12 && diverted && diverted->x<-370,"Accepted decoy lost to simultaneous entry");
     session.prepare(2,1,true);
     check(scene.zombies.instances[16].restRoot==reserve && !traveling(scene),"Diversion rerolled the reserve");
     survivor.feet=location(status(),"Decoy clearing");
     check(status().interaction==MissionAction::ArmDecoy,"Earned decoy disappeared on retry");
+    session.interact(MissionAction::ArmDecoy,survivor.feet,false,inventory,weapons);
+    check(status().interaction==MissionAction::ArmDecoy,"A seated player armed the decoy");
+    use(MissionAction::ArmDecoy);
+    check(status().interaction==MissionAction::TriggerDecoy,"Player could not arm the decoy on foot");
+    survivor.feet=glm::vec3(scene.zombies.instances[0].restRoot[3]);
+    wait(1);
+    use(MissionAction::TriggerDecoy);
+    wait(1);
+    check(!status().interaction && patrolOnRoad(),"A late decoy diverted the patrol after Basilica entry");
     session.prepare(2,1,false);
     survivor.feet=glm::vec3(scene.zombies.instances[0].restRoot[3]);
     wait(1);
-    check(traveling(scene)==12 && scene.zombies.scenarioDestination(16)->z<92,"First entry failed to send patrol to return road");
+    check(patrolOnRoad(),"First entry failed to send patrol to return road");
     for (std::size_t i=0; i<13; ++i) scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
     survivor.feet=session.extraction();
     wait(1199);
@@ -255,7 +318,16 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     wait(1);
     const auto area=location(status(),"Last seen");
     check(glm::distance(xz(area),xz(scene.zombies.instances[13].restRoot[3]))<6,"Last seen area misses the target");
-    for (std::size_t i=13; i<16; ++i) scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
+    scene.zombies.knockDown(13,{},viewer::SimulationClock::instance().seconds());
+    wait(1);
+    const auto cleared=status();
+    check(std::none_of(cleared.locations.begin(),cleared.locations.end(),[](auto& p){return p.label=="Last seen";}),
+        "Defeated garrison member left a stale search area");
+    wait(1199);
+    const auto refreshed=status();
+    check(std::count_if(refreshed.locations.begin(),refreshed.locations.end(),[](auto& p){return p.label=="Last seen";})==2,
+        "Search areas did not refresh for the last two survivors");
+    for (std::size_t i=14; i<16; ++i) scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
     if (actualMap) driveRoad(scene,true);
     check(living(scene)==12 && session.update(team),"Optional truck or road patrol blocked completion");
 }
