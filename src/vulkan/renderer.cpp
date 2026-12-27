@@ -26,9 +26,41 @@ struct Frame {
     vk::UniqueCommandBuffer commands;
     Buffer uniforms;
     std::optional<Buffer> instances, indirect;
+    std::optional<vk::DeviceSize> receiverOffset;
     Image shadow;
     vk::DescriptorSet set;
+    vk::UniqueQueryPool sunQueries;
+    bool sunPending = false;
 };
+
+// Each pair belongs to a frame slot. Read only after its existing fence
+// or the end of a profiling interval, never by waiting on a query.
+struct SunProfile {
+    std::uint64_t validBits = 0;
+    double msPerTick = 0, milliseconds = 0;
+    std::size_t samples = 0;
+
+    void enable(const Device& context, std::array<Frame,frameCount>& frames) {
+        const auto bits = context.gpu.getQueueFamilyProperties()[context.family].timestampValidBits;
+        msPerTick = context.gpu.getProperties().limits.timestampPeriod * 1e-6;
+        if (!bits || !msPerTick) return;
+        validBits = UINT64_MAX >> (64-bits);
+        for (auto& frame : frames)
+            frame.sunQueries = context.logical->createQueryPoolUnique({{},vk::QueryType::eTimestamp,2});
+    }
+
+    void collect(vk::Device device, Frame& frame) {
+        if (!frame.sunPending) return;
+        std::uint64_t times[2];
+        const auto result = device.getQueryPoolResults(*frame.sunQueries,0,2,sizeof(times),times,
+                                                       sizeof(times[0]),vk::QueryResultFlagBits::e64);
+        if (result != vk::Result::eSuccess) throw std::runtime_error("Missing Vulkan sun timestamps");
+        milliseconds += ((times[1]-times[0]) & validBits) * msPerTick;
+        ++samples;
+        frame.sunPending = false;
+    }
+};
+
 struct Target {
     vk::Image image;
     vk::UniqueImageView view;
@@ -66,15 +98,17 @@ struct Renderer::Impl {
     bool resized = true;
     std::optional<Scene> scene;
     View cameraView, shadowView;
+    std::optional<SunReceiverRegion> receivers;
     Buffer vertices, indices;
     std::vector<Image> textures;
     vk::UniqueSampler linear, nearest, shadowSampler;
     std::array<Frame,frameCount> frames;
+    SunProfile sunProfile;
     vk::UniqueDescriptorSetLayout frameLayout, materialLayout;
     vk::UniqueDescriptorPool descriptors;
     std::vector<vk::DescriptorSet> materials;
     vk::UniquePipelineLayout layout;
-    vk::UniquePipeline opaque, terrain, blend, shadow, sky;
+    vk::UniquePipeline opaque, terrain, blend, shadow, receiverMask, sky;
     std::vector<vk::DrawIndexedIndirectCommand> indirect;
 
     Impl(GLFWwindow* window, const Model& model, const TreeLayer* trees,
@@ -116,6 +150,8 @@ Renderer::Impl::Impl(GLFWwindow* w, const Model& model, const TreeLayer* trees,
     if (context.coarse) terrain = pipeline("scene",false,true);
     blend = pipeline("scene",true);
     if (options.shadowSize) shadow = pipeline("shadow");
+    if (shadow && options.profile) sunProfile.enable(context,frames);
+    if (shadow && options.sunReceiverCulling && options.treeShadows) receiverMask = pipeline("receiver");
     if (options.sky) sky = pipeline("sky");
 }
 
@@ -190,12 +226,13 @@ void Renderer::Impl::setupResources(const Geometry& geometry) {
 }
 
 vk::UniquePipeline Renderer::Impl::pipeline(const std::string& name, bool transparent, bool coarse) {
-    const bool light = name == "shadow", background = name == "sky";
+    const bool mask = name == "receiver";
+    const bool light = name == "shadow" || mask, background = name == "sky";
     const auto vertex = shader(device,name+".vert");
-    const auto fragment = shader(device,name+".frag");
+    const auto fragment = mask ? vk::UniqueShaderModule{} : shader(device,name+".frag");
     const vk::PipelineShaderStageCreateInfo stages[]{
         {{},vk::ShaderStageFlagBits::eVertex,*vertex,"main"},
-        {{},vk::ShaderStageFlagBits::eFragment,*fragment,"main"}
+        {{},vk::ShaderStageFlagBits::eFragment,fragment.get(),"main"}
     };
     const vk::VertexInputBindingDescription bindings[]{
         {0,sizeof(Vertex),vk::VertexInputRate::eVertex},{1,sizeof(Instance),vk::VertexInputRate::eInstance}
@@ -208,21 +245,25 @@ vk::UniquePipeline Renderer::Impl::pipeline(const std::string& name, bool transp
         {8,1,vec4,offsetof(Instance,color)},{9,1,vec4,offsetof(Instance,material)},
         {10,1,vec4,offsetof(Instance,shade)}
     };
+    const vk::VertexInputBindingDescription position(0,sizeof(glm::vec2),vk::VertexInputRate::eVertex);
+    const vk::VertexInputAttributeDescription xy(0,0,vk::Format::eR32G32Sfloat,0);
     vk::PipelineVertexInputStateCreateInfo inputs;
-    if (!background) inputs.setVertexBindingDescriptions(bindings).setVertexAttributeDescriptions(attributes);
-    const vk::PipelineInputAssemblyStateCreateInfo assembly({},vk::PrimitiveTopology::eTriangleList);
+    if (mask) inputs.setVertexBindingDescriptions(position).setVertexAttributeDescriptions(xy);
+    else if (!background) inputs.setVertexBindingDescriptions(bindings).setVertexAttributeDescriptions(attributes);
+    const vk::PipelineInputAssemblyStateCreateInfo assembly({},mask ? vk::PrimitiveTopology::eTriangleFan
+                                                                  : vk::PrimitiveTopology::eTriangleList);
     const vk::PipelineViewportStateCreateInfo viewport({},1,nullptr,1,nullptr);
     vk::PipelineRasterizationStateCreateInfo raster;
     raster.lineWidth = 1;
     // Same caster bias as the OpenGL sun pass. Slope matters on grazing walls.
-    raster.depthBiasEnable = light;
+    raster.depthBiasEnable = light && !mask;
     raster.depthBiasSlopeFactor = 1.5f;
     raster.depthBiasConstantFactor = 2.f;
     const vk::PipelineMultisampleStateCreateInfo samples;
     vk::PipelineDepthStencilStateCreateInfo depth;
     depth.depthTestEnable = !background;
     depth.depthWriteEnable = !background && !transparent;
-    depth.depthCompareOp = light ? vk::CompareOp::eLess : vk::CompareOp::eGreaterOrEqual;
+    depth.depthCompareOp = mask ? vk::CompareOp::eAlways : light ? vk::CompareOp::eLess : vk::CompareOp::eGreaterOrEqual;
     vk::PipelineColorBlendAttachmentState color;
     color.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                            vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
@@ -241,7 +282,7 @@ vk::UniquePipeline Renderer::Impl::pipeline(const std::string& name, bool transp
     vk::PipelineFragmentShadingRateStateCreateInfoKHR rate;
     rate.fragmentSize = vk::Extent2D(2,2);
     if (coarse) rendering.pNext = &rate;
-    vk::GraphicsPipelineCreateInfo info({},2,stages,&inputs,&assembly,nullptr,&viewport,&raster,
+    vk::GraphicsPipelineCreateInfo info({},mask ? 1u : 2u,stages,&inputs,&assembly,nullptr,&viewport,&raster,
                                         &samples,&depth,&colors,&dynamic,*layout);
     info.pNext = &rendering;
     return device.createGraphicsPipelineUnique({},info).value;
@@ -293,14 +334,17 @@ void Renderer::Impl::upload(Frame& frame, const Camera& camera) {
     const auto eye = camera.position();
     const auto sun = SunLighting{};
     const auto direction = glm::normalize(sun.direction);
-    const auto light = shadow ? sunShadowView(eye,direction,options.shadowSize).projectionView() : glm::mat4(1);
+    const auto sunView = shadow ? sunShadowView(eye,direction,options.shadowSize) : SunShadowView{};
+    const auto light = sunView.projectionView();
+    if (shadow && options.sunReceiverCulling)
+        receivers = sunReceiverRegion(sunView, options.shadowSize, eye, camera.view(), camera.projection(aspect));
     const auto vp = camera.projection(aspect,true)*camera.view();
     const bool manual = format.format == vk::Format::eB8G8R8A8Unorm || format.format == vk::Format::eR8G8B8A8Unorm;
     const float haze = options.haze ? 1.f-glm::smoothstep(300.f,1800.f,eye.y) : 0.f;
     const Uniforms uniforms{vp,glm::inverse(vp),light,{eye,1},{direction,0},{sun.color,1},{sun.skyAmbient,1},
         {shadow ? 1.f/options.shadowSize : 0.f, haze, manual ? 1.f : 0.f, sun.shadowDistance}};
     frame.uniforms.write(device,&uniforms,sizeof(uniforms));
-    scene->prepare(camera,aspect,light,cameraView,shadowView);
+    scene->prepare(camera,aspect,receivers ? receivers->query : light,cameraView,shadowView);
 
     // Reallocation is safe after the frame fence. The two passes share one
     // stream, with firstInstance relative to each pass's vertex binding.
@@ -310,11 +354,17 @@ void Renderer::Impl::upload(Frame& frame, const Camera& camera) {
     };
     const auto a = cameraView.instances.size()*sizeof(Instance);
     const auto b = shadowView.instances.size()*sizeof(Instance);
-    ensure(frame.instances,a+b,BufferUse::eVertexBuffer);
-    if (a+b) {
-        auto* dst = static_cast<std::uint8_t*>(device.mapMemory(*frame.instances->memory,0,a+b));
+    // Append the small receiver fan to the same fenced vertex upload.
+    frame.receiverOffset.reset();
+    if (receiverMask && receivers && SunReceiverRegion::useDepthMask(shadowView.visibleTrees,options.shadowSize))
+        frame.receiverOffset = a+b;
+    const auto fan = frame.receiverOffset ? sizeof(receivers->footprint) : 0;
+    ensure(frame.instances,a+b+fan,BufferUse::eVertexBuffer);
+    if (a+b+fan) {
+        auto* dst = static_cast<std::uint8_t*>(device.mapMemory(*frame.instances->memory,0,a+b+fan));
         if (a) std::memcpy(dst,cameraView.instances.data(),a);
         if (b) std::memcpy(dst+a,shadowView.instances.data(),b);
+        if (fan) std::memcpy(dst+a+b,receivers->footprint.data(),fan);
         device.unmapMemory(*frame.instances->memory);
     }
     if (!context.maxIndirect) return;
@@ -341,7 +391,8 @@ void Renderer::Impl::render(Frame& frame, const Target& target, bool light) {
     vk::RenderingAttachmentInfo z(*depth.view,Layout::eDepthStencilAttachmentOptimal);
     z.loadOp = vk::AttachmentLoadOp::eClear;
     z.storeOp = light ? vk::AttachmentStoreOp::eStore : vk::AttachmentStoreOp::eDontCare;
-    z.clearValue = vk::ClearDepthStencilValue(light ? 1.f : 0.f,0);
+    const bool mask = light && frame.receiverOffset;
+    z.clearValue = vk::ClearDepthStencilValue(light && !mask ? 1.f : 0.f,0);
     vk::RenderingInfo info({},vk::Rect2D({0,0},extent),1);
     info.pDepthAttachment = &z;
     vk::RenderingAttachmentInfo color;
@@ -359,8 +410,20 @@ void Renderer::Impl::render(Frame& frame, const Target& target, bool light) {
     cb.beginRendering(info);
     const float h = float(extent.height);
     cb.setViewport(0,vk::Viewport(0,light ? 0.f : h,float(extent.width),light ? h : -h,0,1));
-    cb.setScissor(0,vk::Rect2D({0,0},extent));
+    // The light viewport has positive height, matching the receiver UVs.
+    // Keep the full viewport and light matrix even for a cropped caster query.
+    if (light && receivers) {
+        const auto& r = receivers->scissor;
+        cb.setScissor(0,vk::Rect2D({r.x,r.y},{unsigned(r.z),unsigned(r.w)}));
+    } else cb.setScissor(0,vk::Rect2D({0,0},extent));
     const auto graphics = vk::PipelineBindPoint::eGraphics;
+    if (mask) {
+        // Only the receiver polygon starts at far depth. Outside, every
+        // caster fails the normal less-than comparison against zero.
+        cb.bindPipeline(graphics,*receiverMask);
+        cb.bindVertexBuffers(0,*frame.instances->handle,*frame.receiverOffset);
+        cb.draw(receivers->footprint.size(),1,0,0);
+    }
     cb.bindDescriptorSets(graphics,*layout,0,frame.set,{});
     if (!light && sky) {
         cb.bindPipeline(graphics,*sky);
@@ -435,6 +498,7 @@ bool Renderer::Impl::draw(const Camera& camera, bool capture) {
             throw std::runtime_error("Vulkan frame did not complete");
     };
     wait();
+    sunProfile.collect(device,frame);
     std::uint32_t image = 0;
     const auto result = device.acquireNextImageKHR(*swapchain->handle,UINT64_MAX,*frame.available,{},&image);
     if (result == vk::Result::eErrorOutOfDateKHR) {
@@ -449,9 +513,18 @@ bool Renderer::Impl::draw(const Camera& camera, bool capture) {
     cb.reset();
     upload(frame,camera);
     cb.begin({vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
-    if (shadow) render(frame,target,true);
-    else transition(cb,*frame.shadow.handle,Aspect::eDepth,Layout::eUndefined,Layout::eShaderReadOnlyOptimal,
-                    Stage::eTopOfPipe,Stage::eFragmentShader,{},Access::eShaderRead);
+    if (shadow) {
+        if (frame.sunQueries) {
+            cb.resetQueryPool(*frame.sunQueries,0,2);
+            cb.writeTimestamp(Stage::eBottomOfPipe,*frame.sunQueries,0);
+        }
+        render(frame,target,true);
+        if (frame.sunQueries) {
+            cb.writeTimestamp(Stage::eBottomOfPipe,*frame.sunQueries,1);
+            frame.sunPending = true;
+        }
+    } else transition(cb,*frame.shadow.handle,Aspect::eDepth,Layout::eUndefined,Layout::eShaderReadOnlyOptimal,
+                      Stage::eTopOfPipe,Stage::eFragmentShader,{},Access::eShaderRead);
     render(frame,target,false);
     std::optional<Buffer> pixels;
     if (capture) {
@@ -498,5 +571,16 @@ void Renderer::finish() {
     impl_->device.waitIdle();
     std::cout << "Vulkan view: " << impl_->cameraView.draws.size() << " draw ranges, "
               << impl_->cameraView.visibleTrees << " visible trees and shrubs\n";
+    if (impl_->options.profile && impl_->shadow) {
+        auto& profile = impl_->sunProfile;
+        for (auto& frame : impl_->frames) profile.collect(impl_->device,frame);
+        std::cout << "Vulkan sun: " << impl_->shadowView.draws.size() << " draw ranges, "
+                  << impl_->shadowView.visibleTrees << " tree and shrub casters";
+        if (profile.samples)
+            std::cout << ", " << profile.milliseconds/profile.samples << " ms GPU over " << profile.samples << " frames";
+        std::cout << '\n';
+        profile.milliseconds = 0;
+        profile.samples = 0;
+    }
 }
 } // namespace viewer::vulkan

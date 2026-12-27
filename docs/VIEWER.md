@@ -872,16 +872,18 @@ To return to the full game, restart without `--renderer` or pass
   remain full resolution. The startup log reports the selected rate.
   See the [live viewer measurements](benchmarks/vulkan-materials-2026-12-20.md#live-vulkan-scene-viewer).
 - `--no-shadows`, `--no-tree-shadows`, `--sun-shadow-resolution`,
-  `--no-trees`, `--no-forests`, `--old-forest-distance`, `--no-haze` and
+  `--no-sun-receiver-culling`, `--no-trees`, `--no-forests`, `--old-forest-distance`, `--no-haze` and
   `--no-sky` are useful comparisons. `--profile` reports wall time
-  including presentation. Fixed runs of at least 60 frames exclude 30
-  warmup frames. Screenshots add a synchronous readback on the last frame.
+  including presentation, sun draw ranges and tree caster counts. On
+  timestamp-capable graphics queues it also reports mean sun GPU time.
+  Runs of at least 60 frames report the 30 warmup frames separately.
+  Screenshots add a synchronous readback on the last frame.
 - An unavailable Vulkan backend gives an error. A Vulkan-enabled executable
   needs the Vulkan loader at launch. Reconfigure with `-DGD_VULKAN=OFF` and
   rebuild to remove this dependency.
 
-The graphics regression checks texture orientation, alpha masking,
-depth, both terrain settings and framebuffer resizing. Like hidden captures,
+The graphics regression checks texture orientation, alpha masking, offscreen
+shadow casters, depth, both terrain settings and framebuffer resizing. Like hidden captures,
 it needs an accessible display. The test target requires `BUILD_TESTING=ON`
 (the default).
 
@@ -1820,6 +1822,7 @@ without changing the horizon or sunlight settings. See the
 - With sun shadows enabled, receiver culling restricts the caster query and raster area
   to shadow texels that could affect visible surfaces within 120 m. It retains
   the light's full upstream range, texel snapping and filtering margin.
+  See [local sun shadows](#local-sun-shadows) for the dense-tree case.
   Flashlight shadows use their normal volume.
 - In daylight the [single-image cache](DISTANT_SCENE_CACHE.md#live-terrain-and-buildings)
   can draw nearby terrain depth first, then shade only pixels still visible
@@ -5313,6 +5316,20 @@ resolution. Halving each dimension reduces map pixels/storage to one quarter;
 caster geometry and world-space coverage stay the same. Boundary caster
 selection can shift slightly because the light-space snapping grid changes.
 This is a local shadow map, with no cascades for distant overview cameras.
+
+OpenGL and the experimental Vulkan viewer bound possible receivers by the
+view cone out to 120 m. A rectangle bounds the spatial query and scissor.
+With at least 128 selected tree or shrub instances and a map of at least
+2048², a 16-sided polygon also limits depth writes inside that rectangle.
+The map starts at near depth outside the polygon so the GPU can reject
+foliage there before testing texture alpha. Three texels of margin protect
+the filter taps. GPU-only tree selection uses the rectangle without a count
+readback. `--no-sun-receiver-culling` restores the full light volume.
+
+In OpenGL, opaque terrain uses a depth-only shader for sun shadows whenever
+the old forest distance cutoff is inactive. It draws the original triangles
+with the same slope bias. Restricted views retain per-fragment range clipping.
+See [measurements and alternative methods](benchmarks/sun-shadow-3072-2026-12-27.md).
 
 Opaque and alpha-masked town geometry, zombies, and tree cards cast shadows.
 The town BVH queries the light volume separately from camera visibility, including upstream

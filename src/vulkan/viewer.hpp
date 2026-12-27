@@ -14,7 +14,7 @@ struct Options {
     bool shrubOutlines = false, nearestTrees = true;
     TreeCardShape treeShape = defaultTreeCardShape;
     float billboardDistance = 100, oldForestDistance = 100;
-    bool sky = true, haze = true, treeShadows = true;
+    bool sky = true, haze = true, treeShadows = true, sunReceiverCulling = true;
     unsigned shadowSize = SunLighting::shadowResolution;
     bool coarseTerrain = true, allowSoftware = false;
     bool hidden = false, fixedStep = false, profile = false;

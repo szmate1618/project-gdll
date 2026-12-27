@@ -12,10 +12,6 @@
 
 namespace {
 using Clock=std::chrono::steady_clock;
-constexpr int modes=2;
-void selectMode(viewer::Renderer& renderer,int mode) {
-    renderer.setSunShadowResolution(mode ? 1024 : 2048);
-}
 void finishWarmup() {
     const auto fence=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);glFlush();
     if(!fence)throw std::runtime_error("Cannot fence shadow warmup");
@@ -42,7 +38,12 @@ void drain(viewer::FrameProfile& profile,std::size_t limit=0) {
 }
 } // namespace
 int main(int argc,char** argv) {
-    if(argc!=6) {std::cerr<<"Usage: "<<argv[0]<<" MAP TREES FORESTS CAMERA_FILE OUTPUT_DIRECTORY\n";return 1;}
+    const bool localSun = argc == 7 && std::string(argv[6]) == "--local-sun";
+    if(argc!=6 && !localSun) {std::cerr<<"Usage: "<<argv[0]<<" MAP TREES FORESTS CAMERA_FILE OUTPUT_DIRECTORY [--local-sun]\n";return 1;}
+    const int modes = localSun ? 3 : 2;
+    const auto selectMode = [modes](viewer::Renderer& renderer, int mode) {
+        renderer.setSunShadowResolution((modes-mode)*1024);
+    };
     try {
         const auto scene=viewer::loadModel(argv[1]);auto trees=viewer::loadTreeLayer(argv[2],argv[1]);
         const viewer::CollisionWorld world(scene);
@@ -94,16 +95,20 @@ int main(int argc,char** argv) {
             viewer::GpuTimer sunShadowTimer;
             viewer::Renderer renderer(scene,"shaders",&trees,nullptr,&forest);renderer.resize(1280,720);
             renderer.setSunShadowTimer(&sunShadowTimer);
+            renderer.setSunReceiverCulling(localSun);
             std::ofstream settings(output/"metadata.txt");
-            settings << "scenario=sun-shadow-resolution-v1\nGL=" << glGetString(GL_VERSION) << "\nGPU=" << glGetString(GL_RENDERER)
-                << "\nresolution=1280x720\nrounds=6\nframes=64\nmode0=2048 square sun shadow map\nmode1=1024 square sun shadow map"
-                << "\nvisible_filtering=authored\ncard_splitting=enabled\ncard_shape=outline\nflashlight_resolution=1024 unchanged"
+            settings << "scenario=" << (localSun ? "local-sun-v1" : "sun-shadow-resolution-v1")
+                << "\nGL=" << glGetString(GL_VERSION) << "\nGPU=" << glGetString(GL_RENDERER)
+                << "\nresolution=1280x720\nrounds=6\nframes=64\nsun_receiver_culling=" << localSun;
+            for (int mode = 0; mode < modes; ++mode)
+                settings << "\nmode" << mode << '=' << (modes-mode)*1024 << " square sun shadow map";
+            settings << "\nvisible_filtering=nearest\ncard_splitting=enabled\ncard_shape=outline\nflashlight_resolution=1024 unchanged"
                 << "\nsun_shadow_timer=whole sunlight shadow pass; clear plus all caster categories\nwarmup_fence=outside timers"
                 << "\ncpu_simulation=fixed player collision and undergrowth; no AI/audio/dynamic physics\n";
             settings << "map_sha256=" << viewer::fileSha256(argv[1]) << "\ntrees_sha256=" << viewer::fileSha256(argv[2])
                      << "\nforests_sha256=" << viewer::fileSha256(argv[3]) << '\n';
             std::ofstream counters(output/"geometry.csv");
-            counters << "view,mode,round,trees,tree_calls,tree_triangles,town_calls\n";
+            counters << "view,mode,round,trees,tree_calls,tree_triangles,town_calls,sun_trees\n";
             std::ofstream metadata(output/"views.csv");metadata<<"view,name,x,y,z,yaw,pitch,forest_distance,trees,town_draws,night\n";
             std::ofstream shadows(output/"sun-shadows.csv");
             shadows<<"view,mode,round,gpu_ms,cpu_ms,samples\n";
@@ -124,7 +129,8 @@ int main(int argc,char** argv) {
                     renderer.writeScreenshot(output/("view-"+std::to_string(v)+"-mode-"+std::to_string(mode)+".ppm"));
                 }
                 for(int round=0;round<6;++round)for(int variant=0;variant<modes;++variant) {
-                    const int mode=(round+variant)%modes;selectMode(renderer,mode);
+                    // Visit all six orders for the three live settings.
+                    const int mode=(round+(round<3 ? variant : modes-variant))%modes;selectMode(renderer,mode);
                     player.restoreMovement(initial);rustle.reset();
                     for(int i=0;i<12;++i){update(i);renderer.render(view.camera,0);}
                     finishWarmup();sunShadowTimer.takeAverageMilliseconds();
@@ -149,7 +155,8 @@ int main(int argc,char** argv) {
                     }
                     {
                         const auto stats=renderer.treeStats();
-                        counters<<v<<','<<mode<<','<<round<<','<<stats.visible<<','<<stats.drawCalls<<','<<stats.triangles<<','<<renderer.sceneStats().drawCalls<<'\n'<<std::flush;
+                        counters<<v<<','<<mode<<','<<round<<','<<stats.visible<<','<<stats.drawCalls<<','<<stats.triangles<<','
+                                <<renderer.sceneStats().drawCalls<<','<<renderer.sceneStats().sunTrees<<'\n'<<std::flush;
                     }
                     std::cout<<"view="<<v<<" name="<<view.name<<" mode="<<mode<<" round="<<round<<'\n'<<std::flush;
                 }

@@ -207,8 +207,13 @@ fingerprint across storage formats.
   [Shadow Caster Culling for Efficient Shadow Mapping](https://dcgi.fel.cvut.cz/en/publications/2011/bittner-i3d-scc/)
   (2011) uses visible receivers to restrict that work. Our
   [tree experiment](../docs/OPTIMIZATION_RESEARCH.md#2-narrower-shadow-queries-remove-work-with-little-return)
-  added four diagonal bounds. We kept the [rectangular query](../src/sun_lighting.cpp)
-  because the measured savings were small.
+  added four diagonal bounds and found little benefit from extra CPU tests.
+  For the [3072² study](../docs/benchmarks/sun-shadow-3072-2026-12-27.md) we
+  adapted the receiver mask idea. We [bound the view cone analytically](../src/sun_lighting.cpp),
+  query its rectangle and initialize the depth buffer with a conservative
+  polygon in [OpenGL](../src/renderer_shadows.cpp) and [Vulkan](../src/vulkan/renderer.cpp).
+  This avoids a camera depth prepass and hierarchical occlusion queries.
+  We wrote the implementation independently.
 - **Early depth rejection.** Matt Pettineo's
   [To Early-Z, or Not To Early-Z](https://therealmjp.github.io/posts/to-earlyz-or-not-to-earlyz/)
   (2025) and AMD's [RDNA Performance Guide](https://gpuopen.com/learn/rdna-performance-guide/)

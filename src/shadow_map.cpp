@@ -42,12 +42,13 @@ ShadowMap::~ShadowMap() {
     glDeleteTextures(1, &depth_);
 }
 
-void ShadowMap::begin() const {
+void ShadowMap::begin(bool masked) const {
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glViewport(0, 0, resolution_, resolution_);
     glDepthMask(GL_TRUE);
-    glClearDepth(1.0);
+    glClearDepth(masked ? 0.0 : 1.0);
     glClear(GL_DEPTH_BUFFER_BIT);
+    if (masked) glClearDepth(1.0);
 }
 
 void ShadowMap::bind(GLenum textureUnit) const {

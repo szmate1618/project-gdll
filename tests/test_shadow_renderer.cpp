@@ -366,6 +366,30 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     }
 }
 
+void checkTerrainCaster() {
+    // The ground at the camera is flat. A sun-facing bank behind the camera
+    // intersects the ray from the origin to the sun at (0,4,4).
+    auto model = scene(false);
+    model.primitives[1] = quad({{{-2,6,0}, {-2,0,3}, {2,0,3}, {2,6,0}}},
+                               glm::normalize(glm::vec3(0,1,2)), 0);
+    model.draws[1] = {1, glm::translate(glm::mat4(1), {0,0,3}), "terrain_bank"};
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.setFlashlight(false);
+    renderer.setLighting(lighting());
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.setSunReceiverCulling(true);
+    renderer.resize(width, height);
+    const auto camera = cameraAt({0,4,2});
+    renderer.setShadows(false);
+    renderer.render(camera);
+    const auto clear = brightness(camera, {0,0,0});
+    renderer.setShadows(true);
+    renderer.render(camera);
+    require(clear > brightness(camera, {0,0,0}) + 50, "Offscreen terrain bank lost its shadow");
+    viewer::Renderer::checkErrors("sun terrain bank");
+}
+
 void checkTreeCaster() {
     auto model = scene(true);
     viewer::TreeLayer trees;
@@ -481,6 +505,47 @@ void checkTreeCaster() {
     };
     require(std::abs(shadowEdge(1.2) - shadowEdge(3.2)) > 10, "Tree shadow stayed still in the wind");
     viewer::Renderer::checkErrors("tree shadow regression");
+
+    // Overlap enough offscreen cards to exercise the receiver mask. Compare
+    // against the full map, including the transparent half of the same card.
+    model.draws.front().name = "terrain";
+    const auto nearTree = trees.instances.front();
+    trees.instances.assign(256, nearTree);
+    viewer::Renderer dense(model, VIEWER_SHADER_DIR, &trees);
+    dense.setFlashlight(false);
+    dense.setLighting(lighting());
+    dense.setHaze(false);
+    dense.setGroundFog(false);
+    dense.resize(width, height);
+    dense.setSunShadowResolution(2048);
+    std::vector<unsigned char> reference(width*height*4), cropped(reference.size());
+    dense.render(view);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,reference.data());
+    dense.setSunReceiverCulling(true);
+    dense.render(view);
+    glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,cropped.data());
+    require(dense.sceneStats().sunTrees == trees.instances.size() && reference == cropped &&
+            brightness(view,{1,0,0}) - brightness(view,{-1,0,0}) > 50,
+            "Dense caster mask changed offscreen shadows or ground coverage");
+    const auto readSun = [] {
+        std::vector<float> depth(2048*2048);
+        glActiveTexture(GL_TEXTURE3);
+        glGetTexImage(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+        glActiveTexture(GL_TEXTURE0);
+        return depth;
+    };
+    const auto depth = readSun();
+    require(depth.front() == 0.f, "Dense sun map must reject fragments outside the footprint");
+    const auto light = viewer::sunShadowView(view.position(),lighting().direction,2048);
+    const auto ground = glm::vec2(light.projectionView()*glm::vec4(1,0,0,1));
+    const auto sample = glm::ivec2((ground+1.f)*1024.f);
+    const float groundDepth = depth[sample.y*2048+sample.x];
+    require(groundDepth > 0.f && groundDepth < 1.f, "Opaque terrain must still write sun depth");
+    dense.setTreeShadows(false);
+    dense.render(view);
+    require(readSun().front() == 1.f && brightness(view,{-1,0,0}) > shadow+50,
+            "Disabling tree shadows left stale mask depth");
+    viewer::Renderer::checkErrors("dense tree receiver mask");
 }
 
 void checkAnimatedCaster() {
@@ -933,6 +998,7 @@ int main(int argc, char** argv) {
         checkScene(true, false);
         checkScene(false, true);
         checkScene(false, false, true);
+        checkTerrainCaster();
         checkTreeCaster();
         checkObjectPresets(window, argc > 2 && std::string(argv[2]) == "--display-switch");
         checkAnimatedCaster();

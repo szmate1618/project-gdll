@@ -480,7 +480,7 @@ the same reported power profile, and include a real-asset ragdoll settling probe
 | Frustum plane hints and continuous reuse | `tests/benchmark_visibility.cpp` / `benchmark_visibility` | [Six scenes, three camera motions, optional horizontal range](VISIBILITY_BENCHMARK.md) with CPU query timings and exact ordered visibility checks |
 | Undergrowth contact detection | `tests/benchmark_undergrowth.cpp` / `benchmark_undergrowth` | CSV timings on stdout; microseconds per update |
 | Healthy tree trunk/canopy geometry A/B | `tests/benchmark_tree_card_split.cpp` / `benchmark_tree_card_split` | Alternating original/split rounds, geometry counts, asset split metrics and captures |
-| Sun shadow-map resolution A/B | `tests/benchmark_shadow_resolution.cpp` / `benchmark_shadow_resolution` | 2048² versus 1024²; total-frame and full sunlight-shadow GPU/CPU timings, captures |
+| Sun shadow-map resolution | `tests/benchmark_shadow_resolution.cpp` / `benchmark_shadow_resolution` | 2048² versus 1024² or `--local-sun` for all three settings with receiver culling. Captures and CPU/GPU timings for the sun pass and whole frame. |
 | Grenades with/without tree contacts | `tests/benchmark_grenade_trees.cpp` / `benchmark_grenade_trees` | CSV stage timings on stdout; microseconds per update |
 | Minimap road overlay | `tests/benchmark_minimap_roads.cpp` / `benchmark_minimap_roads` | HUD-only baseline/roads CSV, CPU/GPU medians and geometry metadata |
 | Map render submission and disabled lights | `tests/benchmark_render_wins.cpp` / `benchmark_render_wins` | Day/night map views, flashlight and driving controls; CPU/GPU CSVs, captures and counts |
@@ -769,12 +769,19 @@ cmake --build build --target benchmark_shadow_resolution -j4
 .venv/bin/python tools/summarize_render_benchmark.py build/benchmarks/shadow-resolution
 ```
 
-Mode 0 is the original 2048-square sunlight map; mode 1 is 1024-square. The
-sunlight projection snaps to each target's actual texel grid. Authored texture
-filtering, card splitting, shadow distance, coverage, geometry and simulation
-are held fixed. It uses the seven daytime map views and adds two flashlight
-controls where sunlight is inactive and the flashlight target remains 1024.
-Six alternating rounds of 64 frames follow capture/switch warmups. Target
+By default the benchmark uses the historical full light volume with mode 0
+at 2048² and mode 1 at 1024². Append `--local-sun` after the output directory
+to enable the viewer's receiver culling and run 3072², 2048² and 1024² as
+modes 0, 1 and 2. Use a fresh directory for each run. All six orders of
+the three sizes run once. `geometry.csv` includes the sun tree caster count.
+See the [3072² study](benchmarks/sun-shadow-3072-2026-12-27.md) for matched
+OpenGL and Vulkan commands.
+
+The sunlight projection snaps to each target's actual texel grid. Nearest
+tree filtering, card splitting, shadow distance, coverage, source geometry
+and simulation are held fixed. The harness adds old forest and town cameras
+when available and two flashlight controls with sunlight inactive and the
+flashlight target at 1024². Six rounds of 64 frames follow warmup. Target
 allocation and warmup fences run outside timers. Full-frame GPU timestamps and
 the full sunlight-pass elapsed queries are asynchronous; waits/presentation
 are outside render timers. `sun-shadows.csv` reports per-round average GPU/CPU
@@ -877,7 +884,10 @@ metadata records input/shader fingerprints, cameras and draw counts.
 Use `--throughput` for elapsed milliseconds per completed render frame. Each
 round waits for warmup to finish, times a block of renders including the final
 GPU fence, and writes the result to `throughput.csv`. Add `--distant-cache`
-to enable the 1 km scenery cache on the same fixed 60 Hz timeline. The
+to enable the 1 km scenery cache on the same fixed 60 Hz timeline.
+For ordinary map runs, `--sun-receiver-culling` enables the viewer's sun
+query and raster limits. The `--compare-outdoor` trial controls that setting
+itself. The
 [live terrain and building comparison](benchmarks/live-town-2026-12-12.md)
 uses `tests/outdoor_views.txt` to include five daytime street-level cameras.
 

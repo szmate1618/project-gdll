@@ -978,6 +978,9 @@ private:
     bool night_ = false;
     std::optional<DayNightLighting> dayNight_;
     std::unique_ptr<ShadowMap> shadowMap_;
+    MaterialPrograms::Program sunDepth_;
+    GLuint sunMaskVao_ = 0;
+    GLint sunMaskLocation_ = -1, sunFootprintLocation_ = -1;
     GpuTimer* sunShadowTimer_ = nullptr;
     double sunShadowCpuMs_ = 0;
     std::unique_ptr<ShadowMap> flashlightShadowMap_;

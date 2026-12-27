@@ -67,14 +67,35 @@ void Renderer::drawSunShadows(const SunShadowView& shadowView, double seconds, c
     glActiveTexture(GL_TEXTURE4);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
-    shadowMap_->begin();
+    const auto query = region ? region->query : shadowView.projectionView();
+    // Prepare once, before the clear, so the current light query can decide
+    // whether to mask. GPU-selected lists stay on the GPU and use the scissor.
+    if (treeShadows_ && treeProgram_) {
+        prepareTreeBatches(query, TreePass::SunShadow, nullptr, false);
+        sceneStats_.sunTrees = shadowTrees_.size();
+    }
+    const bool mask = region && SunReceiverRegion::useDepthMask(sceneStats_.sunTrees, shadowMap_->resolution());
+    shadowMap_->begin(mask);
     if (region) {
         const auto& r = region->scissor;
         glEnable(GL_SCISSOR_TEST);
         glScissor(r.x,r.y,r.z,r.w);
     }
-    drawShadowCasters(shadowView.view, shadowView.projection, seconds, ZombiePass::SunShadow, {},
-                      region ? region->query : shadowView.projectionView());
+    if (mask) {
+        // Clear to near depth, then open the receiver footprint to far depth.
+        // Early depth rejection can now skip alpha tests outside this polygon.
+        bindBasicProgram(sunDepth_);
+        glUniform1i(sunMaskLocation_, GL_TRUE);
+        glUniform2fv(sunFootprintLocation_, region->footprint.size(), glm::value_ptr(region->footprint.front()));
+        glDisable(GL_CULL_FACE);
+        glDepthFunc(GL_ALWAYS);
+        glBindVertexArray(sunMaskVao_);
+        glDrawArrays(GL_TRIANGLE_FAN, 0, region->footprint.size());
+        glDepthFunc(GL_LESS);
+        glUniform1i(sunMaskLocation_, GL_FALSE);
+        selectBasicShader();
+    }
+    drawShadowCasters(shadowView.view, shadowView.projection, seconds, ZombiePass::SunShadow, {}, query);
     if (zombieShadows_ && drawNpcSunShadows) drawNpcSunShadows(shadowView.projectionView());
     if (region) glDisable(GL_SCISSOR_TEST);
     if (sunShadowTimer_) {
@@ -119,11 +140,21 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     beginTownPass(detailEye, projection, nullptr, !detailedBuildings);
     for (const auto index : shadowScene_) {
         const auto& caster = sceneDraws_[index];
-        if (caster.surface == GroundSurface::Water) continue;
+        if (caster.surface == GroundSurface::Water || (!detailedBuildings && caster.buildingDetail)) continue;
         const auto& mesh = model_.meshes[caster.primitive];
-        // Sun uses the original shell; nearby flashlight shadows retain doorway details.
-        if ((detailedBuildings || !caster.buildingDetail) && material(model_, mesh.material).alphaMode != "BLEND")
-            drawTownSource(index, projectionView, true);
+        const auto& surface = material(model_, mesh.material);
+        if (surface.alphaMode == "BLEND") continue;
+        // Preserve the actual terrain triangles and depth bias, even on hills.
+        // The restricted forest view needs per-fragment range clipping.
+        const bool ground = !detailedBuildings && !forestViewRange_ && caster.terrain && surface.alphaMode == "OPAQUE";
+        if (ground) {
+            flushBuildingDraws();
+            bindBasicProgram(sunDepth_);
+            glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
+            glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
+        }
+        drawTownSource(index, projectionView, true);
+        if (ground) selectBasicShader();
     }
     flushBuildingDraws();
     if (treeShadows_) {
@@ -140,8 +171,8 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
             glUniform3fv(eyeLocation_, 1, glm::value_ptr(treeViewEye_));
             const auto wind = gpuTreesActive_ ? indexedTreeClippedDepth_.wind : treeWindLocation_;
             if (wind >= 0) glUniform3f(wind, float(seconds), maxTreeBend, weather_.wind);
-            drawTrees(projectionView, pass == ZombiePass::SunShadow ? TreePass::SunShadow : TreePass::FlashlightShadow);
-            if (pass == ZombiePass::SunShadow) sceneStats_.sunTrees = shadowTrees_.size();
+            if (pass == ZombiePass::SunShadow) drawPreparedTrees(TreePass::SunShadow, TreeDepth::None);
+            else drawTrees(projectionView, TreePass::FlashlightShadow);
             selectBasicShader();
         }
         drawForests(projectionView, true, temporal.forests);

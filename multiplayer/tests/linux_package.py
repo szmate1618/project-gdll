@@ -157,7 +157,7 @@ def main():
             raise RuntimeError("Package is missing the replay instructions")
         for name in ("grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag", "window.vert",
                      "ambient_occlusion.vert", "ground_field.vert", "ground_field.frag", "grass_tuft.vert",
-                     "surface_patterns.frag", "ground_edges.frag", "verge_roots.frag",
+                     "surface_patterns.frag", "ground_edges.frag", "verge_roots.frag", "sun_depth.vert", "sun_depth.frag",
                      "replay_nv12.frag", "replay_hud.frag"):
             if not (package / "shaders" / name).is_file():
                 raise RuntimeError("Package is missing a shader: " + name)

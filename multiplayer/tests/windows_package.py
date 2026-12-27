@@ -35,7 +35,7 @@ def check_contents(package):
         "shaders/crop.vert", "shaders/scrub_depth.frag",
         "shaders/ambient_occlusion.vert", "shaders/ground_field.vert", "shaders/ground_field.frag",
         "shaders/grass_tuft.vert", "shaders/surface_patterns.frag", "shaders/ground_edges.frag",
-        "shaders/verge_roots.frag",
+        "shaders/verge_roots.frag", "shaders/sun_depth.vert", "shaders/sun_depth.frag",
         "REPLAY.md", "shaders/replay_nv12.frag", "shaders/replay_hud.frag",
         "avformat-61.dll", "avcodec-61.dll", "avutil-59.dll",
         "licenses/FFmpeg-LGPL-2.1.txt", "licenses/OpenH264.txt", "licenses/nv-codec-headers.txt",

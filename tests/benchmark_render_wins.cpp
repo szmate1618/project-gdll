@@ -234,6 +234,7 @@ int main(int argc, char** argv) {
     std::optional<std::filesystem::path> cacheProfile;
     bool compareDepth = false, throughput = false, distantCache = false, surfaces = false;
     bool buildingAppearance = false, worldShading = false, water = false;
+    bool localSun = false;
     auto windows = viewer::WindowGeometry::Procedural;
     std::vector<char*> positional{argv[0]};
     for (int i=1;i<argc;++i) {
@@ -268,6 +269,7 @@ int main(int argc, char** argv) {
         else if (arg == "--turn") turn = true;
         else if (arg == "--throughput") throughput = true;
         else if (arg == "--distant-cache") distantCache = true;
+        else if (arg == "--sun-receiver-culling") localSun = true;
         else if (arg == "--surface-buffer") surfaces = true;
         else if (arg == "--building-appearance") buildingAppearance = true;
         else if (arg == "--mesh-windows") windows = viewer::WindowGeometry::Mesh;
@@ -278,7 +280,7 @@ int main(int argc, char** argv) {
     }
     argc = int(positional.size()); argv = positional.data();
     if (argc < 7 || argc > 11) {
-        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-dense-trees [--tree-wind] [--terrain-walk] | --compare-tree-cards [--gpu-trees] [--tree-wind] | --compare-shrub-cards [--tree-wind] | --compare-gpu-scenery | --compare-depth | --compare-crops | --compare-scrub-clumps [--terrain-walk] | --compare-scrub-near [--compare-scrub-clumps] [--terrain-walk] | --compare-vegetation-cache | --compare-adaptive-terrain [--terrain-walk | --terrain-sweep] | --compare-terrain-order | --compare-terrain-shading | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--surface-buffer] [--building-appearance] [--mesh-windows] [--world-shading-cache] [--water]\n";
+        std::cerr << "Usage: benchmark_render_wins MAP TREES FORESTS CAMERAS SHADERS OUTPUT [ROUNDS=1] [FRAMES=96] [CASE_FILTER=all] [--profile] [--compare-dense-trees [--tree-wind] [--terrain-walk] | --compare-tree-cards [--gpu-trees] [--tree-wind] | --compare-shrub-cards [--tree-wind] | --compare-gpu-scenery | --compare-depth | --compare-crops | --compare-scrub-clumps [--terrain-walk] | --compare-scrub-near [--compare-scrub-clumps] [--terrain-walk] | --compare-vegetation-cache | --compare-adaptive-terrain [--terrain-walk | --terrain-sweep] | --compare-terrain-order | --compare-terrain-shading | --compare-outdoor | --compare-cached-horizon SETTINGS | --compare-scenery-occlusion SETTINGS] [--turn] [--1080p] [--throughput] [--distant-cache] [--sun-receiver-culling] [--surface-buffer] [--building-appearance] [--mesh-windows] [--world-shading-cache] [--water]\n";
         return 1;
     }
     try {
@@ -287,6 +289,9 @@ int main(int argc, char** argv) {
         const bool compareCards = treeCards || shrubCards;
         const bool sceneryTrial = gpuScenery || compareCards || denseTrees;
         const bool computeTrees = gpuScenery || gpuCards || denseTrees;
+        if (localSun && outdoor)
+            throw std::runtime_error("--compare-outdoor varies sun receiver culling per trial");
+        const bool sunReceiverCulling = localSun || terrainOrder || adaptiveTerrain || scrub || sceneryTrial || cacheProfile;
         if (gpuCards && !treeCards) throw std::runtime_error("--gpu-trees requires --compare-tree-cards");
         if (treeWind && !compareCards && !denseTrees) throw std::runtime_error("--tree-wind requires a tree comparison");
         if (sceneryTrial && (int(gpuScenery)+int(treeCards)+int(shrubCards)+int(denseTrees) > 1 ||
@@ -370,6 +375,7 @@ int main(int argc, char** argv) {
         if (fixedMaterial) renderer.setTerrainMaterial(viewer::TerrainMaterial::Full);
         renderer.setWorldShadingCache(worldShading, scene);
         renderer.resize(width, height);
+        renderer.setSunReceiverCulling(sunReceiverCulling);
         renderer.setDistantSceneCache(distantCache);
         renderer.setSurfaceBuffer(surfaces);
         if (fields || adaptiveTerrain) {
@@ -378,7 +384,6 @@ int main(int argc, char** argv) {
         }
         if (terrainOrder || adaptiveTerrain || scrub || sceneryTrial) {
             renderer.setTerrainHorizon(&*ridge);
-            renderer.setSunReceiverCulling(true);
             renderer.setAdaptiveScenery(true);
         }
         if (cacheProfile) {
@@ -386,7 +391,6 @@ int main(int argc, char** argv) {
             renderer.setShadowCasters(graphics.shadowCasters);
             renderer.setSkipHighestDetail(graphics.skipHighestDetail);
             renderer.setAmbientOcclusion(graphics.ambientOcclusion);
-            renderer.setSunReceiverCulling(true);
         }
         if (compareDepth && !renderer.reversedDepthSupported())
             throw std::runtime_error("Depth comparison requires ARB_clip_control");
@@ -427,9 +431,10 @@ int main(int argc, char** argv) {
                  << "\ndriving=prototype vehicle below camera; occupancy suppresses held flashlight; headlights retained"
                  << "\nmap_sha256=" << viewer::fileSha256(argv[1]) << "\ntrees_sha256=" << viewer::fileSha256(argv[2])
                  << "\nforests_sha256=" << viewer::fileSha256(argv[3]) << '\n';
+        if (!outdoor) settings << "sun_receiver_culling=" << sunReceiverCulling << '\n';
         if (!adaptiveTerrain) settings << "terrain_material=" << (fixedMaterial ? "full" : "adaptive") << '\n';
         if (gpuScenery) {
-            settings << "compare_gpu_scenery=1\nterrain_horizon=1\nsun_receiver_culling=1\nadaptive_scenery=1\n";
+            settings << "compare_gpu_scenery=1\nterrain_horizon=1\nadaptive_scenery=1\n";
             for (const auto* file : {"scenery_trees.comp","scenery_buildings.comp","scenery_depth.comp"})
                 settings << "sha256 " << file << ' ' << viewer::fileSha256(shaders/file) << '\n';
         }
@@ -437,7 +442,7 @@ int main(int argc, char** argv) {
             settings << "compare_tree_cards=" << treeCards << "\ncompare_shrub_cards=" << shrubCards
                      << "\ngpu_trees=" << computeTrees << "\ntree_wind=" << treeWind
                      << "\ncompare_dense_trees=" << denseTrees
-                     << "\nterrain_horizon=1\nsun_receiver_culling=1\nadaptive_scenery=1\n";
+                     << "\nterrain_horizon=1\nadaptive_scenery=1\n";
             if (denseTrees) settings << "east_m_per_s=" << (walk ? 4 : 0) << '\n';
             if (computeTrees) settings << "sha256 scenery_trees.comp " << viewer::fileSha256(shaders/"scenery_trees.comp") << '\n';
         }
@@ -446,7 +451,7 @@ int main(int argc, char** argv) {
         if (fields)
             for (const auto* file : {"crop.vert","scrub_depth.frag"})
                 settings << "sha256 " << file << ' ' << viewer::fileSha256(shaders/file) << '\n';
-        for (const auto* file : {"basic.vert", "basic.frag"})
+        for (const auto* file : {"basic.vert", "basic.frag", "sun_depth.vert", "sun_depth.frag"})
             settings << "sha256 " << file << ' ' << viewer::fileSha256(shaders / file) << '\n';
         std::ofstream completed;
         if (throughput) {
@@ -471,7 +476,7 @@ int main(int argc, char** argv) {
                                       << "\nground_fog=0\nsky=1\n";
         if (scrub) settings << "compare_scrub_clumps=" << scrubClumps << "\ncompare_scrub_near=" << nearScrub << '\n';
         if (adaptiveTerrain || scrub) {
-            settings << "terrain_horizon=1\nsun_receiver_culling=1\nadaptive_scenery=1\neast_m_per_s=" << (walk ? 4 : 0) << '\n';
+            settings << "terrain_horizon=1\nadaptive_scenery=1\neast_m_per_s=" << (walk ? 4 : 0) << '\n';
             if (!throughput) {
                 coverage.open(output / "coverage.csv");
                 if (!coverage) throw std::runtime_error("Cannot record terrain coverage");
@@ -486,7 +491,7 @@ int main(int argc, char** argv) {
         }
         if (terrainOrder || adaptiveTerrain || nearScrub) {
             if (terrainOrder) settings << "compare_terrain_order=1\ncompare_terrain_shading=" << terrainShading
-                     << "\nterrain_horizon=1\nsun_receiver_culling=1\nadaptive_scenery=1\n";
+                     << "\nterrain_horizon=1\nadaptive_scenery=1\n";
             comparisons.open(output/(nearScrub ? "scrub-near.csv" : adaptiveTerrain ? "terrain-materials.csv" : "terrain-order.csv"));
             if (!comparisons) throw std::runtime_error("Cannot write colour and depth comparisons");
             comparisons << "view,frame,cache_refresh,deferred,building_calls_before_terrain,forest_volumes,rgb_pixels,max_channel_change,depth_pixels,early_tree_depth\n";

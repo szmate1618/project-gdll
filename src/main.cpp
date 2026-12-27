@@ -2297,6 +2297,7 @@ int run(const Options& options) {
         vk.sky = options.sky;
         vk.haze = options.haze;
         vk.treeShadows = options.treeShadows;
+        vk.sunReceiverCulling = options.sunReceiverCulling;
         vk.shadowSize = options.shadows ? options.graphics.sunShadowResolution : 0;
         vk.coarseTerrain = options.terrainMaterial != viewer::TerrainMaterial::Full;
         vk.allowSoftware = options.allowSoftware;

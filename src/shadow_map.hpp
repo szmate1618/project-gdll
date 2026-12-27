@@ -13,7 +13,7 @@ public:
     ~ShadowMap();
     ShadowMap(const ShadowMap&) = delete;
     ShadowMap& operator=(const ShadowMap&) = delete;
-    void begin() const;
+    void begin(bool masked = false) const;
     void bind(GLenum textureUnit) const;
     int resolution() const { return resolution_; }
 

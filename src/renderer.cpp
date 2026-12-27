@@ -126,6 +126,14 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         const bool terrain = groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)];
         for (auto* set : {&detailedMaterials_, &plainMaterials_})
             set->loadScene(shaderDirectory, !model.draws.empty(), buildings, terrain);
+        if (terrain || (trees && !trees->instances.empty())) {
+            static_assert(SunReceiverRegion::edgeCount == 16, "Match uFootprint in sun_depth.vert");
+            sunDepth_.id = createShaderProgram(shaderDirectory / "sun_depth.vert", shaderDirectory / "sun_depth.frag");
+            sunDepth_.uniforms = BasicShaderUniforms(sunDepth_.id);
+            sunMaskLocation_ = glGetUniformLocation(sunDepth_.id, "uInitializeMask");
+            sunFootprintLocation_ = glGetUniformLocation(sunDepth_.id, "uFootprint");
+            glGenVertexArrays(1, &sunMaskVao_);
+        }
         static_cast<BasicShaderUniforms&>(*this) = materials_->general.uniforms;
         if (terrain) terrainShading_ = std::make_unique<TerrainShading>(shaderDirectory, MaterialPrograms::terrainDefines());
         visibleScene_.reserve(sceneDraws_.size());
@@ -331,6 +339,7 @@ void Renderer::release() noexcept {
     rain_.reset();
     flashlightDust_.reset();
     sky_.reset();
+    if (sunMaskVao_) glDeleteVertexArrays(1, &sunMaskVao_);
     streetlights_.reset();
     groundEffects_.reset();
     tunnelVision_.reset();
