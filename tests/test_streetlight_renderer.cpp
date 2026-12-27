@@ -102,7 +102,22 @@ void checkReceivers() {
     const auto off = sample(10, 1);
     const auto carDraws = renderer.vehicleStats().drawCalls;
     const auto npcDraws = renderer.zombieDrawCalls();
+    renderer.setNight(false);
     renderer.setStreetlights(lamp.poles);
+    auto spawn = camera;
+    spawn.setPosition({500, 2, 500});
+    viewer::GraphicsSettings settings;
+    settings.shadowCasters = viewer::ShadowCasters::None;
+    settings.cosmeticDetail = viewer::CosmeticDetail::Full;
+    settings.distantScenery = viewer::distantSceneryDisabledIndex;
+    const auto* prepared = viewer::initializeRendererSettings(renderer, {}, settings, spawn, cars);
+    require(prepared && !renderer.streetlightFrame(), "A distant spawn must prepare lamps without leaving them bound");
+    local.prepareStreetlights(*prepared);
+    // A second load at sunset would reject this manifest and lose the lamp.
+    std::ofstream(lamp.poles) << "changed after loading";
+    renderer.resize(width, height);
+    require(sample(10, 1) == day, "Hidden night draws changed the starting daylight");
+    renderer.setNight(true);
     const auto on = sample(10, 1);
     require(renderer.vehicleStats().drawCalls == carDraws && renderer.zombieDrawCalls() == npcDraws,
             "Street lighting split instanced draws");
@@ -166,8 +181,8 @@ void check(const std::filesystem::path& directory, viewer::SceneDepthMode mode) 
     require(enabledDay.count == 0 && enabledDay.image == day.image && frame(17.9, 1).count == 0,
             "No streetlight work should be submitted with the sun above the horizon");
 
-    // The file only becomes available at sunset. This also catches eager
-    // loading or an attempted initialization on a daylight frame.
+    // Direct renderer users can still defer loading by skipping scene warm-up.
+    // The file only becomes available at sunset.
     std::ofstream(lights) << R"({"schema":"godollo.streetlights","version":1,"poles_sha256":")"
         << viewer::fileSha256(poles) << R"(","pool_radius":4,"lamps":[
         {"id":"a","bulb":[-4,5,-12],"center":[-4,-12],"phase":0,"flicker":true,

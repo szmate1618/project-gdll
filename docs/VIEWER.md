@@ -1355,10 +1355,16 @@ uses the same widths and flat ends as the road generator. Tracks, paths,
 transmission towers and railway masts are excluded. Stable pole IDs select
 roughly 35% steady lamps and 5% flickering lamps. The remaining 60% stay dark.
 
-The renderer loads the layer, compiles the shaders and uploads the geometry
-on the first frame after sunset. It reuses these resources across nights.
-Daylight skips loading, visibility queries, animation and drawing. At night a
-single batched submission draws nearby visible bulbs, halos and amber pools.
+During scene loading the viewer and game client validate the lamp layer,
+upload its geometry and prepare the lighting programs. Two hidden 128×72
+night draws exercise Off and Full. When the player starts away from a light,
+these draws use a mapped lamp and a nearby vehicle if available. They do
+not advance the simulation or change the time of day. The local and remote
+player renderers also prepare their lamp shaders here. Disabling streetlights
+skips this setup. See the [sunset measurements](benchmarks/streetlights-2026-12-27.md).
+
+During play, daylight skips lamp visibility queries, animation and drawing.
+At night a single batched submission draws nearby visible bulbs, halos and amber pools.
 Bulbs and ground patches fade out from 100 to 150 m. Ground patches follow
 terrain triangles and avoid building footprints.
 

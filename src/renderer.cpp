@@ -624,6 +624,37 @@ void Renderer::setStreetlights(const std::filesystem::path& poles) {
     streetlights_.reset();
 }
 
+const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const Model& model) {
+    // Drivers may defer compilation until a program draws real meshes. Low
+    // uses the detailed programs without building the nearby ground field.
+    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Low}) {
+        setCosmeticDetail(detail, model);
+        render(camera, 0., {}, 0.);
+    }
+    if (streetlightPoles_.empty()) return nullptr;
+    if (!streetlights_)
+        streetlights_ = std::make_unique<StreetlightRenderer>(streetlightPoles_, shaderDirectory_);
+    const auto litView = streetlights_->warmupCamera(camera, vehicleVisibility_);
+    if (!litView) return nullptr;
+
+    // The client receives player attributes after loading. Prepare the lit
+    // actor programs even if the first snapshot has not arrived yet.
+    if (!zombieBatches_.empty() || !dogBatches_.empty()) {
+        streetlights_->surface(shaderDirectory_, false, true, false);
+        if (!zombieBatches_.empty()) streetlights_->surface(shaderDirectory_, true, true, false);
+    }
+    const auto saved = dayNight_;
+    dayNight_ = dayNightLighting(0);
+    // Include a ground capture so the first switch to Full under a lamp
+    // doesn't incur a separate first draw of the detailed terrain.
+    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Full}) {
+        setCosmeticDetail(detail, model);
+        render(*litView, 0., {}, 0.);
+    }
+    dayNight_ = saved;
+    return streetlights_.get();
+}
+
 void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
     if (!playerAttributes_) {
         // Compile before measured frames or the first player camera draw.

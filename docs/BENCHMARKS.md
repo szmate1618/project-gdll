@@ -1136,6 +1136,10 @@ done
 
 ## First-person gameplay walk
 
+The [streetlight startup comparison](benchmarks/streetlights-2026-12-27.md)
+crosses sunset in the first timed block with 100 active zombies. It
+reports the peak frame time at sunset separately from later performance.
+
 The standalone viewer can replay movement through the normal player
 controller and collision system. `--benchmark-walk YAW` takes the central
 heading in degrees. It requires `--spawn X Z --hidden --fixed-step` and

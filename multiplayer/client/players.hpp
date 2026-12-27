@@ -17,6 +17,7 @@ public:
     // Optional borrowed geometry owner must outlive this renderer.
     explicit PlayerRenderer(viewer::WeaponOverlay* sharedWeapon = nullptr);
     ~PlayerRenderer();
+    void prepareStreetlights(const viewer::StreetlightRenderer& lights);
     // Load the embedded model or a local override and attach the shared motion library.
     bool loadLocalRig(viewer::PlayerBodyRenderer* firstPerson = nullptr,
                       const viewer::PlayerOutfit& localOutfit = viewer::playerOutfit());

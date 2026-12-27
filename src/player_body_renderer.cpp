@@ -315,16 +315,19 @@ void PlayerBodyRenderer::drawDriver(const VehiclePlayer& player, const VehicleLa
          &skin,access.strike ? View::strike : player.thirdPerson() ? View::chase : View::seated);
 }
 
+void PlayerBodyRenderer::prepareStreetlights(const StreetlightRenderer& lights) {
+    if (lit_) return;
+    lit_ = std::make_unique<StreetlightProgram>(lights, shaders_ / "player_body.vert", shaders_ / "player_body.frag");
+    litUniforms_ = Uniforms(lit_->id());
+}
+
 void PlayerBodyRenderer::draw(const PlayerBodyPose& body, const glm::mat4& projectionView, int width, int height,
                               float secondsBehindNewest, const StreetlightRenderer* lights, glm::vec3 viewDirection,
                               glm::vec3 tint, const PlayerPalette* driver, View view) {
     const bool traversing = traversal_ && traversal_->visible;
     if (!body.enabled && !traversing && !driver) { bodyHistoryCount_ = 0; bodyTime_ = 0; return; }
     if (width <= 0 || height <= 0) return;
-    if (lights && !lit_) {
-        lit_ = std::make_unique<StreetlightProgram>(*lights, shaders_ / "player_body.vert", shaders_ / "player_body.frag");
-        litUniforms_ = Uniforms(lit_->id());
-    }
+    if (lights && !lit_) prepareStreetlights(*lights);
     const auto& uniforms = lights ? litUniforms_ : plainUniforms_;
     GLint previousProgram = 0, previousVao = 0, previousFront = 0, previousCullMode = 0, previousDepthFunction = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);

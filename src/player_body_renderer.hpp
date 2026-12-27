@@ -25,6 +25,7 @@ public:
     ~PlayerBodyRenderer();
     PlayerBodyRenderer(const PlayerBodyRenderer&) = delete;
     PlayerBodyRenderer& operator=(const PlayerBodyRenderer&) = delete;
+    void prepareStreetlights(const StreetlightRenderer& lights);
     void enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips = {},
                    const PlayerOutfit& outfit = playerOutfit());
     // Traversal and kicks share the full first-person limb mesh.

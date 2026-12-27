@@ -652,7 +652,7 @@ struct Graphics {
         }
         renderer->setAtmosphere(atmosphere);
         renderer->setVehicleAssets(multiplayer::resourceRoot() / "assets/vehicles/models", scene.collision.get());
-        viewer::initializeRendererSettings(*renderer, scene.model, options.graphics, in.camera, *scene.vehicles);
+        const auto* lamps = viewer::initializeRendererSettings(*renderer, scene.model, options.graphics, in.camera, *scene.vehicles);
         in.distantSceneCache = renderer->distantSceneCacheEnabled();
         settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.display.fullscreen,
             options.display.renderSize());
@@ -679,6 +679,10 @@ struct Graphics {
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "molotov.glb", viewer::GrenadeKind::molotov);
         players = std::make_unique<multiplayer::PlayerRenderer>(weapon.get());
         body = std::make_unique<viewer::PlayerBodyRenderer>(shaders);
+        if (lamps) {
+            players->prepareStreetlights(*lamps);
+            body->prepareStreetlights(*lamps);
+        }
         players->loadLocalRig(body.get(), outfit);
         birds = std::make_unique<viewer::BirdRenderer>(shaders, multiplayer::resourceRoot() / "assets/pigeon/flock.json");
         viewer::AudioOptions audioOptions;

@@ -11,6 +11,7 @@ struct GLFWwindow;
 namespace viewer {
 class Camera;
 class Renderer;
+class StreetlightRenderer;
 class VehicleLayer;
 struct Model;
 
@@ -59,9 +60,10 @@ struct GraphicsSettings {
 void applyRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& settings);
 
 // Once at scene load, after vehicle assets are available and before the
-// application selects its render size. No simulation or presentation.
-void initializeRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& settings,
-                                const Camera& camera, const VehicleLayer& vehicles);
+// application selects its render size. The optional lamp layer is borrowed
+// for preparing external player shaders, until setStreetlights or destruction.
+const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const Model& model,
+    const GraphicsSettings& settings, const Camera& camera, const VehicleLayer& vehicles);
 
 // Application-thread display/renderer adapter. Preserves window position and
 // size across fullscreen changes. GUI pixels always follow the framebuffer.

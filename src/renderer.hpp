@@ -348,6 +348,8 @@ public:
     void setWindDebris(const CollisionWorld* world);
     // Pass the validated pole manifest. An empty path disables night lighting.
     void setStreetlights(const std::filesystem::path& poles);
+    // Hidden startup draws only, before applying the saved graphics settings.
+    const StreetlightRenderer* warmMaterials(const Camera& camera, const Model& model);
     // Borrow only during render's drawOpaque callback, while the field is bound.
     const StreetlightRenderer* streetlightFrame() const { return streetlightFrame_; }
     void setRain(bool enabled, RainEffects effects = {});

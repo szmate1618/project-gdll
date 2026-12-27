@@ -52,6 +52,10 @@ time to enter the game.
 
 ## First use
 
+These are historical measurements of the initial Off implementation.
+The [subsequent streetlight comparison](streetlights-2026-12-27.md)
+measures the effect of preparing the lamp programs during scene loading.
+
 The [scene setup](../../src/graphics_settings.cpp) in the viewer and the
 multiplayer client draws the starting view at 128×72 with Off and Low.
 Low uses the detailed program set without building the nearby ground field.

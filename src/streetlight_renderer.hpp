@@ -7,6 +7,7 @@
 #include "streetlight_field.hpp"
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace viewer {
@@ -29,7 +30,7 @@ private:
     GLint field_, grid_, eyeTime_;
 };
 
-// Deferred until dusk. The bulb, ground patch and moving objects use one clock.
+// The bulb, ground patch and moving objects use one clock.
 class StreetlightRenderer {
 public:
     StreetlightRenderer(const std::filesystem::path& poles, const std::filesystem::path& shaders);
@@ -47,6 +48,9 @@ public:
         GLint texture_, sampler_;
     };
     bool prepare(glm::vec3 eye, float brightness, double seconds);
+    // Prefer the starting view. Away from the lamps, choose a real light
+    // so the hidden draws exercise the field texture and a visible bulb.
+    std::optional<Camera> warmupCamera(const Camera& start, const VisibilityIndex& vehicles);
     void draw(const Camera& camera, const glm::mat4& view, const glm::mat4& projection,
               const glm::mat4& projectionView, const Atmosphere& atmosphere);
     struct Surface {

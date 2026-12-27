@@ -154,6 +154,9 @@ void dayNightPlayers(viewer::Renderer& target, const std::filesystem::path& scre
     };
     const auto off = underLamp(1);
     scene.setStreetlights(lamp.poles);
+    const auto* prepared = scene.warmMaterials(camera, {});
+    if (!prepared) throw std::runtime_error("Missing startup lamp layer for remote players");
+    renderer.prepareStreetlights(*prepared);
     const auto bright = underLamp(1);
     const auto flicker = underLamp(0);
     for (std::size_t i = 0; i < players.size(); ++i)

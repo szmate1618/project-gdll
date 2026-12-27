@@ -51,18 +51,13 @@ void applyRendererSettings(Renderer& renderer, const Model& model, const Graphic
     renderer.setVehicleLighting(next.vehicleLighting);
     renderer.setCosmeticDetail(next.cosmeticDetail, model);
 }
-void initializeRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& settings,
-                                const Camera& camera, const VehicleLayer& vehicles) {
-    // Some drivers defer work until the first draw with real geometry and
-    // textures. Low exercises the detailed programs without a ground capture.
-    // Use the starting view so the same visible meshes and car LODs are ready.
+const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const Model& model,
+    const GraphicsSettings& settings, const Camera& camera, const VehicleLayer& vehicles) {
     renderer.resize(128, 72);
     renderer.updateVehicles(vehicles);
-    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Low}) {
-        renderer.setCosmeticDetail(detail, model);
-        renderer.render(camera, 0., {}, 0.);
-    }
+    const auto* lamps = renderer.warmMaterials(camera, model);
     applyRendererSettings(renderer, model, settings);
+    return lamps;
 }
 
 void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {

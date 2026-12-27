@@ -135,15 +135,17 @@ std::vector<viewer::TorchFlame> PlayerRenderer::torchFlames(const std::vector<Pl
     }
     return result;
 }
+void PlayerRenderer::prepareStreetlights(const viewer::StreetlightRenderer& lights) {
+    if (lit_) return;
+    const auto path = resourceRoot() / "multiplayer/client";
+    lit_ = std::make_unique<viewer::StreetlightProgram>(lights, path / "players.vert", path / "players.frag");
+    litUniforms_ = Uniforms(lit_->id());
+}
 void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<PlayerState>& players,
                           std::uint32_t self, int width, int height, double serverSeconds,
                           const glm::vec3& tint, const viewer::StreetlightRenderer* lights) {
     if (width <= 0 || height <= 0) return;
-    if (lights && !lit_) {
-        const auto path = resourceRoot() / "multiplayer/client";
-        lit_ = std::make_unique<viewer::StreetlightProgram>(*lights, path / "players.vert", path / "players.frag");
-        litUniforms_ = Uniforms(lit_->id());
-    }
+    if (lights && !lit_) prepareStreetlights(*lights);
     const auto& uniforms = lights ? litUniforms_ : plainUniforms_;
     weapons_.receiveShots({}, players, serverSeconds);
     GLint program = 0, vao = 0, front = 0, active = 0, texture = 0, sampler = 0;

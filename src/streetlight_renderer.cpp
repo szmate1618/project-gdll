@@ -138,6 +138,30 @@ StreetlightRenderer::Binding::~Binding() {
     glActiveTexture(GL_TEXTURE0);
 }
 
+std::optional<Camera> StreetlightRenderer::warmupCamera(const Camera& start, const VisibilityIndex& vehicles) {
+    if (lamps_.empty()) return std::nullopt;
+    if (prepare(start.position(), 1.f, 0.)) return start;
+    // A close car also exercises the wheel and glass draws. Look for one
+    // within the light field using the same vehicle index as the camera.
+    const Streetlight* fallback = &lamps_.front();
+    Camera camera;
+    std::vector<std::size_t> nearby;
+    for (const auto& lamp : lamps_) {
+        if (lamp.pool.empty()) continue;
+        fallback = &lamp;
+        if (!vehicles.size()) break;
+        vehicles.query(VisibilityBounds{lamp.bulb - 24.f, lamp.bulb + 24.f}, nearby);
+        if (nearby.empty()) continue;
+        const auto& bounds = vehicles.bounds(nearby.front());
+        const auto center = (bounds.minimum + bounds.maximum) * .5f;
+        camera.setPosition(center + glm::vec3(0, 1, 6));
+        return camera.aimed(center - camera.position());
+    }
+    camera.setPosition(fallback->bulb + glm::vec3(0, -4, 10));
+    camera.setOrientation(-90, 0);
+    return camera;
+}
+
 bool StreetlightRenderer::prepare(glm::vec3 eye, float brightness, double seconds) {
     if (!program_) return false;
     eyeTime_ = {eye, float(seconds)};
