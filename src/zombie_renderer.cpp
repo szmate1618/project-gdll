@@ -14,6 +14,8 @@
 #include "zombie_stains.hpp"
 #include "zombie_gore_geometry.hpp"
 
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <cmath>
 #include <cstddef>
 #include <array>
@@ -856,6 +858,46 @@ std::size_t Renderer::ZombieGeometry::prepareEarlyRanges(EarlyRanges& ranges, bo
     return used;
 }
 
+namespace {
+template<class Draw>
+void biasedCrowdDepth(Draw draw) {
+    // Bias away from the camera. The strict color test then restores the
+    // original depth and the first actor still wins on coincident surfaces.
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
+    draw();
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0, 0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+}
+
+void Renderer::warmCrowdDepth(const Camera& camera) {
+    if (!earlyCrowd_ || !opaqueCrowd_ || opaqueCrowd_->visibility || zombieGpuCrowd_) return;
+    // Waiting for three actors to surround the player left a first draw
+    // stall per mesh. Submit one idle pose per close mesh during loading.
+    // Only the depth lists are temporary. No simulated actor is moved.
+    ZombieGPUInstance actor{};
+    actor.transform = glm::translate(glm::mat4(1), camera.position() + 3.f * camera.direction() - glm::vec3(0, 1, 0));
+    actor.boneBase = -1;
+    const auto prepare = [&](ZombieGeometry& geometry) {
+        geometry.depthInstances.clear();
+        if (geometry.count && geometry.opaquePassCompatible) geometry.depthInstances.push_back(actor);
+    };
+    for (auto& batch : zombieBatches_) {
+        prepare(batch);
+        if (!batch.lods.empty()) prepare(batch.lods.front()); // Skip highest detail.
+    }
+    bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
+    applyBasicSamplersAndVisibility();
+    glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(camera.view()));
+    const auto projection = sceneProjection(camera, float(width_) / height_);
+    glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
+    biasedCrowdDepth([&] { drawZombies(ZombiePass::CrowdDepth); });
+    selectBasicShader();
+}
+
 void Renderer::drawCrowdDepth(const Camera& camera, const glm::mat4& projection) {
     if (earlyCrowdCoverage_ < .5f || camera.viewMode() != Camera::ViewMode::original) return;
     frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieDraws);
@@ -886,16 +928,7 @@ void Renderer::drawCrowdDepth(const Camera& camera, const glm::mat4& projection)
         collect(batch);
         for (auto& lod : batch.lods) collect(lod);
     }
-    if (nearby < 3) return;
-    // Bias away from the camera. The strict color test then restores the
-    // original depth and the first actor still wins on coincident surfaces.
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
-    drawZombieGroup(ZombiePass::CrowdDepth, false);
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(0, 0);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (nearby >= 3) biasedCrowdDepth([&] { drawZombieGroup(ZombiePass::CrowdDepth, false); });
 }
 
 void Renderer::drawZombies(ZombiePass pass) {

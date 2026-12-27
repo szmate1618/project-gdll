@@ -737,6 +737,15 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     vec2 uvFine = p/scale;
     dx /= scale;
     dy /= scale;
+#ifndef SURFACE_RESOLVE
+    // Match the dedicated terrain sampler at grass edges. Dividing a
+    // world-space derivative rounds differently from differentiating UV.
+    // The surface resolve needs its gradients from before the discard.
+    if (grass) {
+        dx = dFdx(uvFine);
+        dy = dFdy(uvFine);
+    }
+#endif
 #endif
     if (distanceFromEye >= 65.0) return;
     float strength = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);

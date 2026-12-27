@@ -265,13 +265,13 @@ public:
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
     void setCrowdShading(CrowdShading mode);
     void setSurfaceBuffer(bool enabled);
-    // The original scene is needed to index walls when entering Cached.
+    // The original scene is needed once to index the material cache.
     void setCosmeticDetail(CosmeticDetail detail, const Model& model);
     CosmeticDetail cosmeticDetail() const { return cosmeticDetail_; }
     void setWorldShadingCache(bool enabled, const Model& model) {
         setCosmeticDetail(enabled ? CosmeticDetail::Cached : CosmeticDetail::Full, model);
     }
-    bool worldShadingCacheEnabled() const { return bool(worldShading_); }
+    bool worldShadingCacheEnabled() const { return cosmeticDetail_ == CosmeticDetail::Cached; }
     void setCachedTerrainShader(bool enabled) { cachedTerrainShader_ = enabled; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
     void setWallBatching(bool enabled) { wallBatching_ = enabled; }
@@ -815,6 +815,7 @@ private:
     std::size_t visibilityCaptureTriangles() const;
     std::unique_ptr<OpaqueCrowdPass> opaqueCrowd_;
     enum class ZombiePass { Camera, EarlyCamera, CrowdDepth, OpaqueCrowd, Surface, SunShadow, FlashlightShadow };
+    void warmCrowdDepth(const Camera& camera);
     void drawCrowdDepth(const Camera& camera, const glm::mat4& projection);
     void drawZombies(ZombiePass pass = ZombiePass::Camera);
     void uploadDogs(const DogLayer& dogs);
@@ -872,6 +873,7 @@ private:
     std::unique_ptr<AmbientOcclusion> ambientOcclusion_;
     std::unique_ptr<SurfaceBuffer> surfaceBuffer_;
     friend class WorldShadingCache;
+    // Keep compiled programs, wall indexing and texture storage across mode changes.
     std::unique_ptr<WorldShadingCache> worldShading_;
     CosmeticDetail cosmeticDetail_ = CosmeticDetail::Full; // Direct rendering until preferences are applied.
     TerrainMaterial terrainMaterial_ = TerrainMaterial::Adaptive;

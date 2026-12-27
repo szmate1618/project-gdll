@@ -258,6 +258,9 @@ measures baked gravel, moss and compacted grass placement with ambient
 occlusion off and on, including two fixed-step walks and the open crowd.
 The [Off shader comparison](benchmarks/cosmetic-off-2026-12-27.md) uses the
 same gameplay routes to compare runtime checks with specialized shaders.
+The [material warm-up comparison](benchmarks/cache-warmup-2026-12-27.md)
+separates shader linking, the first visible frame after a change and
+long frames during a fixed-step walk with Cached selected.
 
 ## Required case: `zombies-open-100k-v1`
 

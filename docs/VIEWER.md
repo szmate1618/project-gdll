@@ -653,8 +653,15 @@ inspection. Both preserve sharp gravel and stains near the base of a wall.
 The [foundation treatment](../assets/terrain/README.md#shoulders-soil-and-grass-blades)
 follows the existing facade wear. Pristine houses have no added grime.
 Off and Low skip the nearby ground capture, including weeds and soil borders.
-Off uses separate shaders for the base materials. The renderer prepares
-both versions of the main scenery and vehicle shaders during scene setup.
+Off uses separate shaders for the base materials. During loading, both
+applications draw hidden 128×72 views of the starting scene, a nearby car,
+a facade and the ground where available. These draws prepare the main
+scenery and vehicle shaders even when the player starts in the forest.
+Loading also exercises the selected shadow casters and the depth pass
+for close groups of zombies, using one idle pose per eligible mesh.
+Changing to Cached reuses the loaded programs and wall index. The first
+visible frames populate material pages for the current view.
+See the [loading and first-use measurements](benchmarks/cache-warmup-2026-12-27.md).
 The [Off measurements](benchmarks/cosmetic-off-2026-12-27.md) cover frame
 times with both AO settings and the cost of the first frame after a switch.
 
@@ -1360,8 +1367,9 @@ upload its geometry and prepare the lighting programs. Two hidden 128×72
 night draws exercise Off and Full. When the player starts away from a light,
 these draws use a mapped lamp and a nearby vehicle if available. They do
 not advance the simulation or change the time of day. The local and remote
-player renderers also prepare their lamp shaders here. Disabling streetlights
-skips this setup. See the [sunset measurements](benchmarks/streetlights-2026-12-27.md).
+player renderers also prepare their lamp shaders here. With streetlights
+disabled, the night draws still prepare ordinary night lighting and skip
+the lamp layer. See the [sunset measurements](benchmarks/streetlights-2026-12-27.md).
 
 During play, daylight skips lamp visibility queries, animation and drawing.
 At night a single batched submission draws nearby visible bulbs, halos and amber pools.
@@ -1709,6 +1717,9 @@ their original geometry and behavior. No map regeneration is needed.
 
 The [world shading cache](benchmarks/world-space-shading-2026-12-13.md#adaptive-cache)
 uses 13.5 MiB of texture storage for four wall faces and two ground layers.
+Both applications retain this allocation and the CPU wall index at every
+detail level. Only Cached selects, fills and samples these pages. Switching
+away from Cached discards page assignments and resets the pitch threshold.
 The renderer still draws the original triangles and computes lighting, fog
 and shadows every frame. In the standalone viewer, use
 `--cosmetic-detail off|low|cached|full` to override the [saved setting](#settings)

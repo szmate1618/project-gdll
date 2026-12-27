@@ -54,7 +54,9 @@ The forest trial teleported the camera straight to the parked car in
 daylight before testing dusk. That first daylight draw still took
 281–299 ms, compared with 277–308 ms before. The test isolates the
 subsequent lighting change. Unseen meshes and driver-specific first use
-can still stall. Enabling Cached still creates its own material cache.
+could still stall. At this revision, enabling Cached created its own
+material cache. The [follow-up measurements](cache-warmup-2026-12-27.md)
+cover daylight geometry and Cached during loading.
 
 ## Gameplay walk
 

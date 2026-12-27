@@ -60,6 +60,31 @@ WorldShadingCache::~WorldShadingCache() {
     glDeleteTextures(1, &texture_);
 }
 
+void WorldShadingCache::discardPages() {
+    // Leave the immutable face index and programs intact. New pages are
+    // cleared on fill, so invalidating their metadata is sufficient.
+    walls_ = {};
+    visibleWalls.clear();
+    frame_ = 0;
+    groundLayers_ = 0;
+    lookingDown_ = false;
+}
+
+bool WorldShadingCache::frameWall(Camera& camera) const {
+    // Aim the loading camera at a real, sufficiently large wall. The cache
+    // skips surfaces closer than 1.5 m and small projected rectangles.
+    for (const auto& face : faces_) {
+        const auto size = face.high - face.low;
+        if (size.x < 4 || size.y < 2) continue;
+        const auto center = (face.low + face.high) * .5f;
+        const auto eye = along(face.normal) * center.x + face.normal * (face.offset + 3.f);
+        camera.setPosition({eye.x, center.y, eye.y});
+        camera = camera.aimed({-face.normal.x, 0, -face.normal.y});
+        return true;
+    }
+    return false;
+}
+
 void WorldShadingCache::indexWalls(const Model& model) {
     // Build separate planar rectangles once. Concave buildings can have
     // parallel faces with the same normal but very different offsets.

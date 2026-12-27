@@ -54,9 +54,14 @@ void Renderer::setSceneryAtlas(bool enabled) {
     atlas_.reset();
     distantCache_.reset();
     sparseCapture_ = false;
+    setDistantSceneCache(distantEnabled_);
 }
 
 void Renderer::setDistantSceneCache(bool enabled) {
+    // Link on setup even if the spawn has no distant geometry. The first
+    // capture still determines the texture dimensions.
+    if (enabled && !useAtlas_ && !distantCache_)
+        distantCache_ = std::make_unique<DistantSceneCache>(shaderDirectory_);
     if (atlas_) atlas_->invalidate();
     distantEnabled_ = enabled;
     if (distantCache_) distantCache_->invalidate();

@@ -387,7 +387,8 @@ void checkCrowdDepth(viewer::SceneDepthMode mode) {
     add(1,0,-1.25f); // Exact depth tie across two materials.
     add(2,0,-1); // Transparent cutout in front of both.
     zombies.rebuildSpatialIndex();
-    viewer::Renderer renderer(backgroundModel(),VIEWER_SHADER_DIR,nullptr,&zombies);
+    const auto model = backgroundModel();
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR,nullptr,&zombies);
     renderer.setSceneDepthMode(mode);
     renderer.resize(width,height);
     renderer.setShadows(false);
@@ -416,6 +417,11 @@ void checkCrowdDepth(viewer::SceneDepthMode mode) {
     };
     compare(6);
     require(pixel()[0]>pixel()[1] && renderer.zombieDrawCalls()==5, "First actor lost the depth tie");
+    const auto before = capture(viewer::CrowdShading::OpaqueForward);
+    renderer.warmMaterials(camera.aimed({0,0,1}), model);
+    require(capture(viewer::CrowdShading::OpaqueForward)==before &&
+            renderer.zombieRenderStats().depthTriangles==6 && renderer.zombieDrawCalls()==5,
+            "Hidden crowd draws changed the first visible poses, depth or draw list");
     camera.setPosition({0,0,.7f});
     compare(0);
     camera.setPosition({0,0,0});

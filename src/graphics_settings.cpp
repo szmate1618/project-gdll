@@ -55,6 +55,8 @@ const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const 
     const GraphicsSettings& settings, const Camera& camera, const VehicleLayer& vehicles) {
     renderer.resize(128, 72);
     renderer.updateVehicles(vehicles);
+    // Include the flashlight's detailed actor silhouettes in the loading draws.
+    renderer.setShadowCasters(settings.shadowCasters);
     const auto* lamps = renderer.warmMaterials(camera, model);
     applyRendererSettings(renderer, model, settings);
     return lamps;

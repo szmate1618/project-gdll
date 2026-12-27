@@ -418,8 +418,9 @@ void Renderer::setAmbientOcclusion(bool enabled) {
 
 void Renderer::setCosmeticDetail(CosmeticDetail detail, const Model& model) {
     if (detail == cosmeticDetail_) return;
-    if (detail == CosmeticDetail::Cached) worldShading_ = std::make_unique<WorldShadingCache>(model, shaderDirectory_);
-    else worldShading_.reset();
+    if (detail == CosmeticDetail::Cached && !worldShading_)
+        worldShading_ = std::make_unique<WorldShadingCache>(model, shaderDirectory_);
+    if (worldShadingCacheEnabled()) worldShading_->discardPages();
     materials_ = detail == CosmeticDetail::Off ? &plainMaterials_ : &detailedMaterials_;
     cosmeticDetail_ = detail;
     activeGroundSurface_ = -1;
@@ -515,7 +516,7 @@ const Renderer::MeshGPU& Renderer::applySceneDraw(const DrawGPU& draw) {
     applyMaterial(model_, surface, draw.mirrored);
     if (surface.wallFinish != WallFinish::None && wallFloorLocation_ >= 0) {
         glUniform1f(wallFloorLocation_, draw.wallFloor);
-        if (worldShading_ && activeBasicProgram_ == worldShading_->buildings.id)
+        if (worldShadingCacheEnabled() && activeBasicProgram_ == worldShading_->buildings.id)
             worldShading_->bindWall(&draw - sceneDraws_.data());
     }
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(draw.transform));
@@ -560,13 +561,13 @@ void Renderer::gatherVisibleSceneDraws(const glm::mat4& projectionView, const gl
 
     opaqueScene_.clear();
     transparentScene_.clear();
-    if (worldShading_) worldShading_->visibleWalls.clear();
+    if (worldShadingCacheEnabled()) worldShading_->visibleWalls.clear();
     for (const auto index : visibleScene_) {
         const auto& draw = sceneDraws_[index];
         const auto& mesh = model_.meshes[draw.primitive];
         const auto& surface = material(model_, mesh.material);
         (surface.alphaMode == "BLEND" ? transparentScene_ : opaqueScene_).push_back(index);
-        if (worldShading_ && surface.wallFinish != WallFinish::None && surface.alphaMode == "OPAQUE")
+        if (worldShadingCacheEnabled() && surface.wallFinish != WallFinish::None && surface.alphaMode == "OPAQUE")
             worldShading_->visibleWalls.push_back(index);
     }
     partitionedScenery_ = scenery != nullptr;
@@ -622,37 +623,6 @@ void Renderer::setWindDebris(const CollisionWorld* world) {
 void Renderer::setStreetlights(const std::filesystem::path& poles) {
     streetlightPoles_ = poles;
     streetlights_.reset();
-}
-
-const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const Model& model) {
-    // Drivers may defer compilation until a program draws real meshes. Low
-    // uses the detailed programs without building the nearby ground field.
-    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Low}) {
-        setCosmeticDetail(detail, model);
-        render(camera, 0., {}, 0.);
-    }
-    if (streetlightPoles_.empty()) return nullptr;
-    if (!streetlights_)
-        streetlights_ = std::make_unique<StreetlightRenderer>(streetlightPoles_, shaderDirectory_);
-    const auto litView = streetlights_->warmupCamera(camera, vehicleVisibility_);
-    if (!litView) return nullptr;
-
-    // The client receives player attributes after loading. Prepare the lit
-    // actor programs even if the first snapshot has not arrived yet.
-    if (!zombieBatches_.empty() || !dogBatches_.empty()) {
-        streetlights_->surface(shaderDirectory_, false, true, false);
-        if (!zombieBatches_.empty()) streetlights_->surface(shaderDirectory_, true, true, false);
-    }
-    const auto saved = dayNight_;
-    dayNight_ = dayNightLighting(0);
-    // Include a ground capture so the first switch to Full under a lamp
-    // doesn't incur a separate first draw of the detailed terrain.
-    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Full}) {
-        setCosmeticDetail(detail, model);
-        render(*litView, 0., {}, 0.);
-    }
-    dayNight_ = saved;
-    return streetlights_.get();
 }
 
 void Renderer::setPlayerAttributes(const PlayerAttributes& attributes) {
@@ -974,7 +944,6 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const double cacheSeconds = presentationSeconds ? *presentationSeconds :
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if (cache) {
-        if (!distantCache_) distantCache_ = std::make_unique<DistantSceneCache>(shaderDirectory_);
         distantCache_->setAdaptive(adaptiveScenery_);
         distantCache_->setDistance(distantSceneDistance_);
         // The extra margin needs independent, unrestricted visibility and
@@ -1199,7 +1168,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
         // Only the live pass consumes material pages. The distant capture,
         // shadow maps and transparent geometry keep their own programs.
-        if (worldShading_ && !surfaces && daylightTown_ && !insideSunShell_ && !forestViewRange_ &&
+        if (worldShadingCacheEnabled() && !surfaces && daylightTown_ && !insideSunShell_ && !forestViewRange_ &&
             camera.viewMode() == Camera::ViewMode::original) {
             const bool ground = groundFieldEnabled() && groundDetail_->nearbyTerrain &&
                                 !(wetAsphalt_ && weather_.roadWetness > 0) && waterImmersion_ == 0.f;

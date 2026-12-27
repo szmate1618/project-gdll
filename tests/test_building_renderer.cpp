@@ -551,13 +551,15 @@ void checkBuildingAppearance() {
     };
     const auto referenceDepth = depth();
     viewer::Renderer cached(model, VIEWER_SHADER_DIR);
-    cached.setWorldShadingCache(true, model);
     cached.setFlashlight(false);
     cached.resize(width, height);
     cached.setShadows(false);
     cached.setHaze(false);
     cached.setGroundFog(false);
     cached.setLighting(lighting);
+    cached.warmMaterials(camera, model);
+    require(!cached.worldShadingCacheEnabled(), "Loading left the hidden wall view active");
+    cached.setWorldShadingCache(true, model);
     cached.render(camera);
     require(cached.sceneStats().world.filledWall && cached.sceneStats().world.wallPages == 1,
             "The prominent plaster face should receive one material page");
@@ -579,7 +581,8 @@ void checkBuildingAppearance() {
             colorPixels() == painted, "Camera travel invalidated a resident facade");
     cached.setWorldShadingCache(false, model);
     cached.render(camera);
-    require(!cached.sceneStats().world.wallPages && colorPixels() == nearPixels && depth() == referenceDepth,
+    require(!cached.worldShadingCacheEnabled() && !cached.sceneStats().world.candidates &&
+            !cached.sceneStats().world.wallPages && colorPixels() == nearPixels && depth() == referenceDepth,
             "Disabling the cache must immediately restore direct wall shading");
     cached.setCosmeticDetail(viewer::CosmeticDetail::Off, model);
     cached.render(camera);

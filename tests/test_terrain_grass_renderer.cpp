@@ -282,9 +282,10 @@ void checkGround(const std::filesystem::path& output) {
     const auto west = capture(renderer,camera,true);
     require(difference(east,west,camera,2) > .3, "Ground relief did not respond to directional light");
     viewer::Renderer cached(model,VIEWER_SHADER_DIR,&trees);
-    cached.setWorldShadingCache(true, model);
     cached.resize(width,height);
     cached.setShadows(false); cached.setGroundFog(false); cached.setHaze(false);
+    cached.warmMaterials(camera, model);
+    cached.setWorldShadingCache(true, model);
     cached.render(camera);
     require(cached.sceneStats().world.filledGround && depth()==raised,
             "First ground material page changed scene depth");
@@ -300,6 +301,14 @@ void checkGround(const std::filesystem::path& output) {
     camera.setOrientation(-90,-89);
     require(capture(cached,camera,true)==paved && !cached.sceneStats().world.filledGround,
             "Changing gaze invalidated a ground page");
+    cached.setCosmeticDetail(viewer::CosmeticDetail::Off, model);
+    require(capture(cached,camera,true)==off && depth()==flat && !cached.sceneStats().world.ground,
+            "Off used a retained ground page");
+    cached.setCosmeticDetail(viewer::CosmeticDetail::Cached, model);
+    cached.render(camera);
+    require(cached.sceneStats().world.filledGround, "Re-entering Cached must refill the first ground page");
+    require(capture(cached,camera,true)==paved && cached.sceneStats().world.filledGround,
+            "The second ground page did not recover after switching back to Cached");
     cached.setLighting(sun);
     const auto relit = capture(cached,camera,true);
     require(!cached.sceneStats().world.filledGround && difference(west,relit,camera,-2) < 1. &&

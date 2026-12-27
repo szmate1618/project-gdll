@@ -224,6 +224,7 @@ struct Hud::Impl {
                 backdropElements[i] = document->GetElementById(backdropGroups[i].id);
                 if (!backdropElements[i]) throw std::runtime_error(std::string("Missing HUD backdrop group: ") + backdropGroups[i].id);
             }
+            renderer.renderExternal([&] { backdrop = std::make_unique<HudBackdrop>(directory); });
             document->Show();
         } catch (...) {
             shutdown();
@@ -385,7 +386,7 @@ struct Hud::Impl {
         if (!hudShowsGameplay(screen)) {
             if (screen == HudScreen::Health) healthView->update(state, inventory);
             sleepDrawer->close();
-            if (backdrop) backdrop->reset();
+            backdrop->reset();
             lastBackdropTime.reset();
             renderer.render(*context, width, height, [&] {
                 const auto events = navigation->process(*screens.at(static_cast<std::size_t>(screen) - 1), screen,
@@ -547,7 +548,6 @@ struct Hud::Impl {
             }
             if (!skipPreviews) itemPreviews->bind(*document);
         }, [&] {
-            if (!backdrop) renderer.renderExternal([&] { backdrop = std::make_unique<HudBackdrop>(sourceDirectory); });
             HudBackdrop::Bounds bounds{};
             for (std::size_t i = 0; i < backdropGroups.size(); ++i)
                 bounds[i] = backdropBounds(*backdropElements[i], backdropGroups[i].textOnly);
