@@ -285,6 +285,43 @@ void checkSkyFog(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     renderer.setGroundFog(false);
 }
 
+void checkBlueHour() {
+    viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadows(false);
+    renderer.setSky(true, true);
+    viewer::Camera camera;
+    camera.setPosition({0, 1.7f, 0});
+    camera.setOrientation(-90, 0);
+    const auto sky = [&](double hour, float clouds) {
+        viewer::WeatherState weather;
+        weather.clouds = clouds;
+        renderer.setWeather(weather);
+        renderer.setAtmosphere(weather.atmosphere({}));
+        renderer.setDayNightLighting(viewer::dayNightLighting(hour));
+        renderer.render(camera, 1.);
+        return pixels();
+    };
+    const auto afternoon = sky(16.2, 0);
+    const auto dusk = sky(18.19, 0);
+    const auto clouds = sky(18.19, 1);
+    const auto warm = sample(afternoon, width / 2, height / 2 + 12);
+    const auto blue = sample(dusk, width / 2, height / 2 + 12);
+    require(warm.r > warm.b + 20 && blue.b > blue.r + 30 && blue.b > 90,
+            "The warm lower sky should turn blue and stay visible at dusk");
+    int banks = 0, gaps = 0;
+    for (int y = height * 2 / 3; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const auto bank = sample(clouds, x, y);
+            const auto gap = sample(dusk, x, y);
+            if (bank.b > bank.r + 12 && bank.r > gap.r + 12) ++banks;
+            if (bank == gap) ++gaps;
+        }
+    }
+    require(banks > 1000 && gaps > 1000, "Blue-hour clouds must remain distinct from the open sky");
+    viewer::Renderer::checkErrors("blue hour");
+}
+
 void checkSky(viewer::SceneDepthMode mode) {
     viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
     renderer.setSceneDepthMode(mode);
@@ -379,6 +416,7 @@ int main() {
     int result = 0;
     try {
         viewer::initializeOpenGL();
+        checkBlueHour();
         checkSky(viewer::SceneDepthMode::Conventional24);
         if (viewer::sceneClipControl()) checkSky(viewer::SceneDepthMode::Reversed32);
         std::cout << "Sky rendering tests passed (" << glGetString(GL_RENDERER) << ")\n";

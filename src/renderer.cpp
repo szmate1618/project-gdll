@@ -758,7 +758,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto view = camera.view();
     const auto projection = camera.projection(static_cast<float>(width_) / static_cast<float>(height_));
     const auto waterline = updateWaterImmersion(camera.position(),view,projection);
-    const auto lighting = lightingForFrame();
+    auto lighting = lightingForFrame();
+    if (dayNight_ && sky_ && waterImmersion_ == 0.f) lighting.gradeSunlight();
     const auto atmosphere = cameraAtmosphere();
     // Keep the daylight programs through a shot. Only the extra point-light
     // array needs the general shader, including for the early crowd pass.

@@ -196,6 +196,7 @@ uniform vec2 uInteriorShellVertices[128]; // Outer boundary and courtyard rings.
 uniform int uInteriorShellNext[128]; // Next vertex within the same closed ring.
 uniform vec3 uHazeColor;
 uniform bool uAerialPerspective; // Use sky light in the air above water.
+uniform float uClearSkyWeight; // Fade the clear-air colour into the local weather.
 uniform float uHazeDensity;
 uniform float uHazeStart;
 uniform vec4 uGroundFog; // Base Y, inverse layer height, base density, clear distance.
@@ -291,23 +292,22 @@ vec3 paintedLight(vec3 light) {
     float peak = max(light.r, max(light.g,light.b));
     if (peak > .67) {
         float excess = peak - .67;
-        light *= (.67 + excess / (1.0 + 3.03 * excess)) / peak;
+        light *= (.67 + .33 * (1.0 - exp(-3.0 * excess))) / peak;
     }
     return light;
 }
 
-// Keep the integrated height profile, then shape the visible contribution
-// of the air. In thick fog both colour and opacity converge to the horizon.
+// The clear sky leaves some surface colour in distant silhouettes by day.
+// Rain, mist and full night restore the local horizon and optical depth.
 vec3 aerialPerspective(vec3 light, float distanceFromEye, float transmission, float fogScale) {
     float amount = 1.0 - transmission;
     vec3 air = uHazeColor;
     if (uAerialPerspective) {
         float daylight = mix(.22, .80, smoothstep(3.,46.,distanceFromEye));
-        float clear = min(1., 2. * transmission);
-        float tint = mix(.71, 1.08, smoothstep(55.,220.,distanceFromEye));
-        air *= mix(1., tint, clear);
-        // The extra scattering at dusk is bounded even in heavy rain.
-        amount *= mix(mix(1., daylight, clear), 1. + transmission, uNightBlend);
+        vec3 hue = mix(vec3(.208,.316,.428), vec3(.045,.078,.172), uNightBlend);
+        float tint = mix(.71, 1.12, smoothstep(55.,220.,distanceFromEye));
+        air = mix(air, hue * tint, uClearSkyWeight);
+        amount = min(1., amount * mix(1., mix(daylight, 1.31, uNightBlend), uClearSkyWeight));
     }
     return mix(light, air, amount * fogScale);
 }
@@ -499,32 +499,73 @@ float alphaMaskCutoff() {
 #ifdef WET_ASPHALT
 uniform vec2 uWetness; // Road water and current rainfall.
 #endif
-#ifdef RAIN_PUDDLES
-uniform sampler2D uShelterMap;
-uniform vec4 uShelter;
-uniform float uRainTime;
+#if defined(TREE_CARDS) && !TOWN_GEOMETRY && !defined(CROP_SURFACE) && !defined(TREE_DEPTH)
+#define CANOPY_COLOR
+uniform bool uTreeCanopyShading;
+#endif
 
-// World-space value noise keeps puddle outlines fixed as the camera moves.
-float rainHash(vec2 cell) {
+#if defined(RAIN_PUDDLES) || defined(CANOPY_COLOR)
+// Anchor both the crown lighting and the puddle outlines in world space.
+float cellHash(vec2 cell) {
     vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yzx + 33.33);
     return fract((p.x + p.y) * p.z);
 }
 
-float roadNoise(vec2 p) {
+float worldNoise(vec2 p) {
     vec2 cell = floor(p);
     vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(p));
-    return mix(mix(rainHash(cell), rainHash(cell + vec2(1, 0)), f.x),
-               mix(rainHash(cell + vec2(0, 1)), rainHash(cell + vec2(1, 1)), f.x), f.y);
+    return mix(mix(cellHash(cell), cellHash(cell + vec2(1, 0)), f.x),
+               mix(cellHash(cell + vec2(0, 1)), cellHash(cell + vec2(1, 1)), f.x), f.y);
 }
+#endif
+
+#ifdef CANOPY_COLOR
+void lightCanopy(inout vec3 color, inout vec3 light, float crown, float distanceFromEye) {
+    float day = 1. - uNightBlend;
+    float cover = min(1., 12. * (1. - vCanopyLight.x)) * day;
+    vec3 canopyTint = mix(vec3(.78,.93,1.18), vec3(1.19,1.03,.82), crown);
+    light *= mix(vec3(1.), canopyTint, cover);
+    color += vec3(.005,.010,.018) * cover;
+    if (!uAerialPerspective || !uTreeCanopyShading || day == 0.) return;
+
+    // Sample a coarser mip for leaf groups only. Keep the original mask
+    // and more of the fine branch contrast within walking distance.
+    const vec3 luma = vec3(.2126,.7152,.0722);
+    float nearby = 1. - smoothstep(20., 55., distanceFromEye);
+    if (uHasTexture) {
+        vec3 clusters = texture(uBaseTexture, vUV, 2.4).rgb * uBaseColor.rgb * vColor.rgb;
+        float broad = dot(clusters, luma);
+        float variation = smoothstep(.024, .110, broad) - .38;
+        float delta = (broad - dot(color, luma)) * mix(.46, .20, nearby);
+        color += day * (vec3(.91,.99,.52) * delta + vec3(.015,.011,-.003) * variation * nearby);
+    }
+
+    // Height supplies the overhead light even on a tree standing alone.
+    float low = (1. - crown) * day;
+    light *= mix(vec3(1.), vec3(.81,1.,1.24), low);
+    color += vec3(.0015,.007,.0145) * low;
+    float trunk = (1. - smoothstep(.04, .18, vCanopyHeight)) * day;
+    color = mix(color, vec3(.91,.855,.79) * dot(color, luma), .80 * trunk);
+    float sunny = smoothstep(.43, .92, vCanopyHeight + .09 * worldNoise(vWorldPosition.xz * .7));
+    vec3 warmth = max(vec3(0.), vec3(.0475,.055,.006) - color * vec3(.24,.26,.055));
+    vec3 fill = mix(vec3(-.0008,-.0009,-.002), vec3(.001,.002,.008), nearby);
+    color += day * (warmth * sunny + fill * (1. - trunk));
+}
+#endif
+
+#ifdef RAIN_PUDDLES
+uniform sampler2D uShelterMap;
+uniform vec4 uShelter;
+uniform float uRainTime;
 
 float ripple(vec2 p, float footprint) {
     // Randomize each impact within a cell, leaving room for the expanding
     // crest to dissipate before the boundary. Fade subpixel rings away.
     vec2 cell = floor(p);
-    float cycle = uRainTime * 1.6 + rainHash(cell);
+    float cycle = uRainTime * 1.6 + cellHash(cell);
     vec2 seed = cell + floor(cycle) * vec2(7.0, 13.0);
-    vec2 center = 0.29 + 0.42 * vec2(rainHash(seed), rainHash(seed + vec2(2, 5)));
+    vec2 center = 0.29 + 0.42 * vec2(cellHash(seed), cellHash(seed + vec2(2, 5)));
     float age = fract(cycle);
     float d = length(fract(p) - center) - 0.25 * age;
     float width = max(0.012, footprint);
@@ -541,8 +582,8 @@ vec3 puddles(vec3 road, float distanceFromEye, float grazing, float slope) {
     vec3 local = (vWorldPosition - uShelter.xyz) * uShelter.w + 0.5;
     if (textureLod(uShelterMap, local.xz, 0.0).r >= local.y) return road;
     vec2 axis = mat2(0.8, 0.6, -0.6, 0.8) * p;
-    float pools = 0.62 * roadNoise(axis * vec2(0.65, 0.88))
-                + 0.27 * roadNoise(p * 2.1) + 0.11 * roadNoise(axis * 6.2);
+    float pools = 0.62 * worldNoise(axis * vec2(0.65, 0.88))
+                + 0.27 * worldNoise(p * 2.1) + 0.11 * worldNoise(axis * 6.2);
     // As water recedes, the deepest parts of each pool dry last.
     float coverage = smoothstep(0.59, 0.64, pools - 0.26 * (1.0 - uWetness.x)) * smoothstep(0.97, 0.995, slope)
                    * (1.0 - smoothstep(12.0, 18.0, distanceFromEye));
@@ -864,6 +905,24 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
 #ifndef WORLD_BAKE
         edgeDetail(color, vicinity.rg, fine, grass, local, worldDx, worldDy);
 #endif
+    }
+}
+#endif
+
+#if defined(GROUND_SURFACES) && !defined(WORLD_BAKE)
+// Take over as the close detail fades. This depends on the viewer and
+// time of day, so it belongs after the cached material lookup.
+void distantGround(inout vec3 color, float distanceFromEye, bool grass) {
+    if (!uAerialPerspective || distanceFromEye <= 25.) return;
+    float fade = smoothstep(25., 65., distanceFromEye) * (1. - uNightBlend);
+    if (grass) {
+        float value = dot(color, vec3(.2126,.7152,.0722));
+        float meadow = smoothstep(-.4, .05, (color.g - color.r) / max(.001, color.g));
+        vec3 green = vec3(.80,1.10,.65) * (.54 * value + .089);
+        vec3 dust = vec3(1.12,1.,.85) * (.72 * value + .03);
+        color = mix(color, mix(dust, green, meadow), .82 * fade);
+    } else {
+        color *= mix(vec3(1.), vec3(.75,.83,.915), fade);
     }
 }
 #endif
@@ -1243,6 +1302,10 @@ void main() {
         color.rgb = wallColor(color.rgb, normal, distanceFromEye);
 #ifndef WORLD_BAKE
         if (uCosmeticDetail > DETAIL_LOW) foundationDetail(color.rgb, normal, distanceFromEye);
+        if (uAerialPerspective) {
+            float warmth = (1. - uNightBlend) * (1. - smoothstep(25., 100., distanceFromEye));
+            color.rgb *= mix(vec3(1.13,1.004,.90), vec3(1.265,1.059,.909), warmth);
+        }
 #endif
     }
 #endif
@@ -1297,6 +1360,7 @@ void main() {
         groundDetail(color.rgb, normal, distanceFromEye, dFdx(vWorldPosition.xz), dFdy(vWorldPosition.xz));
 #endif
     if (uGroundSurface != 5) {
+        if (uGroundSurface > 1 && uGroundSurface < 5) distantGround(color.rgb, distanceFromEye, false);
         storeSurface(color.rgb, normal, uGroundSurface == 1, false);
         return;
     }
@@ -1308,11 +1372,20 @@ void main() {
 #endif
     return;
 #endif
-#elif defined(SURFACE_RESOLVE) && !defined(COSMETICS_OFF)
+#elif defined(SURFACE_RESOLVE)
+#ifndef COSMETICS_OFF
     if (grass) groundDetail(color.rgb, normal, distanceFromEye, dx, dy);
-#elif defined(GROUND_SURFACES) && !defined(COSMETICS_OFF)
-    if (uGroundSurface > 0 && uGroundSurface < 5)
+#endif
+    if (grass) distantGround(color.rgb, distanceFromEye, true);
+#elif defined(GROUND_SURFACES)
+    if (uGroundSurface > 0 && uGroundSurface < 5) {
+#ifndef COSMETICS_OFF
         groundDetail(color.rgb, normal, distanceFromEye, dFdx(vWorldPosition.xz), dFdy(vWorldPosition.xz));
+#endif
+#ifndef WORLD_BAKE
+        distantGround(color.rgb, distanceFromEye, uGroundSurface == 1);
+#endif
+    }
 #endif
     float sunFacing = max(dot(normal, uSunDirection), 0.0);
     vec3 ambient = mix(uGroundAmbient, uSkyAmbient, normal.y * 0.5 + 0.5);
@@ -1338,13 +1411,8 @@ void main() {
     float sunVisibility = uUnlit ? 1.0 : sunlightVisibility(sunFacing, distanceFromEye);
     vec3 light = uUnlit ? uUnlitLight * mix(canopyLight, 1.0, uNightBlend)
                         : ambient + uSunColor * sunFacing * sunVisibility;
-#if defined(TREE_CARDS) && !TOWN_GEOMETRY && !defined(CROP_SURFACE)
-    // Exposed cards retain their authored RGB. Neighbouring crowns
-    // introduce cool shade at the base without tinting torch light.
-    float cover = min(1.0,12.0*(1.0-vCanopyLight.x)) * (1.0-uNightBlend);
-    vec3 canopyTint = mix(vec3(.78,.93,1.18), vec3(1.19,1.03,.82), crown);
-    light *= mix(vec3(1.0), canopyTint, cover);
-    color.rgb += vec3(.005,.010,.018) * cover;
+#ifdef CANOPY_COLOR
+    lightCanopy(color.rgb, light, crown, distanceFromEye);
 #endif
     if (distanceFromEye < max(max(uBeamRanges.x, uBeamRanges.z), uMuzzleFlashRange.y)) {
         light += beamLighting(normal, distanceFromEye);

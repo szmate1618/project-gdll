@@ -34,6 +34,12 @@ colour. Mixed surfaces still use explicit texture gradients.
 The original terrain colour controls grass coverage. The asphalt treatment
 also runs before wet sheen and puddles during rain.
 
+With the sky enabled, a distance tint takes over as the fine texture fades
+from 25 to 65 metres. Grass shifts toward muted green or dry ochre and
+paths become cooler. This changes the colour seen through the haze without
+adding fog. The shader applies the tint after material cache lookup so it
+can follow the camera and fade at dusk. It needs no extra texture reads.
+
 ## Shoulders, soil and grass blades
 
 The [cosmetic detail slider](../../docs/VIEWER.md#settings) enables the local

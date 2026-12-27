@@ -48,6 +48,20 @@ DayNightLighting dayNightLighting(double hour, const SunLighting& day,
     return result;
 }
 
+void DayNightLighting::gradeSunlight() {
+    // Express the palette relative to the reference sun so the day/night
+    // curve, cloud cover and lightning still modulate the incident light.
+    const SunLighting reference;
+    const float warmth = 1.f - .48f * glm::smoothstep(0.f, .68f, sun.direction.y);
+    const auto cool = glm::mix(glm::vec3(.79f, .95f, 1.29f), glm::vec3(.63f, .82f, 1.29f), warmth);
+    const auto direct = glm::mix(glm::vec3(1.22f, 1.04f, .83f), glm::vec3(1.41f, 1.08f, .72f), warmth);
+    sun.color *= glm::vec3(.78f, .74f, .66f) / reference.color * direct;
+    sun.skyAmbient *= glm::mix(cool * glm::vec3(.25f, .29f, .35f) / reference.skyAmbient,
+                               glm::vec3(.98f, 1.09f, 1.22f), nightBlend);
+    sun.groundAmbient *= glm::mix(cool * glm::vec3(.13f, .12f, .10f) / reference.groundAmbient,
+                                  glm::vec3(.77f, 1.17f, 1.86f), nightBlend);
+}
+
 void applyRainLightning(DayNightLighting& lighting, double animationSeconds) {
     // One isolated strike per interval. Derive the offset from the interval
     // itself so frozen captures and time jumps never need a running timer.

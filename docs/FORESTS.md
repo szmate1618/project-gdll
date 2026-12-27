@@ -213,8 +213,12 @@ with influence fading to zero at three radii. This is a static approximation,
 not directional sunlight visibility or a leaf-level shadow calculation.
 
 Four floats per instance record foot height, inverse visible height and the two
-brightness values. The shader blends smoothly by world height, fades this
-daytime effect out with the night blend, then adds the flashlight normally.
+brightness values. The shader blends smoothly by world height. With the sky
+enabled, it also uses height and world-space noise to warm patches of upper
+foliage and cool lower branches on individual cards. One additional sample
+from a coarser mip of the same colour texture groups the leaves. Its influence
+increases from 20 to 55 metres. Both treatments fade out with the night
+blend before the flashlight contribution is added.
 Materials, matrices, masks and asset batching remain shared. There are no
 per-frame neighbor queries, extra textures, shadow maps or render passes;
 instance records grow from 64 to 80 bytes. Terrain keeps its existing tree

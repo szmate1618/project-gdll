@@ -10,8 +10,8 @@ namespace viewer {
 struct GroundFog {
     float baseHeight = 0.0f;
     float height = 18.0f;
-    float density = 0.034f; // Inverse meters at/below the base.
-    float startDistance = 5.0f; // Clear foreground, measured from the eyes.
+    float density = 0.048f; // Inverse meters at/below the base, before weather scaling.
+    float startDistance = 0.0f; // Optional clear foreground, measured from the eyes.
 };
 
 // Uniform distance haze in the runtime meter frame. Color is linear RGB;

@@ -296,6 +296,7 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
     // The sky supplies the colour of the air. Raw material views and
     // submerged cameras retain their own uniform absorption profile.
     glUniform1i(aerialPerspectiveLocation_, sky_ && waterImmersion_ == 0.f);
+    glUniform1f(clearSkyWeightLocation_, dayNight_ ? lighting.clearSkyWeight(weather_.overcast, weather_.mist) : 0.f);
     const auto& fog = atmosphere.groundFog;
     glUniform4f(groundFogLocation_, fog.baseHeight, 1.0f / glm::max(fog.height, 0.001f),
                 fog.density, fog.startDistance);

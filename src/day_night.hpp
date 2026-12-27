@@ -28,6 +28,15 @@ struct DayNightLighting {
     // Keep beams visible in shade. Three stops less exposure in full daylight
     // leaves room for sunlight on the same surface.
     float beamExposure() const { return glm::mix(.125f, 1.f, nightBlend); }
+
+    // Keep the blue-hour palette until the moon takes over, then let
+    // the night lighting and the current weather set the air colour.
+    float clearSkyWeight(float overcast, float mist) const {
+        return glm::smoothstep(-.105f, -.05f, sun.direction.y) * (1.f - glm::max(overcast, mist));
+    }
+
+    // Apply after the weather has attenuated the sun, once per outdoor frame.
+    void gradeSunlight();
 };
 
 // Stylized east-to-west sun path: sunrise at 06:00, sunset at 18:00.

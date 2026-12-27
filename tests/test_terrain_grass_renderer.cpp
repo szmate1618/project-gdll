@@ -519,6 +519,49 @@ void checkPlainShaders() {
             plain.vehicles.uniforms.vehicleFinish_ >= 0, "Off lost water, structural shading or vehicle colours");
 }
 
+void checkDistantPalette() {
+    // Two neutral swatches at the same distance. With fog and direct light
+    // disabled, only the material treatment can separate their colours.
+    viewer::Model model;
+    viewer::Material grey;
+    grey.baseColor = {.18f, .18f, .18f, 1};
+    model.materials = {grey};
+    model.primitives = {plane(-30, 0, 0), plane(0, 30, 0)};
+    model.draws = {{0, glm::mat4(1), "terrain"}, {1, glm::mat4(1), "roads_asphalt"}};
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setSky(true);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.setShadows(false);
+    renderer.setFlashlight(false);
+    viewer::SunLighting light;
+    light.color = glm::vec3(0);
+    light.skyAmbient = light.groundAmbient = glm::vec3(1);
+    renderer.setLighting(light);
+    viewer::Camera camera;
+    camera.setPosition({0, 150, 0});
+    camera.setOrientation(-90, -89);
+    const auto sample = [&](int x) {
+        std::array<unsigned char, 3> pixel{};
+        glReadPixels(x, height / 2, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, pixel.data());
+        return glm::vec3(pixel[0], pixel[1], pixel[2]);
+    };
+    renderer.setTerrainGrass(true);
+    for (bool compact : {false, true}) {
+        renderer.setSurfaceBuffer(compact);
+        renderer.render(camera);
+        const auto grass = sample(width / 2 - 40), path = sample(width / 2 + 40);
+        require(renderer.sceneStats().surfaces.active == compact, "Wrong ground lighting pass");
+        require(grass.g > grass.r + 6 && grass.g > grass.b + 10, "Distant grass lost its meadow colour");
+        require(path.b > path.r + 5 && path.b > path.g, "Distant roads must keep a cool tint");
+    }
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Off, model);
+    renderer.render(camera);
+    require(sample(width / 2 - 40) == sample(width / 2 + 40), "Off must retain the original ground colour");
+    viewer::Renderer::checkErrors("distant ground palette");
+}
+
 void checkLakeTerrain() {
     auto model = scene();
     viewer::Primitive water;
@@ -620,6 +663,7 @@ int main(int argc, char** argv) {
         checkScrubDepth(output);
         checkFieldBlasts(output);
         checkPlainShaders();
+        checkDistantPalette();
         checkLakeTerrain();
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

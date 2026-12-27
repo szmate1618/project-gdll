@@ -16,7 +16,7 @@ public:
     CloudRenderer& operator=(const CloudRenderer&) = delete;
 
     void draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& fog, float night,
-              float twilight, float overcast, float opacity, double seconds) const;
+              float clear, float overcast, float opacity, double seconds) const;
 
 private:
     GLuint program_ = 0, texture_ = 0;

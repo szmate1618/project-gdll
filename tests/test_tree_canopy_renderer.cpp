@@ -36,7 +36,7 @@ viewer::Model card() {
     return model;
 }
 
-float brightness(const viewer::Camera& camera, glm::vec3 point) {
+glm::vec3 sample(const viewer::Camera& camera, glm::vec3 point) {
     const auto clip = camera.projection(float(width) / height) * camera.view() * glm::vec4(point,1);
     const glm::vec2 screen = (glm::vec2(clip) / clip.w * .5f + .5f) * glm::vec2(width,height);
     const int x = static_cast<int>(screen.x), y = static_cast<int>(screen.y);
@@ -44,7 +44,50 @@ float brightness(const viewer::Camera& camera, glm::vec3 point) {
     std::array<unsigned char,3> pixel{};
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glReadPixels(x,y,1,1,GL_RGB,GL_UNSIGNED_BYTE,pixel.data());
-    return (pixel[0] + pixel[1] + pixel[2]) / 3.0f;
+    return {pixel[0], pixel[1], pixel[2]};
+}
+
+float brightness(const viewer::Camera& camera, glm::vec3 point) {
+    const auto rgb = sample(camera, point);
+    return (rgb.r + rgb.g + rgb.b) / 3.f;
+}
+
+void checkExposedCrown(const viewer::TreeLayer& source, const viewer::Camera& camera) {
+    // A single flat-colour card has no neighbours to cast canopy shade.
+    viewer::TreeLayer tree;
+    tree.assets.push_back(source.assets.front());
+    tree.instances.push_back(source.instances.front());
+    tree.assets.front().model.materials.front().baseColor = {.045f, .08f, .045f, 1};
+    viewer::Renderer renderer({}, VIEWER_SHADER_DIR, &tree);
+    renderer.resize(width, height);
+    renderer.setSky(true);
+    renderer.setGroundFog(false);
+    renderer.setHaze(false);
+    renderer.setFlashlight(false);
+    renderer.setShadows(false);
+    const glm::vec3 lower(0, 3, -24), upper(0, 11, -24);
+    for (double hour : {12., 0.}) {
+        renderer.setDayNightLighting(viewer::dayNightLighting(hour));
+        renderer.setTreeCanopyShading(false);
+        renderer.render(camera);
+        const auto plain = sample(camera, upper);
+        require(plain == sample(camera, lower), "Canopy switch must disable the crown gradient");
+        renderer.setTreeCanopyShading(true);
+        renderer.render(camera);
+        const auto top = sample(camera, upper), base = sample(camera, lower);
+        if (hour == 12.) {
+            // The common shade grade already favours blue on this dark
+            // material. Measure the colour of the added crown light.
+            const auto gain = top - plain;
+            require(gain.r > 10 && gain.g > 10 && gain.r > gain.b + 10 && top.r > top.b,
+                    "Exposed leaves need warm light at the top even without neighbours");
+            require(base.b > plain.b + 10 && base.r < plain.r && base.b > base.r + 10,
+                    "Lower branches must stay cool beneath the warm crown");
+        } else {
+            require(top == plain && base == plain, "Overhead daylight must fade out at night");
+        }
+    }
+    viewer::Renderer::checkErrors("exposed crown");
 }
 
 void checkWind(const viewer::TreeLayer& source, const viewer::Camera& camera) {
@@ -207,6 +250,7 @@ void checkRendering(const std::string& capture) {
             "Canopy shade multiplied the flashlight contribution at twilight");
     viewer::Renderer::checkErrors("tree canopy regression");
     camera.setPosition({0,6,0});
+    checkExposedCrown(trees, camera);
     checkWind(trees, camera);
 }
 } // namespace

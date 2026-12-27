@@ -50,6 +50,7 @@ SkyRenderer::SkyRenderer(const std::filesystem::path& shaders, bool clouds) {
     starFog_.locate(stars_);
     rainbowFog_.locate(rainbow_);
     rays_ = glGetUniformLocation(sky_, "uRays");
+    band_ = glGetUniformLocation(sky_, "uBand");
     zenith_ = glGetUniformLocation(sky_, "uZenith");
     light_ = glGetUniformLocation(sky_, "uLight");
     glow_ = glGetUniformLocation(sky_, "uGlow");
@@ -88,12 +89,20 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     const auto light = moon ? -sun : sun;
     const float visibility = moon ? glm::smoothstep(.06f, .18f, light.y)
                                   : glm::smoothstep(-.06f, .01f, sun.y);
-    auto zenith = horizon * glm::mix(glm::vec3(.39f, .66f, .84f), glm::vec3(.25f, .37f, .65f), lighting.nightBlend);
-    zenith = glm::mix(zenith, glm::vec3(.084f, .128f, .232f), twilight);
+    // The clear gradient already includes the scattering of a fair-weather
+    // sky. Fade to the local fog profile for storms and dense custom layers.
+    const float clear = lighting.clearSkyWeight(overcast, weather.mist);
+    const float opticalDepth = glm::max(fog.ground.z, 120.f * fog.haze.y);
+    const float thin = clear * (1.f - glm::smoothstep(.15f, .55f, opticalDepth));
+    const float day = 1.f - glm::smoothstep(.06f, .65f, lighting.nightBlend);
+    const auto band = glm::mix(glm::vec3(.255f, .326f, .459f), glm::vec3(.994f, .869f, .714f), day);
+    const auto low = glm::mix(horizon, band, clear);
+    const auto blue = glm::mix(glm::vec3(.059f, .092f, .17f), glm::vec3(.202f, .394f, .578f), day);
+    const auto zenith = glm::mix(horizon * glm::mix(glm::vec3(.25f, .37f, .65f),
+                                                   glm::vec3(.58f, .66f, .76f), overcast), blue, clear);
     auto glow = moon ? glm::vec3(.13f, .19f, .29f) * visibility
                      : glm::mix(glm::vec3(.46f, .40f, .29f), glm::vec3(.83f, .38f, .085f), twilight) * visibility;
-    zenith = glm::mix(zenith, horizon * glm::vec3(.58f, .66f, .76f), overcast);
-    glow *= glm::mix(1.f, .18f, overcast) * litFraction;
+    glow *= glm::mix(1.f, .18f, overcast) * litFraction * glm::mix(1.f, .65f, clear);
     // Rotate a ray through each corner of the current lens. The same rotation
     // projects stars, so neither the sky nor stars have any translation parallax.
     glm::mat3 rays = glm::transpose(glm::mat3(view));
@@ -104,12 +113,11 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     glBindVertexArray(vao_);
     glUseProgram(sky_);
     glUniformMatrix3fv(rays_, 1, GL_FALSE, glm::value_ptr(rays));
-    // Keep the horizon tint behind the atmospheric layer, just like the disc.
-    const float warm = (1.f - glm::smoothstep(.06f,.65f,lighting.nightBlend)) * (1.f - overcast);
     skyFog_.set(fog);
+    glUniform3fv(band_, 1, glm::value_ptr(low));
     glUniform3fv(zenith_, 1, glm::value_ptr(zenith));
     glUniform3fv(light_, 1, glm::value_ptr(light));
-    glUniform4f(glow_, glow.r, glow.g, glow.b, warm);
+    glUniform4f(glow_, glow.r, glow.g, glow.b, thin);
     constexpr int columns = 96, rows = 54;
     glUniform2f(gridStep_, 2.f / columns, 2.f / rows);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * (columns + 1), rows);
@@ -142,7 +150,8 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
     }
     if (clouds_ && weather.clouds > 0)
-        clouds_->draw(rays, light * (visibility * litFraction), fog, lighting.nightBlend, twilight, overcast, weather.clouds, seconds);
+        clouds_->draw(rays, light * (visibility * litFraction), fog, lighting.nightBlend,
+                      thin, overcast, weather.clouds, seconds);
     // Sunlit drops sit in front of the clouds. Above 43 degrees of solar
     // elevation even the outer edge of the bow is below the horizon.
     if (weather.rain > 0.f && overcast < 1.f && sun.y > .035f && sun.y < .682f) {

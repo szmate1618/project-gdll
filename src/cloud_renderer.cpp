@@ -113,24 +113,26 @@ CloudRenderer::~CloudRenderer() {
 }
 
 void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& fog, float night,
-                         float twilight, float overcast, float opacity, double seconds) const {
-    // Match the sky's display RGB palette. The rainy horizon already carries
-    // the diffuse lightning pulse, including the fade between return strokes.
-    auto shade = glm::mix(glm::vec3(.63f, .68f, .765f), glm::vec3(.018f, .030f, .061f), night);
-    auto highlight = glm::mix(glm::vec3(1.09f, .994f, .835f), glm::vec3(.11f, .155f, .25f), night);
-    // High billows keep a peach edge until the sun drops below the horizon.
-    const float sunset = 1.f - glm::smoothstep(.51f, .90f, night);
-    shade = glm::mix(shade, glm::vec3(.135f, .18f, .315f), twilight);
-    const auto rim = glm::mix(glm::vec3(.27f,.32f,.49f), glm::vec3(1.f,.68f,.46f), sunset);
-    highlight = glm::mix(highlight, rim, twilight);
-    shade = glm::mix(shade, fog.horizon * glm::vec3(.37f, .40f, .46f), overcast);
-    highlight = glm::mix(highlight, fog.horizon * glm::vec3(.94f, .95f, .98f), overcast);
+                         float clear, float overcast, float opacity, double seconds) const {
+    // Display RGB. Cloud banks cool independently of the direct sunlight.
+    // Storms retain the horizon's diffuse lightning pulse.
+    const float day = glm::smoothstep(.49f, .68f, fog.horizon.b);
+    const glm::vec3 sunlight(1.13f, 1.03f, .86f);
+    const auto base = glm::mix(glm::vec3(.207f, .248f, .378f), glm::vec3(.59f, .69f, .81f) * sunlight, day);
+    const auto rim = glm::mix(glm::vec3(.295f, .302f, .388f), glm::vec3(1.f, 1.f, .99f) * sunlight, day);
+    const auto shade = glm::mix(glm::mix(base, glm::vec3(.018f, .030f, .061f), night * (1.f - clear)),
+                                fog.horizon * glm::vec3(.37f, .40f, .46f), overcast);
+    const auto highlight = glm::mix(glm::mix(rim, glm::vec3(.11f, .155f, .25f), night * (1.f - clear)),
+                                    fog.horizon * glm::vec3(.94f, .95f, .98f), overcast);
+    auto cloudFog = fog;
+    const auto horizon = glm::mix(glm::vec3(.21f, .21f, .33f), glm::vec3(.68f, .735f, .798f), day);
+    cloudFog.horizon = glm::mix(fog.horizon, horizon, clear);
     const auto offset = [seconds](double speed) { return float(std::fmod(seconds * speed, 1.)); };
     CloudTextureBinding binding(texture_);
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     glUseProgram(program_);
-    fog_.set(fog);
+    fog_.set(cloudFog);
     glUniformMatrix3fv(rays_, 1, GL_FALSE, glm::value_ptr(rays));
     glUniform4f(drift_, offset(.0042), offset(.0013), offset(.0015), offset(-.0008));
     glUniform3fv(light_, 1, glm::value_ptr(light));

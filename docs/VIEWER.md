@@ -15,8 +15,10 @@ three-dimensional tufts. Asphalt gets grain and hairline cracks, while dirt
 and gravel paths have separate textures. Subtle normal maps respond to lighting.
 Road shoulders collect dust, and soil darkens around tree trunks.
 
-Surface textures fade from 25 to 65 metres, soil and dust from 16 to 24 metres,
-and tufts from 10 to 18 metres. Grass coverage is estimated from the original
+Surface textures fade from 25 to 65 metres. In daylight the sky-lit ground
+gradually picks up a softer grass colour and cooler paths over this range.
+Soil and dust fade from 16 to 24 metres and tufts from 10 to 18 metres.
+Grass coverage is estimated from the original
 ground colour, so imagery can hide vegetation or mistake a green surface for
 grass. Tufts are decorative and cast no shadows. These effects leave collision,
 the minimap, saves and network state unchanged.
@@ -653,7 +655,9 @@ inspection. Both preserve sharp gravel and stains near the base of a wall.
 The [foundation treatment](../assets/terrain/README.md#shoulders-soil-and-grass-blades)
 follows the existing facade wear. Pristine houses have no added grime.
 Off and Low skip the nearby ground capture, including weeds and soil borders.
-Off uses separate shaders for the base materials. During loading, both
+Off uses separate shaders for the base materials. Sky lighting and the
+tree crown gradient are independent of this slider. The distant ground
+tint follows the ground textures and switches off with them. During loading, both
 applications draw hidden 128×72 views of the starting scene, a nearby car,
 a facade and the ground where available. These draws prepare the main
 scenery and vehicle shaders even when the player starts in the forest.
@@ -1107,11 +1111,15 @@ tree wind are off.
 Distance haze and ground fog apply to their visible texels, so cards blend with
 the rest of the scene. Trees also cast alpha-masked sun shadows into the local
 shadow map, using a separate query of the light volume. They retain their unlit
-color shading and do not receive sun shadow maps. Approximate neighboring canopy
-cover darkens lower foliage in dense stands while leaving exposed tops brighter;
-this is calculated once at load and preserves instancing. See
-[forest canopy shading](FORESTS.md) for the approximation and costs.
-`--no-tree-canopy-shading` disables this daytime effect for comparison.
+color shading and do not receive sun shadow maps. The renderer calculates
+neighboring canopy cover once at load. This darkens the lower foliage in
+dense stands. With the sky enabled, the tree shader also warms leaf groups
+near the crown and cools lower branches, including on isolated trees. A
+second sample from a coarser mip level groups leaves while the original
+sample controls transparency. Nearby branches retain more of their fine
+detail. The effect fades at dusk and preserves instancing. See
+[forest canopy shading](FORESTS.md) for the cover approximation and costs.
+`--no-tree-canopy-shading` disables both effects for comparison.
 
 [Changing weather](#changing-weather) drives nearby trees and shrubs by
 default. Use `--tree-wind` to keep wind at full strength. The wind moves
@@ -5215,9 +5223,12 @@ color/intensity, and ambient colors are set by `SunLighting` in
 fixed lighting. The application's day/night cycle supplies these settings through
 `Renderer::setDayNightLighting`.
 
-With the sky enabled, the OpenGL renderer gives shaded surfaces and canopy
-cards a cool blue tint. It compresses the brightest channel above 0.67 in
-linear RGB and scales all three channels together to preserve the hue.
+With the sky enabled, the OpenGL renderer adjusts the direct and ambient
+light once per frame. Low sunlight warms exposed surfaces and deepens the
+blue in the shade. Wall finishes pick up a warmer tint that fades to a
+subtler one from 25 to 100 metres. An exponential curve compresses the
+brightest channel above 0.67 in linear RGB. All three channels scale
+together to preserve the hue.
 Chain link, metal fences, bridge railings and guardrails use a cooler, darker
 metal color, particularly at night. Their transparency and shadow masks
 stay unchanged. Lit zombies and dogs pick up a little extra sky light along
@@ -5225,6 +5236,8 @@ their silhouettes. The renderer applies these effects during normal material
 shading, before fog and eyesight adjustments, at every cosmetic detail level.
 The [outdoor lighting measurements](benchmarks/outdoor-light-2026-12-27.md)
 cover daylight and dusk with ambient occlusion off and on.
+The [canopy and atmosphere measurements](benchmarks/canopy-light-2026-12-27.md)
+compare the revised palette and separate the cost of tree shading.
 
 ### Day/night cycle
 
@@ -5259,8 +5272,8 @@ wakes [upstairs interior zombies](FLOORPLANS.md#interior-zombie-encounters) at m
 
 ### Sky
 
-The viewer and multiplayer client draw a sky that meets the fog color at the
-horizon. The sun follows the light direction, with a warmer glow near dawn
+The viewer and multiplayer client draw a warm band above the horizon in
+clear daylight. The sun follows the light direction, with a warmer glow near dawn
 and dusk. The moon follows the opposite path. It wanes from full to new and
 waxes back to full over eight game nights. The phase advances at noon, keeping
 the same shape and glow across midnight. Fixed night keeps a full moon.
@@ -5270,11 +5283,11 @@ and mist turn indigo. In the viewer, `--no-sky` restores the flat fog
 background and disables the sky-dependent palette and haze adjustments.
 The clock and directional light still run.
 
-Ground fog softens the sky, clouds, sun, moon and stars. Looking toward the
-horizon sends the view through more mist than looking straight up. Climbing
-above the layer clears the sky of ground fog. Distance haze can still soften
-it, especially during rain and mist. Use `--no-ground-fog --no-haze` to see
-the unobscured sky with the same cloud cover.
+The clear sky gradient already includes fair-weather scattering. Overcast
+skies and thick mist blend into the local fog color. Clouds, the sun, the
+moon and stars use the optical depth along each sightline. Looking toward
+the horizon sends the view through more mist than looking straight up.
+Use `--no-ground-fog --no-haze` for the same cloud cover without attenuation.
 
 During a sunshower, look opposite the low sun for a rainbow. The arc
 softens in the horizon haze and disappears as the rain stops or the sky
@@ -5624,8 +5637,10 @@ Distance haze starts 30 meters from the camera. Its clear-weather density is
 0.0008 per meter. Rain and mist increase that density. The renderer first
 combines the optical depth of the distance haze and ground mist. In daylight
 it reduces their effect close to the camera and gradually brightens the air
-between 55 and 220 meters. At dusk the air scatters more light. Dense fog
-gradually blends the scene into the horizon color.
+between 55 and 220 meters. Clear daylight retains some distant surface
+color even at high optical depth. At dusk, the air turns bluer and scatters
+more light. Overcast weather, mist and full night gradually restore the
+local fog color and opacity.
 Submerged cameras keep their separate water absorption profile.
 
 For sky rays, the renderer approximates distance
@@ -5657,11 +5672,11 @@ once to the player's feet at the first entry into walking mode. The anchor uses
 the runtime Y-up meter frame and does not follow later movement, hills, or jumps.
 Before entering walking mode, the base is world Y=0, the map's recorded datum.
 
-With `--no-weather`, density is 0.034 per meter at and below the base.
+With `--no-weather`, density is 0.048 per meter at and below the base.
 The forecast scales that density to 16% in clear weather and raises it
 during rain and mist. Density decreases linearly to zero over 18 meters
-of height. Mist starts 5 meters from the eyes by default. `startDistance`
-in `src/atmosphere.hpp` controls the clear foreground in meters.
+of height. Mist starts at the eyes by default. A positive
+`GroundFog::startDistance` in `src/atmosphere.hpp` adds a clear foreground in meters.
 The color shader integrates this profile along the eye-to-surface ray beyond
 that clear foreground. It handles horizontal rays without division by a tiny
 height difference and includes mist crossed while looking into or out of the

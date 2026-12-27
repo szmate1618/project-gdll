@@ -97,6 +97,27 @@ void checkLighting() {
             "Low sunlight must have a warmer color than daylight");
 }
 
+void checkOutdoorLight() {
+    auto noon = viewer::dayNightLighting(12);
+    auto afternoon = viewer::dayNightLighting(16.2);
+    auto cloudy = afternoon;
+    cloudy.sun.color *= .5f;
+    noon.gradeSunlight();
+    afternoon.gradeSunlight();
+    cloudy.gradeSunlight();
+    const auto& sun = afternoon.sun;
+    require(sun.color.r / sun.color.b > noon.sun.color.r / noon.sun.color.b &&
+            sun.skyAmbient.b / sun.skyAmbient.r > noon.sun.skyAmbient.b / noon.sun.skyAmbient.r,
+            "Low sunlight should warm the lit surfaces and cool the shade");
+    require(glm::length(cloudy.sun.color * 2.f - sun.color) < 1e-5f,
+            "Grading must retain weather attenuation");
+    const auto dusk = viewer::dayNightLighting(18.19);
+    require(dusk.clearSkyWeight(0, 0) > .95f && viewer::dayNightLighting(0).clearSkyWeight(0, 0) == 0,
+            "Twilight haze must last through blue hour and fade before full night");
+    require(noon.clearSkyWeight(1, 0) == 0 && noon.clearSkyWeight(0, 1) == 0,
+            "Storms and thick mist must keep their local fog colour");
+}
+
 void checkLightning() {
     for (double hour : {0.0, 6.0, 12.0}) {
         const auto base = viewer::dayNightLighting(hour);
@@ -161,6 +182,7 @@ int main() {
     try {
         checkClock();
         checkLighting();
+        checkOutdoorLight();
         checkLightning();
         checkContinuity();
         checkDisplayTint();
