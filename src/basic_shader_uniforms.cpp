@@ -80,6 +80,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     hazeDensityLocation_ = glGetUniformLocation(program, "uHazeDensity");
     hazeStartLocation_ = glGetUniformLocation(program, "uHazeStart");
     groundFogLocation_ = glGetUniformLocation(program, "uGroundFog");
+    aerialPerspectiveLocation_ = glGetUniformLocation(program, "uAerialPerspective");
     nightBlendLocation_ = glGetUniformLocation(program, "uNightBlend");
     unlitLightLocation_ = glGetUniformLocation(program, "uUnlitLight");
     beamExposureLocation_ = glGetUniformLocation(program, "uBeamExposure");

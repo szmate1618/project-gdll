@@ -88,7 +88,8 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     const auto light = moon ? -sun : sun;
     const float visibility = moon ? glm::smoothstep(.06f, .18f, light.y)
                                   : glm::smoothstep(-.06f, .01f, sun.y);
-    auto zenith = horizon * glm::mix(glm::vec3(.28f, .66f, .91f), glm::vec3(.25f, .37f, .65f), lighting.nightBlend);
+    auto zenith = horizon * glm::mix(glm::vec3(.39f, .66f, .84f), glm::vec3(.25f, .37f, .65f), lighting.nightBlend);
+    zenith = glm::mix(zenith, glm::vec3(.084f, .128f, .232f), twilight);
     auto glow = moon ? glm::vec3(.13f, .19f, .29f) * visibility
                      : glm::mix(glm::vec3(.46f, .40f, .29f), glm::vec3(.83f, .38f, .085f), twilight) * visibility;
     zenith = glm::mix(zenith, horizon * glm::vec3(.58f, .66f, .76f), overcast);
@@ -104,7 +105,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     glUseProgram(sky_);
     glUniformMatrix3fv(rays_, 1, GL_FALSE, glm::value_ptr(rays));
     // Keep the horizon tint behind the atmospheric layer, just like the disc.
-    const float warm = (1.f - lighting.nightBlend) * (1.f - overcast);
+    const float warm = (1.f - glm::smoothstep(.06f,.65f,lighting.nightBlend)) * (1.f - overcast);
     skyFog_.set(fog);
     glUniform3fv(zenith_, 1, glm::value_ptr(zenith));
     glUniform3fv(light_, 1, glm::value_ptr(light));

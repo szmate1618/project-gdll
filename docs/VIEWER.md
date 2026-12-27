@@ -638,8 +638,8 @@ vertex topology, and assets without a prepared lower mesh retain their fallback.
 
 **Cosmetic detail** changes wall, ground and vehicle finishes immediately in
 both applications. The four stops share the same buildings, car colours, lamp
-signals and crash damage. Mesh detail, AO, shadows and distant scenery remain
-separate settings.
+signals and crash damage. They also share the same lighting, sky and haze.
+Mesh detail, AO, shadows and distant scenery remain separate settings.
 
 | Stop | Walls and ground | Cars |
 | --- | --- | --- |
@@ -5215,6 +5215,17 @@ color/intensity, and ambient colors are set by `SunLighting` in
 fixed lighting. The application's day/night cycle supplies these settings through
 `Renderer::setDayNightLighting`.
 
+With the sky enabled, the OpenGL renderer gives shaded surfaces and canopy
+cards a cool blue tint. It compresses the brightest channel above 0.67 in
+linear RGB and scales all three channels together to preserve the hue.
+Chain link, metal fences, bridge railings and guardrails use a cooler, darker
+metal color, particularly at night. Their transparency and shadow masks
+stay unchanged. Lit zombies and dogs pick up a little extra sky light along
+their silhouettes. The renderer applies these effects during normal material
+shading, before fog and eyesight adjustments, at every cosmetic detail level.
+The [outdoor lighting measurements](benchmarks/outdoor-light-2026-12-27.md)
+cover daylight and dusk with ambient occlusion off and on.
+
 ### Day/night cycle
 
 The viewer starts at noon and advances through a full day in 1200 simulation
@@ -5253,8 +5264,11 @@ horizon. The sun follows the light direction, with a warmer glow near dawn
 and dusk. The moon follows the opposite path. It wanes from full to new and
 waxes back to full over eight game nights. The phase advances at noon, keeping
 the same shape and glow across midnight. Fixed night keeps a full moon.
-Stars fade in as the sun drops below the horizon. In the viewer, `--no-sky`
-restores the flat fog background while leaving the clock and lighting intact.
+Stars fade in as the sun drops below the horizon. Low sunlight warms the
+lower sky and cloud edges. As the sun sets, the cloud edges cool and the sky
+and mist turn indigo. In the viewer, `--no-sky` restores the flat fog
+background and disables the sky-dependent palette and haze adjustments.
+The clock and directional light still run.
 
 Ground fog softens the sky, clouds, sun, moon and stars. Looking toward the
 horizon sends the view through more mist than looking straight up. Climbing
@@ -5606,12 +5620,15 @@ streak motion, `shaders/roof_runoff.vert` for eaves, `shaders/rain_splash.vert` 
 
 ## Atmospheric haze
 
-Subtle exponential distance haze is enabled by default. The nearest 30 meters
-remain clear; beyond that, distant terrain, buildings, trees, and zombies blend
-gradually toward a pale blue-gray sky. Clear-weather density is 0.0008 per meter,
-giving roughly 31% haze at 500 meters and 54% at 1 kilometer. The background
-matches the distant haze color to keep the horizon continuous. Rain and
-mist increase the density. For sky rays, the renderer approximates distance
+Distance haze starts 30 meters from the camera. Its clear-weather density is
+0.0008 per meter. Rain and mist increase that density. The renderer first
+combines the optical depth of the distance haze and ground mist. In daylight
+it reduces their effect close to the camera and gradually brightens the air
+between 55 and 220 meters. At dusk the air scatters more light. Dense fog
+gradually blends the scene into the horizon color.
+Submerged cameras keep their separate water absorption profile.
+
+For sky rays, the renderer approximates distance
 haze with a 60 m vertical column and caps the slanted path at 1 km. This
 keeps the overhead sky visible even though the sky has no finite distance.
 The existing sky shaders combine that haze with the ground fog between the
@@ -5640,11 +5657,11 @@ once to the player's feet at the first entry into walking mode. The anchor uses
 the runtime Y-up meter frame and does not follow later movement, hills, or jumps.
 Before entering walking mode, the base is world Y=0, the map's recorded datum.
 
-With `--no-weather`, density is 0.048 per meter at and below the base.
+With `--no-weather`, density is 0.034 per meter at and below the base.
 The forecast scales that density to 16% in clear weather and raises it
 during rain and mist. Density decreases linearly to zero over 18 meters
-of height. Mist starts at the eyes by default. `startDistance`
-in `src/atmosphere.hpp` can reserve a clear foreground in meters.
+of height. Mist starts 5 meters from the eyes by default. `startDistance`
+in `src/atmosphere.hpp` controls the clear foreground in meters.
 The color shader integrates this profile along the eye-to-surface ray beyond
 that clear foreground. It handles horizontal rays without division by a tiny
 height difference and includes mist crossed while looking into or out of the

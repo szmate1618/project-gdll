@@ -16,10 +16,13 @@ void main() {
     vec3 delta = ray - uLight;
     float d2 = dot(delta, delta);
     float halo = 0.60 / (1.0 + 185.0 * d2) + 0.40 / (1.0 + 5.0 * d2);
-    // Leave the skyline continuous with distant terrain even without fog.
-    float warmth = .91 * uGlow.w * smoothstep(.014, .135, h);
+    // Low clear air also scatters warm light. Let the band reach down
+    // towards the skyline without breaking the fog colour at eye level.
+    float warmth = .98 * uGlow.w * smoothstep(.014, .047, h);
     vec3 horizon = mix(uHorizon, vec3(.99,.862,.715), warmth);
-    vec3 sky = mix(horizon, uZenith, 1.0 - exp(-5.3 * h)) + uGlow.rgb * halo * smoothstep(0.0, 0.085, h);
-    vColor = mix(uHorizon, sky, skyTransmission(h));
+    vec3 sky = mix(horizon, uZenith, 1.0 - exp(-3.7 * h)) + uGlow.rgb * halo * smoothstep(0.0, 0.085, h);
+    float thinAir = 1.0 - smoothstep(.10, .48, max(uSkyGround.z, 120.0 * uSkyHaze.y));
+    float clear = mix(skyTransmission(h), 1.0, .84 * warmth * thinAir);
+    vColor = mix(uHorizon, sky, clear);
     gl_Position = vec4(corner, 0.0, 1.0);
 }

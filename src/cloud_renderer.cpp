@@ -116,10 +116,13 @@ void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& f
                          float twilight, float overcast, float opacity, double seconds) const {
     // Match the sky's display RGB palette. The rainy horizon already carries
     // the diffuse lightning pulse, including the fade between return strokes.
-    auto shade = glm::mix(glm::vec3(.64f, .695f, .76f), glm::vec3(.012f, .021f, .043f), night);
-    auto highlight = glm::mix(glm::vec3(1.055f, .979f, .861f), glm::vec3(.105f, .15f, .23f), night);
-    shade = glm::mix(shade, glm::vec3(.36f, .29f, .40f), twilight);
-    highlight = glm::mix(highlight, glm::vec3(1.f, .64f, .40f), twilight);
+    auto shade = glm::mix(glm::vec3(.63f, .68f, .765f), glm::vec3(.018f, .030f, .061f), night);
+    auto highlight = glm::mix(glm::vec3(1.09f, .994f, .835f), glm::vec3(.11f, .155f, .25f), night);
+    // High billows keep a peach edge until the sun drops below the horizon.
+    const float sunset = 1.f - glm::smoothstep(.51f, .90f, night);
+    shade = glm::mix(shade, glm::vec3(.135f, .18f, .315f), twilight);
+    const auto rim = glm::mix(glm::vec3(.27f,.32f,.49f), glm::vec3(1.f,.68f,.46f), sunset);
+    highlight = glm::mix(highlight, rim, twilight);
     shade = glm::mix(shade, fog.horizon * glm::vec3(.37f, .40f, .46f), overcast);
     highlight = glm::mix(highlight, fog.horizon * glm::vec3(.94f, .95f, .98f), overcast);
     const auto offset = [seconds](double speed) { return float(std::fmod(seconds * speed, 1.)); };

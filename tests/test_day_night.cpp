@@ -72,6 +72,10 @@ void checkLighting() {
             "Midnight must match fixed night without direct sunlight");
     const auto sunrise = viewer::dayNightLighting(6);
     const auto sunset = viewer::dayNightLighting(18);
+    const auto dusk = viewer::dayNightLighting(18.19);
+    require(dusk.fogColor.b > dusk.fogColor.g && dusk.fogColor.g > dusk.fogColor.r &&
+            dusk.fogColor.b > midnight.fogColor.b && dusk.fogColor.b < noon.fogColor.b,
+            "The twilight horizon must cool to blue before fading to night");
     require(sunrise.sun.direction.x > 0.99f && sunset.sun.direction.x < -0.99f &&
             noon.sun.direction.y > 0.9f && noon.sun.direction.z > 0,
             "Sun must rise in the east, pass overhead to the south, and set in the west");

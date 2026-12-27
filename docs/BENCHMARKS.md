@@ -28,6 +28,9 @@ the earlier street and forest hitches and measures them with instant replay on.
 The [painted town comparison](benchmarks/merged-rendering-2026-12-27.md)
 measures the merged renderer against master at matched and default shadow
 resolutions with ambient occlusion off and on.
+The [outdoor lighting comparison](benchmarks/outdoor-light-2026-12-27.md)
+measures the cost of the new palette and haze in daylight and at dusk,
+with Cached detail and 3072 shadows held fixed.
 
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer

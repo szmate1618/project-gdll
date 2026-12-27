@@ -112,10 +112,15 @@ struct Fixture {
     std::unique_ptr<viewer::Renderer> renderer;
 
     Fixture(bool dog, float distance, viewer::SceneDepthMode mode, float offsetZ = 0,
-            glm::vec4 color = {.35f,.30f,.25f,1})
+            glm::vec4 color = {.35f,.30f,.25f,1}, glm::vec3 litNormal = {})
         : canine(dog), rootDistance(distance) {
         const auto transform = glm::translate(glm::mat4(1),{0,0,-distance});
         auto asset = actorAsset(offsetZ,color);
+        if (litNormal != glm::vec3(0)) {
+            asset.model.materials.front().unlit = false;
+            for (auto& vertex : asset.animation.front().frames)
+                vertex.normal = glm::vec4(litNormal, 0);
+        }
         if (canine) {
             dogs.assetBounds.push_back({asset.model.boundsMin,asset.model.boundsMax});
             dogs.assets.push_back(std::move(asset)); dogs.lodAssets.emplace_back();
@@ -148,6 +153,26 @@ struct Fixture {
         return result;
     }
 };
+
+void checkRimLight(bool canine) {
+    // Same silhouette, albedo and distance. Only the incident angle changes.
+    const auto sample = [&](glm::vec3 normal) {
+        Fixture fixture(canine, 10, viewer::SceneDepthMode::Conventional24, 0, {.02f,.02f,.02f,1}, normal);
+        fixture.renderer->setSky(true);
+        fixture.renderer->setFlashlight(false);
+        viewer::SunLighting ambient;
+        ambient.color = glm::vec3(0);
+        fixture.renderer->setLighting(ambient);
+        fixture.renderer->setPlayerAttributes(viewer::PlayerAttributes{});
+        fixture.renderer->render(fixture.camera,.5);
+        require(fixture.visible() == 1, "Missing rim light fixture");
+        return pixel();
+    };
+    const auto face = sample({0,0,1});
+    const auto edge = sample({1,0,0});
+    require(edge[2] > face[2]+12 && edge[2] > edge[0]+8 && edge[3] == face[3],
+            "Grazing actor surfaces must pick up cool light without changing opacity");
+}
 
 void checkRangeAndColor(bool canine, viewer::SceneDepthMode mode, float eyesight, float distance) {
     Fixture fixture(canine,distance,mode);
@@ -766,6 +791,8 @@ int main() {
     int result = 0;
     try {
         const bool reversedSupported = viewer::sceneClipControl() != nullptr;
+        checkRimLight(false);
+        checkRimLight(true);
         for (const auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Reversed32}) {
             if (mode == viewer::SceneDepthMode::Reversed32 && !reversedSupported) continue;
             checkMixedCrowd(mode);

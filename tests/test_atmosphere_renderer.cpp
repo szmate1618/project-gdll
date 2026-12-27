@@ -300,6 +300,44 @@ void checkLayers() {
     }
 }
 
+void checkOutdoorPalette() {
+    // Keep screen coverage and incident light fixed. White ambient light
+    // lets us isolate the palette from sun angle and shadow visibility.
+    const auto sample = [](glm::vec3 color, float distance, bool sky, bool wire = false) {
+        auto model = card(color, wire);
+        model.materials[0].unlit = false;
+        if (wire) model.materials[0].minifiedAlphaCutoff = .2f;
+        model.draws[0].transform = transform(distance);
+        viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+        viewer::SunLighting lighting;
+        lighting.color = glm::vec3(0);
+        lighting.skyAmbient = lighting.groundAmbient = glm::vec3(1);
+        renderer.setLighting(lighting);
+        renderer.setSky(sky);
+        renderer.setShadows(false);
+        renderer.setFlashlight(false);
+        renderer.setGroundFog(false);
+        renderer.resize(width, height);
+        renderer.render(camera());
+        return pixel(width/2+20, height/2);
+    };
+    const auto ink = sample(glm::vec3(0), 5, true);
+    const auto white = sample(glm::vec3(1), 5, true);
+    require(sample(glm::vec3(0), 5, false) == glm::vec3(0), "Skyless material view must keep raw black");
+    require(ink.b > ink.g && ink.g > ink.r && ink.r > 0, "Outdoor shadows need a cool floor");
+    require(white.r < 250 && white.r > 225 && white.r == white.b, "Bright plaster must roll off without a tint");
+    const auto wire = sample(glm::vec3(1), 5, true, true);
+    require(wire.r < white.r - 30 && wire.b > wire.r + 10, "Sparse metal should be cool and subdued");
+
+    const auto middle = sample(glm::vec3(.18f), 55, true);
+    const auto far = sample(glm::vec3(.18f), 220, true);
+    require(far.b > middle.b + 8 && far.b > far.r + 8, "Distant air should brighten towards blue");
+    const auto horizon = sample(glm::vec3(.18f), 5000, true);
+    require(glm::length(horizon - viewer::Atmosphere{}.backgroundSrgb()*255.f) < 6,
+            "Painted air must still meet the sky in the distance");
+    viewer::Renderer::checkErrors("outdoor lighting");
+}
+
 void checkLinearBlend() {
     auto model = card({1, 1, 1});
     model.draws[0].transform = transform(100);
@@ -651,6 +689,7 @@ int main(int argc, char** argv) {
         checkGroundGrid();
         checkGroundEffects();
         checkLayers();
+        checkOutdoorPalette();
         checkLinearBlend();
         checkUnderwaterFog(argc > 1 ? argv[1] : nullptr);
         checkLakeBed(argc > 1 ? argv[1] : nullptr);

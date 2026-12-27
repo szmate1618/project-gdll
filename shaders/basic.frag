@@ -70,6 +70,10 @@ uniform vec3 uForestVisibility; // World X/Z center, horizontal radius; zero dis
 in vec4 vBodyStain;
 in float vCanopyHeight;
 flat in vec2 vCanopyLight;
+#if !defined(ACTOR_EYESIGHT) && !defined(ACTOR_INSTANCES) && !defined(TREE_CARDS) && !defined(SOLID_VEHICLE)
+// The general wound and streetlight programs can also draw props and cars.
+uniform bool uAnimated;
+#endif
 #endif
 #if ZOMBIE_WOUNDS
 flat in int vWoundBase;
@@ -191,6 +195,7 @@ uniform int uInteriorShellVertexCount; // Zero keeps the rectangular fast path.
 uniform vec2 uInteriorShellVertices[128]; // Outer boundary and courtyard rings.
 uniform int uInteriorShellNext[128]; // Next vertex within the same closed ring.
 uniform vec3 uHazeColor;
+uniform bool uAerialPerspective; // Use sky light in the air above water.
 uniform float uHazeDensity;
 uniform float uHazeStart;
 uniform vec4 uGroundFog; // Base Y, inverse layer height, base density, clear distance.
@@ -274,6 +279,37 @@ float groundFogDepth(float distanceFromEye) {
         average = belowFraction + rampFraction * (1.0 - (rampLow + rampHigh) * 0.5);
     }
     return uGroundFog.z * fogLength * average;
+}
+
+// Work in linear light before fog and output encoding. The cool floor
+// keeps shaded silhouettes apart. Scale all channels by the same factor
+// above the shoulder so sunlit plaster and flashlight spots keep their hue.
+vec3 paintedLight(vec3 light) {
+    float value = dot(light, vec3(.2126,.7152,.0722));
+    float shade = 1.0 - smoothstep(.025,.225,value);
+    light += shade * (vec3(.004,.007,.013) - .24 * light);
+    float peak = max(light.r, max(light.g,light.b));
+    if (peak > .67) {
+        float excess = peak - .67;
+        light *= (.67 + excess / (1.0 + 3.03 * excess)) / peak;
+    }
+    return light;
+}
+
+// Keep the integrated height profile, then shape the visible contribution
+// of the air. In thick fog both colour and opacity converge to the horizon.
+vec3 aerialPerspective(vec3 light, float distanceFromEye, float transmission, float fogScale) {
+    float amount = 1.0 - transmission;
+    vec3 air = uHazeColor;
+    if (uAerialPerspective) {
+        float daylight = mix(.22, .80, smoothstep(3.,46.,distanceFromEye));
+        float clear = min(1., 2. * transmission);
+        float tint = mix(.71, 1.08, smoothstep(55.,220.,distanceFromEye));
+        air *= mix(1., tint, clear);
+        // The extra scattering at dusk is bounded even in heavy rain.
+        amount *= mix(mix(1., daylight, clear), 1. + transmission, uNightBlend);
+    }
+    return mix(light, air, amount * fogScale);
 }
 
 float sunlightVisibility(float sunFacing, float distanceFromEye) {
@@ -1236,6 +1272,22 @@ void main() {
         color.rgb = mix(color.rgb, soaked, coverage * (1.0-smoothstep(35.0,50.0,distanceFromEye)));
     }
 #endif
+    // Authored unlit material colours are independent of the sky. Canopy
+    // cards have their own lighting model despite using the unlit flag.
+#ifdef TREE_CARDS
+    bool grade = uAerialPerspective;
+#else
+    bool grade = uAerialPerspective && !uUnlit;
+#endif
+#ifdef PROP_HIGHLIGHTS
+    grade = grade || uPropHighlights;
+#endif
+#ifndef TREE_CARDS
+    // Sparse metal masks (wire, pickets and railings) can dominate a
+    // flashlight beam. Tint the metal before lighting, never its coverage.
+    if (grade && uAlphaMode == 1 && uMinifiedAlphaCutoff > 0.)
+        color.rgb *= mix(vec3(.47,.55,.65), vec3(.065,.086,.102), uNightBlend);
+#endif
 #ifdef SURFACE_WRITE
 #ifdef GROUND_SURFACES
 #ifndef COSMETICS_OFF
@@ -1306,17 +1358,22 @@ void main() {
     light += vec3(1.15, 0.62, 0.21) * vStreetlight;
 #endif
     vec3 linearColor = max(color.rgb * light, vec3(0.0));
-#ifdef PROP_HIGHLIGHTS
-    // Close beams can saturate every channel. Roll off the peak above
-    // 0.75 in linear light and scale RGB together to retain material hue.
-    if (uPropHighlights) {
-        float peak = max(linearColor.r, max(linearColor.g, linearColor.b));
-        if (peak > .75) {
-            float excess = peak - .75;
-            linearColor *= (.75 + excess / (1.0 + 4.0 * excess)) / peak;
-        }
-    }
+#if !defined(SURFACE_RESOLVE) && (defined(ACTOR_EYESIGHT) || defined(ACTOR_INSTANCES))
+    const bool actor = true;
+#elif !TOWN_GEOMETRY && !defined(TREE_CARDS) && !defined(SOLID_VEHICLE)
+    bool actor = uAnimated;
+#elif !defined(SURFACE_RESOLVE)
+    const bool actor = false;
 #endif
+    // Grazing surfaces pick up more sky light. Keep it consistent across
+    // wound, streetlight and deferred paths without tinting other objects.
+    if (actor && !uUnlit) {
+        float facing = abs(dot(normal, vWorldPosition - uEye)) / max(distanceFromEye, .001);
+        float edge = 1. - min(facing, 1.);
+        float bounce = (.17 + .78 * edge * edge * edge) * (1. - .62 * uNightBlend);
+        linearColor = linearColor * vec3(.925,.93,.96) + vec3(.037,.048,.067) * bounce;
+    }
+    if (grade) linearColor = paintedLight(linearColor);
 #if defined(VEHICLE_BODY) || defined(SURFACE_RESOLVE)
     linearColor += vec3(1.0,.012,.004) * lamps.x + vec3(1.0,.94,.82) * lamps.y;
 #endif
@@ -1346,15 +1403,14 @@ void main() {
                                + groundFogDepth(distanceFromEye);
             transmission = exp(-opticalDepth);
         }
+        float fogScale = 1.;
 #ifdef ACTOR_EYESIGHT
-        // Eyesight attenuates the fog contribution, retaining the scene's
-        // density and height profile for every other surface.
 #ifdef SURFACE_RESOLVE
         if (actor)
 #endif
-            transmission = mix(1.0, transmission, uActorFogScale);
+            fogScale = uActorFogScale;
 #endif
-        linearColor = mix(uHazeColor, linearColor, transmission);
+        linearColor = aerialPerspective(linearColor, distanceFromEye, transmission, fogScale);
     }
 #ifdef ACTOR_EYESIGHT
     float luminance = dot(linearColor, vec3(0.2126, 0.7152, 0.0722));

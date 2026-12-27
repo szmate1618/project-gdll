@@ -38,8 +38,12 @@ DayNightLighting dayNightLighting(double hour, const SunLighting& day,
     result.fogColor = glm::mix(night.fogColor, atmosphere.color, daylight);
     const float twilight = elevationBlend(-6.0f, 0.0f, sunY) *
                            (1.0f - elevationBlend(0.0f, 15.0f, sunY));
-    result.fogColor = glm::mix(result.fogColor, glm::vec3(0.30f, 0.12f, 0.08f), 0.55f * twilight);
+    // The low sun still warms roofs and cloud edges. In the shade the
+    // scattered light turns indigo before the last daylight disappears.
+    result.fogColor = glm::mix(result.fogColor, glm::vec3(.069f, .103f, .212f), .89f * twilight);
+    result.sun.skyAmbient *= glm::mix(glm::vec3(1), glm::vec3(.78f, .96f, 1.24f), twilight);
     result.unlitColor = glm::mix(night.skyAmbient, glm::vec3(1.0f), daylight);
+    result.unlitColor *= glm::mix(glm::vec3(1), glm::vec3(.72f, .90f, 1.20f), twilight);
     result.nightBlend = 1.0f - daylight;
     return result;
 }
