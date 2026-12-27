@@ -640,7 +640,8 @@ void ZombieLayer::applyRagdollImpulse(std::size_t zombie, RagdollPart part, glm:
 }
 void ZombieLayer::removeRagdoll(std::size_t zombie) {
     auto& instance = instances.at(zombie);
-    if (!instance.ragdoll || instance.removed) return;
+    // A replica hidden outside the observer's range can still own a corpse.
+    if (!instance.ragdoll) return;
     if (navigation_) navigation_->reset(zombie);
     if (instance.physicsRagdoll && physics_) physics_->world.destroy(instance.ragdollHandle);
     if (physics_) physics_->cavities.remove(zombie);
@@ -649,6 +650,7 @@ void ZombieLayer::removeRagdoll(std::size_t zombie) {
     unregisterRagdoll(zombie);
     instance.removed = true;
     instance.ragdoll = instance.physicsRagdoll = instance.walking = false;
+    instance.severedJoint = -1;
     instance.blastRagdoll = false;
     instance.vehicleImpactRagdoll = false;
     instance.ragdollBones.clear();

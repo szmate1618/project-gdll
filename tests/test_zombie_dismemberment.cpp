@@ -82,6 +82,7 @@ void jointHitAndCleanup() {
             "The detached left arm and torso must retain separate stains");
     fresh.removeRagdoll(0);
     require(!fresh.instances[0].bodyStains, "Retiring a corpse left stains on its reusable slot");
+    require(fresh.instances[0].severedJoint == -1, "Retiring a corpse left its severed mesh selected");
 }
 void animatedAffineColliders() {
     auto layer = fixture();

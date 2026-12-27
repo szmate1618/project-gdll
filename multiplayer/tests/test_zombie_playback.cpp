@@ -336,6 +336,48 @@ void completePhysicsPoses(Scene& scene) {
     require(!scene.zombies.instances[0].removed && scene.zombies.instances[0].transform[3].x == 11,
         "Re-entering actor lost its retained complete physics pose");
 }
+void reusedCorpseSlot(Scene& scene, bool delayedEntry) {
+    reset(scene, 1);
+    scene.zombies.dismembermentAssets.emplace_back().meshes.resize(1);
+    Snapshots playback;
+    playback.pushSetups(scene, ZombieSetups{{setup(0)}});
+    auto dead = motion(60, 0, 1, 3, true);
+    dead.missionAttempt = 2;
+    CorpsePose pose;
+    pose.tick = dead.tick; pose.version = 1; pose.severedJoint = 0;
+    pose.bones.emplace_back(1);
+    playback.push(dead, 0);
+    playback.pushPose(scene, pose, 0);
+    playback.apply(scene, 0);
+    const auto& actor = scene.zombies.instances.front();
+    require(actor.ragdoll && actor.severedJoint == 0 && scene.zombies.ragdollCount() == 1,
+        "Severed corpse was not published");
+
+    // The next mission can reuse the same ID immediately or only once the
+    // player drives close enough to receive the new occupant's motion.
+    if (delayedEntry) {
+        Snapshot start; start.tick = 63; start.missionAttempt = 3;
+        playback.push(start, .05); playback.apply(scene, .05);
+        require(actor.removed, "Previous mission's corpse remained visible");
+    }
+    auto alive = motion(120, 0, 30);
+    alive.missionAttempt = 3;
+    playback.push(alive, 1); playback.apply(scene, 1);
+    require(!actor.removed && !actor.hasPhysicalPose() && actor.severedJoint == -1,
+        "Living mission replacement inherited severed zombie geometry");
+    require(actor.ragdollBones.empty() && scene.zombies.ragdollCount() == 0,
+        "Living mission replacement retained its previous corpse palette or registration");
+    require(actor.phase == .25f && actor.restRoot[3].x == 30,
+        "Reusing a corpse lost the acknowledged setup or new position");
+
+    dead.tick = 123; dead.missionAttempt = 3;
+    playback.push(dead, 1.05); playback.apply(scene, 1.05);
+    require(actor.removed, "Old severed pose resurrected while waiting for the new death");
+    pose.version = 2; pose.tick = dead.tick; pose.severedJoint = -1;
+    playback.pushPose(scene, pose, 1.06); playback.apply(scene, 1.06);
+    require(!actor.removed && actor.ragdoll && actor.severedJoint == -1 && scene.zombies.ragdollCount() == 1,
+        "New intact corpse was not published after slot reuse");
+}
 void smoothPhysicsPoses(Scene& scene, bool compact) {
     reset(scene, 1);
     Snapshots playback;
@@ -451,6 +493,7 @@ int main(int argc, char** argv) {
         delayedAndBurstMotion(scene);
         metadataAndNormalization(scene);
         authoredAttackPlayback(scene); completePhysicsPoses(scene);
+        reusedCorpseSlot(scene, false); reusedCorpseSlot(scene, true);
         smoothPhysicsPoses(scene, false); smoothPhysicsPoses(scene, true);
         changingPhysicsCadence(scene);
         populationCapacityAndOrder(scene);

@@ -313,6 +313,14 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
         }
         const auto& setup = *replica.setup;
         if (setup.asset != instance.asset || setup.asset >= scene.zombies.assets.size()) throw std::runtime_error("Zombie asset mismatch");
+        const auto& z = replica.motion.latest();
+        if (!z.dead && instance.ragdoll) {
+            // A new life can reuse a corpse's ID and acknowledged setup. Retire
+            // the old physical pose before publishing the living animation.
+            scene.zombies.removeRagdoll(id);
+            replica.appliedSetupVersion = 0;
+            replica.appliedPoseRevision = 0;
+        }
         const bool setupChanged = replica.appliedSetupVersion != setup.version;
         if (setupChanged) {
             instance.bodyStains = setup.bodyStains;
@@ -320,7 +328,6 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
                 scene.zombies.setWoundMask(id, setup.woundMask);
             replica.appliedSetupVersion = setup.version;
         }
-        const auto& z = replica.motion.latest();
         // A stationary replica can advance its presentation clock between
         // packets. Setup, lifecycle, clip and physical changes need staging.
         const bool sameAnimation = !setupChanged && !instance.removed && !instance.hasPhysicalPose() &&
