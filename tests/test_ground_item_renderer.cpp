@@ -113,6 +113,9 @@ int main(int argc, char** argv) {
         viewer::Camera camera; camera.setPosition({-.25f,.15f,.16f});
         camera=camera.aimed(glm::vec3(-.25f,.1f,0)-camera.position());
         renderer.render(camera); const auto empty=pixels();
+        renderer.warmMaterials(camera, floor);
+        renderer.render(camera);
+        require(ground.count() == 0 && pixels() == empty, "Interior warm-up left a visible or physical item");
         ground.add(*inventory.find("pistol_rounds_1"),23,{}, {-.25f,.1f,0});
         renderer.render(camera); const auto ammo=pixels();
         camera.setPosition({0,.9f,1.2f}); camera.setOrientation(-90,-33);

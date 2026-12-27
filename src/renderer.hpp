@@ -707,6 +707,7 @@ private:
     void uploadBuildingBatches(const Model& source);
     bool drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
     void drawOpaqueTown(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion = nullptr);
+    void drawNearWallDepth(std::size_t first);
     std::size_t drawBuildingPrefix(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion);
     void beginTownPass(glm::vec3 eye, const glm::mat4& projection,
                        const glm::mat4* cameraLens, bool sunShadow = false);
@@ -735,6 +736,7 @@ private:
     void setVehicleAppearance(const VehicleAppearance* fit, glm::vec4 damageFit = {});
     void drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
                          bool shadowPass, bool twoSided = false);
+    void warmInteriorDraws();
     void warmVehicleDraws();
     void prepareVehicleDraws(const Camera& camera, const glm::mat4& projection);
     void releaseVehicleAssets() noexcept;

@@ -1224,6 +1224,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                 bindBasicProgram(materials_->buildings);
                 prepareCameraProgram();
             }
+            if (buildingShader && !surfaces && !reordered && !occlusion && !forestViewRange_ &&
+                !gpuBuildings_ && !useAtlas_)
+                drawNearWallDepth(first);
             const auto before = sceneStats_.drawCalls;
             first = drawBuildingPrefix(first, nearQuery, cachedVisibility);
             if (surfaces) sceneStats_.surfaces.buildingDraws = sceneStats_.drawCalls - before;

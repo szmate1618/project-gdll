@@ -31,6 +31,43 @@ void Renderer::uploadBuildingBatches(const Model& source) {
     wallBatchStates_.resize(wallRanges_.size());
 }
 
+void Renderer::drawNearWallDepth(std::size_t first) {
+    // A few close facades can cover several layers of expensive wall shading.
+    // Use only individual opaque meshes from the live building prefix. A
+    // batch representative can stand for a different, closed shell.
+    constexpr float reach = 20.f; // Metres to the closest point of the facade bounds.
+    bool started = false;
+    for (; first < opaqueScene_.size(); ++first) {
+        const auto index = opaqueScene_[first];
+        const auto& source = sceneDraws_[index];
+        if (source.surface != GroundSurface::None) break;
+        if (wallBatchForDraw_[index] != noBuildingBatch || fixedExteriorBatchForDraw_[index] != noBuildingBatch ||
+            staticChunks_[index] || source.poleCell) continue;
+        const auto& surface = material(model_, model_.meshes[source.primitive].material);
+        if (surface.wallFinish == WallFinish::None || surface.alphaMode != "OPAQUE") continue;
+        const auto& bounds = sceneVisibility_.drawBounds(index);
+        const auto delta = wallBatchEye_ - glm::clamp(wallBatchEye_, bounds.minimum, bounds.maximum);
+        if (glm::dot(delta, delta) > reach * reach || !keepStaticDraw(index)) continue;
+
+        if (!started) {
+            // Bias away from the eye. The regular pass still owns the final
+            // depth and resolves coplanar ties in the original source order.
+            glUniform1i(shadowPassLocation_, GL_TRUE);
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
+            started = true;
+        }
+        draw(source);
+        ++sceneStats_.drawCalls;
+    }
+    if (!started) return;
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0, 0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glUniform1i(shadowPassLocation_, GL_FALSE);
+}
+
 std::size_t Renderer::drawBuildingPrefix(std::size_t first, const glm::mat4& query, const OcclusionView* occlusion) {
     // Let an initial portion of the source-ordered scene populate depth
     // before testing later walls and roofs. Never move a draw across a tie.

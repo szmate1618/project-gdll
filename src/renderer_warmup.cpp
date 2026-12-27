@@ -4,20 +4,49 @@
 #include "world_shading.hpp"
 
 #include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace viewer {
+
+void Renderer::warmInteriorDraws() {
+    if (!groundSource_) return;
+    // The first furnished room switches the general program from ordinary
+    // floor meshes to instanced props. On Radeon, warming either draw alone
+    // still left a first-use stall. Reuse an opaque town mesh and the item
+    // box so loading doesn't activate a room or create any physics bodies.
+    selectBasicShader();
+    const auto solid = std::find_if(sceneDraws_.begin(), sceneDraws_.end(), [&](const DrawGPU& source) {
+        const auto& mesh = model_.meshes[source.primitive];
+        return source.surface == GroundSurface::None && mesh.vao && mesh.count &&
+               material(model_, mesh.material).alphaMode == "OPAQUE";
+    });
+    if (solid != sceneDraws_.end()) draw(*solid);
+
+    const auto& box = droppedModels_[weaponIds.size()];
+    const auto pose = glm::translate(glm::mat4(1), treeViewEye_ + 3.f * treeViewForward_);
+    glBindBuffer(GL_ARRAY_BUFFER, box.instances);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(pose), glm::value_ptr(pose), GL_STREAM_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glUniform1i(materials_->propHighlights, GL_TRUE);
+    drawDroppedWeapons({{{&box, 1}}});
+    glUniform1i(materials_->propHighlights, GL_FALSE);
+    glBindVertexArray(0);
+}
 
 const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const Model& model) {
     // The driver can defer work until a draw uses actual geometry and
     // textures. These hidden views never advance simulation or presentation.
-    const auto draw = [&](const Camera& view, CosmeticDetail detail) {
+    const auto draw = [&](const Camera& view, CosmeticDetail detail, const std::function<void()>& opaque = {}) {
         setCosmeticDetail(detail, model);
-        render(view, 0., {}, 0.);
+        render(view, 0., opaque, 0.);
     };
     const auto saved = dayNight_;
     dayNight_ = dayNightLighting(12);
-    draw(camera, CosmeticDetail::Off);
-    draw(camera, CosmeticDetail::Low);
+    // Off has its own program. The other three detail levels share one.
+    const auto interiors = [this] { warmInteriorDraws(); };
+    draw(camera, CosmeticDetail::Off, interiors);
+    draw(camera, CosmeticDetail::Low, interiors);
 
     // In particular, a forest start may not submit any close cars. Use
     // a real instance so the daylight programs see glass and wheel meshes.

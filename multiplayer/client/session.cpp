@@ -655,11 +655,11 @@ struct Graphics {
         }
         renderer->setAtmosphere(atmosphere);
         renderer->setVehicleAssets(multiplayer::resourceRoot() / "assets/vehicles/models", scene.collision.get());
+        renderer->setGroundItems(*scene.groundItems, scene.groundModels);
         const auto* lamps = viewer::initializeRendererSettings(*renderer, scene.model, options.graphics, in.camera, *scene.vehicles);
         in.distantSceneCache = renderer->distantSceneCacheEnabled();
         settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.display.fullscreen,
             options.display.renderSize());
-        renderer->setGroundItems(*scene.groundItems, scene.groundModels);
         renderer->setGripModel(viewer::loadModel(multiplayer::gripModelPath()));
         gpuTimer = std::make_unique<viewer::GpuTimer>();
         reticle = std::make_unique<viewer::ReticleOverlay>(shaders);

@@ -566,6 +566,15 @@ void checkBuildingAppearance() {
     const auto painted = colorPixels();
     require(depth() == referenceDepth && glm::length(pixel(camera, {-1, 2, -6}) - wall) < 15 &&
             pixel(camera, {.7f, 2, -6}) == pane, "Wall page changed depth, paint or window coverage");
+    // With no distant scenery, the atlas setting keeps the same live draws
+    // but bypasses early wall depth. Only the close, open facade qualifies.
+    const auto depthCalls = cached.sceneStats().drawCalls;
+    cached.setSceneryAtlas(true);
+    cached.render(camera);
+    require(cached.sceneStats().drawCalls + 1 == depthCalls &&
+            colorPixels() == painted && depth() == referenceDepth,
+            "Early wall depth must preserve the window opening, paint and exact camera depth");
+    cached.setSceneryAtlas(false);
     camera.setOrientation(90, 0);
     cached.render(camera);
     require(!cached.sceneStats().world.wallPages, "An offscreen facade stayed active");

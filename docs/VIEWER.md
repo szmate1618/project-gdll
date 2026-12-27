@@ -664,7 +664,9 @@ cached scenery and vegetation so the new colours appear immediately.
 During loading, both applications draw hidden 128×72 views of the starting
 scene, a nearby car, a facade and the ground where available. These draws
 prepare the main scenery and vehicle shaders even when the player starts
-in the forest.
+in the forest. The loading views also draw a solid mesh followed by an
+instanced item to prepare the first furnished interior. The sample never
+enters the inventory or physics world.
 Loading also exercises the selected shadow casters. The first player
 render target prepares combat effects and the [close crowd depth
 pass](benchmarks/crowd-depth-2026-12-27.md) once, before the hidden
@@ -673,6 +675,10 @@ format independently of each mesh's vertex count.
 Changing to Cached reuses the loaded programs and wall index. The first
 visible frames populate material pages for the current view.
 See the [loading and first-use measurements](benchmarks/cache-warmup-2026-12-27.md).
+In daylight, nearby opaque facades can write depth before the building
+colour pass so walls behind them cost less to shade. The original meshes
+retain their window openings and draw order. See the [residential lane
+measurements](benchmarks/residential-lane-2026-12-27.md).
 The [Off measurements](benchmarks/cosmetic-off-2026-12-27.md) cover frame
 times with both AO settings and the cost of the first frame after a switch.
 The [foliage measurements](benchmarks/foliage-detail-2026-12-27.md) compare

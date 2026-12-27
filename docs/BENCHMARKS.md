@@ -37,6 +37,9 @@ gameplay routes and isolates tree shading with six fixed cameras.
 The [foliage detail comparison](benchmarks/foliage-detail-2026-12-27.md)
 measures the optimized tree masks and all four Cosmetic detail levels
 against that preview, including RGB and depth checks.
+The [residential lane comparison](benchmarks/residential-lane-2026-12-27.md)
+checks the first furniture draw, wall overdraw and long frames during the
+same walk with ambient occlusion off and on.
 
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer

@@ -343,11 +343,15 @@ void main() {
         worldPosition.xz += sway * bend * uTreeWind.z * (1.0 - smoothstep(2025.0, 10000.0, distance2));
     }
 #endif
+    // Building programs use the shadow flag for camera depth only. Keep the
+    // clip positions identical to the subsequent colour pass.
+#ifndef TOWN_BUILDINGS
     // Keep the near-plane term out of the kilometre-scale translation.
     // In a perspective shadow map even tiny clip Z/W errors cause self-shadowing.
     if (uShadowPass)
         gl_Position = uProjection * (uView * worldPosition);
     else
+#endif
         gl_Position = uProjection * uView * worldPosition;
     vWorldPosition = worldPosition.xyz;
 #if !TOWN_GEOMETRY
