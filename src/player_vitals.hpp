@@ -21,13 +21,13 @@ public:
 
     bool drown(float fraction) {
         if (!(fraction > 0) || health() <= 0) return false;
-        health_.addHypoxia(std::min(fraction, health() / attributes().baseStats().health));
+        health_.addHypoxia(std::min(fraction, health_.lethalDamageFraction()));
         ++damageEvents_;
         return true;
     }
 
     void birdContact(std::uint64_t pass, InjuryBodyPart part) {
-        const auto fraction = std::min(health() / attributes().baseStats().health, .01f);
+        const auto fraction = std::min(health_.lethalDamageFraction(), .01f);
         if (fraction <= 0) return;
         birdWound_ = health_.addBirdAbrasion(part, fraction, pass == birdPass_ ? birdWound_ : 0);
         birdPass_ = pass;
@@ -41,7 +41,8 @@ public:
         const float previous = health();
         amount = std::min(previous, amount);
         if (previous - amount == previous) return 0;
-        const float fraction = amount / attributes().baseStats().health;
+        const float fraction = amount == previous ? health_.lethalDamageFraction() :
+            amount / attributes().baseStats().health;
         health_.addInjury(PlayerInjury::impact(part, cause, fraction));
         ++damageEvents_;
         return previous - health();

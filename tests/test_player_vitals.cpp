@@ -8,9 +8,41 @@ namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+void finalHitAfterInjury() {
+    using Part = viewer::InjuryBodyPart;
+    for (float base : {1.f, 1.3f, 2.f}) {
+        viewer::PlayerVitals injured;
+        injured.attributes().setHealth(base);
+        injured.applyDamage(.25f, Part::UpperTorso);
+        injured.advance(1.f / 60, {}, false);
+        const auto remaining = injured.health();
+        auto survivor = injured;
+        survivor.applyDamage(std::nextafter(remaining, 0.f), Part::Head);
+        require(survivor.health() > 0, "A hit below remaining health killed the player");
+        viewer::PlayerVitals critical;
+        critical.attributes().setHealth(base);
+        critical.applyDamage(.995f * base, Part::UpperTorso);
+        critical.advance(1.f / 60, {}, false);
+        require(critical.health() > 0 && critical.health() < .01f * base, "Expected less than one percent health");
+        critical.birdContact(1, Part::LeftWrist);
+        require(critical.health() == 0, "Capped bird damage left a critically injured player alive");
+        auto submerged = injured;
+        require(submerged.drown(1.f) && submerged.health() == 0,
+                "Full hypoxia damage left an injured player alive");
+        for (const float hit : {remaining, base * 2}) {
+            auto player = injured;
+            require(player.applyDamage(hit, Part::Head) == remaining && player.health() == 0,
+                    "A lethal hit left a fraction of health after bleeding and recovery");
+            player.advance(60, {}, false);
+            require(!player.bleeding() && player.health() == 0 && player.damageEvents() == 2,
+                    "A depleted player continued recovering or bleeding");
+        }
+    }
+}
 }
 int main() {
     try {
+        finalHitAfterInjury();
         using Part = viewer::InjuryBodyPart;
         viewer::PlayerVitals player;
         require(player.health() == 1.f && player.weariness() == 0 && !player.bleeding(), "Players begin at full normalized health");

@@ -20,10 +20,14 @@ public:
     const PlayerAttributes& attributes() const { return attributes_; }
 
     float health() const {
-        double damage = 0;
-        for (const auto& injury : injuries_) damage += injury.damage_;
-        const double maximum = attributes_.baseStats().health;
-        return static_cast<float>(maximum * std::clamp(1.0 - damage, 0.0, 1.0));
+        return static_cast<float>(attributes_.baseStats().health * remainingFraction());
+    }
+    // Wounds heal in double precision, but a new wound takes a float.
+    // Round up only the final hit so it consumes the entire remaining pool.
+    float lethalDamageFraction() const {
+        const double remaining = remainingFraction();
+        const float fraction = static_cast<float>(remaining);
+        return fraction < remaining ? std::nextafter(fraction, 1.f) : fraction;
     }
     // Current systemic blood loss, normalized so 1 = 100%. Other injuries and
     // the original amount already healed do not contribute to vision effects.
@@ -162,6 +166,11 @@ public:
     }
 
 private:
+    double remainingFraction() const {
+        double damage = 0;
+        for (const auto& injury : injuries_) damage += injury.damage_;
+        return std::clamp(1.0 - damage, 0.0, 1.0);
+    }
     double regenerationRate(bool sleeping) const {
         return attributes_.baseStats().healthRegeneration * (sleeping ? 2. : 1.);
     }
