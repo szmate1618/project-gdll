@@ -8,9 +8,10 @@ namespace viewer {
 // the runtime frame (X east, Y up, Z south); distances are world-space meters.
 struct SunLighting {
     glm::vec3 direction{-0.4f, 0.85f, 0.3f};
-    glm::vec3 color{0.78f, 0.74f, 0.66f};
-    glm::vec3 skyAmbient{0.25f, 0.29f, 0.35f};
-    glm::vec3 groundAmbient{0.13f, 0.12f, 0.10f};
+    // Warm direct light and cool skylight share the same light budget.
+    glm::vec3 color{1.01f, 0.78f, 0.52f};
+    glm::vec3 skyAmbient{0.171f, 0.247f, 0.427f};
+    glm::vec3 groundAmbient{0.091f, 0.104f, 0.129f};
     static constexpr int shadowResolution = 3072;
     static constexpr float shadowDistance = 120.0f;
     static constexpr float shadowFadeStart = 90.0f;

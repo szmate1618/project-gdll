@@ -39,7 +39,16 @@ std::vector<float> grass(const std::filesystem::path& image) {
         sum += luminance[i];
     }
     const float mean = std::max(static_cast<float>(sum / count), .001f);
-    for (auto& sample : luminance) sample = std::clamp(sample / mean, .5f, 1.5f);
+    // Short, sloping strokes in the existing repeating detail map. Keep both
+    // coordinates periodic so the texture and its normals tile at every mip.
+    for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
+        const int bend = int(48.f*surface::noise(x,y,width,8));
+        const int u = (x+y+bend) & (width-1);
+        const float stroke = surface::noise(u,y,width,64,32);
+        const float straw = glm::smoothstep(.59f,.69f,stroke);
+        auto& sample = luminance[y*width+x];
+        sample = std::clamp(.65f*sample/mean + .35f + .44f*(stroke-.5f) + .21f*(straw-.25f), .5f, 1.5f);
+    }
     return luminance;
 }
 

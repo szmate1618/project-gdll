@@ -1,4 +1,6 @@
 #include "weapon_overlay.hpp"
+#include "day_night.hpp"
+#include <numeric>
 #include "../assets/player/work_gloves.hpp"
 #include "melee_grip.hpp"
 #include "inventory/item_config.hpp"
@@ -151,6 +153,22 @@ int main(int argc, char** argv) {
             }
             return std::make_pair(result,triangles);
         };
+        {
+            viewer::Camera eye;
+            const auto equipped = [&] {
+                return render(0,{}, "lit-grip", nullptr, 0, viewer::WeaponHold::Equipped);
+            };
+            overlay.setLighting(viewer::dayNightLighting(12), eye);
+            const auto day = equipped();
+            overlay.setLighting(viewer::dayNightLighting(0), eye);
+            const auto night = equipped();
+            const auto brightness = [](const auto& shot) {
+                return std::accumulate(shot.first.begin(),shot.first.end(),0LL);
+            };
+            if (day.second!=night.second || brightness(night)>=brightness(day))
+                throw std::runtime_error("Time of day must shade the held equipment without changing the mesh");
+            overlay.setLighting(viewer::dayNightLighting(12), eye);
+        }
         const auto swordRest = render(viewer::swordSlot, {}, "rest");
         const auto swordWindup = render(viewer::swordSlot, viewer::swordMotion({{-1, 0}, 0}), "windup");
         const auto swordCut = render(viewer::swordSlot, viewer::swordMotion({{-1, 0}, .22f}), "cut");

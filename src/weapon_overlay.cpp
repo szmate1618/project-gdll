@@ -1,4 +1,5 @@
 #include "scene_depth.hpp"
+#include "day_night.hpp"
 #include "weapon_overlay.hpp"
 #include "model.hpp"
 #include "sword_geometry.hpp"
@@ -93,6 +94,8 @@ WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::fi
     transform_ = glGetUniformLocation(program_, "uTransform");
     pose_ = glGetUniformLocation(program_, "uPose");
     pumpTravel_ = glGetUniformLocation(program_, "uPumpTravel");
+    lightDirection_ = glGetUniformLocation(program_, "uLightDirection");
+    lightTint_ = glGetUniformLocation(program_, "uLightTint");
     flashPosition_ = glGetUniformLocation(program_, "uMuzzleFlashPosition");
     flashColor_ = glGetUniformLocation(program_, "uMuzzleFlashColor");
     flashRange_ = glGetUniformLocation(program_, "uMuzzleFlashRange");
@@ -128,6 +131,14 @@ WeaponOverlay::~WeaponOverlay() {
 
 glm::vec3 WeaponOverlay::muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle, const WeaponMotionPose& motion) const {
     return glm::vec3(animatedWeaponPose(poses_.at(slot), motion) * glm::vec4(modelMuzzle, 1));
+}
+
+void WeaponOverlay::setLighting(const DayNightLighting& lighting, const Camera& camera) {
+    // All grip, handling and equipment normals are transformed into eye space.
+    // Keep a little diffuse fill for visibility at night. Flash is added separately.
+    sunInEye_ = glm::mat3(camera.view()) * lighting.sun.direction;
+    const auto fill = glm::vec3(.30f,.35f,.45f);
+    displayTint_ = glm::max(fill, dayNightDisplayTint(lighting));
 }
 
 void WeaponOverlay::drawHands(const ViewHands& hands, const glm::mat4& projection,
@@ -239,6 +250,8 @@ void WeaponOverlay::drawMesh(GLuint vao, Range range, const glm::mat4& projectio
     glUniformMatrix4fv(transform_, 1, GL_FALSE, glm::value_ptr(transform));
     glUniformMatrix4fv(pose_, 1, GL_FALSE, glm::value_ptr(modelToEye));
     glUniform1f(pumpTravel_, pumpTravel);
+    glUniform3fv(lightDirection_, 1, glm::value_ptr(sunInEye_));
+    glUniform3fv(lightTint_, 1, glm::value_ptr(displayTint_));
     glUniform3fv(flashPosition_, 1, glm::value_ptr(flash.position));
     glUniform3fv(flashColor_, 1, glm::value_ptr(flash.color));
     glUniform1f(flashRange_, flash.range);

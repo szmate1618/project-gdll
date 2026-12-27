@@ -10,7 +10,7 @@ namespace viewer {
 struct NightLighting {
     glm::vec3 skyAmbient{0.012f, 0.018f, 0.030f};
     glm::vec3 groundAmbient{0.006f, 0.008f, 0.012f};
-    glm::vec3 fogColor{0.0018f, 0.0030f, 0.0060f};
+    glm::vec3 fogColor{0.004f, 0.007f, 0.015f};
     glm::vec3 flashlightColor{8.0f, 7.6f, 6.8f};
     float flashlightRange = 40.0f;
     static constexpr int flashlightShadowResolution = 1024;

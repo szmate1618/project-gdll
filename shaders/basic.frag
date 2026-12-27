@@ -583,7 +583,7 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
         float drip = clamp(1.0 - 6.0 * abs(fromCenter - .60), 0.0, 1.0)
                    * clamp(min(below * 16.0, 1.0 - 1.2 * below), 0.0, 1.0);
         wet = 1.0 - smoothstep(.20, .87, height + .74 * (.5 - patches) - .18 * runs);
-        surface *= 1.0 - wear * (wet * (vec3(.34, .22, .39) + .24 * runs) + drip * (.09 + .24 * runs));
+        surface *= 1.0 - wear * (wet * (vec3(.39, .31, .48) + .28 * runs) + drip * (.09 + .24 * runs));
     }
     if (uWallFinish == 1) {
         // Worn paint exposes the gray undercoat and then red brick.
@@ -619,7 +619,7 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
 // Keep grain and the small-scale slopes at the camera's pixel footprint.
 // The baked layer already contains the broader variation in the ground.
 void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, float strength, float variation) {
-    color *= 1.0 + strength * ((fine.r*2.0-1.0)*(grass ? .55 : .91) + variation);
+    color *= 1.0 + strength * ((fine.r*2.0-1.0)*(grass ? .93 : .91) + variation);
     normal = normalize(normal + vec3(fine.g-.5, 0.0, fine.b-.5)*(.53*strength));
 }
 
@@ -647,7 +647,11 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     float strength = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);
     if (grass) {
         float green = (color.g - max(color.r,color.b)) / max(color.g,.0001);
-        strength *= smoothstep(.02,.22,green);
+        // Faded dry grass in the aerial imagery can be ochre. Preserve
+        // neutral, red and blue surfaces as well as sparse green coverage.
+        float straw = smoothstep(.03,.24,-green) * smoothstep(.14,.41,(color.g-color.b)/max(.001,color.g))
+                    * smoothstep(-.85,-.37,green);
+        strength *= max(smoothstep(.02,.22,green),straw);
     }
 #if defined(WORLD_GROUND) && !defined(WORLD_BAKE)
     if (!uUnlit && uAlphaMode == 0 && float(uGroundSurface) <= uGroundPage.w && distanceFromEye > 1.5 &&
@@ -680,8 +684,16 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     // sub-metre pattern already packed with their grit.
     float patchiness = grass ? textureLod(uGroundTexture, p/28.0, 2.0).a : fine.a;
     if (grass) {
-        float dry = smoothstep(.52,.75,patchiness + .10*(fine.r-.5));
-        color = mix(color, vec3(color.g*1.12, color.g*.88, color.b*.8 + color.g*.11), .6*dry*strength);
+        // Reuse the tile's broad variation at a second scale for irregular
+        // dry patches. The fine channel already contains the brush strokes.
+        float flecks = textureLod(uGroundTexture, mat2(.88,-.48,.48,.88)*p/5.5, 2.0).a;
+        patchiness = .34*patchiness + .66*flecks;
+        float dry = smoothstep(.46, .71, patchiness + .30*(fine.r-.5));
+        float value = dot(color,vec3(.21,.72,.07));
+        vec3 meadow = mix(vec3(.73,1.03,.65),vec3(1.34,1.10,.46),dry);
+        color = mix(color,meadow*(.54*value + .078 + .035*dry),.88*strength);
+    } else if (uGroundSurface == 2) {
+        color *= mix(vec3(1.0), vec3(.70,.79,.90), strength);
     }
 #ifdef WORLD_BAKE
     color *= 1.0 + strength * .21 * (patchiness - .5);
@@ -701,8 +713,8 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
         // Filtered union coverage finds the outer shoulder, including where
         // strips overlap at intersections. Break it up with grain and dust.
         float edge = grass ? mask.x : 1.0-mask.x;
-        float dust = local * smoothstep(.015,.39,edge) * clamp(1.65*fine.a + fine.r - .55,0.0,1.0);
-        color = mix(color, vec3(.29,.194,.103) * (.52+fine.r), .68*dust);
+        float dust = local * smoothstep(.012,.34,edge) * clamp(1.65*fine.a + fine.r - .55,0.0,1.0);
+        color = mix(color, vec3(.268,.179,.104) * (.52+fine.r), .75*dust);
     }
 }
 #endif
@@ -1040,7 +1052,7 @@ void main() {
     if (uHasTexture && uWallFinish == 0 && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
 #endif
 #if ZOMBIE_WOUNDS
-    if (cavityInterior) color = vec4(0.231, 0.00792, 0.0132, 1.0);
+    if (cavityInterior) color = vec4(.184, .005, .016, 1.0);
 #endif
 #ifdef CROP_OPAQUE
     // Opaque daylight batches can use early depth tests. Fill small
@@ -1095,7 +1107,7 @@ void main() {
             coverage = mix(.87*stain*smoothstep(0.0,.22,vBodyStain.w), coverage,
                            smoothstep(13.0,22.0,distanceFromEye));
         }
-        vec3 soaked = color.rgb * vec3(.32,.052,.068) + vec3(.115,.002,.004);
+        vec3 soaked = color.rgb * vec3(.265,.041,.073) + vec3(.091,.0018,.009);
         color.rgb = mix(color.rgb, soaked, coverage * (1.0-smoothstep(35.0,50.0,distanceFromEye)));
     }
 #endif
@@ -1137,7 +1149,8 @@ void main() {
     return;
 #endif
 #if !TOWN_GEOMETRY && !defined(SOLID_VEHICLE)
-    float canopyLight = mix(vCanopyLight.x, vCanopyLight.y, smoothstep(0.20, 0.95, vCanopyHeight));
+    float crown = smoothstep(0.20, 0.95, vCanopyHeight);
+    float canopyLight = mix(vCanopyLight.x, vCanopyLight.y, crown);
 #else
     const float canopyLight = 1.0;
 #endif
@@ -1146,6 +1159,14 @@ void main() {
     float sunVisibility = uUnlit ? 1.0 : sunlightVisibility(sunFacing, distanceFromEye);
     vec3 light = uUnlit ? uUnlitLight * mix(canopyLight, 1.0, uNightBlend)
                         : ambient + uSunColor * sunFacing * sunVisibility;
+#if defined(TREE_CARDS) && !TOWN_GEOMETRY && !defined(CROP_SURFACE)
+    // Exposed cards retain their authored RGB. Neighbouring crowns
+    // introduce cool shade at the base without tinting torch light.
+    float cover = min(1.0,12.0*(1.0-vCanopyLight.x)) * (1.0-uNightBlend);
+    vec3 canopyTint = mix(vec3(.78,.93,1.18), vec3(1.19,1.03,.82), crown);
+    light *= mix(vec3(1.0), canopyTint, cover);
+    color.rgb += vec3(.005,.010,.018) * cover;
+#endif
     if (distanceFromEye < max(uBeamRanges.x, uBeamRanges.z))
         light += beamLighting(normal, distanceFromEye);
 #ifndef TOWN_DAYLIGHT

@@ -40,15 +40,19 @@ void main() {
     uint blade = hash(seed + uint(gl_VertexID) / 3u);
     float angle = float(blade & 255u) * .02454369;
     vec2 dir = vec2(cos(angle), sin(angle));
-    float size = fade * (.65 + float(seed >> 24) * .0028);
+    float size = 1.29 * fade * (.65 + float(seed >> 24) * .0028);
     float h = size * (.085 + .095 * float((blade >> 8) & 255u)/255.0);
     int corner = int(uint(gl_VertexID) % 3u);
     vec2 offset = dir * (corner == 2 ? .54*h : .018*size);
-    if (corner != 2) offset += vec2(-dir.y,dir.x) * (corner == 0 ? -.014 : .014) * size;
+    if (corner != 2) offset += vec2(-dir.y,dir.x) * (corner == 0 ? -.022 : .022) * size;
     vWorldPosition = vec3(root.x + offset.x, y + (corner == 2 ? h : -.022), root.y + offset.y);
     vNormal = normalize(vec3(dir.x*.35, 1.0, dir.y*.35));
     vUV = vec2(0.0);
-    vec3 tint = mix(vec3(.48, .85, .24), vec3(.91, .94, .36), float((seed >> 16) & 255u)/255.0);
-    vColor = vec4(tint * ground.g * (corner == 2 ? 1.55 : .47), 1.0);
+    // A clump shares one dry/green tint. Vertex interpolation paints each
+    // blade from a cool root to a straw tip without per-pixel noise.
+    float dry = float((seed >> 16) & 255u) / 255.0;
+    vec3 tip = mix(vec3(.26,.39,.11),vec3(.56,.39,.13),dry);
+    vec3 base = mix(vec3(.023,.046,.026),vec3(.068,.056,.031),dry);
+    vColor = vec4((corner == 2 ? tip : base) * (.8 + .6*ground.g), 1.0);
     gl_Position = uProjection * uView * vec4(vWorldPosition, 1.0);
 }

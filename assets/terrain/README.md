@@ -14,7 +14,8 @@ See [ambientCG's license statement](https://docs.ambientcg.com/license/) and
 ## Surface textures
 
 At load time, [ground_textures.cpp](../../src/ground_textures.cpp) normalizes
-the grass image in linear light. It also generates seamless 512×512 textures
+the grass image in linear light and adds short, sloping strokes to the
+same tile. The loader also generates seamless 512×512 textures
 for the road types present in the scene. The asphalt pattern combines grain
 and sparse, tapering cracks. Dirt uses several sizes of noise. Gravel uses
 the distance to jittered aggregate centres. These patterns need no downloads
@@ -24,7 +25,8 @@ Each mipmapped RGBA8 tile stores a brightness multiplier, two horizontal
 normal offsets and a broad noise pattern. [The town shader](../../shaders/basic.frag)
 uses world X/Z metres so the detail crosses mesh boundaries. The grass tile
 repeats every 1.4 m, asphalt every 4.7 m, and dirt and gravel every 2.15 m.
-Grass also samples the noise pattern across 28 m for irregular dry patches.
+Grass combines the noise pattern at 28 m with a rotated 5.5 m sample to
+mix irregular patches of olive grass and dry straw.
 The opaque daylight terrain pass reads the fine grass tile before its
 distance and coverage checks. This lets the GPU select the mip level from
 neighbouring pixels and reuse the sample with either live or cached ground

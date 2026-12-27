@@ -53,8 +53,9 @@ void checkWind(const viewer::TreeLayer& source, const viewer::Camera& camera) {
     trees.instances.push_back(source.instances.front());
     // Compare the left edge of an isolated tree at its foot and crown.
     const auto edge = [](int y) {
-        std::array<unsigned char, width> row{};
-        glReadPixels(0, y, width, 1, GL_RED, GL_UNSIGNED_BYTE, row.data());
+        // The night sky and the card can have identical red values.
+        std::array<std::array<unsigned char, 3>, width> row{};
+        glReadPixels(0, y, width, 1, GL_RGB, GL_UNSIGNED_BYTE, row.data());
         for (int x = 1; x < width; ++x)
             if (row[x] != row.front()) return x;
         throw std::runtime_error("Missing tree silhouette");

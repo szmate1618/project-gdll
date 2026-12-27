@@ -17,7 +17,7 @@ void main() {
     }
     if (alpha < .004) discard;
     vec3 color = uColor*(vKind==2.0 ? .55 : 1.0);
-    if (vKind < 0.0) color = vec3(.52,.77,.84)*(uColor.r/.32);
+    if (vKind < 0.0) color = vec3(.52,.77,.84)*(uColor.r/.235);
     if (vKind >= 3.0) color *= mix(vec3(.64,.83,.72),vec3(.18,.48,.31),vDry);
     vec3 srgb = mix(12.92*color,1.055*pow(color,vec3(1.0/2.4))-.055,
                     step(vec3(.0031308),color));

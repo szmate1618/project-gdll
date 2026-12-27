@@ -1652,6 +1652,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     multiplayer::remoteHeadlightVehicles(snapshots.players(), self), in.driver.thirdPerson());
                 renderer.setCabinWaterDepth(in.driver.cameraWaterDepth(*scene.vehicles));
                 const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
+                graphics.weapon->setLighting(lighting, viewCamera);
                 renderer.setDayNightLighting(lighting);
                 if (!in.inSleepSession) renderer.updateZombies(scene.zombies);
                 viewer::PlayerBodyPose ownBody;
@@ -1669,7 +1670,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
                                            snapshots.animationSeconds(), dayNightTint, renderer.streetlightFrame());
                     if (showHandling)
-                        graphics.weapon->drawHandling(viewCamera,renderAspect,contacts,showWeapon,dayNightTint);
+                        graphics.weapon->drawHandling(viewCamera,renderAspect,contacts,showWeapon);
                     if (in.driver.occupied() && handsVisible && !showWeapon)
                         graphics.body->drawDriver(in.driver,*scene.vehicles,renderer.drivingSeat(),viewCamera,
                                                   renderWidth,renderHeight,renderer.streetlightFrame(),dayNightTint);

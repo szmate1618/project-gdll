@@ -14,6 +14,7 @@
 
 namespace viewer {
 class FireRenderer;
+struct DayNightLighting;
 enum class WeaponHold { Equipped, Lowered, ModelOnly };
 // Shared weapon meshes, without collision or shadow casters. The local overlay
 // clears depth for self-occlusion; remote world draws retain scene depth.
@@ -22,6 +23,7 @@ public:
     WeaponOverlay(const std::filesystem::path& shaders, const std::filesystem::path& models,
                   WeaponViewBody body = {}, const PlayerOutfit& outfit = playerOutfit());
     ~WeaponOverlay();
+    void setLighting(const DayNightLighting& lighting, const Camera& camera);
     WeaponOverlay(const WeaponOverlay&) = delete;
     WeaponOverlay& operator=(const WeaponOverlay&) = delete;
     // Transform the configured model-local muzzle to eye-local meters.
@@ -33,7 +35,7 @@ public:
               glm::vec3 worldUpInEye = {0,1,0}, WeaponHold hold = WeaponHold::Equipped);
     // In the scene pass, share depth with the object being manipulated.
     void drawHandling(const Camera& camera, float aspect, const HandContacts& contacts,
-                      bool rightOccupied, glm::vec3 tint);
+                      bool rightOccupied, glm::vec3 tint = glm::vec3(1));
     // The remote player supplies its eye-to-world transform. Reuse the exact
     // local mount and geometry while testing against the viewing scene's depth.
     void drawWorld(std::size_t slot, const Camera& viewingCamera, float aspect, const glm::mat4& eyeToWorld,
@@ -54,7 +56,8 @@ private:
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;
     GLint transform_ = -1;
     GLint pose_ = -1, flashPosition_ = -1, flashColor_ = -1, flashRange_ = -1;
-    GLint pumpTravel_ = -1;
+    GLint pumpTravel_ = -1, lightDirection_ = -1, lightTint_ = -1;
+    glm::vec3 sunInEye_{-.5f,.8f,.6f}, displayTint_{1.f};
     struct CraftedMesh { GLuint vao=0,buffer=0; GLsizei count=0; };
     std::map<std::string,CraftedMesh> craftedMeshes_;
     const CraftedMesh* activeCrafted_=nullptr;

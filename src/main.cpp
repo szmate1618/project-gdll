@@ -3074,6 +3074,7 @@ int run(const Options& options) {
         const auto* localTorch=!movement.vault && !app.driver.occupied() && !app.weaponSwitch.pending() && !contacts.right ?
             viewer::equippedTorchItem(app.weapons,app.inventory) : nullptr;
         renderer.setFlashlight(app.flashlight && !localTorch);
+        weaponOverlay.setLighting(lighting, viewCamera);
         const auto heldFlames=weaponOverlay.torchFlames(app.weapons.slot(),localTorch,heldMotion,glm::inverse(viewCamera.view()));
         auto flash = muzzleFlash.light(simulationClock.seconds());
         flash.position = weaponOverlay.muzzlePosition(muzzleSlot, muzzleModelPosition,
@@ -3121,7 +3122,7 @@ int run(const Options& options) {
         if (sleepPlan.state().asleep(1)) renderer.renderBlack();
         else renderer.render(viewCamera, app.displayedAnimationSeconds, [&] {
             if (showHandling)
-                weaponOverlay.drawHandling(viewCamera, float(renderWidth)/renderHeight, contacts, showWeapon, dayNightTint);
+                weaponOverlay.drawHandling(viewCamera, float(renderWidth)/renderHeight, contacts, showWeapon);
             if (app.driver.occupied() && handsVisible && !showWeapon)
                 bodyRenderer.drawDriver(app.driver,cars,renderer.drivingSeat(),viewCamera,renderWidth,renderHeight,
                                         renderer.streetlightFrame(),dayNightTint);

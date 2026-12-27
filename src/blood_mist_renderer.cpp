@@ -197,7 +197,7 @@ void BloodMistRenderer::draw(const Camera& camera, float aspect, const std::vect
     glUniformMatrix4fv(view_,1,GL_FALSE,glm::value_ptr(view));
     const auto gpuProjection = sceneProjection(camera, aspect);
     glUniformMatrix4fv(projection_,1,GL_FALSE,glm::value_ptr(gpuProjection));
-    const auto color=glm::vec3(.32f,.008f,.016f)*glm::clamp(ambient,glm::vec3(.15f),glm::vec3(1));
+    const auto color=glm::vec3(.235f,.006f,.021f)*glm::clamp(ambient,glm::vec3(.15f),glm::vec3(1));
     glUniform3fv(color_,1,glm::value_ptr(color)); glUniform1i(textureLocation_,0);
     glBindTexture(GL_TEXTURE_2D,texture_);
     glEnable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_CULL_FACE); glEnable(GL_BLEND);
