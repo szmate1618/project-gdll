@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "affine_transform.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_paint.hpp"
 #include "vehicle_patch_renderer.hpp"
@@ -53,7 +54,7 @@ void Renderer::syncVehicleInstances() {
         const auto pose = vehicleSource_->pose(i);
         const auto& config = vehicleSource_->config(i);
         instance.center = pose.chassis.center;
-        instance.chassis = glm::translate(glm::mat4(1),instance.center) * glm::mat4_cast(pose.chassis.rotation);
+        instance.chassis = poseTransform(instance.center, pose.chassis.rotation);
         instance.wheels = pose.wheels;
         instance.panels.update(vehicleSource_->panelLayout(i),pose.panels,instance.panels.inside);
         // All 24 bits fit exactly in the existing single-precision attribute.

@@ -77,6 +77,18 @@ void WindDebrisRenderer::updateCells(glm::ivec2 center) {
     glBufferData(GL_ARRAY_BUFFER, count_ * sizeof(Path), paths.data(), GL_DYNAMIC_DRAW);
 }
 
+void WindDebrisRenderer::prepareDraw() {
+    // Some drivers defer shader work until the first draw. Zero opacity
+    // clips the whole path in the vertex shader. Leave the terrain grid
+    // untouched so the first gust samples the player's actual surroundings.
+    if (count_) return;
+    ParticleDrawState state;
+    const Path path{};
+    glBindBuffer(GL_ARRAY_BUFFER, buffer_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(path), &path, GL_DYNAMIC_DRAW);
+    drawPaths(1, glm::vec3(0), glm::mat4(1), glm::vec3(1), 0, 0);
+}
+
 void WindDebrisRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 tint, double seconds, float opacity) {
     const glm::ivec2 cell(glm::floor(glm::vec2(eye.x, eye.z) / spacing));
     const bool moved = !grid_.centeredAt(cell);
@@ -84,6 +96,11 @@ void WindDebrisRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, gl
     ParticleDrawState state;
     if (moved) updateCells(cell);
     if (!count_) return;
+    drawPaths(count_, eye, projectionView, tint, seconds, opacity);
+}
+
+void WindDebrisRenderer::drawPaths(GLsizei count, glm::vec3 eye, const glm::mat4& projectionView,
+                                   glm::vec3 tint, double seconds, float opacity) const {
     glUseProgram(program_);
     glUniformMatrix4fv(projectionView_, 1, GL_FALSE, glm::value_ptr(projectionView));
     glUniform4f(eyeTime_, eye.x, eye.y, eye.z, float(seconds));
@@ -95,6 +112,6 @@ void WindDebrisRenderer::draw(glm::vec3 eye, const glm::mat4& projectionView, gl
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 6, count_ * instancesPerPath);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 6, count * instancesPerPath);
 }
 } // namespace viewer

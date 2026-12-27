@@ -118,6 +118,7 @@ void MeleeCombat::prepare(const MeleePlayer* players, std::size_t count, ZombieL
         std::vector<int32_t> indices;
         for (const auto& draw : asset.model.draws) {
             const auto& primitive = asset.model.primitives.at(draw.primitive);
+            const auto worldFromMesh = transform * draw.transform;
             const auto base = static_cast<int32_t>(vertices.size());
             const auto* animation = draw.primitive < asset.animation.size() ? &asset.animation[draw.primitive] : nullptr;
             const auto n = primitive.vertices.size();
@@ -136,7 +137,7 @@ void MeleeCombat::prepare(const MeleePlayer* players, std::size_t count, ZombieL
                 } else if (animation && count && animation->frames.size() >= (firstFrame + count) * n)
                     p = animation->frames[(firstFrame + first) * n + v].position * (1 - fraction) +
                         animation->frames[(firstFrame + second) * n + v].position * fraction;
-                const auto world = glm::vec3(transform * draw.transform * p) - origin;
+                const auto world = glm::vec3(worldFromMesh * p) - origin;
                 vertices.push_back({world.x, world.y, world.z});
             }
             for (const auto v : primitive.indices) indices.push_back(base + static_cast<int32_t>(v));

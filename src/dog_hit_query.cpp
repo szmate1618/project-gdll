@@ -1,4 +1,5 @@
 #include "dog_hit_query.hpp"
+#include "skinning_palette.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -17,12 +18,18 @@ std::vector<glm::mat4> shotPose(const AnimatedModel& model, const DogInstance& d
     const auto second = clip && !clip->loop ? std::min(first+1,count-1) : (first+1)%count;
     const float fraction = frame-std::floor(frame);
     std::vector<glm::mat4> pose;
+    pose.reserve(model.skeleton.size());
     for (std::size_t bone = 0; bone < model.skeleton.size(); ++bone)
         pose.push_back(frames[first*model.skeleton.size()+bone]*(1-fraction)+frames[second*model.skeleton.size()+bone]*fraction);
     return pose;
 }
+std::vector<glm::mat4> shotPalette(const AnimatedModel& model, const DogInstance& dog, double seconds) {
+    auto pose = shotPose(model, dog, seconds);
+    applyInverseBinds(model, pose.data(), pose.data());
+    return pose;
+}
 std::vector<glm::vec3> posedVertices(const AnimatedModel& model, const DogInstance& dog,
-        const std::vector<glm::mat4>& pose, std::size_t primitiveId) {
+        const std::vector<glm::mat4>& bones, std::size_t primitiveId) {
     const auto& primitive = model.model.primitives[primitiveId];
     const auto& skin = model.animation[primitiveId].skinning;
     std::vector<glm::vec3> vertices;
@@ -34,7 +41,7 @@ std::vector<glm::vec3> posedVertices(const AnimatedModel& model, const DogInstan
             for (std::size_t influence = 0; influence < 8; ++influence)
                 if (skin[v].weights[influence] > 0) {
                     const auto joint = skin[v].joints[influence];
-                    palette += (pose[joint] * model.skeleton[joint].inverseBind) * skin[v].weights[influence];
+                    palette += bones[joint] * skin[v].weights[influence];
                 }
             position = palette * position;
         }
@@ -79,10 +86,10 @@ std::optional<DogShotTrace> DogLayer::traceShot(glm::vec3 origin, glm::vec3 dire
         const auto bounds = dogWorldBounds(assetBounds[dog.asset], dog.transform);
         if (!rayBounds(origin, direction, bounds, nearest ? nearest->distance : 1000)) continue;
         const auto& model = assets[dog.asset];
-        const auto pose = shotPose(model,dog,seconds);
+        const auto palette = shotPalette(model, dog, seconds);
         for (std::size_t p = 0; p < model.model.primitives.size(); ++p) {
             const auto& primitive = model.model.primitives[p];
-            const auto vertices = posedVertices(model, dog, pose, p);
+            const auto vertices = posedVertices(model, dog, palette, p);
             for (std::size_t t = 0; t < primitive.indices.size(); t += 3) {
                 const auto a = vertices[primitive.indices[t]], b = vertices[primitive.indices[t+1]], c = vertices[primitive.indices[t+2]];
                 const auto distance = triangleRay(origin, direction, a, b, c);
@@ -132,9 +139,9 @@ void DogMeleeQuery::prepare(Target& target) {
     if (target.prepared) return;
     const auto& dog = dogs_->instances[target.id];
     const auto& model = dogs_->assets[dog.asset];
-    const auto pose = shotPose(model, dog, seconds_);
+    const auto palette = shotPalette(model, dog, seconds_);
     for (std::size_t p = 0; p < model.model.primitives.size(); ++p) {
-        const auto vertices = posedVertices(model, dog, pose, p);
+        const auto vertices = posedVertices(model, dog, palette, p);
         const auto& indices = model.model.primitives[p].indices;
         for (std::size_t t = 0; t < indices.size(); t += 3)
             target.triangles.push_back({vertices[indices[t]], vertices[indices[t + 1]], vertices[indices[t + 2]]});
@@ -159,7 +166,7 @@ std::vector<DogMeleeQuery::Contact> DogMeleeQuery::cast(const MeleeSweep& sweep)
             target.colliders.reserve(target.triangles.size());
             for (const auto& triangle : target.triangles) {
                 const std::array<glm::vec3, 3> points{triangle.a, triangle.b, triangle.c};
-                target.colliders.push_back(meleeCollider(points.data(), 3, 0, glm::dmat4(1)));
+                target.colliders.push_back(meleeCollider(points.data(), 3, 0, MeleeFrame{}));
             }
         }
         for (const auto& collider : target.colliders)

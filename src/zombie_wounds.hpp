@@ -1,10 +1,13 @@
 #pragma once
 
 #include "animated_model.hpp"
+#include <memory>
 #include <unordered_map>
 
 namespace viewer {
 struct ZombieInstance;
+struct SkinningPalette;
+struct ZombieWoundSkin;
 enum class ZombieWoundRegion { torso, head };
 
 // Stable original triangle IDs, independent of animation, health and LOD.
@@ -21,6 +24,8 @@ struct ZombieWoundGeometry {
     std::size_t triangleCount = 0;
     // Anatomical closures of the intact surface, before any bullet damage.
     std::vector<std::array<Vertex, 3>> closures;
+    // Shared by all actors using this hit region. Render-only surfaces omit it.
+    std::shared_ptr<const ZombieWoundSkin> skin;
 };
 struct ZombieWound {
     std::uint64_t revision = 0;
@@ -36,10 +41,15 @@ bool zombieWoundBone(const AnimatedModel& asset, int bone, ZombieWoundRegion reg
 bool zombieWoundRay(const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
                     const ZombieWound* wound, const ZombieInstance& instance,
                     const std::vector<glm::mat4>& pose, glm::vec3 origin, glm::vec3 direction, float& distance);
+bool zombieWoundRay(const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
+                    const ZombieWound* wound, const ZombieInstance& instance,
+                    const SkinningPalette& palette, glm::vec3 origin, glm::vec3 direction, float& distance);
 // Remaining posed surface in asset space, including intact closures. Used by
 // volume queries that reuse the surface instead of skinning it for every ray.
 std::vector<std::array<glm::vec3, 3>> zombieWoundTriangles(const AnimatedModel& asset,
     const ZombieWoundGeometry& geometry, const ZombieWound* wound, const std::vector<glm::mat4>& pose);
+std::vector<std::array<glm::vec3, 3>> zombieWoundTriangles(const AnimatedModel& asset,
+    const ZombieWoundGeometry& geometry, const ZombieWound* wound, const SkinningPalette& palette);
 
 class ZombieWounds {
 public:

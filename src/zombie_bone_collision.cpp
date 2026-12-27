@@ -70,6 +70,12 @@ ZombieBoneCollisionAsset::ZombieBoneCollisionAsset(const AnimatedModel& asset) {
     for (const auto& draw : asset.model.draws) {
         const auto& primitive = asset.model.primitives.at(draw.primitive);
         const auto* skin = draw.primitive < asset.animation.size() ? &asset.animation[draw.primitive].skinning : nullptr;
+        // All triangles assigned to a bone share its mesh-to-bone transform.
+        std::vector<glm::mat4> meshToBone;
+        meshToBone.reserve(partitions.size());
+        for (const auto& bone : asset.skeleton)
+            meshToBone.push_back(bone.inverseBind * draw.transform);
+        meshToBone.push_back(draw.transform); // Unweighted faces stay in model space.
         for (std::size_t face = 0; face < primitive.indices.size(); face += 3) {
             std::fill(weights.begin(), weights.end(), 0);
             for (int corner = 0; corner < 3; ++corner) {
@@ -83,10 +89,9 @@ ZombieBoneCollisionAsset::ZombieBoneCollisionAsset(const AnimatedModel& asset) {
             const auto bone = best != weights.end() && *best > 0 ?
                 static_cast<std::size_t>(best - weights.begin()) : asset.skeleton.size();
             auto& part = partitions[bone];
-            const auto inverseBind = bone < asset.skeleton.size() ? asset.skeleton[bone].inverseBind : glm::mat4(1);
             for (int corner = 0; corner < 3; ++corner) {
                 const auto& vertex = primitive.vertices.at(primitive.indices.at(face + corner));
-                const auto p = glm::vec3(inverseBind * draw.transform * glm::vec4(vertex.position, 1));
+                const auto p = glm::vec3(meshToBone[bone] * glm::vec4(vertex.position, 1));
                 part.indices.push_back(static_cast<int32_t>(part.vertices.size()));
                 part.vertices.push_back({p.x, p.y, p.z});
             }

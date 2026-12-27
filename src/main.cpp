@@ -2660,6 +2660,8 @@ int run(const Options& options) {
     if (options.terrainMaterial) renderer.setTerrainMaterial(*options.terrainMaterial);
     if (options.beforeTerrain) renderer.setBeforeTerrain(*options.beforeTerrain);
     renderer.setRoofBatching(options.roofBatching);
+    // The first target prepares wind debris even if the weather starts calm.
+    renderer.configureWeather(options.weather, collision, options.sky, options.rainEffects);
     renderer.setFlashlightDust(options.flashlightDust);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
     if (const auto* lamps = viewer::initializeRendererSettings(renderer, model, options.graphics, app.rig.camera(), cars))
@@ -2689,7 +2691,6 @@ int run(const Options& options) {
         }
     }
     renderer.setNight(options.night);
-    renderer.configureWeather(options.weather, collision, options.sky, options.rainEffects);
     renderer.setHaze(options.haze);
     renderer.setGroundFog(options.groundFog);
     viewer::Atmosphere atmosphere;

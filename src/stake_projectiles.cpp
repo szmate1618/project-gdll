@@ -1,4 +1,5 @@
 #include "stake_projectiles.hpp"
+#include "affine_transform.hpp"
 #include "collision_world.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_animation.hpp"
@@ -34,9 +35,6 @@ bool rayTriangle(glm::dvec3 start, glm::dvec3 direction, glm::dvec3 a, glm::dvec
     const double v = glm::dot(direction,vCross)/determinant;
     distance = glm::dot(other,vCross)/determinant;
     return u >= 0 && v >= 0 && u+v <= 1 && distance >= 0;
-}
-glm::mat4 transform(glm::vec3 center, glm::quat q) {
-    return glm::translate(glm::mat4(1),center) * glm::mat4_cast(q);
 }
 std::optional<glm::mat4> boneFrame(ZombieLayer* zombies, std::size_t id, int bone, double seconds) {
     if (!zombies || id >= zombies->instances.size()) return {};
@@ -125,7 +123,7 @@ struct StakeProjectiles::Impl {
             e.zombie = hit->zombie; e.bone = hit->bone;
             const auto frame = boneFrame(zombies,*e.zombie,e.bone,seconds);
             if (!frame) { e.zombie.reset(); return; }
-            e.localPose = glm::inverse(*frame) * transform(center,q);
+            e.localPose = glm::inverse(*frame) * poseTransform(center, q);
         }
         auto def = b3DefaultBodyDef(); def.position = vector(center); def.rotation = rotation(q);
         e.anchor = b3CreateBody(world->id(),&def);

@@ -1,4 +1,5 @@
 #include "grip_placement.hpp"
+#include "affine_transform.hpp"
 #include "camera.hpp"
 #include "ground_items.hpp"
 #include "item_model_geometry.hpp"
@@ -183,7 +184,7 @@ struct GripPlacement::Impl {
                     const auto bounds=itemModelBounds(source->item.inventory().model);
                     for (auto& vertex:visual.mesh) vertex.position-=(bounds.minimum+bounds.maximum)*.5f;
                 }
-                const auto transform=glm::translate(glm::mat4(1),offset)*glm::mat4_cast(localQ);
+                const auto transform=poseTransform(offset, localQ);
                 const auto vertices=propItemVisual(buildItemModel(visual),transform);
                 model.mesh.insert(model.mesh.end(),vertices.begin(),vertices.end());
             }

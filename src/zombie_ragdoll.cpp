@@ -1,4 +1,5 @@
 #include "zombie_ragdoll.hpp"
+#include "affine_transform.hpp"
 #include "corpse_settling.hpp"
 #include "water_forces.hpp"
 #include "physics_impacts.hpp"
@@ -129,11 +130,13 @@ public:
             const auto axis = end - begin;
             const float length = glm::length(axis);
             const auto rotation = length > 1e-5f ? frameFromY(axis, forward) : frameFromY({0, 1, 0}, forward);
-            referenceBodies_[part] = glm::translate(glm::mat4(1), (begin + end) * 0.5f) * glm::mat4_cast(rotation);
-            boneToBody_[part] = glm::inverse(reference.bones[part]) * referenceBodies_[part];
+            const auto referenceBody = poseTransform((begin + end) * 0.5f, rotation);
+            referenceRotations_[part] = toB3(rigidRotation(referenceBody));
+            const auto inverseBone = glm::inverse(reference.bones[part]);
+            boneToBody_[part] = affineProduct(inverseBone, referenceBody);
             // Uniform source scale cancels in this delta. Normalize the resulting
             // axes because interpolated animation matrices can contain small shear.
-            const auto live = current.bones[part] * glm::inverse(reference.bones[part]) * referenceBodies_[part];
+            const auto live = affineProduct(current.bones[part] * inverseBone, referenceBody);
             const auto liveRotation = rigidRotation(live);
             const auto center = glm::vec3(live[3]);
             float radius = std::max(0.005f, length * radiusRatios[part]);
@@ -187,6 +190,7 @@ public:
 
         for (int part = 0; part < partCount; ++part)
             restBodies_[static_cast<std::size_t>(part)] = bodyTransform(static_cast<Part>(part));
+        refreshRestInverses();
         initialPelvis_ = glm::vec3(restBodies_[pelvis][3]);
         b3Body_SetLinearVelocity(bodies_[pelvis], toB3Vec(impulse * 0.7f));
     }
@@ -254,6 +258,7 @@ public:
     }
     void shiftReference(glm::vec3 displacement) {
         for (auto& rest : restBodies_) rest[3] += glm::vec4(displacement, 0);
+        refreshRestInverses();
         initialPelvis_ += displacement;
         feet_ += displacement;
     }
@@ -492,15 +497,13 @@ public:
         const auto position = fromB3(b3Body_GetPosition(bodies_[pelvis]));
         // Preserve the exact instance frame at handoff; the skinning matrices
         // carry every body rotation. No assumed pelvis height or yaw is needed.
-        return glm::translate(glm::mat4(1), feet_ + position - initialPelvis_) *
-               glm::rotate(glm::mat4(1), yaw_, glm::vec3(0, 1, 0));
+        return glm::rotate(glm::translate(glm::mat4(1), feet_ + position - initialPelvis_),
+                           yaw_, glm::vec3(0, 1, 0));
     }
 
     glm::mat4 bodyTransform(Part part) const {
         const auto transform = b3Body_GetTransform(bodies_[part]);
-        auto matrix = glm::mat4_cast(fromB3(transform.q));
-        matrix[3] = glm::vec4(fromB3(transform.p), 1);
-        return matrix;
+        return poseTransform(fromB3(transform.p), fromB3(transform.q));
     }
 
     const std::array<glm::mat4, partCount>& restBodyTransforms() const { return restBodies_; }
@@ -518,7 +521,14 @@ public:
         return result;
     }
 
+    const std::array<glm::mat4, partCount>& inverseRestBodyTransforms() const { return inverseRestBodies_; }
+
 private:
+    void refreshRestInverses() {
+        for (std::size_t part = 0; part < restBodies_.size(); ++part)
+            inverseRestBodies_[part] = glm::inverse(restBodies_[part]);
+    }
+
     void invalidateSettling() {
         for (const auto body : bodies_) simulation_.corpseSettling().invalidate(body);
     }
@@ -534,7 +544,7 @@ private:
     b3Transform localJointFrame(Part part, glm::vec3 pivot, glm::quat referenceRotation) const {
         b3Transform result = b3Transform_identity;
         result.p = b3Body_GetLocalPoint(bodies_[part], toB3Pos(pivot));
-        result.q = b3InvMulQuat(toB3(rigidRotation(referenceBodies_[part])), toB3(referenceRotation));
+        result.q = b3InvMulQuat(referenceRotations_[part], toB3(referenceRotation));
         return result;
     }
 
@@ -619,7 +629,8 @@ private:
     std::array<b3BodyId, partCount> bodies_{};
     std::array<b3JointId, partCount> joints_{};
     std::array<glm::mat4, partCount> restBodies_{};
-    std::array<glm::mat4, partCount> referenceBodies_{};
+    std::array<glm::mat4, partCount> inverseRestBodies_{};
+    std::array<b3Quat, partCount> referenceRotations_{};
     std::array<glm::mat4, partCount> boneToBody_{};
     std::array<b3Vec3, 2> handPoints_{};
     std::array<b3ShapeId, 2> handShapes_{};
@@ -656,7 +667,7 @@ ZombieRagdollWorld& ZombieRagdollWorld::operator=(ZombieRagdollWorld&&) noexcept
 
 std::size_t ZombieRagdollWorld::create(glm::vec3 feet, float yaw, glm::vec3 impulse) {
     RagdollPose pose;
-    const auto root = glm::translate(glm::mat4(1), feet) * glm::rotate(glm::mat4(1), yaw, glm::vec3(0, 1, 0));
+    const auto root = glm::rotate(glm::translate(glm::mat4(1), feet), yaw, glm::vec3(0, 1, 0));
     const std::array<glm::vec3, partCount> joints{{
         {0, 0.95f, 0}, {0, 1.05f, 0}, {0, 1.62f, 0},
         {0.2f, 1.5f, 0}, {0.48f, 1.5f, 0}, {-0.2f, 1.5f, 0}, {-0.48f, 1.5f, 0},
@@ -668,7 +679,7 @@ std::size_t ZombieRagdollWorld::create(glm::vec3 feet, float yaw, glm::vec3 impu
         {0.12f, 0.55f, 0}, {0.14f, 0.1f, 0}, {-0.12f, 0.55f, 0}, {-0.14f, 0.1f, 0}
     }};
     for (int part = 0; part < partCount; ++part) {
-        pose.bones[part] = root * glm::translate(glm::mat4(1), joints[part]);
+        pose.bones[part] = glm::translate(root, joints[part]);
         pose.tips[part] = glm::vec3(root * glm::vec4(tips[part], 1));
     }
     return create(feet, yaw, impulse, pose, pose);
@@ -809,6 +820,11 @@ std::array<glm::mat4, ragdollPartCount> ZombieRagdollWorld::bodyTransforms(std::
 std::array<glm::mat4, ragdollPartCount> ZombieRagdollWorld::restBodyTransforms(std::size_t handle) const {
     if (!valid(handle)) return {};
     return impl_->entries[handle].ragdoll->restBodyTransforms();
+}
+
+std::array<glm::mat4, ragdollPartCount> ZombieRagdollWorld::inverseRestBodyTransforms(std::size_t handle) const {
+    if (!valid(handle)) return {};
+    return impl_->entries[handle].ragdoll->inverseRestBodyTransforms();
 }
 
 std::size_t ZombieRagdollWorld::count() const {

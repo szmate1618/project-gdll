@@ -33,8 +33,8 @@ const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const M
         }
     }
 
-    setCosmeticDetail(CosmeticDetail::Cached, model);
-    render(street, 0., [&] { warmCrowdDepth(street); }, 0.);
+    // The first player target already prepared the shared crowd depth program.
+    draw(street, CosmeticDetail::Cached);
 
     // One ordinary view need not trigger either the wall or ground path.
     // Looking down requests ground pages, populated one layer per frame.
@@ -56,9 +56,9 @@ const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const M
             streetlights_ = std::make_unique<StreetlightRenderer>(streetlightPoles_, shaderDirectory_);
         litView = streetlights_->warmupCamera(camera, vehicleVisibility_);
     }
-    // The client receives player attributes after loading. Prepare the lit
-    // actor programs even if the first snapshot has not arrived yet.
-    if (litView && (!zombieBatches_.empty() || !dogBatches_.empty())) {
+    // A renderer without player attributes skips the eyesight variants
+    // in the night draws below.
+    if (litView && !playerAttributes_ && (!zombieBatches_.empty() || !dogBatches_.empty())) {
         streetlights_->surface(shaderDirectory_, false, true, false);
         if (!zombieBatches_.empty()) streetlights_->surface(shaderDirectory_, true, true, false);
     }

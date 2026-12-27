@@ -465,6 +465,7 @@ void Renderer::configureSceneDepth() {
 
 void Renderer::resize(int width, int height) {
     if (width <= 0 || height <= 0 || (width == width_ && height == height_)) return;
+    const bool firstTarget = width_ == 0;
     width_ = width;
     height_ = height;
     if (atlas_) atlas_->invalidate();
@@ -475,6 +476,12 @@ void Renderer::resize(int width, int height) {
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, colorBuffer_, 0);
     configureSceneDepth();
+    // Both clients configure weather and player eyesight before the first
+    // scene target. Its contents are disposable until the first camera clear.
+    if (firstTarget) {
+        if (playerAttributes_ && !zombieBatches_.empty()) warmCombatDraws();
+        if (groundEffects_ && groundEffects_->debris) groundEffects_->debris->prepareDraw();
+    }
 }
 
 void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {
@@ -744,9 +751,9 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto waterline = updateWaterImmersion(camera.position(),view,projection);
     const auto lighting = lightingForFrame();
     const auto atmosphere = cameraAtmosphere();
-    // Both camera paths support beams. Point lights need the general shader.
-    daylightTown_ = lighting.nightBlend == 0.f &&
-                    explosionLightCount_ == 0 && muzzleFlash_.color == glm::vec3(0);
+    // Keep the daylight programs through a shot. Only the extra point-light
+    // array needs the general shader, including for the early crowd pass.
+    daylightTown_ = lighting.nightBlend == 0.f && explosionLightCount_ == 0;
     // Choose before partitioning the actor lists. The atlas can populate live
     // depth without a surface record. Wet roads have a separate reflection pass.
     auto* surfaces = daylightTown_ && !forestViewRange_ && !(distantEnabled_ && useAtlas_) &&
@@ -1018,7 +1025,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const bool closeRows = cropsEnabled_ && !crops_->plantings.empty();
         if (!closeRows && camera.viewMode() == Camera::ViewMode::original && !surfaces && !useAtlas_ &&
             !occlusion && !forestViewRange_ && treeCulling_ && daylightTown_ && beams.reach() <= vegetationCache_->distance &&
-            vegetationBends_.empty() && (!cropsEnabled_ || crops_->blasts.empty()) &&
+            beams.muzzleFlashFar == 0.f && vegetationBends_.empty() && (!cropsEnabled_ || crops_->blasts.empty()) &&
             waterImmersion_ == 0 && lighting.lightning.brightness == 0) {
             const auto background = cache ? glm::vec4(distantCache_->origin(),distantSceneDistance_) : glm::vec4(0);
             const auto action = vegetationCache_->update(projectionView,background,width_,height_,sceneDepthMode_,

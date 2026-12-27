@@ -22,12 +22,16 @@ MeleeSweep meleeSweep(const glm::vec3* points, int count, const glm::mat4& from,
     return result;
 }
 MeleeCollider meleeCollider(const glm::vec3* points, int count, float radius, const glm::dmat4& frame) {
+    return meleeCollider(points, count, radius, MeleeFrame(frame));
+}
+MeleeCollider meleeCollider(const glm::vec3* points, int count, float radius, const MeleeFrame& space) {
+    const auto& frame = space.matrix;
     MeleeCollider result; result.count = count; result.radius = radius;
-    result.frame = frame; result.inverse = glm::inverse(frame);
+    result.frame = frame; result.inverse = space.inverse;
     glm::dvec3 lo(std::numeric_limits<double>::max()), hi(std::numeric_limits<double>::lowest());
     // Exact axis extents of an affine-transformed sphere, including shear.
-    glm::dvec3 extent;
-    for (int axis = 0; axis < 3; ++axis)
+    glm::dvec3 extent(0);
+    if (radius != 0) for (int axis = 0; axis < 3; ++axis)
         extent[axis] = radius * glm::length(glm::dvec3(frame[0][axis], frame[1][axis], frame[2][axis]));
     for (int i = 0; i < count; ++i) {
         result.points[i] = points[i];

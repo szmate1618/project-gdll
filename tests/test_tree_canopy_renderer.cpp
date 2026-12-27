@@ -152,6 +152,10 @@ void checkRendering(const std::string& capture) {
     renderer.render(camera);
     require(brightness(camera, lower) > dark + 30, "Daylight trees ignored a nearby point light");
     renderer.setExplosionLights({});
+    renderer.setMuzzleFlash({lower + glm::vec3(0,0,-1), glm::vec3(2), 5});
+    renderer.render(camera);
+    require(brightness(camera, lower) > dark + 30, "Daylight trees ignored the muzzle flash");
+    renderer.setMuzzleFlash({});
     renderer.render(camera);
     require(std::abs(brightness(camera, lower) - dark) < 2,
             "Restoring daylight trees changed the canopy or retained a point light");

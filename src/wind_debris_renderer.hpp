@@ -17,6 +17,8 @@ public:
     WindDebrisRenderer(const WindDebrisRenderer&) = delete;
     WindDebrisRenderer& operator=(const WindDebrisRenderer&) = delete;
 
+    // Submit the first instanced draw on the initial scene target, before play.
+    void prepareDraw();
     void draw(glm::vec3 eye, const glm::mat4& projectionView, glm::vec3 tint, double seconds, float opacity = 1.f);
 
 private:
@@ -34,5 +36,7 @@ private:
 
     std::optional<Path> place(glm::ivec2 cell) const;
     void updateCells(glm::ivec2 center);
+    void drawPaths(GLsizei count, glm::vec3 eye, const glm::mat4& projectionView,
+                   glm::vec3 tint, double seconds, float opacity) const;
 };
 } // namespace viewer

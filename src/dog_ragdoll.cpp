@@ -1,5 +1,7 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #include "dog_ragdoll.hpp"
+#include "affine_transform.hpp"
+#include "skinning_palette.hpp"
 #include "dog_layer.hpp"
 #include "physics_world.hpp"
 #include "water_forces.hpp"
@@ -34,8 +36,7 @@ b3Vec3 vector(glm::vec3 p) { return {p.x,p.y,p.z}; }
 b3Quat quaternion(glm::quat q) { return {{q.x,q.y,q.z},q.w}; }
 glm::mat4 bodyTransform(b3BodyId body) {
     const auto t = b3Body_GetTransform(body);
-    return glm::translate(glm::mat4(1), {float(t.p.x),float(t.p.y),float(t.p.z)}) *
-        glm::mat4_cast(glm::quat(t.q.s,t.q.v.x,t.q.v.y,t.q.v.z));
+    return poseTransform({float(t.p.x), float(t.p.y), float(t.p.z)}, {t.q.s, t.q.v.x, t.q.v.y, t.q.v.z});
 }
 std::vector<glm::mat4> animationPose(const AnimatedModel& asset, const DogInstance& dog, double seconds) {
     return sampleAnimatedPose(asset, dog.attacking ? dog.attackSeconds : dog.walking ? dog.walkSeconds : seconds,
@@ -50,7 +51,7 @@ struct DogRagdoll::Impl {
     std::vector<glm::mat4> captured;
     std::array<int,partCount> bones{};
     std::array<b3BodyId,partCount> bodies{};
-    std::array<glm::mat4,partCount> initial{};
+    std::array<glm::mat4,partCount> inverseInitial{};
     std::uint64_t revision = 1;
     mutable std::uint64_t published = 0;
 
@@ -87,22 +88,26 @@ struct DogRagdoll::Impl {
         previousDog.walkSeconds = std::max(0.,dog.walkSeconds-elapsed);
         previousDog.attackSeconds = std::max(0.,dog.attackSeconds-elapsed);
         const auto previous = animationPose(asset,previousDog,seconds-elapsed);
+        std::array<glm::quat, partCount> inverseRotation{};
         const int group = world->allocateCollisionGroup();
         for (std::size_t p = 0; p < partCount; ++p) {
             const auto delta = end[p]-begin[p];
             const float length = glm::length(delta);
             const auto rotation = glm::rotation(glm::vec3(0,1,0),delta/length);
-            initial[p] = glm::translate(glm::mat4(1),(begin[p]+end[p])*.5f)*glm::mat4_cast(rotation);
+            const auto center = (begin[p]+end[p])*.5f;
+            const auto initial = poseTransform(center, rotation);
+            inverseInitial[p] = glm::inverse(initial);
+            inverseRotation[p] = glm::inverse(glm::quat_cast(initial));
             auto def = b3DefaultBodyDef();
             def.type = b3_dynamicBody;
-            def.position = position(glm::vec3(initial[p][3]));
+            def.position = position(center);
             def.rotation = quaternion(rotation);
             def.linearDamping = .05f; def.angularDamping = .1f;
             bodies[p] = b3CreateBody(world->id(),&def);
             float radius = p < 2 ? .13f : p == 2 ? .1f : p >= 11 ? .025f : .045f;
             radius = std::min(radius,length*.45f);
             // Keep low paws inside the captured pose's support plane.
-            const float clearance = std::max(.002f,initial[p][3].y-dog.root[3].y);
+            const float clearance = std::max(.002f,center.y-dog.root[3].y);
             radius = std::min(radius,clearance);
             float half = std::max(0.f,length*.5f-radius);
             const float vertical = std::abs((rotation*glm::vec3(0,1,0)).y);
@@ -138,8 +143,8 @@ struct DogRagdoll::Impl {
                 joint.base.localFrameA.p = b3Body_GetLocalPoint(bodies[parent],position(begin[p]));
                 joint.base.localFrameB.p = b3Body_GetLocalPoint(bodies[p],position(begin[p]));
                 const auto frame = glm::rotation(glm::vec3(0,0,1),glm::normalize(glm::vec3(dog.root[0])));
-                joint.base.localFrameA.q = quaternion(glm::inverse(glm::quat_cast(initial[parent]))*frame);
-                joint.base.localFrameB.q = quaternion(glm::inverse(glm::quat_cast(initial[p]))*frame);
+                joint.base.localFrameA.q = quaternion(inverseRotation[parent]*frame);
+                joint.base.localFrameB.q = quaternion(inverseRotation[p]*frame);
                 joint.enableLimit = true;
                 joint.lowerAngle = glm::radians(-85.f); joint.upperAngle = glm::radians(85.f);
                 joint.enableMotor = true; joint.maxMotorTorque = .08f;
@@ -152,8 +157,8 @@ struct DogRagdoll::Impl {
             joint.base.localFrameB.p = b3Body_GetLocalPoint(bodies[p],position(begin[p]));
             // Match world frames at activation, with twist along the segment.
             const auto frame = glm::rotation(glm::vec3(0,0,1),glm::normalize(end[p]-begin[p]));
-            joint.base.localFrameA.q = quaternion(glm::inverse(glm::quat_cast(initial[parent]))*frame);
-            joint.base.localFrameB.q = quaternion(glm::inverse(glm::quat_cast(initial[p]))*frame);
+            joint.base.localFrameA.q = quaternion(inverseRotation[parent]*frame);
+            joint.base.localFrameB.q = quaternion(inverseRotation[p]*frame);
             joint.enableConeLimit = joint.enableTwistLimit = true;
             joint.coneAngle = glm::radians(p == 1 ? 35.f : 60.f);
             joint.lowerTwistAngle = -glm::radians(35.f);
@@ -190,11 +195,13 @@ bool DogRagdoll::publish(DogInstance& dog) const {
     auto& rig = *impl_;
     if (rig.published == rig.revision && !dog.ragdollBones.empty()) return false;
     const auto count = rig.asset.skeleton.size();
-    std::vector<glm::mat4> current(count);
+    dog.ragdollBones.resize(count);
+    auto& current = dog.ragdollBones;
+    const auto inverseRoot = glm::inverse(dog.transform);
     std::vector<bool> ready(count,false);
     for (std::size_t p = 0; p < partCount; ++p) {
         const auto bone = std::size_t(rig.bones[p]);
-        current[bone] = glm::inverse(dog.transform)*bodyTransform(rig.bodies[p])*glm::inverse(rig.initial[p])*
+        current[bone] = inverseRoot*bodyTransform(rig.bodies[p])*rig.inverseInitial[p]*
             rig.root*rig.captured[bone];
         ready[bone] = true;
     }
@@ -207,11 +214,8 @@ bool DogRagdoll::publish(DogInstance& dog) const {
         } else current[b] = rig.captured[b];
         ready[b] = true;
     };
-    dog.ragdollBones.resize(count);
-    for (std::size_t b = 0; b < count; ++b) {
-        resolve(b);
-        dog.ragdollBones[b] = current[b]*rig.asset.skeleton[b].inverseBind;
-    }
+    for (std::size_t b = 0; b < count; ++b) resolve(b);
+    applyInverseBinds(rig.asset, current.data(), current.data());
     updateDogCorpseBounds(dog,rig.asset);
     rig.published = rig.revision;
     // Feet/yaw remain a rigid root for skinning; interest follows the corpse.

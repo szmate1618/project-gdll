@@ -1,4 +1,5 @@
 #include "vehicle_physics.hpp"
+#include "affine_transform.hpp"
 #include "vehicle_collision.hpp"
 #include "vehicle_steering.hpp"
 #include "vehicle_suspension.hpp"
@@ -58,7 +59,7 @@ VehiclePhysics::VehiclePhysics(PhysicsWorld& w, const VehicleConfig& c, const Ve
     attachParkedTires();
     const auto axle = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
     for (std::size_t i = 0; i < 4; ++i)
-        storedWheels[i] = glm::translate(glm::mat4(1), center + q * config.wheels[i]) * glm::mat4_cast(q * axle);
+        storedWheels[i] = poseTransform(center + q * config.wheels[i], q * axle);
 }
 VehiclePhysics::~VehiclePhysics() {
     destroyWheels();
@@ -252,7 +253,7 @@ VehiclePose VehiclePhysics::pose(std::size_t index) const {
         // The four published poses use the carrier center and the leading
         // tire's rotation for each tandem pair, as expected by the renderer.
         const auto anchor = collision.tires[i].offsetZ != 0 ? bogies[i-2] : wheels[i];
-        result.wheels[i] = glm::translate(glm::mat4(1), position(anchor)) * glm::mat4_cast(rotation(wheels[i]));
+        result.wheels[i] = poseTransform(position(anchor), rotation(wheels[i]));
     }
     return result;
 }

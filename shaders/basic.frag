@@ -219,7 +219,7 @@ uniform vec3 uRemoteFlashlightDirections[8];
 uniform vec3 uRemoteFlashlightColor;
 uniform vec3 uMuzzleFlashPosition;
 uniform vec3 uMuzzleFlashColor;
-uniform float uMuzzleFlashRange;
+uniform vec2 uMuzzleFlashRange; // Radius from muzzle, furthest possible receiver from eye (metres).
 uniform int uExplosionCount;
 uniform vec3 uExplosionPositions[8];
 uniform vec3 uExplosionColors[8];
@@ -1294,10 +1294,11 @@ void main() {
     light *= mix(vec3(1.0), canopyTint, cover);
     color.rgb += vec3(.005,.010,.018) * cover;
 #endif
-    if (distanceFromEye < max(uBeamRanges.x, uBeamRanges.z))
+    if (distanceFromEye < max(max(uBeamRanges.x, uBeamRanges.z), uMuzzleFlashRange.y)) {
         light += beamLighting(normal, distanceFromEye);
+        light += pointLight(normal, uMuzzleFlashPosition, uMuzzleFlashColor, uMuzzleFlashRange.x);
+    }
 #ifndef TOWN_DAYLIGHT
-    light += pointLight(normal, uMuzzleFlashPosition, uMuzzleFlashColor, uMuzzleFlashRange);
     for (int i = 0; i < uExplosionCount; ++i)
         light += pointLight(normal, uExplosionPositions[i], uExplosionColors[i], uExplosionRanges[i]);
 #endif

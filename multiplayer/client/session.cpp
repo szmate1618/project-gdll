@@ -643,6 +643,9 @@ struct Graphics {
         renderer->setAdaptiveScenery(true);
         renderer->setEarlyCrowd(true);
         renderer->setCrowdShading(viewer::CrowdShading::OpaqueForward);
+        // The first target prepares combat and crowd shaders before we connect.
+        // The first visible frame uses the server's actual attributes.
+        renderer->setPlayerAttributes(viewer::PlayerAttributes{});
         if (options.arenaMode) {
             atmosphere.density = atmosphere.groundFog.density = 0;
         } else if (options.proceduralRace) {

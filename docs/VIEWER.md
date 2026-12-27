@@ -657,8 +657,11 @@ Off uses separate shaders for the base materials. During loading, both
 applications draw hidden 128×72 views of the starting scene, a nearby car,
 a facade and the ground where available. These draws prepare the main
 scenery and vehicle shaders even when the player starts in the forest.
-Loading also exercises the selected shadow casters and the depth pass
-for close groups of zombies, using one idle pose per eligible mesh.
+Loading also exercises the selected shadow casters. The first player
+render target prepares combat effects and the [close crowd depth
+pass](benchmarks/crowd-depth-2026-12-27.md) once, before the hidden
+views. One mesh suffices because the shader selects the animation
+format independently of each mesh's vertex count.
 Changing to Cached reuses the loaded programs and wall index. The first
 visible frames populate material pages for the current view.
 See the [loading and first-use measurements](benchmarks/cache-warmup-2026-12-27.md).
@@ -1044,7 +1047,7 @@ parts write depth while transparent texels do not block the background.
 When the scene contains tree instances, the renderer compiles a camera shader
 for these unlit masks at load time. It omits actor animation, wounds and
 surface-normal lighting while retaining billboard rotation, canopy shading,
-local lights and fog. In full daylight without point lights or blast-driven
+local lights and fog. In full daylight without extra point lights or blast-driven
 vegetation motion, the camera streams one 32-bit ID per visible tree. The shader
 reads the transform and canopy values from a static texture buffer. If the
 layer exceeds the device's texture buffer limit, the renderer streams the
@@ -1074,8 +1077,9 @@ lamp keeps its own range, falloff and damage state. Range is measured
 from the lamp, so a distant observer can still see the illuminated road.
 The shader also skips the local flashlight outside its cone when no
 other player is using a flashlight.
-A muzzle flash or explosion switches the renderer to the general lighting
-shader for that frame.
+The daylight shader also handles the local gun's muzzle flash. The renderer
+uses the general lighting shader for additional point lights such as
+explosions, torches and other players' muzzle flashes.
 
 In first person, the renderer writes the fitted cabin and steering wheel
 to the depth buffer before shading the scenery they hide. Glass stays in
@@ -1141,7 +1145,7 @@ only for the final summary.
 The switch counts instances in detailed forest patches whose bounds overlap
 a 96 m cube centered on the camera. GPU selection starts at 160 instances
 and stops below 128. Looking around in place keeps the same density.
-Scopes, night, point lights, blast motion, indoor occlusion, the scenery
+Scopes, night, extra point lights, blast motion, indoor occlusion, the scenery
 atlas, the vegetation cache and disabling tree culling, ordering or
 billboards retain CPU selection. Older contexts or insufficient buffer
 capacity also retain CPU selection. See the [dense forest measurements](benchmarks/dense-forest-gpu-2026-12-20.md)
@@ -1621,12 +1625,12 @@ into one multi-draw per mesh. This preserves road junctions and terrain overlays
 with equal depth. Use `--no-town-culling` for a same-camera comparison with full
 mesh draws. Both shadow passes keep their own chunk selection in either mode.
 
-In full daylight outdoors, town geometry skips inactive point lights and
-interior shadow checks. With the cache off, the first opaque terrain draw
+In full daylight outdoors, town geometry skips the extra point-light loop
+and interior shadow checks. With the cache off, the first opaque terrain draw
 also skips alpha and forest clipping tests when neither can discard a pixel.
 It retains sunlight, shadows, fog and the same ground detail. A camera inside
-a resident building shell, twilight, night or an active point light such as
-a torch selects the full lighting shader. The renderer compiles these programs
+a resident building shell, twilight, night or an additional point light such
+as a torch selects the full lighting shader. The renderer compiles these programs
 at load time. See the
 [daytime town measurements](benchmarks/daytime-town-2026-12-09.md).
 
@@ -1942,7 +1946,10 @@ renderer draws consecutive groups of clean and stained actors in their
 original order. Stained actors use the ordinary shader. A masked material
 or more than five groups keeps that entire model at that detail level on
 the ordinary shader. Other eligible groups still use the fast shader.
-Night and active local lights still affect the whole pass. See the
+The local muzzle flash lights both groups without changing shader selection.
+Actor shaders branch on the animation format flag so drivers can reuse a
+variant across meshes with different vertex counts. See the
+[first-shot timings](benchmarks/first-shot-2026-12-26.md) and
 [mixed crowd measurements](benchmarks/mixed-crowd-shading-2026-12-13.md).
 The standalone viewer accepts `--no-opaque-crowd` to disable the
 specialization and `--opaque-crowd` to select the default explicitly.

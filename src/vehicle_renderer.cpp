@@ -450,7 +450,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
             }
         }
         if (mask) glUniform4fv(wheelWellLocation_,1,glm::value_ptr(lod.wheels->rolling.frontWheelWell));
-        const auto drawBody=[&](const auto& draw,const VehicleRenderInstance* car,std::size_t pass) {
+        const auto drawBody=[&](const auto& draw, const VehicleRenderInstance* car, std::size_t pass, const glm::mat4& panel) {
             if (close && isVehicleWheelDraw(draw)) return;
             auto mesh = lod.model.meshes[draw.primitive];
             // Omit only the trailing tire indices on shared atlas draws.
@@ -458,9 +458,10 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
                 mesh.count = static_cast<GLsizei>(lod.wheels->rolling.bodyIndices);
             const bool blend=material(lod.model,mesh.material).alphaMode == "BLEND";
             if (car) {
-                const auto world=car->chassis*car->panels.passes[pass].transform*draw.transform;
+                if (blend && shadowPass) return;
+                const auto world = panel * draw.transform;
                 if (!blend) drawVehicleMesh(lod.model,mesh,world,shadowPass,pass!=0);
-                else if (!shadowPass) {
+                else {
                     const auto delta=glm::vec3(world*glm::vec4(mesh.center,1))-vehicleEye_;
                     transparent.push_back({&lod.model,draw.primitive,world,glm::dot(delta,delta),
                         lod.appearance,car->finish,lod.damageFit,&car->panels,pass});
@@ -474,7 +475,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
                 }
             } else batch(lod.model,mesh,draw.transform,transforms);
         };
-        if (!transforms.empty()) for (const auto& draw:lod.draws) drawBody(draw,nullptr,0);
+        if (!transforms.empty()) for (const auto& draw:lod.draws) drawBody(draw, nullptr, 0, glm::mat4(1));
         // Keep the entire untouched population instanced. Only redraw the
         // original shell for leaves that have actually moved on this car.
         for (auto id:lod.articulated) {
@@ -483,7 +484,8 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
             glUniform4fv(vehicleFinish_,1,glm::value_ptr(car.finish));
             for (std::size_t pass=0;pass<car.panels.passes.size();++pass) {
                 setVehiclePass(&car.panels,pass);
-                for (const auto& draw:lod.draws) drawBody(draw,&car,pass);
+                const auto panel = car.chassis * car.panels.passes[pass].transform;
+                for (const auto& draw:lod.draws) drawBody(draw, &car, pass, panel);
             }
         }
         if (panels) setVehiclePass(nullptr);

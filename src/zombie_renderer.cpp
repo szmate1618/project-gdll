@@ -14,8 +14,6 @@
 #include "zombie_stains.hpp"
 #include "zombie_gore_geometry.hpp"
 
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
 #include <cmath>
 #include <cstddef>
 #include <array>
@@ -277,7 +275,8 @@ void Renderer::uploadZombieGeometry(const AnimatedModel& source, ZombieGeometry&
         const auto texelSize = upload.fullPrecision ? 16 : 8;
         if (upload.texels.size() / texelSize > static_cast<std::size_t>(maximumTexels))
             throw std::runtime_error("Zombie animation exceeds this GPU's texture buffer capacity");
-        geometry.animationLayouts[p] = {static_cast<GLint>(count), static_cast<GLint>(upload.positionsPerFrame)};
+        const auto positions = static_cast<GLint>(upload.positionsPerFrame);
+        geometry.animationLayouts[p] = {static_cast<GLint>(count), positions, positions > 0};
         geometry.skinningEnabled[p] = skinning.empty() ? 0 : 1;
         glBindVertexArray(mesh.vao);
         bindZombieInstances(geometry.instanceBuffer, 0);
@@ -372,12 +371,17 @@ void Renderer::updateZombies(const ZombieLayer& zombies) {
             const auto id = ids[i];
             const bool moving = changes.transformOnly(id);
 #if defined(__GNUC__) || defined(__clang__)
-            // Source IDs are usually consecutive, but writes fan out across
-            // the models' staging and bounds arrays. Prefetch those destinations.
+            // Moving actors read two cache lines at the start of each
+            // instance, then use per-model pose bounds to update world bounds.
             constexpr std::size_t ahead = 12;
             if (moving && i + ahead < ids.size()) {
-                const auto& next = zombieRenderStates_[ids[i + ahead]];
+                const auto nextId = ids[i + ahead];
+                const auto& next = zombieRenderStates_[nextId];
                 auto& batch = zombieBatches_[next.asset];
+                const auto& input = zombies.instances[nextId];
+                __builtin_prefetch(&input);
+                __builtin_prefetch(&input.walkSeconds);
+                __builtin_prefetch(&batch.poseBounds[next.local]);
                 __builtin_prefetch(&batch.staging[next.local], 1);
                 __builtin_prefetch(&batch.instanceBounds[next.local], 1);
             }
@@ -858,46 +862,6 @@ std::size_t Renderer::ZombieGeometry::prepareEarlyRanges(EarlyRanges& ranges, bo
     return used;
 }
 
-namespace {
-template<class Draw>
-void biasedCrowdDepth(Draw draw) {
-    // Bias away from the camera. The strict color test then restores the
-    // original depth and the first actor still wins on coincident surfaces.
-    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
-    draw();
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(0, 0);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-}
-}
-
-void Renderer::warmCrowdDepth(const Camera& camera) {
-    if (!earlyCrowd_ || !opaqueCrowd_ || opaqueCrowd_->visibility || zombieGpuCrowd_) return;
-    // Waiting for three actors to surround the player left a first draw
-    // stall per mesh. Submit one idle pose per close mesh during loading.
-    // Only the depth lists are temporary. No simulated actor is moved.
-    ZombieGPUInstance actor{};
-    actor.transform = glm::translate(glm::mat4(1), camera.position() + 3.f * camera.direction() - glm::vec3(0, 1, 0));
-    actor.boneBase = -1;
-    const auto prepare = [&](ZombieGeometry& geometry) {
-        geometry.depthInstances.clear();
-        if (geometry.count && geometry.opaquePassCompatible) geometry.depthInstances.push_back(actor);
-    };
-    for (auto& batch : zombieBatches_) {
-        prepare(batch);
-        if (!batch.lods.empty()) prepare(batch.lods.front()); // Skip highest detail.
-    }
-    bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
-    applyBasicSamplersAndVisibility();
-    glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(camera.view()));
-    const auto projection = sceneProjection(camera, float(width_) / height_);
-    glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(projection));
-    biasedCrowdDepth([&] { drawZombies(ZombiePass::CrowdDepth); });
-    selectBasicShader();
-}
-
 void Renderer::drawCrowdDepth(const Camera& camera, const glm::mat4& projection) {
     if (earlyCrowdCoverage_ < .5f || camera.viewMode() != Camera::ViewMode::original) return;
     frame_stage_profile::Timer timer(frame_stage_profile::Stage::zombieDraws);
@@ -928,7 +892,16 @@ void Renderer::drawCrowdDepth(const Camera& camera, const glm::mat4& projection)
         collect(batch);
         for (auto& lod : batch.lods) collect(lod);
     }
-    if (nearby >= 3) biasedCrowdDepth([&] { drawZombieGroup(ZombiePass::CrowdDepth, false); });
+    if (nearby < 3) return;
+    // Bias away from the camera. The strict color test then restores the
+    // original depth and the first actor still wins on coincident surfaces.
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
+    drawZombieGroup(ZombiePass::CrowdDepth, false);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0, 0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 }
 
 void Renderer::drawZombies(ZombiePass pass) {
@@ -962,6 +935,25 @@ void Renderer::setZombieInstanceUniforms(bool shadowPass) {
     glUniform1i(animatedLocation_, GL_TRUE);
     glUniform1i(animationLocation_, 1);
     glUniform1i(skinningBonesLocation_, 2);
+}
+
+void Renderer::bindZombieMesh(const ZombieGeometry& geometry, std::size_t primitive, GLuint palette,
+                              bool torsoBackfaces) {
+    const auto& mesh = geometry.model.meshes[primitive];
+    applyMaterial(geometry.model, mesh.material, false);
+    glUniform1i(zombieCullBackfacesLocation_, torsoBackfaces && !material(geometry.model, mesh.material).doubleSided);
+    // Keep torso backs visible. The fragment shader culls other back faces.
+    if (torsoBackfaces) glDisable(GL_CULL_FACE);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[primitive]);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_BUFFER, palette);
+    glActiveTexture(GL_TEXTURE0);
+    const auto layout = geometry.animationLayouts[primitive];
+    glUniform3i(animationLayoutLocation_, layout.x, layout.y, layout.z);
+    glUniform1i(skinningLocation_, geometry.skinningEnabled[primitive]);
+    glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
+    glBindVertexArray(mesh.vao);
 }
 
 void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
@@ -1051,21 +1043,7 @@ void Renderer::drawZombieGroup(ZombiePass pass, bool wounds) {
                         glUniform1i(animationCountLocation_, geometry.frameCount);
                     }
                     glUniform1i(zombieTriangleOffsetLocation_, triangleOffset);
-                    applyMaterial(geometry.model, mesh.material, false);
-                    glUniform1i(zombieCullBackfacesLocation_, torsoBackfaces && !material(geometry.model,mesh.material).doubleSided);
-                    // Keep torso backs visible; the fragment shader preserves culling
-                    // for every other triangle and for unwounded instances.
-                    if (torsoBackfaces) glDisable(GL_CULL_FACE);
-                    glActiveTexture(GL_TEXTURE1);
-                    glBindTexture(GL_TEXTURE_BUFFER, geometry.animationTextures[p]);
-                    glActiveTexture(GL_TEXTURE2);
-                    glBindTexture(GL_TEXTURE_BUFFER, batch.palettes->texture());
-                    glActiveTexture(GL_TEXTURE0);
-                    const auto layout = geometry.animationLayouts[p];
-                    glUniform2i(animationLayoutLocation_, layout.x, layout.y);
-                    glUniform1i(skinningLocation_, geometry.skinningEnabled[p]);
-                    glUniform1i(skinningBoneCountLocation_, geometry.skinningBoneCount);
-                    glBindVertexArray(mesh.vao);
+                    bindZombieMesh(geometry, p, batch.palettes->texture(), torsoBackfaces);
                     if (capture) capture->drawRange(mesh.count / 3, length);
                     if (direct)
                         bindZombieInstances(zombieStream_->bufferForDraw(), zombieStream_->offset(geometry.mappedCamera));

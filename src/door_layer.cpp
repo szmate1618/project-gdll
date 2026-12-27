@@ -1,4 +1,5 @@
 #include "door_layer.hpp"
+#include "affine_transform.hpp"
 #include "door_slam.hpp"
 #include "physics_world.hpp"
 
@@ -214,7 +215,7 @@ struct DoorLayer::Impl {
         hinge.enableLimit = true;
         e.joint = b3CreateRevoluteJoint(world->id(), &hinge);
         updateRestraint(e);
-        e.inverseRest = glm::inverse(glm::translate(glm::mat4(1), e.panel.center) * glm::mat4_cast(e.panel.rotation));
+        e.inverseRest = glm::inverse(poseTransform(e.panel.center, e.panel.rotation));
         active.push_back(index);
         e.slam = {};
         sampleDoorSlam(e.slam, PhysicsWorld::fixedStepSeconds, b3RevoluteJoint_GetAngle(e.joint), e.panel.center);
@@ -399,8 +400,7 @@ glm::mat4 DoorLayer::transform(std::size_t door) const {
     if (!b3Body_IsValid(e.body)) return e.panel.closedTransform;
     const auto p = b3Body_GetPosition(e.body);
     const auto q = b3Body_GetRotation(e.body);
-    const auto current = glm::translate(glm::mat4(1), glm::vec3(p.x, p.y, p.z)) *
-        glm::mat4_cast(glm::quat(q.s, q.v.x, q.v.y, q.v.z));
+    const auto current = poseTransform({p.x, p.y, p.z}, {q.s, q.v.x, q.v.y, q.v.z});
     return current * e.inverseRest * e.panel.closedTransform;
 }
 std::vector<DoorDrawPose> DoorLayer::poses() const {

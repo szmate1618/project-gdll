@@ -1,4 +1,7 @@
 #include "renderer.hpp"
+#include "blood_mist_renderer.hpp"
+#include "particle_draw_state.hpp"
+#include "visibility_buffer.hpp"
 #include "zombie_gore_geometry.hpp"
 #include "zombie_wound_surface.hpp"
 
@@ -72,6 +75,81 @@ void Renderer::updateZombieWound(std::size_t id, ZombieBatch& batch, ZombieGPUIn
     instance.woundBase = float(offset + 1);
 }
 
+void Renderer::warmCombatDraws() {
+    // Linking alone leaves driver work until the first indexed draw. Use a
+    // real mesh for each animation format. A single triangle can take a
+    // different driver path even with the same program and vertex array.
+    const ParticleDrawState state;
+    GLint viewport[4], winding, animation, palette, unpackAlignment;
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glGetIntegerv(GL_FRONT_FACE, &winding);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlignment);
+    glActiveTexture(GL_TEXTURE1);
+    glGetIntegerv(GL_TEXTURE_BINDING_BUFFER, &animation);
+    glActiveTexture(GL_TEXTURE2);
+    glGetIntegerv(GL_TEXTURE_BINDING_BUFFER, &palette);
+    glViewport(0, 0, 1, 1);
+    const glm::mat4 identity(1);
+    const auto prepare = [&] {
+        applyBasicSamplersAndVisibility();
+        glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(identity));
+        glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(identity));
+    };
+    const auto draw = [&](GLint eyesight, const ZombieGeometry& geometry, bool torsoBackfaces) {
+        if (geometry.model.meshes.empty()) return;
+        prepare();
+        glUniform3f(eyesight, 1, 1, 2);
+        setZombieInstanceUniforms(false);
+        // Frame zero uses baked positions and needs no live palette or wound
+        // row. Normal draws replace this buffer before reading any instances.
+        ZombieGPUInstance instance{};
+        instance.transform = identity;
+        instance.animationStep = 1;
+        glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(instance), &instance, GL_STREAM_DRAW);
+        glUniform1i(animationCountLocation_, geometry.frameCount);
+        bindZombieMesh(geometry, 0, 0, torsoBackfaces);
+        glDrawElementsInstanced(GL_TRIANGLES, geometry.model.meshes.front().count, GL_UNSIGNED_INT, nullptr, 1);
+    };
+    const auto& batch = zombieBatches_.front();
+    glDisable(GL_BLEND);
+    draw(selectReceiverShader(ActorMode::Mixed, true), batch, false);
+    draw(selectReceiverShader(ActorMode::Baked, true), batch, false);
+    if (earlyCrowd_ && opaqueCrowd_ && !opaqueCrowd_->visibility) {
+        // drawCrowdDepth uses the opaque program with color writes off.
+        // Some drivers defer that variant even after drawing actors in color.
+        bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
+        GLboolean color[4];
+        glGetBooleani_v(GL_COLOR_WRITEMASK, 0, color);
+        glColorMaski(0, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        draw(opaqueCrowd_->eyesight, batch, false);
+        glColorMaski(0, color[0], color[1], color[2], color[3]);
+    }
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    const auto wounded = selectReceiverShader(ActorMode::Wounded, true);
+    if (!batch.severed.empty()) draw(wounded, batch.severed.front(), false);
+    draw(wounded, batch, true);
+    glDisable(GL_BLEND);
+    selectBasicShader();
+    prepare();
+    std::array<std::vector<glm::mat4>, 3> contents;
+    contents[0].push_back(identity);
+    submitWoundContents(contents);
+    materialState_.reset();
+    const Camera camera;
+    bloodMist_ = std::make_unique<BloodMistRenderer>(shaderDirectory_);
+    bloodMist_->draw(camera, 1, {{0, camera.position() + camera.direction()}}, glm::vec3(1));
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_BUFFER, animation);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_BUFFER, palette);
+    glFrontFace(winding);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    checkErrors("combat draw preparation");
+}
+
 void Renderer::drawWoundContents(const glm::mat4& projectionView) {
     if (!zombieSource_) return;
     const auto objects = zombieSource_->woundContents();
@@ -89,10 +167,17 @@ void Renderer::drawWoundContents(const glm::mat4& projectionView) {
                 append(2,zombieRopeTransform(pose.points[i],pose.points[i+1]));
         } else append(pose.brain() ? 1 : 0,pose.pieceTransform());
     }
+    submitWoundContents(visible);
+}
+
+void Renderer::submitWoundContents(const std::array<std::vector<glm::mat4>, 3>& visible) {
     const glm::mat4 identity(1);
     glUniformMatrix4fv(modelLocation_, 1, GL_FALSE, glm::value_ptr(identity));
     glUniform1i(instancedLocation_, GL_TRUE);
     glUniform1i(animatedLocation_, GL_FALSE);
+    // This program also casts actor shadows. An inherited animation format
+    // can trigger another driver variant even for these rigid pieces.
+    glUniform3i(animationLayoutLocation_, 0, 0, 0);
     glUniform1i(treeCanopyLocation_, GL_FALSE);
     for (std::size_t i=0; i<visible.size(); ++i) {
         if (visible[i].empty()) continue;

@@ -18,6 +18,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -287,6 +288,91 @@ void renderSharedTextures() {
         if (pixels.at(offset) != (i == 2 ? 0 : 255) || pixels.at(offset + 1) != (i == 2 ? 255 : 0))
             throw std::runtime_error("Shared zombie texture changed an actor's material");
     }
+}
+
+void renderCombatStartup() {
+    // Installing eyesight after resize gives the same camera without the
+    // loading draws. Compare both the first clear and the first real impact.
+    struct Startup {
+        std::vector<unsigned char> clean, hit;
+        GLuint primitives;
+    };
+    const auto render = [](bool prepare, viewer::CrowdShading shading) {
+        viewer::ZombieLayer layer;
+        layer.assets.push_back(makeAsset(1, 2));
+        layer.dismembermentAssets.resize(1);
+        layer.dismembermentAssets[0].meshes.push_back(layer.assets.front());
+        layer.instances.emplace_back();
+        const viewer::Model model{};
+        viewer::Renderer renderer(model, VIEWER_SHADER_DIR, nullptr, &layer);
+        renderer.setEarlyCrowd(true);
+        renderer.setCrowdShading(shading);
+        if (prepare) renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+        glViewport(2, 3, 41, 47);
+        glFrontFace(GL_CW);
+        glEnable(GL_BLEND);
+        glColorMask(GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        const auto countPrimitives = [&](auto draw) {
+            GLuint query = 0, primitives = 0;
+            glGenQueries(1, &query);
+            glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+            draw();
+            glEndQuery(GL_PRIMITIVES_GENERATED);
+            glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+            glDeleteQueries(1, &query);
+            return primitives;
+        };
+        auto primitives = countPrimitives([&] { renderer.resize(width - 1, height); });
+        if ((primitives != 0) != prepare || countPrimitives([&] { renderer.resize(width, height); }) != 0)
+            throw std::runtime_error("Combat draws must run once on the first player target");
+        std::array<GLint, 4> viewport{};
+        std::array<GLboolean, 4> color{};
+        GLint winding = 0, alignment = 0;
+        glGetIntegerv(GL_VIEWPORT, viewport.data());
+        glGetBooleanv(GL_COLOR_WRITEMASK, color.data());
+        glGetIntegerv(GL_FRONT_FACE, &winding);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+        if (viewport != std::array<GLint, 4>{2, 3, 41, 47} || winding != GL_CW || alignment != 4 ||
+            !glIsEnabled(GL_BLEND) || color != std::array<GLboolean, 4>{GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE})
+            throw std::runtime_error("Combat setup leaked draw state");
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glFrontFace(GL_CCW);
+        glDisable(GL_BLEND);
+        if (!prepare) renderer.setPlayerAttributes(viewer::PlayerAttributes{});
+        if (renderer.zombieDrawCalls() || renderer.zombieVisibleCount() || !layer.woundContents().empty() ||
+            !layer.bloodMist().sample(0).empty())
+            throw std::runtime_error("Combat setup published a synthetic actor or effect");
+        viewer::Camera camera;
+        camera.setPosition({0, .75f, 2});
+        camera.setOrientation(-90, 0);
+        // Include material loading in the count. Looking away from the actor
+        // keeps normal visibility from introducing a second depth pass.
+        if (prepare) primitives += countPrimitives([&] {
+            renderer.warmMaterials(camera.aimed({0, 0, 1}), model);
+        });
+        renderer.render(camera, 0);
+        const auto clean = colorPixels();
+        layer.setReplicatedWoundContents({{viewer::ZombieContentPose::key(0, 0), {0, .75f, .4f}}});
+        layer.setReplicatedBloodMist({{1, {0, .75f, .6f}}}, 0);
+        renderer.render(camera, 0);
+        const auto hit = colorPixels();
+        if (clean == hit || renderer.zombieVisibleCount() != 1 || renderer.zombieDrawCalls() != 1)
+            throw std::runtime_error("First combat effect or actor batch missing");
+        return Startup{clean, hit, primitives};
+    };
+    const auto check = [&](viewer::CrowdShading shading) {
+        const auto reference = render(false, shading);
+        const auto prepared = render(true, shading);
+        if (prepared.clean != reference.clean || prepared.hit != reference.hit)
+            throw std::runtime_error("Combat setup changed camera pixels");
+        return prepared.primitives;
+    };
+    const auto standard = check(viewer::CrowdShading::Standard);
+    // makeAsset's one mesh contains two quads, four triangles in total.
+    if (check(viewer::CrowdShading::OpaqueForward) != standard + 4)
+        throw std::runtime_error("Expected exactly one startup draw for nearby crowd depth");
 }
 
 void renderBodyStains() {
@@ -2142,6 +2228,7 @@ int main(int argc, char** argv) {
         renderSharedTextures();
         renderAnimationFloatFallbackAndLivePalette();
         renderHealthyAndWoundedBatches();
+        renderCombatStartup();
         renderBodyStains();
         renderDistantHeadSurfaces();
         renderFrustumCulling();

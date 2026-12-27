@@ -72,8 +72,9 @@ std::vector<DroppedWeaponPose> DroppedWeapons::poses() const {
         const auto half = glm::abs(rotation[0])*body.halfExtents.x+glm::abs(rotation[1])*body.halfExtents.y+
                           glm::abs(rotation[2])*body.halfExtents.z;
         const auto slot = items_[i].slot;
-        const auto transform = glm::translate(glm::mat4(1),body.center)*glm::mat4_cast(body.rotation)*
-                               glm::translate(glm::mat4(1),-centers_[slot]);
+        auto transform = glm::mat4(rotation);
+        transform[3] = glm::vec4(body.center, 1);
+        transform = glm::translate(transform, -centers_[slot]);
         result.push_back({slot,transform,body.center-half,body.center+half});
     }
     return result;

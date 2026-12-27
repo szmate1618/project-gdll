@@ -10,6 +10,25 @@ The [game performance investigation](benchmarks/game-performance-2026-12-26.md)
 compares distant scenery settings, terrain shading order, zombie collision
 queries and server physics worker counts on the same machine.
 
+The [affine transform measurements](benchmarks/affine-transforms-2026-12-26.md)
+cover fixed-step walks, pistol shots, the open crowd and the
+`benchmark_actor_transforms` CPU benchmark for hit queries and ragdoll skinning.
+The [bone transform breakdown](benchmarks/affine-breakdown-2026-12-26.md)
+separates reuse from faster multiplication and compares packed 4×3
+storage with the current 4×4 layout.
+The [first-shot investigation](benchmarks/first-shot-2026-12-26.md) follows
+the stall on the first pistol shot through the daylight and actor shaders.
+The [combat follow-up](benchmarks/combat-hitches-2026-12-26.md) measures
+the first stained actor, severed mesh and open wound in the same replay,
+including the cost of preparing those draws during loading.
+The [first wind gust](benchmarks/wind-debris-2026-12-27.md) explains the
+later frame 874 stall, benchmark readbacks and variation between launches.
+The [nearby crowd depth pass](benchmarks/crowd-depth-2026-12-27.md) explains
+the earlier street and forest hitches and measures them with instant replay on.
+The [painted town comparison](benchmarks/merged-rendering-2026-12-27.md)
+measures the merged renderer against master at matched and default shadow
+resolutions with ambient occlusion off and on.
+
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer
 ticks and viewer link times. See [the build instructions](VIEWER.md#optional-cached-thinlto-on-linux)

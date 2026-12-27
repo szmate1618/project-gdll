@@ -275,6 +275,18 @@ void checkMixedCrowd(viewer::SceneDepthMode mode) {
     renderer.setCrowdShading(viewer::CrowdShading::OpaqueForward);
     require(capture(.75)==cached && renderer.sceneStats().specializedCrowdTriangles==2,
             "Opaque forward shader changed the mixed crowd or captured the fading actor");
+    renderer.setMuzzleFlash({{-8,0,-18},{4,2,1},8});
+    const auto lit = capture(.75);
+    require(lit!=cached && renderer.sceneStats().specializedCrowdTriangles==2,
+            "Muzzle flash skipped lighting or switched the opaque crowd to the general shader");
+    renderer.setCrowdShading(viewer::CrowdShading::Standard);
+    require(capture(.75)==lit, "Opaque crowd muzzle lighting differs from the general shader");
+    renderer.setCrowdShading(viewer::CrowdShading::TriangleIds);
+    require(capture(.75)==lit && renderer.sceneStats().specializedCrowdTriangles==2,
+            "Visibility resolve lost the muzzle light or fell back to the general shader");
+    renderer.setCrowdShading(viewer::CrowdShading::OpaqueForward);
+    renderer.setMuzzleFlash({});
+    require(capture(.75)==cached, "Expired muzzle flash still lit the crowd");
     const auto setStain = [&](unsigned value) {
         zombies.instances[0].bodyStains = value;
         zombies.markRenderChanged(0, false);

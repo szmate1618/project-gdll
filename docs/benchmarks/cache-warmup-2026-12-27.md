@@ -1,5 +1,9 @@
 # Cached materials and first-use stalls, 2026-12-27
 
+These results describe commit `1898f6fa`. The subsequent merge uses
+[shared combat preparation](crowd-depth-2026-12-27.md) for close crowds
+and blood spray. The per-mesh loading draws described below are historical.
+
 Changing Cosmetic detail to Cached used to link four programs every
 time. The first selection took **247–255 ms** with an empty Mesa cache
 and **41–48 ms** with a populated one. After the change it took

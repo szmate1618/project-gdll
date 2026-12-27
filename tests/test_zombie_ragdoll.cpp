@@ -75,6 +75,14 @@ void activationUsesLivePoseAndPreservesRoot() {
     const auto initial = world.restBodyTransforms(handle);
     for (std::size_t part = 0; part < viewer::ragdollPartCount; ++part)
         require(close(initial[part], bodies[part]), "Captured body transforms must describe activation, not reference pose");
+    world.translateWithRoot(handle, {5, 1, -3});
+    const auto shifted = world.restBodyTransforms(handle);
+    const auto inverse = world.inverseRestBodyTransforms(handle);
+    for (std::size_t part = 0; part < viewer::ragdollPartCount; ++part) {
+        require(close(shifted[part] * inverse[part], glm::mat4(1)), "Stale inverse after moving the rest frame");
+        require(glm::distance(glm::vec3(shifted[part][3] - initial[part][3]), {5, 1, -3}) < 1e-4f,
+                "Pushing a living ragdoll must move its reference frame");
+    }
 }
 
 void lowFeetDoNotLaunchThePelvis() {

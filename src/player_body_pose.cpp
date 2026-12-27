@@ -1,4 +1,5 @@
 #include "player_body_pose.hpp"
+#include "affine_transform.hpp"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
@@ -49,9 +50,9 @@ PlayerBodyPose interpolatePlayerBodyPose(const PlayerBodyPose& a, const PlayerBo
     pose.guardBreak = glm::mix(a.guardBreak,b.guardBreak,t);
     for (std::size_t p=0; p<pose.parts.size(); ++p) {
         const auto before = dimensions(a.parts[p]), after = dimensions(b.parts[p]);
-        pose.parts[p] = glm::translate(glm::mat4(1),glm::mix(glm::vec3(a.parts[p][3]),glm::vec3(b.parts[p][3]),t)) *
-            glm::mat4_cast(glm::slerp(orientation(a.parts[p],before),orientation(b.parts[p],after),t)) *
-            glm::scale(glm::mat4(1),glm::mix(before,after,t));
+        const auto center = glm::mix(glm::vec3(a.parts[p][3]), glm::vec3(b.parts[p][3]), t);
+        const auto rotation = glm::slerp(orientation(a.parts[p], before), orientation(b.parts[p], after), t);
+        pose.parts[p] = glm::scale(poseTransform(center, rotation), glm::mix(before, after, t));
     }
     return pose;
 }
