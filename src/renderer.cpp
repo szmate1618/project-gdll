@@ -433,6 +433,7 @@ void Renderer::setCosmeticDetail(CosmeticDetail detail, const Model& model) {
     materials_ = detail == CosmeticDetail::Off ? &plainMaterials_ : &detailedMaterials_;
     cosmeticDetail_ = detail;
     activeGroundSurface_ = -1;
+    invalidateVegetationCache();
     if (distantCache_) distantCache_->invalidate();
     if (atlas_) atlas_->invalidate();
 }

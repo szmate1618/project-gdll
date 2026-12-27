@@ -638,29 +638,33 @@ prepared LoDs start at LOD1 even up close, while farther levels keep their norma
 selection. Wounded/severed zombie surfaces retain their required original
 vertex topology, and assets without a prepared lower mesh retain their fallback.
 
-**Cosmetic detail** changes wall, ground and vehicle finishes immediately in
-both applications. The four stops share the same buildings, car colours, lamp
-signals and crash damage. They also share the same lighting, sky and haze.
-Mesh detail, AO, shadows and distant scenery remain separate settings.
+**Cosmetic detail** changes foliage, wall, ground and vehicle finishes
+immediately in both applications. All four stops preserve tree silhouettes,
+canopy shade from neighbouring trees, car colours, lamp signals, crash
+damage, sunlight, sky and haze. Mesh detail, AO, shadows and distant
+scenery remain separate settings.
 
-| Stop | Walls and ground | Cars |
-| --- | --- | --- |
-| Off | Base colours, eaves and plinths | Original finishes and paint variants |
-| Low | Simple wall texture, grass colour and road grain | Faded paint, baked panel shading and dust |
-| Cached (default) | Full weathering, gravel and grass tufts. Reuse nearby wall and ground shading in daylight | Detailed wear, moving highlights and glass reflections |
-| Full | Same effects with wall and ground materials evaluated directly each frame | Same as Cached |
+| Stop | Trees and shrubs | Walls and ground | Cars |
+| --- | --- | --- | --- |
+| Off | Original leaf colours with canopy shade | Base colours, eaves and plinths | Original finishes and paint variants |
+| Low | Warm treetops and cool lower branches | Simple wall texture, grass colour and road grain | Faded paint, baked panel shading and dust |
+| Cached (default) | Low plus softly grouped leaves | Full weathering, gravel and grass tufts. Reuse nearby wall and ground shading in daylight | Detailed wear, moving highlights and glass reflections |
+| Full | Cached plus dappled light across the crown | Same effects with wall and ground materials evaluated directly each frame | Same as Cached |
 
 Cached may soften fine patterns on a wall or road. Select Full for close
 inspection. Both preserve sharp gravel and stains near the base of a wall.
 The [foundation treatment](../assets/terrain/README.md#shoulders-soil-and-grass-blades)
 follows the existing facade wear. Pristine houses have no added grime.
 Off and Low skip the nearby ground capture, including weeds and soil borders.
-Off uses separate shaders for the base materials. Sky lighting and the
-tree crown gradient are independent of this slider. The distant ground
-tint follows the ground textures and switches off with them. During loading, both
-applications draw hidden 128×72 views of the starting scene, a nearby car,
-a facade and the ground where available. These draws prepare the main
-scenery and vehicle shaders even when the player starts in the forest.
+Off uses separate shaders for the base materials. The distant ground
+tint follows the ground textures and switches off with them. Foliage
+uses the same programs at all four stops. Changing the slider invalidates
+cached scenery and vegetation so the new colours appear immediately.
+
+During loading, both applications draw hidden 128×72 views of the starting
+scene, a nearby car, a facade and the ground where available. These draws
+prepare the main scenery and vehicle shaders even when the player starts
+in the forest.
 Loading also exercises the selected shadow casters. The first player
 render target prepares combat effects and the [close crowd depth
 pass](benchmarks/crowd-depth-2026-12-27.md) once, before the hidden
@@ -671,6 +675,8 @@ visible frames populate material pages for the current view.
 See the [loading and first-use measurements](benchmarks/cache-warmup-2026-12-27.md).
 The [Off measurements](benchmarks/cosmetic-off-2026-12-27.md) cover frame
 times with both AO settings and the cost of the first frame after a switch.
+The [foliage measurements](benchmarks/foliage-detail-2026-12-27.md) compare
+the four stops against the original crown lighting.
 
 **Ambient occlusion** adds soft contact shading where visible surfaces meet,
 such as along walls and under furniture. It defaults off, including for older
@@ -1113,13 +1119,14 @@ the rest of the scene. Trees also cast alpha-masked sun shadows into the local
 shadow map, using a separate query of the light volume. They retain their unlit
 color shading and do not receive sun shadow maps. The renderer calculates
 neighboring canopy cover once at load. This darkens the lower foliage in
-dense stands. With the sky enabled, the tree shader also warms leaf groups
-near the crown and cools lower branches, including on isolated trees. A
-second sample from a coarser mip level groups leaves while the original
-sample controls transparency. Nearby branches retain more of their fine
-detail. The effect fades at dusk and preserves instancing. See
+dense stands. With the sky enabled, [Cosmetic detail](#settings) at Low
+or higher warms the crown and cools lower branches, including on isolated
+trees. Cached and Full sample a coarser mip level to group leaves while
+the original sample controls transparency. Nearby branches retain more
+fine detail. Full varies the height of the sunlit patches. These effects
+fade at dusk and preserve instancing. See
 [forest canopy shading](FORESTS.md) for the cover approximation and costs.
-`--no-tree-canopy-shading` disables both effects for comparison.
+`--no-tree-canopy-shading` disables canopy shade and crown lighting for comparison.
 
 [Changing weather](#changing-weather) drives nearby trees and shrubs by
 default. Use `--tree-wind` to keep wind at full strength. The wind moves
@@ -1181,8 +1188,17 @@ under a dense canopy even when the camera faces an open field. With the
 old-forest distance limit active, the threshold stays at 32 and the depth
 shader applies the same per-pixel radius as the color shader.
 
-The ungrouped CPU depth pass draws the whole visible list, so it still
-requires at least 2,048 visible instances and 32 nearby full-detail roots.
+An open street or a view from above can have few nearby roots and many
+overlapping billboards. Below the grouped threshold, the indexed daylight
+path draws the whole list into depth when more than half are billboards
+and at least 2,048 instances are visible. With distant scenery cached,
+the live foreground needs only 1,024 instances because the distant cards
+are already excluded. This requires the sky, canopy shading and depth
+ordering, with no forest radius limit. The regular colour pass still
+determines the final depth and resolves ties.
+
+With grouping disabled, the CPU depth pass requires at least 2,048
+visible instances and 32 nearby full-detail roots.
 Shadow maps, distant captures and GPU selection keep their own draws.
 
 The standalone viewer and multiplayer client use **polygonal tree cards
@@ -1850,9 +1866,10 @@ without changing the horizon or sunlight settings. See the
   frames or `adaptive` to select the default explicitly.
 - The viewer and multiplayer client default to [`shading`](benchmarks/terrain-order-2026-12-18.md).
   They draw tree cards after opaque buildings and roads but before deferred
-  terrain colour. In dense woods with direct, full-resolution daylight
-  terrain, they move just the [nearby tree depth pass](benchmarks/terrain-behind-trees-2026-12-26.md)
-  ahead of the ground. Opaque leaves can hide terrain while holes still
+  terrain colour. With direct, full-resolution daylight terrain, they move
+  the [tree depth pass](benchmarks/terrain-behind-trees-2026-12-26.md)
+  ahead of the ground in dense stands and large billboard views.
+  Opaque leaves can hide terrain while holes still
   show it. Tree colour keeps its place after the ground. When measuring
   coverage for adaptive single-pass shading, both tree draws stay later.
 - The standalone viewer accepts `--before-terrain normal` to restore the

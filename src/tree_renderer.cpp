@@ -326,8 +326,22 @@ Renderer::TreeDepth Renderer::prepareTreeBatches(const glm::mat4& projectionView
     // At a forest edge the distant count can collapse while the same
     // nearby cards still overlap. Only the full pass pays for the skyline.
     const auto minimumNearby = range ? 32u : 24u;
-    const bool dense = groupedDepth ? nearby >= minimumNearby : drawn >= 2048 && nearby >= 32;
-    return gpuTreesActive_ || dense ? depth : TreeDepth::None;
+    if (gpuTreesActive_) return depth;
+    if (!groupedDepth)
+        return drawn >= 2048 && nearby >= 32 ? depth : TreeDepth::None;
+    if (nearby >= minimumNearby) return TreeDepth::Grouped;
+
+    // On open streets and above the canopy the nearby masks leave most
+    // of the overlapping billboard layers exposed. Reuse the indexed mask
+    // pass for large, billboard-dominated views. Dense stands already have
+    // cheaper nearby occluders. Keep clipped and streamed lists unchanged.
+    // The live pass with a distant cache excludes the farthest cards,
+    // while the larger nearby billboards still overlap on screen.
+    const auto minimumVisible = staticPass_ == StaticPass::Near ? 1024u : 2048u;
+    const auto distant = treeStats_.sideBillboards + treeStats_.topBillboards;
+    if (indexed && !range && sky_ && treeCanopyShading_ && drawn >= minimumVisible && distant > drawn / 2)
+        return TreeDepth::Full;
+    return TreeDepth::None;
 }
 
 void Renderer::drawPreparedTrees(TreePass pass, TreeDepth depth, bool depthOnly) {

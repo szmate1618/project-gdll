@@ -213,16 +213,22 @@ with influence fading to zero at three radii. This is a static approximation,
 not directional sunlight visibility or a leaf-level shadow calculation.
 
 Four floats per instance record foot height, inverse visible height and the two
-brightness values. The shader blends smoothly by world height. With the sky
-enabled, it also uses height and world-space noise to warm patches of upper
-foliage and cool lower branches on individual cards. One additional sample
-from a coarser mip of the same colour texture groups the leaves. Its influence
-increases from 20 to 55 metres. Both treatments fade out with the night
-blend before the flashlight contribution is added.
-Materials, matrices, masks and asset batching remain shared. There are no
-per-frame neighbor queries, extra textures, shadow maps or render passes;
-instance records grow from 64 to 80 bytes. Terrain keeps its existing tree
-shadows. Distant forest volumes retain their existing shading, so the LoD
+brightness values. The shader blends smoothly by world height at every
+[Cosmetic detail](VIEWER.md#settings) level. With the sky enabled, Low
+adds warm light near the crown and cools the lower branches. Cached and
+Full group leaves with a second sample of the same texture at a coarser
+mip level. Its influence increases from 20 to 55 metres. Full uses
+world-space noise only where the crown changes from shade to sunlight.
+Low and Cached use the midpoint of that variation. The daytime effects
+fade out before the flashlight contribution is added.
+
+The shader issues both texture reads together. Only the original alpha
+mask affects depth. Shadow and depth passes use just the mask. Materials,
+matrices and asset batching remain shared. The 80-byte instance records
+need no extra textures or per-frame neighbour queries. In large daylight
+views the [tree depth pass](VIEWER.md#trees) can hide overlapping cards
+before shading. Terrain keeps its existing tree shadows.
+Distant forest volumes retain their existing shading, so the LoD
 transition can still show a brightness difference. Use
 `--no-tree-canopy-shading` to compare individual trees with the effect disabled;
 `--no-shadows` and `--no-tree-shadows` control shadow maps independently.

@@ -312,6 +312,11 @@ void checkVegetationCache() {
     draw(.276);
     draw(.277);
     require(renderer.vegetationCacheStats().active, "Vegetation reuse must resume when the beam is off");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Low, {});
+    draw(.278);
+    require(!renderer.vegetationCacheStats().active, "A detail change reused the old foliage colours");
+    draw(.279);
+    require(renderer.vegetationCacheStats().refreshed, "Stationary foliage did not refresh at the new detail");
     camera.cycleViewMode();
     draw(.28);
     require(!renderer.vegetationCacheStats().active,"Scope reused the wide field of view");

@@ -88,10 +88,11 @@ uniform bool uPropHighlights;
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
-// CosmeticDetail in graphics_settings.hpp. Cached and Full use the same
-// close-up effects, independent of the material page hit rate.
+// CosmeticDetail in graphics_settings.hpp. Cached and Full share close-up
+// surface finishes. Full also varies the crown light in world space.
 const int DETAIL_OFF = 0;
 const int DETAIL_LOW = 1;
+const int DETAIL_FULL = 3;
 #ifdef COSMETICS_OFF
 // Fold the finish branches away while retaining paint, damage, lamps and water.
 const int uCosmeticDetail = DETAIL_OFF;
@@ -521,20 +522,19 @@ float worldNoise(vec2 p) {
 #endif
 
 #ifdef CANOPY_COLOR
-void lightCanopy(inout vec3 color, inout vec3 light, float crown, float distanceFromEye) {
+void lightCanopy(inout vec3 color, inout vec3 light, float crown, float distanceFromEye, vec3 coarse) {
     float day = 1. - uNightBlend;
     float cover = min(1., 12. * (1. - vCanopyLight.x)) * day;
     vec3 canopyTint = mix(vec3(.78,.93,1.18), vec3(1.19,1.03,.82), crown);
     light *= mix(vec3(1.), canopyTint, cover);
     color += vec3(.005,.010,.018) * cover;
-    if (!uAerialPerspective || !uTreeCanopyShading || day == 0.) return;
+    if (!uAerialPerspective || !uTreeCanopyShading || uCosmeticDetail == DETAIL_OFF || day == 0.) return;
 
-    // Sample a coarser mip for leaf groups only. Keep the original mask
-    // and more of the fine branch contrast within walking distance.
+    // Keep more of the fine branch contrast within walking distance.
     const vec3 luma = vec3(.2126,.7152,.0722);
     float nearby = 1. - smoothstep(20., 55., distanceFromEye);
-    if (uHasTexture) {
-        vec3 clusters = texture(uBaseTexture, vUV, 2.4).rgb * uBaseColor.rgb * vColor.rgb;
+    if (uHasTexture && uCosmeticDetail > DETAIL_LOW) {
+        vec3 clusters = coarse * uBaseColor.rgb * vColor.rgb;
         float broad = dot(clusters, luma);
         float variation = smoothstep(.024, .110, broad) - .38;
         float delta = (broad - dot(color, luma)) * mix(.46, .20, nearby);
@@ -547,7 +547,12 @@ void lightCanopy(inout vec3 color, inout vec3 light, float crown, float distance
     color += vec3(.0015,.007,.0145) * low;
     float trunk = (1. - smoothstep(.04, .18, vCanopyHeight)) * day;
     color = mix(color, vec3(.91,.855,.79) * dot(color, luma), .80 * trunk);
-    float sunny = smoothstep(.43, .92, vCanopyHeight + .09 * worldNoise(vWorldPosition.xz * .7));
+    // A [0, .09] shift can only affect the transition between .34 and
+    // .92 of the tree height. Cached and Low use the mean shift.
+    float offset = .045;
+    if (uCosmeticDetail == DETAIL_FULL && vCanopyHeight > .34 && vCanopyHeight < .92)
+        offset = .09 * worldNoise(vWorldPosition.xz * .7);
+    float sunny = smoothstep(.43, .92, vCanopyHeight + offset);
     vec3 warmth = max(vec3(0.), vec3(.0475,.055,.006) - color * vec3(.24,.26,.055));
     vec3 fill = mix(vec3(-.0008,-.0009,-.002), vec3(.001,.002,.008), nearby);
     color += day * (warmth * sunny + fill * (1. - trunk));
@@ -1266,6 +1271,14 @@ void main() {
     vec4 color = uBaseColor * vColor;
     if (uHasTexture && uWallFinish == 0 && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
 #endif
+#ifdef CANOPY_COLOR
+    // Issue the two independent reads together before the alpha discard.
+    // Only the original mip controls visibility, including in shadow passes.
+    vec3 coarse = vec3(0.);
+    if (uHasTexture && !uShadowPass && uAerialPerspective && uTreeCanopyShading &&
+        uNightBlend < 1. && uCosmeticDetail > DETAIL_LOW)
+        coarse = texture(uBaseTexture, vUV, 2.4).rgb;
+#endif
 #if ZOMBIE_WOUNDS
     if (cavityInterior) color = vec4(.184, .005, .016, 1.0);
 #endif
@@ -1412,7 +1425,7 @@ void main() {
     vec3 light = uUnlit ? uUnlitLight * mix(canopyLight, 1.0, uNightBlend)
                         : ambient + uSunColor * sunFacing * sunVisibility;
 #ifdef CANOPY_COLOR
-    lightCanopy(color.rgb, light, crown, distanceFromEye);
+    lightCanopy(color.rgb, light, crown, distanceFromEye, coarse);
 #endif
     if (distanceFromEye < max(max(uBeamRanges.x, uBeamRanges.z), uMuzzleFlashRange.y)) {
         light += beamLighting(normal, distanceFromEye);

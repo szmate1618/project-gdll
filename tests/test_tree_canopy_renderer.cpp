@@ -6,6 +6,8 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace {
 constexpr int width = 640, height = 480;
@@ -88,6 +90,67 @@ void checkExposedCrown(const viewer::TreeLayer& source, const viewer::Camera& ca
         }
     }
     viewer::Renderer::checkErrors("exposed crown");
+}
+
+void checkDetailLevels(const viewer::TreeLayer& source, const viewer::Camera& camera) {
+    // Narrow stripes disappear in the coarser mip. A transparent gap in
+    // the middle must still follow the original mask at every setting.
+    viewer::TreeLayer tree;
+    tree.assets.push_back(source.assets.front());
+    tree.instances.push_back(source.instances.front());
+    auto& asset = tree.assets.front().model;
+    for (auto& vertex : asset.primitives.front().vertices)
+        vertex.uv = {vertex.position.x / 6.f + .5f, vertex.position.y / 12.f};
+    viewer::ImageData leaves;
+    leaves.width = 128;
+    leaves.height = 256;
+    for (int y = 0; y < leaves.height; ++y) {
+        for (int x = 0; x < leaves.width; ++x) {
+            const unsigned char value = x % 2 ? 80 : 160;
+            const unsigned char alpha = (x >= 60 && x < 68) ? 0 : 255;
+            leaves.rgba.insert(leaves.rgba.end(), {value, value, value, alpha});
+        }
+    }
+    asset.images.push_back(std::move(leaves));
+    asset.textures.emplace_back().image = 0;
+    asset.materials.front().baseColorTexture = 0;
+    const viewer::Model town;
+    viewer::Renderer renderer(town, VIEWER_SHADER_DIR, &tree);
+    renderer.resize(width, height);
+    renderer.setSky(true);
+    renderer.setShadows(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.setFlashlight(false);
+    renderer.setDayNightLighting(viewer::dayNightLighting(12));
+
+    using viewer::CosmeticDetail;
+    std::vector<float> mask;
+    const auto draw = [&](CosmeticDetail detail) {
+        renderer.setCosmeticDetail(detail, town);
+        renderer.render(camera);
+        std::vector<unsigned char> rgb(width * height * 3);
+        std::vector<float> depth(width * height);
+        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        if (mask.empty()) {
+            mask = depth;
+            const int center = width * (height / 2) + width / 2;
+            require(mask[center] == mask.front() && mask[center - 20] != mask.front(),
+                    "Expected the sky between two leaf clusters");
+        }
+        require(depth == mask, "Cosmetic detail changed the leaf mask or depth");
+        return rgb;
+    };
+    const auto off = draw(CosmeticDetail::Off);
+    const auto low = draw(CosmeticDetail::Low);
+    const auto cached = draw(CosmeticDetail::Cached);
+    const auto full = draw(CosmeticDetail::Full);
+    require(off != low && low != cached && cached != full, "A canopy detail level had no effect");
+    require(draw(CosmeticDetail::Cached) == cached, "Switching back to Cached left stale foliage");
+    renderer.setTreeCanopyShading(false);
+    require(draw(CosmeticDetail::Full) == off, "An isolated card retained crown lighting with shading disabled");
+    viewer::Renderer::checkErrors("canopy detail levels");
 }
 
 void checkWind(const viewer::TreeLayer& source, const viewer::Camera& camera) {
@@ -251,6 +314,7 @@ void checkRendering(const std::string& capture) {
     viewer::Renderer::checkErrors("tree canopy regression");
     camera.setPosition({0,6,0});
     checkExposedCrown(trees, camera);
+    checkDetailLevels(trees, camera);
     checkWind(trees, camera);
 }
 } // namespace

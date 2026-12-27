@@ -5,6 +5,8 @@
 #include <array>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace {
 constexpr int width = 320, height = 240;
@@ -207,6 +209,50 @@ void checkForestEdge() {
     viewer::Renderer::checkErrors("forest edge density threshold");
 }
 
+void checkBillboardDepth() {
+    // Many overlapping distant billboards with no nearby tree to hide them.
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"distant", {}, billboard_test::asset()});
+    const auto& asset = trees.assets.front().model;
+    for (int row = 0; row < 64; ++row) {
+        // Half of the rows fall beyond the optional 250 m scenery cache.
+        const float z = -120.f - 2.f * row - (row >= 32 ? 150.f : 0.f);
+        for (int column = -16; column < 16; ++column) {
+            const auto pose = glm::translate(glm::mat4(1), {2.f * column, 0, z});
+            trees.instances.push_back(billboard_test::instance(asset, pose));
+        }
+    }
+    viewer::Renderer renderer({}, VIEWER_SHADER_DIR, &trees);
+    renderer.resize(width, height);
+    renderer.setSky(true);
+    renderer.setShadows(false);
+    renderer.setFlashlight(false);
+    renderer.setDayNightLighting(viewer::dayNightLighting(12));
+    viewer::Camera camera;
+    camera.setPosition({0, 2, 0});
+    camera.setOrientation(-90, 0);
+    const auto draw = [&](bool ordered) {
+        renderer.setTreeDepthOrdering(ordered);
+        renderer.render(camera);
+        std::vector<float> depth(width * height);
+        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+        return std::make_pair(pixels(), std::move(depth));
+    };
+    renderer.setDistantSceneDistance(250);
+    for (bool cache : {false, true}) {
+        renderer.setDistantSceneCache(cache);
+        const auto reference = draw(false);
+        const auto& stats = renderer.treeStats();
+        const auto visible = cache ? trees.instances.size() / 2 : trees.instances.size();
+        require(stats.sideBillboards == visible && !stats.depthTriangles,
+                "Expected a colour-only column of side billboards");
+        require(draw(true) == reference, "Masking overlapping billboards changed the colour or final depth");
+        require(stats.sideBillboards == visible && stats.depthTriangles == stats.colorTriangles() && stats.drawCalls == 2,
+                "Expected one shared billboard mask and one colour draw");
+    }
+    viewer::Renderer::checkErrors("billboard depth");
+}
+
 void checkTerrainBehindCards() {
     viewer::Model model;
     model.materials.resize(2);
@@ -269,6 +315,7 @@ void checkTerrainBehindCards() {
 void checks() {
     checkDenseCards();
     checkForestEdge();
+    checkBillboardDepth();
     checkTerrainBehindCards();
     viewer::Camera camera; camera.setPosition({0,3,0}); camera.setOrientation(-90,0);
     check(maskCard(),glm::translate(glm::mat4(1),{0,0,-40}),
