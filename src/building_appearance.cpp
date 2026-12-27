@@ -224,7 +224,8 @@ void prepareBuildingAppearance(Model& model) {
         const auto paint = wallPaint(use == model.buildingUses.end() ? std::string_view{} : use->second.type, seed);
         // Opaque vertex alpha stores wear, leaving material sharing and the
         // compact byte upload intact. Distant packed solids reuse it for culling.
-        const auto color = glm::vec4(paint.color, seed >> 24) / 255.f;
+        const auto wear = seed >> 24;
+        const auto color = glm::vec4(paint.color, wear) / 255.f;
         float eaves = std::numeric_limits<float>::max(), peak = -eaves;
         for (const auto& v : model.primitives[b.roof->primitive].vertices) {
             const float y = (b.roof->transform * glm::vec4(v.position, 1)).y;
@@ -233,7 +234,9 @@ void prepareBuildingAppearance(Model& model) {
         }
         const auto roof = peak - eaves > .2f ? tiles[(seed >> 8) % std::size(tiles)]
                                             : flatRoofs[(seed >> 8) % std::size(flatRoofs)];
-        finish(*b.roof, glm::vec4(glm::vec3(roof) / 255.f, 1));
+        // The ground field projects opaque roofs to locate the wall footprint.
+        // Store remaining finish so unpainted exteriors (alpha 1) stay clean.
+        finish(*b.roof, glm::vec4(glm::vec3(roof), 255u - wear) / 255.f);
         const auto& shell = finish(*b.walls, color);
         if (b.detail) {
             if (wallTexture < 0) {

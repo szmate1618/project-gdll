@@ -253,6 +253,11 @@ The [earlier Radeon 660M measurements](benchmarks/terrain-grass-2026-11-14.txt)
 cover the original grass texture alone.
 The [grass, cloud and particle measurements](benchmarks/portable-shaders-2026-12-20.md)
 isolate the tuft draw and compare complete frames with and without rain.
+The [road edge and foundation comparison](benchmarks/road-edges-2026-12-27.md)
+measures baked gravel, moss and compacted grass placement with ambient
+occlusion off and on, including two fixed-step walks and the open crowd.
+The [Off shader comparison](benchmarks/cosmetic-off-2026-12-27.md) uses the
+same gameplay routes to compare runtime checks with specialized shaders.
 
 ## Required case: `zombies-open-100k-v1`
 

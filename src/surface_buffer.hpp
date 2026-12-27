@@ -3,6 +3,7 @@
 #include "basic_shader_uniforms.hpp"
 #include <filesystem>
 #include <glm/mat4x4.hpp>
+#include <string>
 #include <string_view>
 
 namespace viewer {
@@ -24,17 +25,23 @@ public:
         GLuint id;
         BasicShaderUniforms uniforms;
     };
-    Program town, terrain, buildings, vehicles, actors, lighting;
+    struct Materials {
+        Materials(const std::filesystem::path& directory, const std::string& defines);
+        Program town, terrain, buildings, vehicles, lighting;
+        GLint surfaceSampler, depthSampler, ray, depthParams;
+    };
+    Materials detailed, plain;
+    Program actors;
     GLint eyesight;
 
     GLuint resize(int width, int height, GLenum depthFormat, GLuint sharedDepth, GLuint sceneColor);
     void begin() const;
-    void resolve(GLuint scene, const glm::mat4& view, const glm::mat4& projection, bool reversed) const;
+    void resolve(const Materials& materials, GLuint scene, const glm::mat4& view, const glm::mat4& projection,
+                 bool reversed) const;
 
 private:
     GLuint surfaces_ = 0, ownedDepth_ = 0, depth_ = 0;
     GLuint capture_ = 0, output_ = 0, vao_ = 0;
-    GLint surfaceSampler_, depthSampler_, ray_, depthParams_;
 };
 
 } // namespace viewer

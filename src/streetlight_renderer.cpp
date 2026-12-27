@@ -96,16 +96,19 @@ void StreetlightProgram::apply(const StreetlightRenderer& lights) const {
 }
 
 StreetlightRenderer::Surface::Surface(const StreetlightRenderer& lights, const std::filesystem::path& shaders,
-                                      bool wounds, bool actor)
+                                      bool wounds, bool actor, bool plain)
     : program(lights, shaders / "basic.vert", shaders / "basic.frag",
               std::string(wounds ? "" : "#define ZOMBIE_WOUNDS 0\n") +
-              (actor ? "#define ACTOR_EYESIGHT 1" : "#define VEHICLE_BODY")),
+              (actor ? "#define ACTOR_EYESIGHT 1" : "#define VEHICLE_BODY") +
+              (plain ? "\n#define COSMETICS_OFF" : "")),
       uniforms(program.id()), eyesight(glGetUniformLocation(program.id(), "uActorEyesight")) {}
 
 const StreetlightRenderer::Surface& StreetlightRenderer::surface(const std::filesystem::path& shaders,
-                                                                bool wounds, bool actor) {
-    auto& shader = surfaces_[(actor ? 2 : 0) + (wounds ? 1 : 0)];
-    if (!shader) shader = std::make_unique<Surface>(*this, shaders, wounds, actor);
+                                                                bool wounds, bool actor, bool plain) {
+    // Only the shared vehicle receiver needs a second finish variant.
+    const auto first = actor ? 2 : (plain ? 4 : 0);
+    auto& shader = surfaces_[first + (wounds ? 1 : 0)];
+    if (!shader) shader = std::make_unique<Surface>(*this, shaders, wounds, actor, plain && !actor);
     return *shader;
 }
 

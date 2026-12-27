@@ -83,7 +83,7 @@ void parser() {
     const auto defaults = parse({"game"}).scene;
     require(defaults.graphics.distantScenery == viewer::distantSceneryShortcutIndex &&
             !defaults.graphics.sceneryAtlas, "New clients must start with the single image at 1 km");
-    require(defaults.graphics.worldShadingCache, "New clients must enable world shading by default");
+    require(defaults.graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "New clients must start on Cached");
     require(defaults.graphics.predictiveScenery && defaults.graphics.gpuQueueLimit == 0,
             "New clients must enable prediction and leave queue scheduling to the driver");
     require(parse({"game"}).mode == GameMode::Menu, "Default must open menu");
@@ -106,7 +106,7 @@ void parser() {
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
     saved.graphics.sunShadowResolution = 2048;
     saved.graphics.skipHighestDetail = true; saved.graphics.ambientOcclusion = true; saved.graphics.sceneryAtlas = true;
-    saved.graphics.worldShadingCache = false;
+    saved.graphics.cosmeticDetail = viewer::CosmeticDetail::Low;
     saved.graphics.vehicleLighting = false;
     saved.graphics.predictiveScenery = false;
     saved.graphics.gpuQueueLimit = 3;
@@ -114,7 +114,8 @@ void parser() {
     require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) &&
             restored.graphics.distantScenery == 0 && restored.graphics.sceneryAtlas && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
             restored.graphics.sunShadowResolution == 2048 &&
-            restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion && !restored.graphics.worldShadingCache &&
+            restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion &&
+            restored.graphics.cosmeticDetail == viewer::CosmeticDetail::Low &&
             !restored.graphics.vehicleLighting && !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
             restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache",
@@ -122,7 +123,8 @@ void parser() {
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
             viewer::distantSceneryDistances.at(overridden.graphics.distantScenery) == 1000 &&
             overridden.graphics.sunShadowResolution == 2048 &&
-            overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion && !overridden.graphics.worldShadingCache &&
+            overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion &&
+            overridden.graphics.cosmeticDetail == viewer::CosmeticDetail::Low &&
             !overridden.graphics.vehicleLighting && overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
             overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");

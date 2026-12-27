@@ -204,7 +204,7 @@ void Renderer::setSpecializedSceneryMatrices(const glm::mat4& view, const glm::m
         set();
     }
     if (cachedTerrainShader_ && canSpecializeTerrain()) {
-        bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+        bindBasicProgram(materials_->terrain);
         set();
     }
     if (cropsEnabled_) {
@@ -234,7 +234,7 @@ void Renderer::drawStaticScene(const glm::mat4& view, const glm::mat4& projectio
     beginTownPass(eye, liveProjection, &projection);
     const bool terrain = cachedTerrainShader_ && canSpecializeTerrain();
     if (terrain) {
-        bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+        bindBasicProgram(materials_->terrain);
         sceneStats_.drawCalls += drawTownSource(opaqueScene_.front(), projectionView, sceneCulling_);
         selectTownShader();
     }

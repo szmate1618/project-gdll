@@ -17,6 +17,8 @@ def check_contents(package):
         if f'id="layer-{layer}"' not in map_ui:
             raise RuntimeError(f"Missing packaged map layer control for {layer}")
     settings = (package / "ui/settings.rml").read_text(encoding="utf-8")
+    if 'id="graphics-cosmetic" type="range"' not in settings:
+        raise RuntimeError("Missing packaged cosmetic detail slider")
     for size in (1024, 2048, 3072):
         if f'id="graphics-sun-{size}"' not in settings:
             raise RuntimeError(f"Missing packaged sun shadow resolution control for {size}")
@@ -31,6 +33,9 @@ def check_contents(package):
         "assets/crafting/grip_hand.glb", "assets/crafting/grip_hand/README.md", "assets/crafting/grip_hand/LICENSE.txt",
         "shaders/grip.vert", "shaders/grip.frag", "shaders/window.vert",
         "shaders/crop.vert", "shaders/scrub_depth.frag",
+        "shaders/ambient_occlusion.vert", "shaders/ground_field.vert", "shaders/ground_field.frag",
+        "shaders/grass_tuft.vert", "shaders/surface_patterns.frag", "shaders/ground_edges.frag",
+        "shaders/verge_roots.frag",
         "REPLAY.md", "shaders/replay_nv12.frag", "shaders/replay_hud.frag",
         "avformat-61.dll", "avcodec-61.dll", "avutil-59.dll",
         "licenses/FFmpeg-LGPL-2.1.txt", "licenses/OpenH264.txt", "licenses/nv-codec-headers.txt",

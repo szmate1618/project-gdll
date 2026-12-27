@@ -254,6 +254,13 @@ void checkGround(const std::filesystem::path& output) {
         ++blades;
     }
     require(blades > 100, "Missing three-dimensional grass blades");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Off,model);
+    require(capture(renderer,camera,true) == off && depth() == flat, "Off must bypass all local ground treatment");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Low,model);
+    const auto low = capture(renderer,camera,true);
+    require(depth() == flat && difference(off,low,camera,-2) > 1., "Low needs road grain without extra grass");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Full,model);
+    require(capture(renderer,camera,true) == on && depth() == raised, "Full must restore ground detail in place");
     // Sample the same roots from two different whole-metre field origins.
     // The second trip refreshes the field, then returns within its reuse range.
     camera.setPosition({-1.125f, 7, .375f});
@@ -303,6 +310,71 @@ void checkGround(const std::filesystem::path& output) {
     capture(cached,camera,false);
     require(!cached.sceneStats().world.ground, "Disabling ground detail left the material cache active");
     viewer::Renderer::checkErrors("road surfaces, soil and grass blades");
+}
+
+void checkVergeRoots() {
+    // Neutral ground has no meadow blades. Any geometry added here must
+    // belong to the two shoulders, never the road seam or the railway.
+    viewer::Model model;
+    model.materials.resize(1);
+    model.materials.front().baseColor = {.15f,.15f,.15f,1};
+    model.primitives = {plane(-10,10,0), plane(-1,1,0)};
+    model.draws = {{0,glm::mat4(1),"terrain"},
+                   {1,glm::translate(glm::mat4(1),{-1,.01f,0}),"roads_asphalt"},
+                   {1,glm::translate(glm::mat4(1),{1,.01f,0}),"roads_dirt"},
+                   {1,glm::translate(glm::mat4(1),{5,.01f,0}),"railways_track"}};
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setPosition({0,7,0});
+    camera.setOrientation(-90,-89);
+    capture(renderer,camera,false);
+    const auto flat = depth();
+    capture(renderer,camera,true);
+    const auto tufts = depth();
+    const auto project = [&](float x) {
+        return glm::project(glm::vec3(x,0,0),camera.view(),camera.projection(float(width)/height),
+                            glm::vec4(0,0,width,height)).x;
+    };
+    const float inner = project(1.7f)-width/2, outer = project(2.8f)-width/2;
+    int left = 0, right = 0;
+    for (int y=100; y<height-100; ++y) for (int x=0; x<width; ++x) {
+        if (flat[y*width+x] == tufts[y*width+x]) continue;
+        const int distance = std::abs(x-width/2);
+        require(distance > inner && distance < outer, "Extra blades grew outside the verge");
+        ++(x < width/2 ? left : right);
+    }
+    require(left > 50 && right > 50, "Missing verge grass on neutral ground");
+    viewer::Renderer::checkErrors("compacted verge roots");
+}
+
+void checkFoundationRoots() {
+    // Two opaque roofs above otherwise neutral soil. The left has pristine
+    // paint and the right has almost no original finish left.
+    viewer::Model model;
+    model.materials.resize(1);
+    model.materials.front().baseColor = {.15f,.15f,.15f,1};
+    model.primitives = {plane(-10,10,0), plane(-3,-2,0), plane(2,3,0)};
+    for (auto& vertex : model.primitives.back().vertices) vertex.color.a = .05f;
+    const auto high = glm::translate(glm::mat4(1),{0,10,0});
+    model.draws = {{0,glm::mat4(1),"terrain"}, {1,high,"building_clean_roof"}, {2,high,"building_old_roof"}};
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setPosition({0,7,0});
+    camera.setOrientation(-90,-89);
+    const auto plain = capture(renderer,camera,false);
+    const auto flat = depth();
+    const auto aged = capture(renderer,camera,true);
+    const auto plants = depth();
+    int left = 0, right = 0;
+    for (int i=0; i<width*height; ++i)
+        if (flat[i] != plants[i]) ++(i%width < width/2 ? left : right);
+    require(left == 0 && right > 50, "Extra weeds should follow the worn roof footprint alone");
+    require(difference(plain,aged,camera,-1.8f) == 0 && difference(plain,aged,camera,1.8f) > 1.,
+            "The dirt border must follow the building finish");
 }
 
 void checkDeferredTerrain() {
@@ -423,6 +495,21 @@ void checkAdaptiveCoverage() {
     viewer::Renderer::checkErrors("adaptive terrain coverage");
 }
 
+void checkPlainShaders() {
+    viewer::MaterialPrograms plain(true);
+    plain.loadScene(VIEWER_SHADER_DIR, true, true, true);
+    plain.loadVehicles(VIEWER_SHADER_DIR);
+    for (const auto* shader : {&plain.general, &plain.town, &plain.daylightTown, &plain.terrain,
+                               &plain.buildings, &plain.vehicles}) {
+        require(shader->id != 0, "Missing Off shader");
+        for (const auto* uniform : {"uCosmeticDetail", "uGroundTexture", "uGroundField", "uGroundEdges",
+                                    "uGravel", "uFoundation", "uVehicleFinishMap"})
+            require(glGetUniformLocation(shader->id, uniform) == -1, "Off retained a cosmetic shader input");
+    }
+    require(plain.town.uniforms.groundSurfaceLocation_ >= 0 && plain.buildings.uniforms.wallFloorLocation_ >= 0 &&
+            plain.vehicles.uniforms.vehicleFinish_ >= 0, "Off lost water, structural shading or vehicle colours");
+}
+
 void checkLakeTerrain() {
     auto model = scene();
     viewer::Primitive water;
@@ -451,6 +538,15 @@ void checkLakeTerrain() {
     require(renderer.sceneStats().surfaces.active && depth() == lakeDepth, "Surface lighting lost lake depth");
     for (std::size_t i=0; i<lake.size(); ++i)
         require(std::abs(int(compact[i])-int(lake[i]))<=1, "The surface pass changed water reflection");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Off, model);
+    require(capture(renderer,camera,true) == compact && depth() == lakeDepth, "Off lost the lake reflection");
+    renderer.setAmbientOcclusion(true);
+    const auto shadedLake = capture(renderer,camera,true);
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Full, model);
+    require(capture(renderer,camera,true) == shadedLake && depth() == lakeDepth,
+            "Switching surface shaders with AO changed the lake");
+    renderer.setAmbientOcclusion(false);
+    require(capture(renderer,camera,true) == compact, "Restoring the detailed surface shader changed the lake");
     viewer::Renderer::checkErrors("open lake terrain");
 }
 
@@ -500,10 +596,13 @@ int main(int argc, char** argv) {
         if (!output.empty()) std::filesystem::create_directories(output);
         check(output);
         checkGround(output);
+        checkVergeRoots();
+        checkFoundationRoots();
         checkDeferredTerrain();
         checkAdaptiveCoverage();
         checkScrubDepth(output);
         checkFieldBlasts(output);
+        checkPlainShaders();
         checkLakeTerrain();
         std::cout << "Terrain grass tests passed (" << glGetString(GL_RENDERER) << ")\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

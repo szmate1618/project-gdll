@@ -1,7 +1,8 @@
 # World-space shading cache trial
 
-The [adaptive cache](#adaptive-cache) defaults on in the standalone viewer
-and multiplayer client. Toggle it under **F12 → Graphics → World shading cache**.
+The [adaptive cache](#adaptive-cache) is active on the default Cached stop in
+both applications. Under [F12 → Graphics → Cosmetic detail](../VIEWER.md#settings),
+choose Full to compare direct shading with the same effects.
 The original trial below used a different refresh policy and a separate build.
 
 **Prototype result.** Reuse helped most near textured walls and large areas of

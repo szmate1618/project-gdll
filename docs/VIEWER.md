@@ -636,11 +636,27 @@ prepared LoDs start at LOD1 even up close, while farther levels keep their norma
 selection. Wounded/severed zombie surfaces retain their required original
 vertex topology, and assets without a prepared lower mesh retain their fallback.
 
-**World shading cache** reuses material details on nearby walls and ground in
-daylight. It defaults on in both applications, including for settings files
-without `graphics.world_shading_cache`. Fine textures may look slightly softer.
-Turn it off to shade those materials directly and free the cache. Changes take
-effect immediately and leave distant scenery and the atlas setting alone.
+**Cosmetic detail** changes wall, ground and vehicle finishes immediately in
+both applications. The four stops share the same buildings, car colours, lamp
+signals and crash damage. Mesh detail, AO, shadows and distant scenery remain
+separate settings.
+
+| Stop | Walls and ground | Cars |
+| --- | --- | --- |
+| Off | Base colours, eaves and plinths | Original finishes and paint variants |
+| Low | Simple wall texture, grass colour and road grain | Faded paint, baked panel shading and dust |
+| Cached (default) | Full weathering, gravel and grass tufts. Reuse nearby wall and ground shading in daylight | Detailed wear, moving highlights and glass reflections |
+| Full | Same effects with wall and ground materials evaluated directly each frame | Same as Cached |
+
+Cached may soften fine patterns on a wall or road. Select Full for close
+inspection. Both preserve sharp gravel and stains near the base of a wall.
+The [foundation treatment](../assets/terrain/README.md#shoulders-soil-and-grass-blades)
+follows the existing facade wear. Pristine houses have no added grime.
+Off and Low skip the nearby ground capture, including weeds and soil borders.
+Off uses separate shaders for the base materials. The renderer prepares
+both versions of the main scenery and vehicle shaders during scene setup.
+The [Off measurements](benchmarks/cosmetic-off-2026-12-27.md) cover frame
+times with both AO settings and the cost of the first frame after a switch.
 
 **Ambient occlusion** adds soft contact shading where visible surfaces meet,
 such as along walls and under furniture. It defaults off, including for older
@@ -674,6 +690,9 @@ executable: `build/userdata/settings.toml` for the development viewer, or
 Character-profile overrides do not relocate this shared settings file.
 Under `[graphics]`, older files default to `predictive_scenery = true`,
 `gpu_queue_limit = 0` and `sun_shadow_resolution = 3072` for missing fields.
+The slider saves `cosmetic_detail` as `"off"`, `"low"`, `"cached"` or `"full"`.
+If absent, the old `world_shading_cache = false` selects Full. An enabled or
+missing checkbox selects Cached.
 
 If the shared file is missing, the previous `userdata/graphics.toml` is loaded with
 default audio volume and the current maximized window default, preserving its
@@ -688,8 +707,8 @@ a temporary file and replace the previous save atomically.
 
 **Reset Graphics** applies and saves Maximized, 1280x720, driver-managed GPU queue,
 single-image caching at 1000 m with turn prediction,
-+Objects shadow casters, 3072 sun shadow resolution, highest detail allowed, world shading cache and
-vehicle lighting on, and ambient occlusion off.
++Objects shadow casters, 3072 sun shadow resolution, highest mesh detail allowed,
+Cached cosmetic detail, vehicle lighting on and ambient occlusion off.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
 For reproducible in-game captures, use `--hud-screen inventory`,
@@ -1685,8 +1704,10 @@ their original geometry and behavior. No map regeneration is needed.
 The [world shading cache](benchmarks/world-space-shading-2026-12-13.md#adaptive-cache)
 uses 13.5 MiB of texture storage for four wall faces and two ground layers.
 The renderer still draws the original triangles and computes lighting, fog
-and shadows every frame. In the standalone viewer, `--no-world-shading-cache`
-and `--world-shading-cache` override the [saved setting](#settings) at startup.
+and shadows every frame. In the standalone viewer, use
+`--cosmetic-detail off|low|cached|full` to override the [saved setting](#settings)
+at startup. The old `--world-shading-cache` and `--no-world-shading-cache`
+switches select Cached and Full respectively.
 
 Simple static opaque building walls also merge by material and 128 m cell.
 For camera and flashlight passes, a cell uses its merged mesh only when every
@@ -3274,8 +3295,9 @@ Paint fades more on exposed roofs and hoods. A vehicle's [finish and road
 grime](../assets/vehicles/README.md#body-finish-and-road-grime) stay with
 it as it moves. Cars with the same paint can have different dust patterns,
 scuffs and rust. Loading the fleet prepares one shared wear texture per
-model and simplifies photographic details on seven vehicles. Cosmetic wear
-has no effect on driving or crash damage.
+model and simplifies photographic details on seven vehicles. The [cosmetic
+detail slider](#settings) controls how much of that wear is visible.
+Cosmetic wear has no effect on driving or crash damage.
 
 The bodies use [fitted window and lamp bounds](../src/vehicle_appearance.cpp).
 Blue-grey glass picks up a view-dependent sky and a green horizon that fade by

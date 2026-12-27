@@ -581,6 +581,16 @@ void checkBuildingAppearance() {
     cached.render(camera);
     require(!cached.sceneStats().world.wallPages && colorPixels() == nearPixels && depth() == referenceDepth,
             "Disabling the cache must immediately restore direct wall shading");
+    cached.setCosmeticDetail(viewer::CosmeticDetail::Off, model);
+    cached.render(camera);
+    const auto bare = colorPixels();
+    require(bare != nearPixels && depth() == referenceDepth && pixel(camera, {.7f, 2, -6}) == pane,
+            "Off must remove plaster detail without changing openings or depth");
+    cached.setCosmeticDetail(viewer::CosmeticDetail::Low, model);
+    cached.render(camera);
+    const auto simple = colorPixels();
+    require(simple != bare && simple != nearPixels && depth() == referenceDepth && pixel(camera, {.7f, 2, -6}) == pane,
+            "Low must use a distinct wall finish without changing openings or depth");
     viewer::releaseSceneUploadMemory(model);
     require(model.primitives[1].buildingGeometry && model.primitives[2].buildingGeometry,
             "The uploaded wall and window must use compact CPU geometry");
@@ -595,6 +605,64 @@ void checkBuildingAppearance() {
     cached.render(camera);
     require(!cached.sceneStats().world.wallPages && colorPixels() == night, "Night reused daylight wall shading");
     viewer::Renderer::checkErrors("building finishes");
+}
+
+void checkFoundationSlope(float wear) {
+    viewer::Model model;
+    model.materials.resize(2);
+    card(model, {0, 2, -6}, {6, 4}, 0, 10);
+    model.draws.back().name = "building_slope_walls";
+    model.draws.back().detailGroup = "building_slope";
+    model.draws.back().lowDetail = true;
+    model.draws.back().buildingFloor = 0.f;
+    card(model, {0, 2, -6}, {6, 4}, 0, 10);
+    model.draws.back().name = "building_slope_detailed_walls";
+    model.draws.back().detailGroup = "building_slope";
+    card(model, {0, 4.1f, -6}, {6, .2f}, 0);
+    model.draws.back().name = "building_slope_roof";
+    // The same band of plaster is near the ground on the right and well
+    // above it on the left. Neither side touches the generated floor.
+    card(model, {0, 0, 0}, {12, 14}, 1);
+    model.draws.back().name = "terrain";
+    for (auto& vertex : model.primitives.back().vertices) {
+        const auto p = vertex.position;
+        vertex.position = {p.x, 1.15f + .34f*p.x, -6.f - p.y};
+        vertex.normal = glm::normalize(glm::vec3(-.34f,1,0));
+    }
+    viewer::prepareBuildingAppearance(model);
+    // Hold the geometry, palette and sun fixed while varying the same wear
+    // channel that the appearance pass writes on the detailed facade.
+    for (auto& vertex : model.primitives[1].vertices) vertex.color.a = wear;
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setFlashlight(false);
+    renderer.setShadows(false);
+    viewer::Camera camera;
+    camera.setPosition({0,2,0});
+    camera.setOrientation(-90,0);
+    for (bool cache : {false,true}) {
+        renderer.setWorldShadingCache(cache,model);
+        const auto sample = [&](bool detail) {
+            renderer.setTerrainGrass(detail);
+            renderer.render(camera);
+            if (cache) require(renderer.sceneStats().world.wallPages == 1, "Missing cached slope facade");
+            std::array<glm::vec3,3> result{};
+            for (int i=0; i<12; ++i) {
+                const float x = 2.1f + .02f*i;
+                result[0] += pixel(camera, { x,2.f,-6});
+                result[1] += pixel(camera, {-x,2.f,-6});
+                result[2] += pixel(camera, {-x,.5f,-6});
+            }
+            return result;
+        };
+        const auto plain = sample(false), damp = sample(true);
+        if (wear < .2f) require(plain == damp, "A pristine wall acquired contact grime");
+        else require(glm::length(plain[0]-damp[0]) > 120 && glm::length(plain[2]-damp[2]) > 120,
+                     "Weathering should follow both ends of a worn sloping foundation");
+        require(plain[1] == damp[1], "Soil reached the exposed upper plaster");
+        require(sample(false) == plain, "Disabling detail left stale contact weathering");
+    }
+    viewer::Renderer::checkErrors("foundation on sloping terrain");
 }
 
 void checkRailingMask() {
@@ -958,6 +1026,8 @@ int main(int argc, char** argv) {
         checkRailingMask();
         checkBuildingSourcePages();
         checkBuildingAppearance();
+        checkFoundationSlope(.1f);
+        checkFoundationSlope(.9f);
         checkWindowQuads();
         checkSceneOrdering();
         checkWindowLeaves(argc >= 2 ? std::filesystem::path(argv[argc-1]) : std::filesystem::path{});

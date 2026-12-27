@@ -30,6 +30,7 @@ std::filesystem::path settingsPath() { return userDataDirectory() / "settings.to
 void validateGraphicsSettings(const GraphicsSettings& settings) {
     if (settings.resolution < 0 || settings.resolution >= static_cast<int>(renderResolutions.size()) ||
         !validSunShadowResolution(settings.sunShadowResolution) ||
+        settings.cosmeticDetail < CosmeticDetail::Off || settings.cosmeticDetail > CosmeticDetail::Full ||
         settings.gpuQueueLimit < 0 || settings.gpuQueueLimit > maxGpuQueueLimit ||
         settings.distantScenery < 0 || settings.distantScenery >= static_cast<int>(distantSceneryDistances.size()) ||
         settings.shadowCasters < ShadowCasters::None || settings.shadowCasters > ShadowCasters::Objects)
@@ -52,7 +53,10 @@ GraphicsSettings parseGraphics(const toml::table& table) {
         if (limit < 0 || limit > maxGpuQueueLimit) throw std::invalid_argument("Invalid GPU queue limit");
         result.gpuQueueLimit = static_cast<int>(limit);
     }
-    if (table.contains("world_shading_cache")) result.worldShadingCache = required<bool>(table, "world_shading_cache");
+    if (table.contains("cosmetic_detail"))
+        result.cosmeticDetail = parseCosmeticDetail(required<std::string>(table, "cosmetic_detail"));
+    else if (table.contains("world_shading_cache"))
+        result.cosmeticDetail = required<bool>(table, "world_shading_cache") ? CosmeticDetail::Cached : CosmeticDetail::Full;
     if (table.contains("ambient_occlusion")) result.ambientOcclusion = required<bool>(table, "ambient_occlusion");
     if (table.contains("vehicle_lighting")) result.vehicleLighting = required<bool>(table, "vehicle_lighting");
     const auto resolution = required<std::string>(table, "render_resolution");
@@ -147,7 +151,7 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                    << "\nscenery_atlas = " << (settings.sceneryAtlas ? "true" : "false")
                    << "\npredictive_scenery = " << (settings.predictiveScenery ? "true" : "false")
                    << "\ngpu_queue_limit = " << settings.gpuQueueLimit
-                   << "\nworld_shading_cache = " << (settings.worldShadingCache ? "true" : "false")
+                   << "\ncosmetic_detail = \"" << cosmeticDetailNames.at(static_cast<int>(settings.cosmeticDetail)) << '"'
                    << "\nambient_occlusion = " << (settings.ambientOcclusion ? "true" : "false")
                    << "\nvehicle_lighting = " << (settings.vehicleLighting ? "true" : "false")
                    << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';

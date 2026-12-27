@@ -25,7 +25,7 @@ public:
     void beginFrame(glm::vec3 eye) { eye_ = eye; instances_.clear(); smoke_.clear(); reflections_ = smokePuffs_ = 0; }
     void add(std::size_t id, std::uint64_t revision, float distance, const VehicleConfig& config,
              const glm::mat4& chassis, const std::array<glm::mat4,4>& wheels, const RollingWheels* rolling, bool engineSmoke,
-             const VehiclePanelLayout& layout,const VehiclePanels& state);
+             const VehiclePanelLayout& layout,const VehiclePanels& state, bool reflections);
     void draw(const glm::mat4& projectionView, glm::vec3 sky, const glm::mat4& view, double seconds);
     std::size_t reflections() const { return reflections_; }
     std::size_t contacts() const { return instances_.size() - reflections_ - smokePuffs_; }

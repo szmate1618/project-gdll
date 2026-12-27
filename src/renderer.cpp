@@ -88,23 +88,6 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         weather_.wind = treeWind ? 1.f : 0.f;
         clipControl_ = sceneClipControl();
         if (clipControl_) sceneDepthMode_ = SceneDepthMode::Reversed32;
-        // The general program also draws building shadow casters. Dedicated
-        // actor, tree and effect programs never receive packed building data.
-        const std::string buildingDefines = "#define PACKED_BUILDINGS 1";
-        program_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                                       buildingDefines + "\n#define VEHICLE_BODY\n#define PROP_HIGHLIGHTS");
-        propHighlightsLocation_ = glGetUniformLocation(program_, "uPropHighlights");
-        woundUniforms_ = BasicShaderUniforms(program_);
-        static_cast<BasicShaderUniforms&>(*this) = woundUniforms_;
-        // Compile during loading, keeping first-use compilation out of gameplay.
-        const auto townDefines = buildingDefines + "\n#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0";
-        townProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", townDefines);
-        townUniforms_ = BasicShaderUniforms(townProgram_);
-        if (!model.draws.empty()) {
-            daylightTownProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                                                       townDefines + "\n#define TOWN_DAYLIGHT 1");
-            daylightTownUniforms_ = BasicShaderUniforms(daylightTownProgram_);
-        }
         fallback_.baseColor = glm::vec4(0.65f, 0.68f, 0.72f, 1.0f);
         if (windows == WindowGeometry::Procedural) windowQuads_ = std::make_unique<WindowQuadBuffer>();
         uploadModel(model, model_);
@@ -138,17 +121,13 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         uploadBuildingBatches(model);
         waterIndex_ = VisibilityIndex(waterBounds);
         if (groundDetail_) groundDetail_->init(shaderDirectory);
-        if (groundDetail_ && !buildingVisibility_.empty()) {
-            daylightBuildingProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag",
-                townDefines + "\n#define TOWN_DAYLIGHT 1\n#define TOWN_BUILDINGS 1");
-            daylightBuildingUniforms_ = BasicShaderUniforms(daylightBuildingProgram_);
-        }
-        if (groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)]) {
-            const auto defines = townDefines + "\n#define TOWN_DAYLIGHT 1\n#define OPAQUE_TERRAIN 1";
-            daylightTerrainProgram_ = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag", defines);
-            daylightTerrainUniforms_ = BasicShaderUniforms(daylightTerrainProgram_);
-            terrainShading_ = std::make_unique<TerrainShading>(shaderDirectory, defines);
-        }
+        // Compile both sets before play, including the shaders used by distant scenery.
+        const bool buildings = groundDetail_ && !buildingVisibility_.empty();
+        const bool terrain = groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)];
+        for (auto* set : {&detailedMaterials_, &plainMaterials_})
+            set->loadScene(shaderDirectory, !model.draws.empty(), buildings, terrain);
+        static_cast<BasicShaderUniforms&>(*this) = materials_->general.uniforms;
+        if (terrain) terrainShading_ = std::make_unique<TerrainShading>(shaderDirectory, MaterialPrograms::terrainDefines());
         visibleScene_.reserve(sceneDraws_.size());
         opaqueScene_.reserve(sceneDraws_.size());
         transparentScene_.reserve(sceneDraws_.size());
@@ -374,8 +353,7 @@ void Renderer::release() noexcept {
     if (waterlineDepth_) glDeleteTextures(1,&waterlineDepth_);
     if (waterlineProgram_) glDeleteProgram(waterlineProgram_);
     if (waterlineVao_) glDeleteVertexArrays(1,&waterlineVao_);
-    if (daylightVehicleProgram_) glDeleteProgram(daylightVehicleProgram_);
-    vehicleNoise_ = daylightVehicleProgram_ = 0;
+    vehicleNoise_ = 0;
     vehiclePatches_.reset();
     if (boxInstanceBuffer_) glDeleteBuffers(1, &boxInstanceBuffer_);
     boxInstanceBuffer_ = 0;
@@ -401,14 +379,9 @@ void Renderer::release() noexcept {
     for (const auto& actor : bakedActors_) glDeleteProgram(actor.id);
     for (const auto& actor : mixedActors_) glDeleteProgram(actor.id);
     glDeleteProgram(woundedEyesight_.id);
-    if (townProgram_) glDeleteProgram(townProgram_);
-    if (daylightTownProgram_) glDeleteProgram(daylightTownProgram_);
-    if (daylightBuildingProgram_) glDeleteProgram(daylightBuildingProgram_);
-    if (daylightTerrainProgram_) glDeleteProgram(daylightTerrainProgram_);
     wetAsphalt_.reset();
     if (treeProgram_) glDeleteProgram(treeProgram_);
-    if (program_) glDeleteProgram(program_);
-    townProgram_ = daylightTownProgram_ = treeProgram_ = activeBasicProgram_ = program_ = 0;
+    treeProgram_ = activeBasicProgram_ = 0;
 }
 
 const Material& Renderer::material(const ModelGPU& model, int index) const {
@@ -443,10 +416,15 @@ void Renderer::setAmbientOcclusion(bool enabled) {
     configureSceneDepth();
 }
 
-void Renderer::setWorldShadingCache(bool enabled, const Model& model) {
-    if (enabled == worldShadingCacheEnabled()) return;
-    if (enabled) worldShading_ = std::make_unique<WorldShadingCache>(model, shaderDirectory_);
+void Renderer::setCosmeticDetail(CosmeticDetail detail, const Model& model) {
+    if (detail == cosmeticDetail_) return;
+    if (detail == CosmeticDetail::Cached) worldShading_ = std::make_unique<WorldShadingCache>(model, shaderDirectory_);
     else worldShading_.reset();
+    materials_ = detail == CosmeticDetail::Off ? &plainMaterials_ : &detailedMaterials_;
+    cosmeticDetail_ = detail;
+    activeGroundSurface_ = -1;
+    if (distantCache_) distantCache_->invalidate();
+    if (atlas_) atlas_->invalidate();
 }
 
 void Renderer::setSurfaceBuffer(bool enabled) {
@@ -660,7 +638,8 @@ GLint Renderer::selectReceiverShader(ActorMode mode, bool actorEyesight) {
     const bool wounds = mode == ActorMode::Wounded;
     if (streetlightFrame_) {
         // Streetlit vehicles share the non-eyesight receiver with animated actors.
-        const auto& surface = streetlightFrame_->surface(shaderDirectory_, wounds, actorEyesight);
+        const auto& surface = streetlightFrame_->surface(shaderDirectory_, wounds, actorEyesight,
+                                                        cosmeticDetail_ == CosmeticDetail::Off);
         bindBasicProgram(surface.program.id(), surface.uniforms);
         return surface.eyesight;
     }
@@ -684,7 +663,7 @@ GLint Renderer::selectReceiverShader(ActorMode mode, bool actorEyesight) {
 }
 
 bool Renderer::canSpecializeTerrain() const {
-    if (!daylightTown_ || insideSunShell_ || forestViewRange_ || opaqueScene_.empty() || !daylightTerrainProgram_)
+    if (!daylightTown_ || insideSunShell_ || forestViewRange_ || opaqueScene_.empty() || !materials_->terrain.id)
         return false;
     const auto index = opaqueScene_.front();
     const auto& draw = sceneDraws_[index];
@@ -694,8 +673,8 @@ bool Renderer::canSpecializeTerrain() const {
 }
 
 void Renderer::selectTownShader() {
-    if (daylightTown_ && !insideSunShell_ && daylightTownProgram_) bindBasicProgram(daylightTownProgram_, daylightTownUniforms_);
-    else bindBasicProgram(townProgram_, townUniforms_);
+    if (daylightTown_ && !insideSunShell_ && materials_->daylightTown.id) bindBasicProgram(materials_->daylightTown);
+    else bindBasicProgram(materials_->town);
 }
 
 void Renderer::bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms) {
@@ -712,6 +691,8 @@ void Renderer::bindBasicProgram(GLuint program, const BasicShaderUniforms& unifo
 void Renderer::applyBasicSamplersAndVisibility() {
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(textureLocation_, 0);
+    if (cosmeticDetailLocation_ >= 0) glUniform1i(cosmeticDetailLocation_, static_cast<int>(cosmeticDetail_));
+    if (groundTextureLocation_ >= 0) glUniform1i(groundTextureLocation_, 6);
     if (forestViewRange_)
         glUniform3f(forestVisibilityLocation_, forestViewRange_->center.x,
                     forestViewRange_->center.y, forestViewRange_->radius);
@@ -770,6 +751,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     auto* surfaces = daylightTown_ && !forestViewRange_ && !(distantEnabled_ && useAtlas_) &&
                      !(wetAsphalt_ && weather_.roadWetness > 0) ? surfaceBuffer_.get() : nullptr;
     sceneStats_.surfaces.active = surfaces != nullptr;
+    const auto* surfaceMaterials = surfaces ? (cosmeticDetail_ == CosmeticDetail::Off
+        ? &surfaces->plain : &surfaces->detailed) : nullptr;
     indexedTrees_ = indexedTreeColor_.program && daylightTown_ && vegetationBends_.empty();
     insideSunShell_ = false;
     const auto projectionView = projection * view;
@@ -791,7 +774,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
     }
     if (gpuTrees_) gpuTrees_->beginFrame(occlusion != nullptr);
-    if (groundDetail_ && groundDetailEnabled_) updateGroundField(camera.position());
+    if (groundFieldEnabled()) updateGroundField(camera.position());
     const bool firstVehicleUpload = vehicleAssets_.empty() && !vehicleAssetDirectory_.empty();
     prepareVehicleDraws(camera, projection);
     if (vehicleSource_ && vehicleNoise_) {
@@ -840,8 +823,10 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         // Both ripple phases repeat after 20 pi seconds.
         if (waterTimeLocation_ >= 0)
             glUniform1f(waterTimeLocation_, static_cast<float>(std::fmod(animationSeconds, 62.83185307179586)));
-        if (groundDetail_ && groundDetailEnabled_ && groundFieldLocation_ >= 0)
-            groundDetail_->bindField(*this);
+        if (groundCenterLocation_ >= 0) {
+            if (groundFieldEnabled()) groundDetail_->bindField(*this);
+            else glUniform4f(groundCenterLocation_, 0, 0, 0, 0);
+        }
         applyLighting(camera, shadowView, lighting, atmosphere, beams, flashlightCasting);
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(gpuProjection));
@@ -893,7 +878,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto prepareReceiver = [&](ActorMode mode, bool eyesight) {
         const auto location = selectReceiverShader(mode, eyesight);
         if (streetlightFrame_)
-            streetlightFrame_->surface(shaderDirectory_, mode == ActorMode::Wounded, eyesight).program.apply(*streetlightFrame_);
+            streetlightFrame_->surface(shaderDirectory_, mode == ActorMode::Wounded, eyesight,
+                                       cosmeticDetail_ == CosmeticDetail::Off).program.apply(*streetlightFrame_);
         prepareCameraProgram();
         if (eyesight) {
             glUniform3f(location, actorEyesight_.saturation, actorEyesight_.opaqueDistance,
@@ -915,7 +901,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (streetlightFrame_ && vehicleSource_ && (!actors || eyesight))
         prepareReceiver(ActorMode::Mixed, false);
-    if (activeBasicProgram_ != program_) selectBasicShader();
+    if (activeBasicProgram_ != materials_->general.id) selectBasicShader();
     applyLighting(camera, shadowView, lighting, atmosphere, beams, flashlightCasting);
     std::optional<RainRenderer::PuddleBinding> puddleMap;
     if (wetAsphalt_ && weather_.roadWetness > 0) {
@@ -929,7 +915,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     backgroundSrgb_ = atmosphere.backgroundSrgb();
     const auto prepareTownShader = [&](bool opaqueTerrain = false) {
-        if (opaqueTerrain) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+        if (opaqueTerrain) bindBasicProgram(materials_->terrain);
         else selectTownShader();
         prepareCameraProgram();
     };
@@ -1184,7 +1170,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         // shadow maps and transparent geometry keep their own programs.
         if (worldShading_ && !surfaces && daylightTown_ && !insideSunShell_ && !forestViewRange_ &&
             camera.viewMode() == Camera::ViewMode::original) {
-            const bool ground = groundDetail_ && groundDetailEnabled_ && groundDetail_->nearbyTerrain &&
+            const bool ground = groundFieldEnabled() && groundDetail_->nearbyTerrain &&
                                 !(wetAsphalt_ && weather_.roadWetness > 0) && waterImmersion_ == 0.f;
             worldShading_->prepare(*this, camera, projectionView, ground);
         }
@@ -1195,7 +1181,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         };
         const auto& world = sceneStats_.world;
         const auto prepareGeneralTown = [&] {
-            if (surfaces) prepareSurface(surfaces->town);
+            if (surfaces) prepareSurface(surfaceMaterials->town);
             else if (world.ground) prepareWorld(worldShading_->town);
             else if (cacheRequested) selectTownShader();
             else prepareTownShader();
@@ -1210,14 +1196,14 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         const bool moveTrees = early.cards == TreeCardOrder::BeforeDepth;
         const bool reordered = moveBuildings || moveTrees || early.forestVolumes;
         std::size_t first = specialized || reordered ? 1 : 0;
-        const bool buildingShader = (daylightBuildingProgram_ || surfaces || world.wallPages) &&
+        const bool buildingShader = (materials_->buildings.id || surfaces || world.wallPages) &&
                                     daylightTown_ && !insideSunShell_;
         const auto drawBuildings = [&] {
             if (!buildingShader) prepareGeneralTown();
-            else if (surfaces) prepareSurface(surfaces->buildings);
+            else if (surfaces) prepareSurface(surfaceMaterials->buildings);
             else if (world.wallPages) prepareWorld(worldShading_->buildings);
             else {
-                bindBasicProgram(daylightBuildingProgram_, daylightBuildingUniforms_);
+                bindBasicProgram(materials_->buildings);
                 prepareCameraProgram();
             }
             const auto before = sceneStats_.drawCalls;
@@ -1249,13 +1235,13 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
                     sceneStats_.earlyTreeDepth = treeStats_.depthTriangles != 0;
                 }
             }
-            if (surfaces) prepareSurface(surfaces->terrain);
+            if (surfaces) prepareSurface(surfaceMaterials->terrain);
             else if (world.ground) prepareWorld(worldShading_->terrain);
-            else if (cacheRequested && !occlusion) bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+            else if (cacheRequested && !occlusion) bindBasicProgram(materials_->terrain);
             else prepareTownShader(true);
             if (pass != TerrainPass::Direct) {
                 auto& shading = *terrainShading_;
-                if (groundDetailEnabled_ && shading.chooseHalf(terrainMaterial_, sceneStats_)) {
+                if (groundTexturesEnabled() && shading.chooseHalf(terrainMaterial_, sceneStats_)) {
                     // Only material colour uses the smaller target. The resolve
                     // still rasterizes the original geometry at camera resolution.
                     shading.beginTarget();
@@ -1290,16 +1276,16 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawOpaqueTown(first, nearQuery, cachedVisibility);
         if (surfaces) {
             if (vehicleSource_) {
-                prepareSurface(surfaces->vehicles);
+                prepareSurface(surfaceMaterials->vehicles);
                 drawVehicles(projectionView, false, &deferredGlass);
                 sceneStats_.surfaces.vehicleDraws = vehicleStats_.drawCalls;
             }
-            prepareSurface(surfaces->lighting);
+            prepareSurface(surfaceMaterials->lighting);
             if (groundDetail_ && groundDetail_->textures[static_cast<int>(GroundSurface::Grass)])
                 setGroundSurface(GroundSurface::Grass);
             else setGroundSurface(GroundSurface::None);
             glUniform1f(actorFogScaleLocation_, playerAttributes_ ? actorEyesight_.fogScale : 1.f);
-            surfaces->resolve(framebuffer_, view, gpuProjection, sceneReversedDepth);
+            surfaces->resolve(*surfaceMaterials, framebuffer_, view, gpuProjection, sceneReversedDepth);
             // Transparent town geometry still uses its ordinary camera program.
             if (!transparentScene_.empty()) prepareTownShader();
         }
@@ -1312,7 +1298,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             auto& shading = *terrainShading_;
             if (sceneStats_.halfResolutionTerrain) bindBasicProgram(shading.program, shading.uniforms);
             else if (world.ground) bindBasicProgram(worldShading_->terrain.id, worldShading_->terrain.uniforms);
-            else bindBasicProgram(daylightTerrainProgram_, daylightTerrainUniforms_);
+            else bindBasicProgram(materials_->terrain);
             glDepthFunc(GL_EQUAL);
             glDepthMask(GL_FALSE);
             sceneStats_.terrainQueryIssued = shading.beginCoverage(camera);
@@ -1323,12 +1309,11 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             selectTownShader();
         }
         puddleMap.reset();
-        if (groundDetail_ && groundDetailEnabled_ && groundDetail_->nearbyTerrain) {
+        if (groundFieldEnabled() && groundDetail_->nearbyTerrain) {
             bindBasicProgram(groundDetail_->tufts, groundDetail_->tuftUniforms);
             prepareCameraProgram();
             glDisable(GL_CULL_FACE);
-            glBindVertexArray(groundDetail_->tuftVao);
-            glDrawArraysInstanced(GL_TRIANGLES, 0, 15, groundDetail_->tuftCount);
+            groundDetail_->drawTufts();
             ++sceneStats_.drawCalls;
         }
     }
@@ -1375,19 +1360,19 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
         drawFloorplans();
-        glUniform1i(propHighlightsLocation_, GL_TRUE);
+        glUniform1i(materials_->propHighlights, GL_TRUE);
         drawBoxes(projectionView);
         drawDoodads(projectionView);
         if (indoorItems) drawDroppedWeapons(*indoorItems);
         else drawDroppedWeapons(prepareDroppedWeapons(projectionView));
-        glUniform1i(propHighlightsLocation_, GL_FALSE);
+        glUniform1i(materials_->propHighlights, GL_FALSE);
         drawWoundContents(projectionView);
         drawGrenades(projectionView);
 
         if (streetlightFrame_ && vehicleSource_) selectReceiverShader(ActorMode::Mixed, false);
-        else if (vehicleSource_ && daylightVehicleProgram_ && daylightTown_ && !insideSunShell_ &&
+        else if (vehicleSource_ && materials_->vehicles.id && daylightTown_ && !insideSunShell_ &&
                  !forestViewRange_ && (!surfaces || cameraInCabin_ || !deferredGlass.empty())) {
-            bindBasicProgram(daylightVehicleProgram_, daylightVehicleUniforms_);
+            bindBasicProgram(materials_->vehicles);
             prepareCameraProgram();
         }
         // The optional surface buffer shades all its records with the same
@@ -1395,7 +1380,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         if (cameraInCabin_) drawCockpit(&beams);
         if (surfaces) drawVehicleGlass(deferredGlass);
         else drawVehicles(projectionView);
-        if (activeBasicProgram_ != program_) selectBasicShader();
+        if (activeBasicProgram_ != materials_->general.id) selectBasicShader();
     }
     if (drawOpaque) drawOpaque();
     // Actor eyesight blends over all opaque scenery using existing batches.

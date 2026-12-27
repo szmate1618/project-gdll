@@ -12,6 +12,7 @@
 #include "building_visibility.hpp"
 #include "opaque_scene_order.hpp"
 #include "basic_shader_uniforms.hpp"
+#include "material_programs.hpp"
 #include "player_eyesight.hpp"
 #include <algorithm>
 #include <array>
@@ -264,8 +265,12 @@ public:
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
     void setCrowdShading(CrowdShading mode);
     void setSurfaceBuffer(bool enabled);
-    // Supply the original scene to build the wall index only when switching on.
-    void setWorldShadingCache(bool enabled, const Model& model);
+    // The original scene is needed to index walls when entering Cached.
+    void setCosmeticDetail(CosmeticDetail detail, const Model& model);
+    CosmeticDetail cosmeticDetail() const { return cosmeticDetail_; }
+    void setWorldShadingCache(bool enabled, const Model& model) {
+        setCosmeticDetail(enabled ? CosmeticDetail::Cached : CosmeticDetail::Full, model);
+    }
     bool worldShadingCacheEnabled() const { return bool(worldShading_); }
     void setCachedTerrainShader(bool enabled) { cachedTerrainShader_ = enabled; }
     void setRoofBatching(bool enabled) { fixedExteriorBatching_ = enabled; }
@@ -839,7 +844,8 @@ private:
     // Culling/winding remain explicit because individual layers override them.
     std::optional<MaterialState> materialState_;
     enum class ActorMode { Baked, Mixed, Wounded };
-    void selectBasicShader() { bindBasicProgram(program_, woundUniforms_); }
+    void bindBasicProgram(const MaterialPrograms::Program& program) { bindBasicProgram(program.id, program.uniforms); }
+    void selectBasicShader() { bindBasicProgram(materials_->general); }
     GLint selectReceiverShader(ActorMode mode, bool actorEyesight);
     void selectTownShader();
     void bindBasicProgram(GLuint program, const BasicShaderUniforms& uniforms);
@@ -860,24 +866,21 @@ private:
                                  SceneryOcclusion* scenery = nullptr, bool expanded = false);
     const Material& material(const ModelGPU& model, int index) const;
     std::filesystem::path shaderDirectory_;
-    GLint propHighlightsLocation_ = -1;
-    GLuint program_ = 0, framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
+    GLuint framebuffer_ = 0, colorBuffer_ = 0, depthBuffer_ = 0;
     std::unique_ptr<AmbientOcclusion> ambientOcclusion_;
     std::unique_ptr<SurfaceBuffer> surfaceBuffer_;
     friend class WorldShadingCache;
     std::unique_ptr<WorldShadingCache> worldShading_;
+    CosmeticDetail cosmeticDetail_ = CosmeticDetail::Full; // Direct rendering until preferences are applied.
     TerrainMaterial terrainMaterial_ = TerrainMaterial::Adaptive;
     std::unique_ptr<TerrainShading> terrainShading_;
-    GLuint townProgram_ = 0, activeBasicProgram_ = 0;
-    BasicShaderUniforms woundUniforms_, townUniforms_;
-    GLuint daylightTownProgram_ = 0;
-    BasicShaderUniforms daylightTownUniforms_;
-    GLuint daylightBuildingProgram_ = 0;
-    BasicShaderUniforms daylightBuildingUniforms_;
+    GLuint activeBasicProgram_ = 0;
+    MaterialPrograms detailedMaterials_{false}, plainMaterials_{true};
+    const MaterialPrograms* materials_ = &detailedMaterials_;
     std::vector<std::size_t> asphaltSources_;
     struct WetAsphalt {
         struct Surface {
-            Surface(const std::filesystem::path& directory, bool daylight, bool puddles);
+            Surface(const std::filesystem::path& directory, bool daylight, bool puddles, bool plain);
             ~Surface();
             GLuint program;
             BasicShaderUniforms uniforms;
@@ -885,7 +888,7 @@ private:
         };
         WetAsphalt(const std::filesystem::path& directory, bool puddles);
         bool puddles;
-        Surface general, daylight;
+        Surface general, daylight, plainGeneral, plainDaylight;
     };
     const WetAsphalt::Surface& selectWetAsphaltShader();
     std::unique_ptr<WetAsphalt> wetAsphalt_;
@@ -912,8 +915,6 @@ private:
     enum class TerrainPass { Direct, AdaptiveDirect, Deferred };
     TerrainPass terrainPass(const glm::mat4& view, const glm::mat4& projection,
                             const OcclusionView* occlusion, bool cacheRequested) const;
-    GLuint daylightTerrainProgram_ = 0;
-    BasicShaderUniforms daylightTerrainUniforms_;
     bool daylightTown_ = false;
     bool insideSunShell_ = false;
     static constexpr float maxTreeBend = .4f;
@@ -933,6 +934,8 @@ private:
     bool indexedTrees_ = false;
     std::unique_ptr<GroundDetail> groundDetail_;
     bool groundDetailEnabled_ = true;
+    bool groundTexturesEnabled() const { return groundDetailEnabled_ && cosmeticDetail_ != CosmeticDetail::Off; }
+    bool groundFieldEnabled() const { return groundDetail_ && groundDetailEnabled_ && cosmeticDetail_ >= CosmeticDetail::Cached; }
     GLint activeGroundSurface_ = -1;
     std::optional<PlayerAttributes> playerAttributes_;
     EyesightRenderSettings actorEyesight_;
@@ -978,8 +981,7 @@ private:
     ModelGPU vehicleModel_; // Procedural fallback retains independently posed wheels.
     std::unique_ptr<VehiclePatchRenderer> vehiclePatches_;
     static constexpr GLint vehicleFinishUnit = 12; // Vehicle damage lattice uses 11.
-    GLuint daylightVehicleProgram_ = 0, vehicleNoise_ = 0;
-    BasicShaderUniforms daylightVehicleUniforms_;
+    GLuint vehicleNoise_ = 0;
     struct VehicleBodyInstance {
         glm::mat4 transform{1};
         glm::vec4 finish{0}; // Linear paint multiplier, 2 lamp, 16 damage and 6 weathering bits.

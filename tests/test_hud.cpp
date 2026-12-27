@@ -1070,39 +1070,44 @@ int main(int argc, char** argv) {
             hud.cancelPointerInteraction(); hud.pointerButton(0, false);
             clear(); hud.draw(state, 1280, 720);
             require(!hud.takeSettingsRequest(), "Cancelling a pressed control must not change graphics settings");
-            graphics = graphicsClick(420, 267);
+            graphics = graphicsClick(420, 252);
             require(graphics.resolution == 0, "Resolution slider must select 960x540");
-            graphics = graphicsClick(420, 375);
+            graphics = graphicsClick(420, 342);
             require(viewer::distantSceneryDistances.at(graphics.distantScenery) == 250,
                     "Distant scenery slider must select 250 m");
-            graphics = graphicsClick(162, 393);
+            graphics = graphicsClick(162, 354);
             require(graphics.sceneryAtlas && graphics.distantScenery == 0, "Atlas must preserve the distance");
-            graphics = graphicsClick(162, 393);
+            graphics = graphicsClick(162, 354);
             require(!graphics.sceneryAtlas, "Return to single-image caching");
-            graphics = graphicsClick(162, 420);
+            graphics = graphicsClick(162, 381);
             require(!graphics.predictiveScenery && graphics.distantScenery == 0 && !graphics.sceneryAtlas,
                     "Turning prediction off must preserve the single image and distance");
-            graphics = graphicsClick(420, 483);
+            graphics = graphicsClick(420, 436);
             require(graphics.shadowCasters == viewer::ShadowCasters::None, "Shadow slider must disable shadows at its left end");
             require(graphics.sunShadowResolution == 3072, "Sun shadows must start at 3072");
-            graphics = graphicsClick(187, 510);
+            graphics = graphicsClick(187, 463);
             require(graphics.sunShadowResolution == 1024, "First sun shadow button must select 1024");
-            graphics = graphicsClick(261, 510);
+            graphics = graphicsClick(261, 463);
             require(graphics.sunShadowResolution == 2048, "Middle sun shadow button must select 2048");
             if (argc > 1) capture((std::string(argv[1]) + "-graphics-sun.ppm").c_str(), pixels(1280, 720), 1280, 720);
-            graphics = graphicsClick(335, 510);
+            graphics = graphicsClick(335, 463);
             require(graphics.sunShadowResolution == 3072 && graphics.shadowCasters == viewer::ShadowCasters::None &&
                     !graphics.ambientOcclusion, "Choosing 3072 must preserve disabled casters and ambient occlusion");
-            graphics = graphicsClick(422, 556);
+            require(graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Cosmetic detail must start on Cached");
+            graphics = graphicsClick(420, 529);
+            require(graphics.cosmeticDetail == viewer::CosmeticDetail::Off && !graphics.sceneryAtlas &&
+                    graphics.distantScenery == 0, "Off must preserve the distant scenery settings");
+            graphics = graphicsClick(650, 529);
+            require(graphics.cosmeticDetail == viewer::CosmeticDetail::Low, "Second stop must select Low");
+            graphics = graphicsClick(1115, 529);
+            require(graphics.cosmeticDetail == viewer::CosmeticDetail::Full && !graphics.skipHighestDetail &&
+                    graphics.vehicleLighting && !graphics.ambientOcclusion, "Full must preserve mesh detail and lighting");
+            graphics = graphicsClick(880, 529);
+            require(graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Third stop must restore Cached");
+            graphics = graphicsClick(422, 602);
             require(graphics.skipHighestDetail, "LOD checkbox must enable the highest-detail restriction");
-            graphics = graphicsClick(422, 556);
+            graphics = graphicsClick(422, 602);
             require(!graphics.skipHighestDetail, "LOD checkbox must allow highest detail again");
-            require(graphics.worldShadingCache, "World shading must start enabled");
-            graphics = graphicsClick(422, 614);
-            require(!graphics.worldShadingCache && !graphics.sceneryAtlas && graphics.distantScenery == 0,
-                    "Disabling world shading must preserve the distant scenery settings");
-            graphics = graphicsClick(422, 614);
-            require(graphics.worldShadingCache, "World shading must switch back on");
             graphics = graphicsClick(422, 658);
             require(graphics.ambientOcclusion && !graphics.skipHighestDetail, "Ambient occlusion must toggle independently");
             if (argc > 1) capture((std::string(argv[1]) + "-graphics-ao.ppm").c_str(), pixels(1280, 720), 1280, 720);
@@ -1120,7 +1125,7 @@ int main(int argc, char** argv) {
             nondefault.ambientOcclusion = true; nondefault.sceneryAtlas = true;
             nondefault.vehicleLighting = false;
             nondefault.predictiveScenery = false; nondefault.gpuQueueLimit = 2;
-            nondefault.worldShadingCache = false;
+            nondefault.cosmeticDetail = viewer::CosmeticDetail::Off;
             hud.setSettings({nondefault, {.35f, {}}});
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
@@ -1128,7 +1133,7 @@ int main(int argc, char** argv) {
             require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
                     graphics.shadowCasters == viewer::ShadowCasters::Objects && graphics.sunShadowResolution == 3072 &&
                     !graphics.skipHighestDetail &&
-                    !graphics.ambientOcclusion && graphics.vehicleLighting && graphics.worldShadingCache &&
+                    !graphics.ambientOcclusion && graphics.vehicleLighting && graphics.cosmeticDetail == viewer::CosmeticDetail::Cached &&
                     graphics.predictiveScenery && graphics.gpuQueueLimit == 0,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);

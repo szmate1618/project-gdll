@@ -110,7 +110,7 @@ void Renderer::drawWaterline(glm::vec3 plane, const glm::mat4& projection) {
 Renderer::TerrainPass Renderer::terrainPass(const glm::mat4& view, const glm::mat4& projection,
                                              const OcclusionView* occlusion, bool cacheRequested) const {
     if (deferredTerrainOverride_) return *deferredTerrainOverride_ ? TerrainPass::Deferred : TerrainPass::Direct;
-    if (occlusion || !groundDetailEnabled_) return TerrainPass::Direct;
+    if (occlusion || !groundTexturesEnabled()) return TerrainPass::Direct;
     // With a single-image cache the live draw is bounded even when looking
     // down a road and no chunk is far enough to require a capture. Let walls
     // and pavement reject the ground they cover before shading it.

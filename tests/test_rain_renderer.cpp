@@ -353,6 +353,16 @@ void checkWetAsphalt() {
             "Near wet asphalt must darken");
     require(addedBrightness(wet, plain, 80, 260, 365, 395) > 10,
             "Wet asphalt viewed at a grazing angle must pick up the sky");
+    renderer.setTerrainGrass(false);
+    renderer.render(view, .5);
+    const auto wetWithoutGrain = pixels();
+    renderer.setTerrainGrass(true);
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Off, model);
+    renderer.render(view, .5);
+    require(pixels() == wetWithoutGrain, "Off must keep wet asphalt without the cosmetic road texture");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Full, model);
+    renderer.render(view, .5);
+    require(pixels() == wet, "Restoring road detail changed the wet asphalt");
     for (int y = 0; y < height; ++y) {
         const auto first = (y * width + width/2) * 3;
         require(std::equal(plain.begin()+first, plain.begin()+first+width*3/2, wet.begin()+first),

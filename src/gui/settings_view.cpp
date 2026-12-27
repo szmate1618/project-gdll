@@ -42,7 +42,7 @@ void SettingsView::setSettings(const Settings& settings) {
         settings_.graphics.sceneryAtlas == settings.graphics.sceneryAtlas &&
         settings_.graphics.predictiveScenery == settings.graphics.predictiveScenery &&
         settings_.graphics.gpuQueueLimit == settings.graphics.gpuQueueLimit &&
-        settings_.graphics.worldShadingCache == settings.graphics.worldShadingCache &&
+        settings_.graphics.cosmeticDetail == settings.graphics.cosmeticDetail &&
         settings_.audio.volume == settings.audio.volume && settings_.audio.voice == settings.audio.voice) return;
     settings_ = settings;
     refresh();
@@ -117,7 +117,16 @@ void SettingsView::refresh() {
     checkbox("graphics-vehicle-lighting", settings_.graphics.vehicleLighting);
     checkbox("graphics-atlas", settings_.graphics.sceneryAtlas);
     checkbox("graphics-predictive", settings_.graphics.predictiveScenery);
-    checkbox("graphics-world-shading", settings_.graphics.worldShadingCache);
+    constexpr std::array<const char*, 4> finishes{"Off", "Low", "Cached", "Full"};
+    constexpr std::array<const char*, 4> finishHelp{
+        "Base surfaces and car colours only. Damage and working lights stay visible.",
+        "Simple wall, ground and paint textures. No grass tufts, foundation stains or moving reflections.",
+        "Detailed verges, foundations and car reflections. Reuse wall and ground shading in daylight.",
+        "All surface details and car reflections. Shade walls and ground directly every frame."};
+    const auto detail = static_cast<int>(settings_.graphics.cosmeticDetail);
+    slider("graphics-cosmetic", detail);
+    text("graphics-cosmetic-value", finishes.at(detail));
+    text("graphics-cosmetic-help", finishHelp.at(detail));
     text("graphics-distant-help", settings_.graphics.distantScenery == distantSceneryDisabledIndex ?
         "Choose a distance to enable scenery caching." : settings_.graphics.sceneryAtlas ?
         "Distant groups update separately. Turn prediction only applies to the single image." :
@@ -164,7 +173,6 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
         if (id == "graphics-lod") settings_.graphics.skipHighestDetail = target->HasAttribute("checked");
         else if (id == "graphics-atlas") settings_.graphics.sceneryAtlas = target->HasAttribute("checked");
         else if (id == "graphics-predictive") settings_.graphics.predictiveScenery = target->HasAttribute("checked");
-        else if (id == "graphics-world-shading") settings_.graphics.worldShadingCache = target->HasAttribute("checked");
         else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = target->HasAttribute("checked");
         else if (id == "graphics-vehicle-lighting") settings_.graphics.vehicleLighting = target->HasAttribute("checked");
         else {
@@ -179,6 +187,7 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
             else if (id == "graphics-resolution") settings_.graphics.resolution = std::clamp(value, 0, 2);
             else if (id == "graphics-distant") settings_.graphics.distantScenery = std::clamp(value, 0, distantSceneryDisabledIndex);
             else if (id == "graphics-shadows") settings_.graphics.shadowCasters = static_cast<ShadowCasters>(std::clamp(value, 0, 4));
+            else if (id == "graphics-cosmetic") settings_.graphics.cosmeticDetail = static_cast<CosmeticDetail>(std::clamp(value, 0, 3));
             else return;
         }
     } else return;

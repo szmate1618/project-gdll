@@ -84,6 +84,16 @@ uniform bool uPropHighlights;
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 uniform bool uHasTexture;
+// CosmeticDetail in graphics_settings.hpp. Cached and Full use the same
+// close-up effects, independent of the material page hit rate.
+const int DETAIL_OFF = 0;
+const int DETAIL_LOW = 1;
+#ifdef COSMETICS_OFF
+// Fold the finish branches away while retaining paint, damage, lamps and water.
+const int uCosmeticDetail = DETAIL_OFF;
+#else
+uniform int uCosmeticDetail;
+#endif
 #if defined(WORLD_WALLS) || defined(WORLD_GROUND)
 in vec2 vPageUV;
 #ifndef WORLD_BAKE
@@ -100,8 +110,12 @@ uniform vec4 uGroundPage;
 #define WALL_FINISHES
 // WallFinish in model.hpp: ordinary material, plaster, panels, metal, blocks.
 uniform int uWallFinish;
+#ifndef COSMETICS_OFF
 in vec4 vWallPattern;
+#endif
 uniform float uWallFloor;
+uniform sampler2D uGroundField;
+uniform sampler2D uFoundation;
 #else
 const int uWallFinish = 0;
 #endif
@@ -114,12 +128,15 @@ in vec3 vWaterPhase;
 in vec4 vWaterAxes;
 #endif
 uniform sampler2D uGroundTexture;
-uniform sampler2D uGroundField;
+uniform sampler2D uGroundEdges;
+uniform sampler2D uGravel;
 #ifdef TERRAIN_UPSAMPLE
 uniform sampler2D uTerrainColor;
 uniform vec2 uScreenTexel;
 #endif
-uniform vec4 uGroundCenter;
+#endif
+#if defined(GROUND_SURFACES) || defined(WALL_FINISHES)
+uniform vec4 uGroundCenter; // W is zero when ground detail is disabled.
 #endif
 #ifdef OPAQUE_TERRAIN
 // The daylight terrain draw has no masks or per-pixel clipping.
@@ -531,12 +548,38 @@ float metalRib(float x, float footprint) {
 }
 
 // vUV holds the facade bay coordinate and metres below the local roofline.
+// Apply contact weathering after material page lookup. The generated wall
+// floor can extend below sloping ground, so measure from the terrain just
+// outside the wall. A distant page may have been filled without this field.
+#ifndef WORLD_BAKE
+void foundationDetail(inout vec3 color, vec3 outward, float distanceFromEye) {
+    float x = dot(vWorldPosition.xz, vec2(outward.z, -outward.x));
+    float footprint = max(fwidth(x), fwidth(vWorldPosition.y));
+    // Same building wear curve as the footprint in ground_field.frag.
+    float grime = smoothstep(.20,.80,vColor.a);
+    if (grime == 0. || uGroundCenter.w == 0. || distanceFromEye >= 22. || abs(outward.y) > .5 ||
+        vWorldPosition.y - uWallFloor >= 3.) return;
+    vec2 uv = (vWorldPosition.xz + .19*outward.xz - uGroundCenter.xz)*uGroundCenter.w + .5;
+    vec4 ground = textureLod(uGroundField, uv, 0.);
+    float h = vWorldPosition.y - uGroundCenter.y - (ground.r-.5)/uGroundCenter.w;
+    if (h >= 1.38 || h < -.6) return;
+    float damp = .27 - .14*outward.z + .12*vColor.a - .46*ground.b;
+    vec2 pattern = vec2(x*.125, .5*(h-.2*damp)+.25);
+    vec4 layer = textureLod(uFoundation, pattern, log2(max(1., footprint*220.)));
+    vec3 weathered = color*layer.a + .25*layer.rgb;
+    weathered *= .51 + .49*smoothstep(-.025,.105,h);
+    color = mix(color,weathered,grime*(1.-smoothstep(14.,22.,distanceFromEye)));
+}
+#endif
+
 vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
+    float height = vWorldPosition.y - uWallFloor;
+#ifndef COSMETICS_OFF
     // Sample before divergent coverage tests so implicit mip gradients
     // remain valid at page edges, openings and the distance cutoff.
     vec4 fine = texture(uBaseTexture, vWallPattern.xy);
-    vec4 broad = texture(uBaseTexture, vWallPattern.zw);
-    float height = vWorldPosition.y - uWallFloor;
+    vec4 broad;
+    if (uCosmeticDetail > DETAIL_LOW) broad = texture(uBaseTexture, vWallPattern.zw);
     // Compare the screen derivative of a bay with metres along the wall.
     float x = dot(vWorldPosition.xz, vec2(outward.z, -outward.x));
     float footprint = fwidth(x);
@@ -556,6 +599,7 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
         return cached;
     }
 #endif
+#endif
     float eave = 1.0 - smoothstep(.035, .36, vUV.y);
     float shade = 1.0 - .38 * eave;
     float facing = 1.0;
@@ -567,10 +611,18 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
     // Approximate the original sRGB foundation and eave profile in linear light.
     paint *= shade * shade * (.72 + .28 * shade);
 
+#ifdef COSMETICS_OFF
+    return paint;
+#else
     if (distanceFromEye >= 100.0 || abs(outward.y) > .5) return paint;
     float fade = 1.0 - smoothstep(48.0, 100.0, distanceFromEye);
     float wear = vColor.a;
     float grain = fine.r - .5;
+    if (uCosmeticDetail == DETAIL_LOW) {
+        float finish = .26*grain + (.13 + .34*wear)*(fine.g-.5);
+        if (uWallFinish == 4) finish += facing * (fine.b-.5);
+        return paint * (1. + fade*finish);
+    }
     float patches = .64 * broad.g + .36 * fine.g;
     float exposure = clamp((patches - .40) * 4.0, 0.0, 1.0);
     float runs = smoothstep(.53, .88, .68 * broad.a + .32 * fine.a);
@@ -612,10 +664,52 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
         surface *= 1.0 + facing * 1.18 * (fine.b - .5);
     }
     return mix(paint, surface, fade);
+#endif
 }
 #endif
 
-#ifdef GROUND_SURFACES
+#if defined(GROUND_SURFACES) && !defined(COSMETICS_OFF)
+#ifndef WORLD_BAKE
+// Keep the centimetre-scale stone relief out of the coarser material pages.
+// Only the two broad blend weights move with the local ground field.
+void edgeDetail(inout vec3 color, vec2 edges, vec4 fine, bool grass, float local, vec2 dx, vec2 dy) {
+    bool shoulder = edges.r > 0. && edges.r < 1.;
+    bool footing = grass && edges.g > .18 && edges.r < .25;
+    if (!shoulder && !footing) return;
+    vec4 tile = textureGrad(uGravel, vWorldPosition.xz*.25, dx*.132, dy*.132);
+    float grain = fine.r - .5;
+    float relief = tile.r - .5 + .08*grain;
+    float stone = 1.-smoothstep(.42,.55,tile.b);
+    float recess = 1.-smoothstep(.45,.75,tile.b);
+    float tone = 1.02 + .76*relief + .54*grain;
+    if (shoulder) {
+        float proximity = edges.r;
+        float crossEdge = proximity + relief;
+        float patches = .4+.6*tile.g;
+        float veil = smoothstep(.001,.16-.06*patches,proximity)
+                   * (1.-smoothstep(.68+.19*patches,.854+.145*patches,proximity));
+        float strip = smoothstep(.08,.38,crossEdge)*(1.-smoothstep(.68,.89,crossEdge));
+        float shoulderMix = 1.-smoothstep(.49+.12*patches,.72+.118*patches,crossEdge);
+        float root = 1.-smoothstep(.08,.27,crossEdge+.10*tile.g);
+        vec3 soil = mix(vec3(.157,.088,.045),vec3(.29,.187,.099),patches);
+        soil = mix(soil, vec3(.093,.113,.035), .87*root);
+        vec3 rough = mix(soil,vec3(.087,.073,.06),.58*strip)*tone;
+        rough *= 1.-.36*smoothstep(.615,.68,crossEdge);
+        rough += .052*smoothstep(.684,.718,crossEdge);
+        vec3 finish = mix(color,rough,shoulderMix*(.64+.35*smoothstep(.04,.31,proximity)));
+        finish *= 1.-.62*recess*strip;
+        finish = mix(finish,vec3(.566,.521,.459)*tile.a,.83*stone*strip);
+        color = mix(color,finish,local*veil*(.88+.12*patches));
+    }
+    if (footing) {
+        float border = smoothstep(.36,.95,edges.g+1.12*relief);
+        vec3 soil = mix(vec3(.067,.041,.018),vec3(.117,.127,.039),smoothstep(.43,.88,tile.g+relief));
+        soil = mix(soil*tone,vec3(.51*tile.a),.27*stone);
+        color = mix(color,soil,border*.8*local);
+    }
+}
+#endif
+
 // Keep grain and the small-scale slopes at the camera's pixel footprint.
 // The baked layer already contains the broader variation in the ground.
 void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, float strength, float variation) {
@@ -625,6 +719,7 @@ void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, flo
 
 void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, vec2 dx, vec2 dy) {
     vec2 p = vWorldPosition.xz;
+    vec2 worldDx = dx, worldDy = dy;
 #ifdef OPAQUE_TERRAIN
     const bool grass = true;
     vec2 uvFine = p/1.4;
@@ -653,6 +748,14 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
                     * smoothstep(-.85,-.37,green);
         strength *= max(smoothstep(.02,.22,green),straw);
     }
+    vec4 vicinity = vec4(0.);
+    bool nearby = uCosmeticDetail > DETAIL_LOW && distanceFromEye < 24.;
+    if (nearby) {
+        vec2 uv = (p - uGroundCenter.xz)*uGroundCenter.w + .5;
+        vicinity = textureLod(uGroundEdges, uv, 0.);
+    }
+    vec2 mask = vicinity.ba;
+    float local = 1. - smoothstep(16.,24.,distanceFromEye);
 #if defined(WORLD_GROUND) && !defined(WORLD_BAKE)
     if (!uUnlit && uAlphaMode == 0 && float(uGroundSurface) <= uGroundPage.w && distanceFromEye > 1.5 &&
         all(lessThan(abs(vPageUV - .5), vec2(.499)))) {
@@ -665,18 +768,14 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
             vec4 fine = textureGrad(uGroundTexture, uvFine, dx, dy);
 #endif
             groundGrain(color, normal, fine, grass, strength, 0.0);
+            edgeDetail(color, vicinity.rg, fine, grass, local, worldDx, worldDy);
             return;
         }
     }
 #endif
-    vec2 mask = vec2(0.0);
-    if (distanceFromEye < 24.0) {
-        vec2 uv = (p - uGroundCenter.xz)*uGroundCenter.w + .5;
-        mask = textureLod(uGroundField, uv, 2.0).ba;
-    }
     // The town draws terrain before its fitted overlays. Skip the
     // expensive detail lookups beneath continuous road coverage.
-    if (grass && (mask.x == 1.0 || (strength == 0.0 && mask == vec2(0.0)))) return;
+    if (grass && (mask.x == 1.0 || (strength == 0.0 && vicinity == vec4(0.)))) return;
 #if !defined(OPAQUE_TERRAIN) || defined(DEFER_GRASS_SAMPLE)
     vec4 fine = textureGrad(uGroundTexture, uvFine, dx, dy);
 #endif
@@ -684,10 +783,13 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     // sub-metre pattern already packed with their grit.
     float patchiness = grass ? textureLod(uGroundTexture, p/28.0, 2.0).a : fine.a;
     if (grass) {
-        // Reuse the tile's broad variation at a second scale for irregular
-        // dry patches. The fine channel already contains the brush strokes.
-        float flecks = textureLod(uGroundTexture, mat2(.88,-.48,.48,.88)*p/5.5, 2.0).a;
-        patchiness = .34*patchiness + .66*flecks;
+        // Keep dry patches at landscape scale even on Low. The 1.4 m
+        // brush tile repeats too often to supply the meadow colour.
+        if (uCosmeticDetail == DETAIL_LOW) patchiness = mix(.5, patchiness, .68);
+        else {
+            float flecks = textureLod(uGroundTexture, mat2(.88,-.48,.48,.88)*p/5.5, 2.0).a;
+            patchiness = .34*patchiness + .66*flecks;
+        }
         float dry = smoothstep(.46, .71, patchiness + .30*(fine.r-.5));
         float value = dot(color,vec3(.21,.72,.07));
         vec3 meadow = mix(vec3(.73,1.03,.65),vec3(1.34,1.10,.46),dry);
@@ -700,8 +802,7 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
 #else
     groundGrain(color, normal, fine, grass, strength, .21*(patchiness-.5));
 #endif
-    if (distanceFromEye < 24.0) {
-        float local = 1.0 - smoothstep(16.0,24.0,distanceFromEye);
+    if (nearby) {
         if (grass) {
             float soil = local * smoothstep(.04,.94,mask.y + .18*(fine.r-.5)*mask.y);
             vec3 earth = vec3(.66,.44,.28)*color.g;
@@ -715,6 +816,9 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
         float edge = grass ? mask.x : 1.0-mask.x;
         float dust = local * smoothstep(.012,.34,edge) * clamp(1.65*fine.a + fine.r - .55,0.0,1.0);
         color = mix(color, vec3(.268,.179,.104) * (.52+fine.r), .75*dust);
+#ifndef WORLD_BAKE
+        edgeDetail(color, vicinity.rg, fine, grass, local, worldDx, worldDy);
+#endif
     }
 }
 #endif
@@ -794,6 +898,7 @@ float glassFracture(vec2 p) {
 // Work on the undeformed shell in metres. A door keeps its splash marks
 // when opened, and impact damage is drawn over the older finish.
 vec3 weatheredPaint(vec3 coat, vec3 p, vec3 normal, vec3 reflection, int wear, float distanceFromEye) {
+    if (uCosmeticDetail == DETAIL_OFF) return coat;
     float age = float(wear & 7) / 7.0;
     float top = smoothstep(.3, .92, normal.y);
     float value = dot(coat, vec3(.213,.715,.072));
@@ -802,8 +907,6 @@ vec3 weatheredPaint(vec3 coat, vec3 p, vec3 normal, vec3 reflection, int wear, f
 
     float detail = 1.0 - smoothstep(18.0,40.0,distanceFromEye);
     float seed = float(wear >> 3);
-    vec2 uv = vec2(p.z + .83*p.x, p.y + .31*p.x - .14*p.z) + vec2(seed, -seed);
-    float wash = panelNoise(uv * vec2(3.2,6.0));
     // Both sides use one elevation. Turn the ends around the bumpers so
     // spots don't stretch into straight lines across the front and rear.
     float turn = smoothstep(.73,.98,abs(p.z)/uVehicleDamageFit.y);
@@ -812,6 +915,13 @@ vec3 weatheredPaint(vec3 coat, vec3 p, vec3 normal, vec3 reflection, int wear, f
     // Small registration changes vary the flakes without moving the arches.
     st.x += (.0014*(seed-4.0))*clamp(1.6*p.x,-1.0,1.0);
     vec4 mask = textureLod(uVehicleFinishMap,st,max(0.0,.13*(distanceFromEye-5.0)));
+    float soil = mask.r*(.18+.82*age);
+    if (uCosmeticDetail == DETAIL_LOW) {
+        vec3 faded = mix(coat*(.72 + .56*mask.a), vec3(.187,.130,.081), soil);
+        return mix(coat, faded, detail);
+    }
+    vec2 uv = vec2(p.z + .83*p.x, p.y + .31*p.x - .14*p.z) + vec2(seed, -seed);
+    float wash = panelNoise(uv * vec2(3.2,6.0));
     vec3 surface = coat * (.72 + .56*mask.a + (.075 + .135*age)*(wash - .5));
 
     // Broad sky and sun strokes move across the sheet metal. They stay
@@ -822,7 +932,6 @@ vec3 weatheredPaint(vec3 coat, vec3 p, vec3 normal, vec3 reflection, int wear, f
     surface += (vec3(.085,.116,.15)*sky + vec3(.15,.128,.09)*sun) *
                ((1.0-.65*age)*(1.0-uNightBlend));
 
-    float soil = mask.r*(.18+.82*age);
     vec3 dust = vec3(.187,.130,.081)*(.53+.81*wash);
     surface = mix(surface,dust,soil);
     float close = 1.0-smoothstep(7.0,16.0,distanceFromEye);
@@ -853,18 +962,20 @@ void vehicleGlass(inout vec3 albedo, float paint, vec3 p, vec3 view, vec3 normal
     float glass = smoothstep(.018, .080, albedo.b - albedo.r)
                 * smoothstep(.003, .036, albedo.b - albedo.g)
                 * (1.0 - smoothstep(.24, .36, albedo.b));
-    float grazing = 1.0 - abs(dot(view, normal));
-    // A broken green horizon below a cooler sky, with the original
-    // window texture still visible through both bands.
-    float horizon = reflection.y + .095*reflection.x - .08*reflection.z;
-    float foliage = panelNoise(reflection.xz*15.0);
-    float edge = horizon - .14*foliage;
-    float sky = smoothstep(-.035,.10,edge);
-    float trees = smoothstep(-.19,-.035,horizon)*(1.0-sky);
-    vec3 tint = albedo*.30 + mix(vec3(.017,.036,.060),vec3(.103,.163,.226),sky);
-    tint = mix(tint, vec3(.028,.075,.062)+.035*foliage, .69*trees);
-    tint += vec3(.093,.125,.152) * (grazing*grazing + .62*(1.0-smoothstep(.02,.11,abs(horizon-.28))));
-    albedo = mix(albedo, tint, (1.0 - paint) * glass * (1.0 - smoothstep(22.0, 42.0, distanceFromEye)));
+    if (uCosmeticDetail > DETAIL_LOW) {
+        float grazing = 1.0 - abs(dot(view, normal));
+        // A broken green horizon below a cooler sky, with the original
+        // window texture still visible through both bands.
+        float horizon = reflection.y + .095*reflection.x - .08*reflection.z;
+        float foliage = panelNoise(reflection.xz*15.0);
+        float edge = horizon - .14*foliage;
+        float sky = smoothstep(-.035,.10,edge);
+        float trees = smoothstep(-.19,-.035,horizon)*(1.0-sky);
+        vec3 tint = albedo*.30 + mix(vec3(.017,.036,.060),vec3(.103,.163,.226),sky);
+        tint = mix(tint, vec3(.028,.075,.062)+.035*foliage, .69*trees);
+        tint += vec3(.093,.125,.152) * (grazing*grazing + .62*(1.0-smoothstep(.02,.11,abs(horizon-.28))));
+        albedo = mix(albedo, tint, (1.0 - paint) * glass * (1.0 - smoothstep(22.0, 42.0, distanceFromEye)));
+    }
     if (panels != 0 && distanceFromEye < 25.0 && glass > .05) {
         bool windscreen = abs(p.x) < .75 * uVehicleDamageFit.x;
         int row = windscreen ? (p.z < 0.0 ? 0 : 3) : (p.z < 0.0 ? 1 : 2);
@@ -928,7 +1039,7 @@ vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFr
         vec3 coat = vVehicleFinish.x > 0.0 ? vVehicleFinish.rgb * (value + .018) : albedo;
         albedo = mix(albedo, weatheredPaint(coat,p,normal,reflection,wear,distanceFromEye), paint);
     }
-    if (paint < 1.0 && uAlphaMode == 0 && p.y < uVehicleWindows.x && distanceFromEye < 24.0)
+    if (uCosmeticDetail > DETAIL_LOW && paint < 1.0 && uAlphaMode == 0 && p.y < uVehicleWindows.x && distanceFromEye < 24.0)
         vehicleTrim(albedo, paint, p, reflection, distanceFromEye);
     if (vPanelDamage > .01 && p.y < uVehicleWindows.x) {
         albedo = damagedPaint(albedo, p, vPanelDamage, distanceFromEye);
@@ -938,7 +1049,7 @@ vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFr
             albedo *= 1.0 - outer * (1.0-paint) * .78 * smoothstep(2.0,2.9,vPanelDamage);
         }
     }
-    if (p.y > uVehicleWindows.x && p.y < uVehicleWindows.y &&
+    if ((uCosmeticDetail > DETAIL_LOW || panels != 0) && p.y > uVehicleWindows.x && p.y < uVehicleWindows.y &&
         p.z > uVehicleWindows.z && p.z < uVehicleWindows.w && distanceFromEye < 42.0) {
         vehicleGlass(albedo, paint, p, view, normal, reflection, panels, distanceFromEye);
     }
@@ -1083,7 +1194,12 @@ void main() {
     float distanceFromEye = length(vWorldPosition - uEye);
     vec3 normal = normalize(vNormal);
 #ifdef WALL_FINISHES
-    if (uWallFinish != 0) color.rgb = wallColor(color.rgb, normal, distanceFromEye);
+    if (uWallFinish != 0) {
+        color.rgb = wallColor(color.rgb, normal, distanceFromEye);
+#ifndef WORLD_BAKE
+        if (uCosmeticDetail > DETAIL_LOW) foundationDetail(color.rgb, normal, distanceFromEye);
+#endif
+    }
 #endif
 #if !defined(GRASS_TUFTS) && !defined(VISIBILITY_RESOLVE) && !defined(SURFACE_RESOLVE) && !defined(WORLD_BAKE)
     if (!gl_FrontFacing) normal = -normal;
@@ -1113,10 +1229,12 @@ void main() {
 #endif
 #ifdef SURFACE_WRITE
 #ifdef GROUND_SURFACES
+#ifndef COSMETICS_OFF
     // Grass has a single detail texture. Delay its expensive lookups until
     // we know which pixels survived the other opaque draws.
     if (uGroundSurface > 1 && uGroundSurface < 5)
         groundDetail(color.rgb, normal, distanceFromEye, dFdx(vWorldPosition.xz), dFdy(vWorldPosition.xz));
+#endif
     if (uGroundSurface != 5) {
         storeSurface(color.rgb, normal, uGroundSurface == 1, false);
         return;
@@ -1129,9 +1247,9 @@ void main() {
 #endif
     return;
 #endif
-#elif defined(SURFACE_RESOLVE)
+#elif defined(SURFACE_RESOLVE) && !defined(COSMETICS_OFF)
     if (grass) groundDetail(color.rgb, normal, distanceFromEye, dx, dy);
-#elif defined(GROUND_SURFACES)
+#elif defined(GROUND_SURFACES) && !defined(COSMETICS_OFF)
     if (uGroundSurface > 0 && uGroundSurface < 5)
         groundDetail(color.rgb, normal, distanceFromEye, dFdx(vWorldPosition.xz), dFdy(vWorldPosition.xz));
 #endif

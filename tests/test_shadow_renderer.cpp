@@ -272,7 +272,7 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
                 renderer.shadowCasters() == viewer::ShadowCasters::Trees,
                 "Changing sun shadow resolution must apply live and preserve shadow casters");
     }
-    require(settings.worldShadingCache, "Graphics must reflect the active world shading cache");
+    require(settings.cosmeticDetail == viewer::CosmeticDetail::Cached, "Graphics must reflect the active world shading cache");
     require(!settings.skipHighestDetail, "Highest-detail restriction must default off");
     int originalWidth, originalHeight; glfwGetWindowSize(window, &originalWidth, &originalHeight);
     for (int i = 0; i < 3; ++i) {
@@ -312,10 +312,13 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(renderer.distantSceneCacheEnabled() && renderer.sceneryAtlasEnabled(), "F7 must restore the selected cache");
     require(queue.limit() == 3 && !renderer.predictiveSceneryEnabled(), "F7 must preserve queue and prediction settings");
     settings = graphics.settings();
-    settings.worldShadingCache = false;
-    graphics.apply(settings);
-    require(!renderer.worldShadingCacheEnabled() && renderer.sceneryAtlasEnabled() && renderer.distantSceneCacheEnabled(),
-            "Disabling nearby shading must preserve the distant atlas");
+    for (auto detail : {viewer::CosmeticDetail::Full, viewer::CosmeticDetail::Low, viewer::CosmeticDetail::Off}) {
+        settings.cosmeticDetail = detail;
+        graphics.apply(settings);
+        require(renderer.cosmeticDetail() == detail && !renderer.worldShadingCacheEnabled() &&
+                renderer.sceneryAtlasEnabled() && renderer.distantSceneCacheEnabled(),
+                "Switching cosmetic detail must preserve the distant atlas");
+    }
     graphics.apply(viewer::GraphicsSettings{});
     const auto restored = graphics.settings();
     require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryShortcutIndex &&

@@ -24,6 +24,8 @@ def check_credits(package):
         if f'id="layer-{layer}"' not in map_ui:
             raise RuntimeError(f"Missing packaged map layer control for {layer}")
     settings = (package / "ui/settings.rml").read_text(encoding="utf-8")
+    if 'id="graphics-cosmetic" type="range"' not in settings:
+        raise RuntimeError("Missing packaged cosmetic detail slider")
     for size in (1024, 2048, 3072):
         if f'id="graphics-sun-{size}"' not in settings:
             raise RuntimeError(f"Missing packaged sun shadow resolution control for {size}")
@@ -154,6 +156,8 @@ def main():
         if not (package / "REPLAY.md").is_file():
             raise RuntimeError("Package is missing the replay instructions")
         for name in ("grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag", "window.vert",
+                     "ambient_occlusion.vert", "ground_field.vert", "ground_field.frag", "grass_tuft.vert",
+                     "surface_patterns.frag", "ground_edges.frag", "verge_roots.frag",
                      "replay_nv12.frag", "replay_hud.frag"):
             if not (package / "shaders" / name).is_file():
                 raise RuntimeError("Package is missing a shader: " + name)

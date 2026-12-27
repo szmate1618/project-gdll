@@ -650,7 +650,8 @@ void cockpitLighting(viewer::Renderer& renderer, viewer::VehicleConfig config) {
     renderer.updateVehicles(cars);
 }
 
-void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::filesystem::path& output) {
+void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::filesystem::path& output,
+            const viewer::Model& scene) {
     using Part=viewer::VehiclePart;
     const auto rest=cars.pose(0);
     const auto& id=cars.config(0).id;
@@ -717,6 +718,9 @@ void panels(viewer::Renderer& renderer,viewer::VehicleLayer& cars,const std::fil
         renderer.setSkipHighestDetail(true);
         checkHalf(4.5f,Part::BackLeft,"rear-window-lod1.ppm");
         renderer.setSkipHighestDetail(false);
+        renderer.setCosmeticDetail(viewer::CosmeticDetail::Off,scene);
+        checkHalf(-3.6f,Part::WindshieldRight,"windscreen-off.ppm");
+        renderer.setCosmeticDetail(viewer::CosmeticDetail::Full,scene);
         cars.setPose(0,rest,{});
         drivingView(renderer,cars);
         lookAt(camera,{-3.6f,2.1f,3.6f},{0,1,0});
@@ -761,6 +765,26 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.render(camera);
         const auto original = pixels();
         const auto draws = renderer.vehicleStats().drawCalls;
+        // Loading draws into a small target with both shader sets. The first
+        // presented frame must use the requested settings and the same car.
+        {
+            viewer::Renderer loaded(scene, VIEWER_SHADER_DIR);
+            loaded.setVehicleAssets(models,&ground);
+            loaded.setHaze(false);
+            loaded.setGroundFog(false);
+            viewer::GraphicsSettings startup;
+            startup.distantScenery = viewer::distantSceneryDisabledIndex;
+            startup.shadowCasters = viewer::ShadowCasters::None;
+            startup.cosmeticDetail = viewer::CosmeticDetail::Off;
+            viewer::initializeRendererSettings(loaded, scene, startup, camera, cars);
+            loaded.resize(960,640);
+            loaded.render(camera);
+            require(loaded.cosmeticDetail() == viewer::CosmeticDetail::Off && loaded.vehicleStats().drawCalls == draws,
+                    "Startup did not leave the car in the selected Off mode");
+            loaded.setCosmeticDetail(viewer::CosmeticDetail::Full,scene);
+            loaded.render(camera);
+            equivalent(original,pixels());
+        }
         move(cars,0,{200,0,0}); move(cars,1,{-200,0,0});
         renderer.render(camera);
         const auto painted = pixels();
@@ -773,6 +797,24 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         move(cars,1,{-200,0,0}); renderer.render(camera); equivalent(painted,pixels());
         renderer.setVehicleInstancing(false); renderer.render(camera); equivalent(painted,pixels());
         renderer.setVehicleInstancing(true);
+        for (auto detail : {viewer::CosmeticDetail::Off, viewer::CosmeticDetail::Low}) {
+            renderer.setCosmeticDetail(detail,scene);
+            renderer.render(camera);
+            const auto finish = pixels();
+            require(finish != painted, "Reducing cosmetics had no effect on the car");
+            move(cars,0,{-200,0,0}); move(cars,1,{200,0,0});
+            renderer.render(camera);
+            const auto other = pixels();
+            std::size_t repainted = 0;
+            for (std::size_t i=0; i<finish.size(); i+=4)
+                repainted += std::abs(int(finish[i])-int(other[i]))>12;
+            require(repainted>1000 && renderer.vehicleStats().drawCalls==draws,
+                    "Reducing cosmetic detail removed the paint palette or split the batch");
+            move(cars,0,{200,0,0}); move(cars,1,{-200,0,0});
+        }
+        renderer.setCosmeticDetail(viewer::CosmeticDetail::Full,scene);
+        renderer.render(camera);
+        equivalent(painted,pixels());
     }
     VehicleTextures textures;
     for(const auto& type:types) {
@@ -797,6 +839,13 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         const auto near=renderer.vehicleStats();
         require(near.contactPatches==(type.id=="ural_4320" ? 7u : 5u),"Wrong number of ground contacts");
         require(near.cabReflections==(type.id=="ural_4320" ? 3u : 0u),"Unexpected exterior cab reflection");
+        if (type.id=="ural_4320") {
+            renderer.setCosmeticDetail(viewer::CosmeticDetail::Low,scene);
+            renderer.render(camera);
+            require(!renderer.vehicleStats().cabReflections && renderer.vehicleStats().contactPatches==near.contactPatches,
+                    "Low must remove the cab glints while keeping the truck grounded");
+            renderer.setCosmeticDetail(viewer::CosmeticDetail::Full,scene);
+        }
         require(near.levels[0]==1 && near.drawCalls>0,"Near car did not draw LOD0");
         require(near.roundedWheelCars==std::size_t(detailedWheels) && near.wheelUploads==0,
                 "Instancing dropped or re-uploaded close wheels");
@@ -818,7 +867,7 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.setSkipHighestDetail(false); renderer.render(camera);
         require(renderer.vehicleStats().levels[0]==1,"Disabling the restriction must restore car LOD0");
         renderer.writeScreenshot(output/(type.id+".ppm"));
-        panels(renderer,car,output);
+        panels(renderer,car,output,scene);
         frontLights(renderer,car,output);
         rearLights(renderer,car,output);
         const auto rest = car.pose(0);
@@ -835,6 +884,11 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         std::size_t changed=0;
         for(std::size_t i=0;i<dented.size();i+=4) changed+=std::abs(int(intact[i])-int(dented[i]))>12;
         require(changed>600,"Damage had no visible effect");
+        renderer.setCosmeticDetail(viewer::CosmeticDetail::Off,scene);
+        renderer.render(camera,1);
+        require(renderer.vehicleStats().smokePuffs==9 && renderer.vehicleStats().contactPatches==before.contactPatches,
+                "Cosmetic settings hid engine damage or tyre contacts");
+        renderer.setCosmeticDetail(viewer::CosmeticDetail::Full,scene);
         // A distant light selects the general program without lighting this car.
         // Match the daylight path, including wheel cutouts and sorted glass.
         renderer.setMuzzleFlash({{0,500,0},{1,1,1},1.f});

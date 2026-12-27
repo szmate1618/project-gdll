@@ -116,6 +116,10 @@ void checkReceivers() {
     require(fading[0] < on[0] && fading[0] > off[0], "Missing 40-50 m light fade");
     require(sample(54, 1)[0] == off[0], "Actor received street lighting beyond 50 m");
     require(sample(10, 1) == on, "Returning to the same grid cell changed street lighting");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Off, {});
+    require(sample(10, 1)[2] > off[2] + 8, "Off lost the streetlight on the car");
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Full, {});
+    require(sample(10, 1) == on, "Restoring vehicle finishes changed street lighting");
     renderer.setNight(false);
     require(sample(10, 1) == day, "A lit object retained a streetlight after sunrise");
     renderer.setNight(true);

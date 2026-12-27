@@ -53,9 +53,9 @@ public:
         StreetlightProgram program;
         BasicShaderUniforms uniforms;
         GLint eyesight;
-        Surface(const StreetlightRenderer& lights, const std::filesystem::path& shaders, bool wounds, bool actor);
+        Surface(const StreetlightRenderer& lights, const std::filesystem::path& shaders, bool wounds, bool actor, bool plain);
     };
-    const Surface& surface(const std::filesystem::path& shaders, bool wounds, bool actor);
+    const Surface& surface(const std::filesystem::path& shaders, bool wounds, bool actor, bool plain);
 
 private:
     friend class StreetlightProgram;
@@ -73,7 +73,7 @@ private:
     GLuint texture_ = 0;
     bool upload_ = false;
     glm::vec4 eyeTime_{0}, grid_{0};
-    std::array<std::unique_ptr<Surface>, 4> surfaces_;
+    std::array<std::unique_ptr<Surface>, 6> surfaces_;
 };
 
 } // namespace viewer

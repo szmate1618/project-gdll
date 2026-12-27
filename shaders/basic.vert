@@ -152,7 +152,7 @@ float crushVehicle(inout vec3 p, int bits) {
     return panel * clearTire * belt;
 }
 #endif
-#if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
+#if TOWN_GEOMETRY && defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN) && !defined(COSMETICS_OFF)
 #define WALL_FINISHES
 uniform int uWallFinish;
 uniform float uWallFloor;

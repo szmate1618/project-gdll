@@ -36,6 +36,9 @@ void GroundDetail::initTufts(const std::filesystem::path& directory) {
         "\n#define FIELD_RESOLUTION " + std::to_string(resolution) +
         "\n#define TEXELS_PER_METRE " + std::to_string(texelsPerMetre));
     tuftUniforms = BasicShaderUniforms(tufts);
+    vergeSampler = glGetUniformLocation(tufts, "uVergeRoots");
+    vergeProgram = createShaderProgram(directory/"ambient_occlusion.vert", directory/"verge_roots.frag");
+    vergeOrigin = glGetUniformLocation(vergeProgram, "uOrigin");
 
     // Both the eye and the jittered root can be anywhere in their metre
     // cells. Only omit cells whose closest points are already out of range.
@@ -82,19 +85,101 @@ void GroundDetail::init(const std::filesystem::path& directory) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16, resolution, resolution, 0, GL_RGBA, GL_UNSIGNED_SHORT, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 2);
+    const auto screen = directory/"ambient_occlusion.vert"; // Full-screen triangle.
+    edgeProgram = createShaderProgram(screen, directory/"ground_edges.frag");
+    patternProgram = createShaderProgram(screen, directory/"surface_patterns.frag");
     GLint previous;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous);
-    glGenFramebuffers(1, &framebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, field, 0);
-    const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
-    if (status != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("Cannot create ground detail framebuffer");
+    const auto target = [previous](GLuint& fbo, GLuint texture) {
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+        const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, previous);
+        if (status != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("Cannot create ground detail framebuffer");
+    };
+    target(framebuffer, field);
+    glGenTextures(1, &edges);
+    glBindTexture(GL_TEXTURE_2D, edges);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, resolution, resolution, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    target(edgeFramebuffer, edges);
+    if (tufts) {
+        // Two RGBA texels per square metre, up to eight accepted root IDs.
+        static_assert(resolution == 8 * side, "Verge roots address an 8 by 8 cell");
+        glGenTextures(1, &vergeRoots);
+        glBindTexture(GL_TEXTURE_2D, vergeRoots);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8UI, 2*int(side), int(side), 0,
+                     GL_RGBA_INTEGER, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        target(vergeFramebuffer, vergeRoots);
+    }
+}
+
+void GroundDetail::updateEdges(glm::vec3 origin) {
+    // Inside the field capture's state guard. Never sample the draw target.
+    glDisable(GL_BLEND);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, edgeFramebuffer);
+    glBindVertexArray(rootsVao);
+    if (patternProgram) {
+        // Bake the two repeating patterns once, independently of field motion.
+        glUseProgram(patternProgram);
+        const auto wall = glGetUniformLocation(patternProgram, "uWall");
+        const auto bake = [wall](GLuint& texture, int width, int height, bool isWall) {
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            if (isWall) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+            glViewport(0, 0, width, height);
+            glUniform1i(wall, isWall);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glGenerateMipmap(GL_TEXTURE_2D);
+        };
+        bake(gravel, 1024, 1024, false);
+        bake(foundation, 2048, 512, true);
+        glDeleteProgram(patternProgram);
+        patternProgram = 0;
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, edges, 0);
+        glViewport(0, 0, resolution, resolution);
+        glBindTexture(GL_TEXTURE_2D, field);
+    }
+    glUseProgram(edgeProgram);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (nearbyTerrain && nearbyEdges) {
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, vergeFramebuffer);
+        glViewport(0, 0, 2*int(side), int(side));
+        glUseProgram(vergeProgram);
+        glUniform2i(vergeOrigin, int(origin.x)-int(side)/2, int(origin.z)-int(side)/2);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+}
+
+void GroundDetail::drawTufts() const {
+    // Unit 5's buffer texture belongs to actors. Its 2D binding is free.
+    glUniform1i(vergeSampler, 5);
+    glActiveTexture(GL_TEXTURE5);
+    glBindTexture(GL_TEXTURE_2D, vergeRoots);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(tuftVao);
+    const int clumps = nearbyEdges ? 1 + 8 : 1;
+    glDrawArraysInstanced(GL_TRIANGLES, 0, 15 * clumps, tuftCount);
 }
 
 GroundDetail::~GroundDetail() {
     glDeleteTextures(GLsizei(textures.size()), textures.data());
     glDeleteTextures(1, &field);
+    glDeleteTextures(1, &edges);
+    glDeleteTextures(1, &vergeRoots);
+    glDeleteFramebuffers(1, &vergeFramebuffer);
+    if (vergeProgram) glDeleteProgram(vergeProgram);
+    glDeleteTextures(1, &gravel);
+    glDeleteTextures(1, &foundation);
+    glDeleteFramebuffers(1, &edgeFramebuffer);
+    if (edgeProgram) glDeleteProgram(edgeProgram);
+    if (patternProgram) glDeleteProgram(patternProgram);
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteVertexArrays(1, &rootsVao);
     glDeleteVertexArrays(1, &tuftVao);
@@ -106,10 +191,16 @@ GroundDetail::~GroundDetail() {
 
 void GroundDetail::bindField(const BasicShaderUniforms& uniforms) const {
     glUniform4f(uniforms.groundCenterLocation_, center->x, center->y, center->z, 1.f/side);
-    glUniform1i(uniforms.groundFieldLocation_, fieldUnit);
-    glUniform1i(uniforms.groundTextureLocation_, 6);
-    glActiveTexture(GL_TEXTURE0 + fieldUnit);
-    glBindTexture(GL_TEXTURE_2D, field);
+    const auto bind = [](GLint location, int unit, GLuint texture) {
+        if (location < 0) return;
+        glUniform1i(location, unit);
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, texture);
+    };
+    bind(uniforms.groundFieldLocation_, fieldUnit, field);
+    bind(uniforms.groundEdgesLocation_, edgesUnit, edges);
+    bind(uniforms.gravelLocation_, gravelUnit, gravel);
+    bind(uniforms.foundationLocation_, foundationUnit, foundation);
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -122,7 +213,7 @@ void Renderer::setTerrainGrass(bool enabled) {
 void Renderer::setGroundSurface(GroundSurface surface) {
     if (groundSurfaceLocation_ < 0) return;
     const bool water = surface == GroundSurface::Water;
-    const auto value = (groundDetailEnabled_ || water) ? static_cast<GLint>(surface) : 0;
+    const auto value = (groundTexturesEnabled() || water) ? static_cast<GLint>(surface) : 0;
     if (value == activeGroundSurface_) return;
     glUniform1i(groundSurfaceLocation_, value);
     if (value && !water) {
@@ -159,6 +250,7 @@ void Renderer::updateGroundField(glm::vec3 eye) {
     glUseProgram(map.capture);
     glUniform4f(map.captureCenter, center.x, center.y, center.z, 1.f/map.side);
     map.nearbyTerrain = false;
+    map.nearbyEdges = false;
     sceneVisibility_.query(buildings, shadowScene_);
     for (const auto index : shadowScene_) {
         const auto& draw = sceneDraws_[index];
@@ -174,9 +266,10 @@ void Renderer::updateGroundField(glm::vec3 eye) {
             glUniform4fv(map.captureTint, 1, glm::value_ptr(mat.baseColor));
             glUniform1i(map.captureTextured, image != 0);
             glBindTexture(GL_TEXTURE_2D, image);
-        } else if (draw.road) glUniform1i(map.captureKind, 1);
-        else if (draw.railway || draw.surface == GroundSurface::Water || fixedExteriorBatchForDraw_[index] != noBuildingBatch)
-            glUniform1i(map.captureKind, 2);
+        } else if (draw.road || fixedExteriorBatchForDraw_[index] != noBuildingBatch) {
+            map.nearbyEdges = true;
+            glUniform1i(map.captureKind, draw.road ? 1 : 2);
+        } else if (draw.railway || draw.surface == GroundSurface::Water) glUniform1i(map.captureKind, 5);
         else continue;
         drawSurfaceRegion(index, area, map.captureModel);
     }
@@ -217,11 +310,12 @@ void Renderer::updateGroundField(glm::vec3 eye) {
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, GLsizei(map.roots.size()));
         }
     }
+    glBindTexture(GL_TEXTURE_2D, map.field);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    map.updateEdges(center);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     if (scissor) glEnable(GL_SCISSOR_TEST);
-    glBindTexture(GL_TEXTURE_2D, map.field);
-    glGenerateMipmap(GL_TEXTURE_2D);
     map.center = center;
 }
 } // namespace viewer

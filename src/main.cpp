@@ -261,9 +261,14 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         }
         else if (argument == "--frame-profile") options.frameProfile = value();
         else if (argument == "--surface-buffer") options.surfaceBuffer = true;
+        else if (argument == "--cosmetic-detail") {
+            explicitWorldShading = true;
+            options.graphics.cosmeticDetail = viewer::parseCosmeticDetail(value());
+        }
         else if (argument == "--world-shading-cache" || argument == "--no-world-shading-cache") {
             explicitWorldShading = true;
-            options.graphics.worldShadingCache = argument == "--world-shading-cache";
+            options.graphics.cosmeticDetail = argument == "--world-shading-cache"
+                ? viewer::CosmeticDetail::Cached : viewer::CosmeticDetail::Full;
         }
         else if (argument == "--visibility-buffer" || argument == "--opaque-crowd" || argument == "--no-opaque-crowd") {
             if (explicitCrowdShading) throw std::runtime_error("Choose only one crowd shading mode");
@@ -583,9 +588,10 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
     if (options.night && options.explicitDayNight)
         throw std::runtime_error("Use --night for fixed night or --time-of-day/--day-length for the cycle");
     if (options.surfaceBuffer) {
-        if (explicitWorldShading && options.graphics.worldShadingCache)
-            throw std::runtime_error("--world-shading-cache requires forward town shading");
-        options.graphics.worldShadingCache = false;
+        if (options.graphics.cosmeticDetail == viewer::CosmeticDetail::Cached) {
+            if (explicitWorldShading) throw std::runtime_error("Cached cosmetic detail requires forward town shading");
+            options.graphics.cosmeticDetail = viewer::CosmeticDetail::Full;
+        }
         if (explicitCrowdShading && options.crowdShading != viewer::CrowdShading::Standard)
             throw std::runtime_error("--surface-buffer replaces crowd-only shading");
         options.crowdShading = viewer::CrowdShading::Standard;
@@ -708,8 +714,8 @@ void printHelp() {
               << "  --visibility-buffer  Try triangle-ID shading for opaque daylight crowds\n"
               << "  --[no-]opaque-crowd  Specialize opaque daylight zombie shading (default on)\n"
               << "  --surface-buffer     Try shared daylight shading for town, vehicles and actors\n"
-              << "  --world-shading-cache  Reuse nearby wall and ground materials in daylight (default)\n"
-              << "  --no-world-shading-cache  Shade nearby walls and ground directly\n"
+              << "  --cosmetic-detail off|low|cached|full  Wall, ground and vehicle finishes (default cached)\n"
+              << "  --world-shading-cache / --no-world-shading-cache  Aliases for cached / full\n"
               << "  --benchmark-street-order 0..5  Rotate street trials by gameplay walk block\n"
               << "  --general-occlusion Test nearby opaque map surfaces for camera culling\n"
               << "  --indoor-occlusion  Test streamed interior surfaces and the occupied building shell\n"
@@ -2654,7 +2660,7 @@ int run(const Options& options) {
     if (options.terrainMaterial) renderer.setTerrainMaterial(*options.terrainMaterial);
     if (options.beforeTerrain) renderer.setBeforeTerrain(*options.beforeTerrain);
     renderer.setRoofBatching(options.roofBatching);
-    viewer::applyRendererSettings(renderer, model, options.graphics);
+    viewer::initializeRendererSettings(renderer, model, options.graphics, app.rig.camera(), cars);
     app.distantSceneCache = renderer.distantSceneCacheEnabled();
     renderer.setVegetationCacheDistance(options.vegetationCacheDistance);
     renderer.setSurfaceBuffer(options.surfaceBuffer);

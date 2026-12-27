@@ -4,17 +4,21 @@
 .settings-label { position: absolute; left: 0dp; top: 18dp; font-size: 16dp; }
 .settings-control { position: relative; margin-left: 260dp; width: 710dp; }
 #graphics-display-row { top: 0dp; }
-#graphics-resolution-row { top: 66dp; }
-#graphics-distant-row { top: 174dp; }
-#graphics-atlas-label, #graphics-predictive-label { position: absolute; left: 0dp; top: 50dp; width: 220dp; }
-#graphics-predictive-label { top: 77dp; }
-#graphics-shadow-row { top: 282dp; }
-#graphics-sun-label { position: absolute; left: 0dp; top: 41dp; font-size: 13dp; color: #f5f6f2bf; }
-#graphics-sun-sizes { position: absolute; left: 0dp; top: 60dp; width: 230dp; }
+#settings-controls .settings-row { padding-top: 9dp; }
+#settings-controls .settings-label { top: 12dp; }
+#settings-controls .settings-help { margin-top: 5dp; }
+#settings-controls #graphics-display-row, #settings-controls #graphics-lighting-row { padding-top: 15dp; }
+#graphics-display-row .settings-label, #graphics-lighting-row .settings-label { top: 18dp; }
+#graphics-resolution-row { top: 57dp; }
+#graphics-distant-row { top: 147dp; }
+#graphics-atlas-label, #graphics-predictive-label { position: absolute; left: 0dp; top: 38dp; width: 220dp; }
+#graphics-predictive-label { top: 65dp; }
+#graphics-shadow-row { top: 241dp; }
+#graphics-sun-label { position: absolute; left: 0dp; top: 35dp; font-size: 13dp; color: #f5f6f2bf; }
+#graphics-sun-sizes { position: absolute; left: 0dp; top: 54dp; width: 230dp; }
 #graphics-sun-sizes button { width: 64dp; height: 24dp; line-height: 24dp; }
-#graphics-lod-row { top: 377dp; padding-top: 10dp; }
-#graphics-world-row { top: 435dp; padding-top: 10dp; }
-#graphics-lod-row .settings-label, #graphics-world-row .settings-label { top: 13dp; }
+#graphics-cosmetic-row { top: 334dp; }
+#graphics-lod-row { top: 424dp; }
 #graphics-lighting-row { top: 477dp; }
 #graphics-lighting-row .graphics-checkbox:first-child { width: 210dp; }
 #graphics-reset, #audio-reset { position: absolute; right: 20dp; bottom: 14dp; width: 180dp; height: 30dp; line-height: 30dp; border: 1dp #f5f6f24d; background-color: #2b2d2f; color: #f5f6f2bf; font-size: 11dp; text-align: center; cursor: pointer; }

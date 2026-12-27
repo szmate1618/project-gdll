@@ -20,7 +20,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
     settings_.sceneryAtlas = renderer.sceneryAtlasEnabled();
     settings_.predictiveScenery = renderer.predictiveSceneryEnabled();
     settings_.gpuQueueLimit = renderer.frameQueue().limit();
-    settings_.worldShadingCache = renderer.worldShadingCacheEnabled();
+    settings_.cosmeticDetail = renderer.cosmeticDetail();
     settings_.distantScenery = distantSceneryDisabledIndex;
     if (renderer.distantSceneCacheEnabled())
         for (std::size_t i = 0; i < distantSceneryDistances.size(); ++i)
@@ -49,8 +49,22 @@ void applyRendererSettings(Renderer& renderer, const Model& model, const Graphic
     renderer.setSkipHighestDetail(next.skipHighestDetail);
     renderer.setAmbientOcclusion(next.ambientOcclusion);
     renderer.setVehicleLighting(next.vehicleLighting);
-    renderer.setWorldShadingCache(next.worldShadingCache, model);
+    renderer.setCosmeticDetail(next.cosmeticDetail, model);
 }
+void initializeRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& settings,
+                                const Camera& camera, const VehicleLayer& vehicles) {
+    // Some drivers defer work until the first draw with real geometry and
+    // textures. Low exercises the detailed programs without a ground capture.
+    // Use the starting view so the same visible meshes and car LODs are ready.
+    renderer.resize(128, 72);
+    renderer.updateVehicles(vehicles);
+    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Low}) {
+        renderer.setCosmeticDetail(detail, model);
+        renderer.render(camera, 0., {}, 0.);
+    }
+    applyRendererSettings(renderer, model, settings);
+}
+
 void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
     applyRendererSettings(renderer_, model_, next);
     if (next.fullscreen != settings_.fullscreen) setFullscreen(next.fullscreen);

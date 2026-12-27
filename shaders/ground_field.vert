@@ -6,7 +6,7 @@ uniform mat4 uModel;
 uniform vec4 uGroundCenter; // World center, inverse side in metres.
 uniform int uKind;
 out vec2 vUV;
-out vec3 vTint;
+out vec4 vTint;
 out float vHeight;
 
 void main() {
@@ -20,7 +20,7 @@ void main() {
         xz = p.xz;
         vHeight = (p.y - uGroundCenter.y) * uGroundCenter.w + .5;
         vUV = aUV;
-        vTint = aColor.rgb;
+        vTint = aColor;
     }
     gl_Position = vec4((xz - uGroundCenter.xz) * (2.0 * uGroundCenter.w), 0.0, 1.0);
 }

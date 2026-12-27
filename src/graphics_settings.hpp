@@ -9,11 +9,22 @@
 
 struct GLFWwindow;
 namespace viewer {
+class Camera;
 class Renderer;
+class VehicleLayer;
 struct Model;
 
 // Cumulative shadow-caster groups, shared by sunlight and flashlight.
 enum class ShadowCasters { None, Buildings, Trees, Npcs, Objects };
+// In slider order. The first two levels also select the inexpensive material
+// paths in basic.frag. Cached and Full share the same close-up finishes.
+enum class CosmeticDetail { Off, Low, Cached, Full };
+inline constexpr std::array<std::string_view, 4> cosmeticDetailNames{"off", "low", "cached", "full"};
+inline CosmeticDetail parseCosmeticDetail(std::string_view value) {
+    for (std::size_t i = 0; i < cosmeticDetailNames.size(); ++i)
+        if (cosmeticDetailNames[i] == value) return static_cast<CosmeticDetail>(i);
+    throw std::invalid_argument("Cosmetic detail must be off, low, cached or full");
+}
 inline constexpr std::array<glm::ivec2, 3> renderResolutions{{{960, 540}, {1280, 720}, {1920, 1080}}};
 inline constexpr std::array<float, 5> distantSceneryDistances{{250, 500, 750, 1000, 0}}; // Metres; zero disables.
 inline constexpr int distantSceneryDisabledIndex = static_cast<int>(distantSceneryDistances.size()) - 1;
@@ -37,7 +48,7 @@ struct GraphicsSettings {
     bool ambientOcclusion = false;
     bool vehicleLighting = true;
     bool sceneryAtlas = false;
-    bool worldShadingCache = true;
+    CosmeticDetail cosmeticDetail = CosmeticDetail::Cached;
     bool predictiveScenery = true;
     int gpuQueueLimit = 0; // Maximum outstanding frames. Zero leaves scheduling to the driver.
     int sunShadowResolution = SunLighting::shadowResolution; // Pixels per side.
@@ -46,6 +57,11 @@ struct GraphicsSettings {
 // Shared by initial scene setup and live menu changes. Window mode and
 // presentation size belong to the application, outside the renderer.
 void applyRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& settings);
+
+// Once at scene load, after vehicle assets are available and before the
+// application selects its render size. No simulation or presentation.
+void initializeRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& settings,
+                                const Camera& camera, const VehicleLayer& vehicles);
 
 // Application-thread display/renderer adapter. Preserves window position and
 // size across fullscreen changes. GUI pixels always follow the framebuffer.

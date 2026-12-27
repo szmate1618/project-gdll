@@ -470,10 +470,12 @@ fingerprint excludes this local setting. Asset packs include the optional
 lighting layer when present beside the matching pole manifest. See the
 [streetlight guide](../docs/VIEWER.md#optional-streetlights).
 
-**F12 → Graphics → World shading cache** reuses material details on nearby
-walls and ground in daylight. It defaults on. Turn it off if you prefer
-sharper textures. This [local setting](../docs/VIEWER.md#settings) is
-independent of distant scenery and does not affect the session fingerprint.
+**F12 → Graphics → Cosmetic detail** controls wall finishes, roadside gravel,
+grass tufts and vehicle wear and reflections. Cached (default) reuses nearby
+wall and ground shading in daylight. Full shades those surfaces directly.
+Low uses simpler textures and Off keeps base colours. Car paint choices and
+damage remain visible at every level. This [local setting](../docs/VIEWER.md#settings)
+is independent of distant scenery and does not affect the session fingerprint.
 
 **F12 → Graphics → Sun shadow resolution** sets the sunlight shadow map to
 1024, 2048 or 3072 pixels per side. The default of 3072 gives the finest

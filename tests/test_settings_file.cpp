@@ -15,7 +15,7 @@ bool same(const viewer::Settings& first, const viewer::Settings& second) {
         a.skipHighestDetail == b.skipHighestDetail &&
         a.ambientOcclusion == b.ambientOcclusion && a.vehicleLighting == b.vehicleLighting && a.sceneryAtlas == b.sceneryAtlas &&
         a.predictiveScenery == b.predictiveScenery && a.gpuQueueLimit == b.gpuQueueLimit &&
-        a.worldShadingCache == b.worldShadingCache && first.audio.volume == second.audio.volume && first.audio.voice == second.audio.voice;
+        a.cosmeticDetail == b.cosmeticDetail && first.audio.volume == second.audio.volume && first.audio.voice == second.audio.voice;
 }
 struct Scratch {
     std::filesystem::path path = viewer::executableDirectory() /
@@ -48,7 +48,7 @@ int main() {
         chosen.graphics.sceneryAtlas = true;
         chosen.graphics.predictiveScenery = false;
         chosen.graphics.gpuQueueLimit = 3;
-        chosen.graphics.worldShadingCache = false;
+        chosen.graphics.cosmeticDetail = viewer::CosmeticDetail::Low;
         chosen.audio.volume = .37f;
         chosen.audio.voice = {viewer::VoiceMode::Activation, .42f, 1.75f, -32, 460};
         viewer::saveSettings(path, chosen);
@@ -66,6 +66,12 @@ int main() {
             viewer::saveSettings(path, chosen);
             require(same(*viewer::loadSettings(path), chosen), "Sun shadow sizes must round-trip with the caster choice");
         }
+        for (auto detail : {viewer::CosmeticDetail::Off, viewer::CosmeticDetail::Low,
+                            viewer::CosmeticDetail::Cached, viewer::CosmeticDetail::Full}) {
+            chosen.graphics.cosmeticDetail = detail;
+            viewer::saveSettings(path, chosen);
+            require(same(*viewer::loadSettings(path), chosen), "Cosmetic detail must round-trip independently");
+        }
         viewer::saveSettings(path, viewer::Settings{});
         require(same(*viewer::loadSettings(path), viewer::Settings{}), "Reset defaults must replace an existing save");
         auto invalid = chosen; invalid.graphics.resolution = 5;
@@ -73,6 +79,12 @@ int main() {
         try { viewer::saveSettings(path, invalid); } catch (const std::exception&) { rejected = true; }
         require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
                 "Invalid writes must preserve the last good preferences");
+        invalid = chosen;
+        invalid.graphics.cosmeticDetail = static_cast<viewer::CosmeticDetail>(4);
+        rejected = false;
+        try { viewer::saveSettings(path, invalid); } catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
+                "Invalid cosmetic detail must preserve the last good save");
         for (const int pixels : {255, 8193}) {
             invalid = chosen;
             invalid.graphics.sunShadowResolution = pixels;
@@ -112,7 +124,17 @@ int main() {
         require(oldSettings && !oldSettings->graphics.ambientOcclusion, "Older settings must default ambient occlusion to off");
         require(oldSettings->graphics.sunShadowResolution == 3072, "Older settings must use the new sunlight default");
         require(oldSettings->graphics.vehicleLighting, "Older settings must default vehicle lighting to on");
-        require(oldSettings && oldSettings->graphics.worldShadingCache, "Older settings must enable world shading by default");
+        require(oldSettings->graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Older settings must default to Cached");
+        const auto readDetail = [&](const std::string& graphics) {
+            auto text = valid;
+            text.insert(text.find("[audio]"), graphics + "\n");
+            std::ofstream(malformed, std::ios::binary) << text;
+            return viewer::loadSettings(malformed)->graphics.cosmeticDetail;
+        };
+        require(readDetail("world_shading_cache = true") == viewer::CosmeticDetail::Cached &&
+                readDetail("world_shading_cache = false") == viewer::CosmeticDetail::Full &&
+                readDetail("world_shading_cache = false\ncosmetic_detail = 'off'") == viewer::CosmeticDetail::Off,
+                "Migrate the old checkbox only when there is no explicit slider setting");
         require(oldSettings->graphics.predictiveScenery && oldSettings->graphics.gpuQueueLimit == 0,
                 "Older settings must enable prediction and keep driver scheduling");
         require(oldSettings && oldSettings->audio.voice == viewer::VoiceSettings{}, "Existing settings without voice preferences must keep working");
@@ -143,6 +165,8 @@ int main() {
                 {"[audio]", "gpu_queue_limit = 4294967297\n[audio]"},
                 {"[audio]", "gpu_queue_limit = 1.5\n[audio]"},
                 {"[audio]", "world_shading_cache = 'false'\n[audio]"},
+                {"[audio]", "cosmetic_detail = 'ultra'\n[audio]"},
+                {"[audio]", "cosmetic_detail = 2\n[audio]"},
                 {"[audio]", "ambient_occlusion = 'false'\n[audio]"},
                 {"[audio]", "vehicle_lighting = 'false'\n[audio]"},
                 {"volume = 0.6", "volume = -0.1"}, {"volume = 0.6", "volume = 1.1"},

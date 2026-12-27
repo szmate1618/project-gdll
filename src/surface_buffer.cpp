@@ -41,18 +41,21 @@ SurfaceBuffer::Program::Program(const std::filesystem::path& directory, std::str
 
 SurfaceBuffer::Program::~Program() { glDeleteProgram(id); }
 
+SurfaceBuffer::Materials::Materials(const std::filesystem::path& directory, const std::string& defines)
+    : town(directory, defines + "#define TOWN_GEOMETRY 1\n#define PACKED_BUILDINGS"),
+      terrain(directory, defines + "#define TOWN_GEOMETRY 1\n#define OPAQUE_TERRAIN"),
+      buildings(directory, defines + "#define TOWN_GEOMETRY 1\n#define PACKED_BUILDINGS\n#define TOWN_BUILDINGS"),
+      vehicles(directory, defines + "#define VEHICLE_BODY"),
+      lighting(directory, defines + "#define TOWN_GEOMETRY 1\n#define ACTOR_EYESIGHT 1", true) {
+    surfaceSampler = glGetUniformLocation(lighting.id, "uSurface");
+    depthSampler = glGetUniformLocation(lighting.id, "uSurfaceDepth");
+    ray = glGetUniformLocation(lighting.id, "uViewRay");
+    depthParams = glGetUniformLocation(lighting.id, "uDepthParams");
+}
+
 SurfaceBuffer::SurfaceBuffer(const std::filesystem::path& directory)
-    : town(directory, "#define TOWN_GEOMETRY 1\n#define PACKED_BUILDINGS"),
-      terrain(directory, "#define TOWN_GEOMETRY 1\n#define OPAQUE_TERRAIN"),
-      buildings(directory, "#define TOWN_GEOMETRY 1\n#define PACKED_BUILDINGS\n#define TOWN_BUILDINGS"),
-      vehicles(directory, "#define VEHICLE_BODY"),
-      actors(directory, "#define ACTOR_EYESIGHT 1"),
-      lighting(directory, "#define TOWN_GEOMETRY 1\n#define ACTOR_EYESIGHT 1", true) {
+    : detailed(directory, ""), plain(directory, "#define COSMETICS_OFF\n"), actors(directory, "#define ACTOR_EYESIGHT 1") {
     eyesight = glGetUniformLocation(actors.id, "uActorEyesight");
-    surfaceSampler_ = glGetUniformLocation(lighting.id, "uSurface");
-    depthSampler_ = glGetUniformLocation(lighting.id, "uSurfaceDepth");
-    ray_ = glGetUniformLocation(lighting.id, "uViewRay");
-    depthParams_ = glGetUniformLocation(lighting.id, "uDepthParams");
     glGenTextures(1, &surfaces_);
     glGenFramebuffers(1, &capture_);
     glGenFramebuffers(1, &output_);
@@ -92,19 +95,20 @@ void SurfaceBuffer::begin() const {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, capture_);
 }
 
-void SurfaceBuffer::resolve(GLuint scene, const glm::mat4& view, const glm::mat4& projection, bool reversed) const {
+void SurfaceBuffer::resolve(const Materials& materials, GLuint scene, const glm::mat4& view,
+                            const glm::mat4& projection, bool reversed) const {
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, output_);
     glm::mat3 ray = glm::transpose(glm::mat3(view));
     ray[0] /= projection[0][0];
     ray[1] /= projection[1][1];
     ray[2] *= -1.f;
-    glUniformMatrix3fv(ray_, 1, GL_FALSE, glm::value_ptr(ray));
+    glUniformMatrix3fv(materials.ray, 1, GL_FALSE, glm::value_ptr(ray));
     // Convert window depth back to positive view distance in either camera convention.
     const float offset = reversed ? projection[2][2] : (projection[2][2] - 1.f) * .5f;
     const float scale = reversed ? projection[3][2] : projection[3][2] * .5f;
-    glUniform3f(depthParams_, offset, scale, reversed ? 0.f : 1.f);
-    glUniform1i(surfaceSampler_, 1);
-    glUniform1i(depthSampler_, 2);
+    glUniform3f(materials.depthParams, offset, scale, reversed ? 0.f : 1.f);
+    glUniform1i(materials.surfaceSampler, 1);
+    glUniform1i(materials.depthSampler, 2);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, surfaces_);
     glActiveTexture(GL_TEXTURE2);

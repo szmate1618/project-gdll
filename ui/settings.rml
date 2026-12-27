@@ -55,17 +55,20 @@
                         <div class="settings-help"><span id="graphics-shadow-groups"></span> Applies to sunlight and flashlights.</div>
                     </div>
                 </div>
+                <div class="settings-row" id="graphics-cosmetic-row">
+                    <label class="settings-label" for="graphics-cosmetic">Cosmetic detail</label>
+                    <div class="settings-control">
+                        <div class="settings-value" id="graphics-cosmetic-value">Cached</div>
+                        <input id="graphics-cosmetic" type="range" min="0" max="3" step="1" value="2" />
+                        <div class="settings-stops"><span>Off</span><span>Low</span><span>Cached</span><span>Full</span></div>
+                        <div class="settings-help" id="graphics-cosmetic-help"></div>
+                    </div>
+                </div>
                 <div class="settings-row" id="graphics-lod-row">
-                    <div class="settings-label">Level of detail</div>
+                    <div class="settings-label">Mesh detail</div>
                     <div class="settings-control">
                         <label class="graphics-checkbox"><input id="graphics-lod" type="checkbox" />Never use highest detail</label>
                         <div class="settings-help">Use lower detail for nearby NPCs and cars when available. Wounds keep their required geometry.</div>
-                    </div>
-                </div>
-                <div class="settings-row" id="graphics-world-row">
-                    <div class="settings-label">World shading cache</div>
-                    <div class="settings-control">
-                        <label class="graphics-checkbox"><input id="graphics-world-shading" type="checkbox" />Reuse shading on nearby walls and ground in daylight</label>
                     </div>
                 </div>
                 <div class="settings-row" id="graphics-lighting-row">

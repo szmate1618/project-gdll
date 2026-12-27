@@ -38,7 +38,7 @@ VehiclePatchRenderer::~VehiclePatchRenderer() {
 void VehiclePatchRenderer::add(std::size_t id, std::uint64_t revision, float distance,
                               const VehicleConfig& config, const glm::mat4& chassis,
                               const std::array<glm::mat4,4>& wheels, const RollingWheels* rolling, bool engineSmoke,
-                              const VehiclePanelLayout& layout,const VehiclePanels& state) {
+                              const VehiclePanelLayout& layout,const VehiclePanels& state, bool reflections) {
     // At most eight plumes share the existing nearby contact draw.
     if (engineSmoke && smoke_.size() < 8) {
         const auto origin = chassis * glm::vec4(-.1f * config.dimensions.x,
@@ -83,7 +83,7 @@ void VehiclePatchRenderer::add(std::size_t id, std::uint64_t revision, float dis
         patch.centerOpacity.w *= fade;
         instances_.push_back(patch);
     }
-    if (config.id == "ural_4320") reflectCabWindows(chassis,fade,layout,state);
+    if (reflections && config.id == "ural_4320") reflectCabWindows(chassis,fade,layout,state);
 }
 
 void VehiclePatchRenderer::reflectCabWindows(const glm::mat4& chassis,float fade,

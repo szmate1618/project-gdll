@@ -8,10 +8,11 @@
 
 namespace viewer {
 
-Renderer::WetAsphalt::Surface::Surface(const std::filesystem::path& directory, bool daylight, bool puddles) {
+Renderer::WetAsphalt::Surface::Surface(const std::filesystem::path& directory, bool daylight, bool puddles, bool plain) {
     std::string defines = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define WET_ASPHALT 1";
     if (daylight) defines += "\n#define TOWN_DAYLIGHT 1";
     if (puddles) defines += "\n#define RAIN_PUDDLES 1";
+    if (plain) defines += "\n#define COSMETICS_OFF";
     program = createShaderProgram(directory / "basic.vert", directory / "basic.frag", defines);
     uniforms = BasicShaderUniforms(program);
     shelterMap = glGetUniformLocation(program, "uShelterMap");
@@ -23,10 +24,14 @@ Renderer::WetAsphalt::Surface::Surface(const std::filesystem::path& directory, b
 Renderer::WetAsphalt::Surface::~Surface() { glDeleteProgram(program); }
 
 Renderer::WetAsphalt::WetAsphalt(const std::filesystem::path& directory, bool enabled)
-    : puddles(enabled), general(directory, false, enabled), daylight(directory, true, enabled) {}
+    : puddles(enabled), general(directory, false, enabled, false), daylight(directory, true, enabled, false),
+      plainGeneral(directory, false, enabled, true), plainDaylight(directory, true, enabled, true) {}
 
 const Renderer::WetAsphalt::Surface& Renderer::selectWetAsphaltShader() {
-    const auto& road = daylightTown_ && !insideSunShell_ ? wetAsphalt_->daylight : wetAsphalt_->general;
+    const bool daylight = daylightTown_ && !insideSunShell_;
+    const auto& road = cosmeticDetail_ == CosmeticDetail::Off
+        ? (daylight ? wetAsphalt_->plainDaylight : wetAsphalt_->plainGeneral)
+        : (daylight ? wetAsphalt_->daylight : wetAsphalt_->general);
     bindBasicProgram(road.program, road.uniforms);
     return road;
 }

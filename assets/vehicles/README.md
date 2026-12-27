@@ -198,6 +198,13 @@ control visible lamp surfaces separately from the positions of the beams.
 Check the lens centres, arch locations and paint exclusions when replacing
 a model. None of these effects change collision or vehicle condition.
 
+[Cosmetic detail](../../docs/VIEWER.md#settings) keeps all paint variants,
+lamp signals, broken panes, impact damage, tyre contacts and engine smoke.
+Off skips added ageing. Low uses fading and the dust and panel channels of
+the shared mask. Cached and Full also apply the noise, chips, rust, trim,
+glass and sky highlights, including the Ural's exterior cab reflections.
+These view-dependent effects remain live in both modes.
+
 ### Swift lamp texture
 
 The [lamp layer](swift-lamps.png) contains the projected headlights, fog lights,

@@ -69,6 +69,9 @@ void checkFinishes() {
                 "Building type selected the wrong finish");
         require(far.wallFinish == WallFinish::None && far.baseColorTexture < 0 &&
                 shell.vertices.front().color == detail.vertices.front().color, "Near and far paint must agree");
+        const auto& roof = model.primitives[3*i + 2];
+        require(std::abs(roof.vertices.front().color.a + detail.vertices.front().color.a - 1.f) < .0001f,
+                "The ground footprint must carry the same wear as the walls");
         require(model.draws[3*i + 1].buildingFloor == 7.f && detail.vertices[0].uv.y == 8.f,
                 "Transformed walls must retain the main floor and the local roofline");
         require(std::abs(detail.vertices[1].uv.x - detail.vertices[0].uv.x - 3.f) < .001f,

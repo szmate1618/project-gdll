@@ -1,5 +1,4 @@
 #include "renderer.hpp"
-#include "shader_program.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_appearance.hpp"
 #include "vehicle_finish.hpp"
@@ -73,6 +72,13 @@ void Renderer::setVehicleAssets(const std::filesystem::path& directory, const Co
     vehicleAssetDirectory_ = directory;
     vehicleSeatFits_ = loadPlayerSeatFits(directory.parent_path().parent_path() / "player/seats.json");
     vehiclePatches_ = ground ? std::make_unique<VehiclePatchRenderer>(shaderDirectory_,*ground) : nullptr;
+    // The first vehicle upload can happen inside a live frame. Compile both
+    // material variants here while the scene is still being set up.
+    if (!directory.empty()) {
+        for (auto* set : {&detailedMaterials_, &plainMaterials_})
+            if (!set->vehicles.id) set->loadVehicles(shaderDirectory_);
+        if (!vehicleNoise_) vehicleNoise_ = createVehicleNoise();
+    }
 }
 const PlayerSeatFit* Renderer::drivingSeat() const {
     if (!vehicleDriver_ || *vehicleDriver_>=vehicleInstances_.size()) return nullptr;
@@ -90,12 +96,6 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
     auto& levels = vehicleAssets_[id];
     if (vehicleAssetDirectory_.empty()) return;
     auto sources = loadVehicleLods(vehicleAssetDirectory_,id,&config);
-    if (!sources.empty() && !daylightVehicleProgram_) {
-        daylightVehicleProgram_ = createShaderProgram(shaderDirectory_ / "basic.vert", shaderDirectory_ / "basic.frag",
-            "#define VEHICLE_BODY 1\n#define SOLID_VEHICLE 1\n#define TOWN_DAYLIGHT 1\n#define ZOMBIE_WOUNDS 0");
-        daylightVehicleUniforms_ = BasicShaderUniforms(daylightVehicleProgram_);
-        vehicleNoise_ = createVehicleNoise();
-    }
     const float paint = prepareVehiclePaint(sources,config);
     const auto fit = vehicleSeatFits_.find(id);
     const auto seat = fit==vehicleSeatFits_.end() ? PlayerSeatFit{1.05f} : fit->second;
@@ -223,7 +223,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
             const auto* close = instance.lods->front().wheels.get();
             vehiclePatches_->add(id,instance.revision,distance,vehicleSource_->config(id),
                                   instance.chassis,instance.wheels,close ? &close->rolling : nullptr,instance.engineSmoke,
-                                  vehicleSource_->panelLayout(id),instance.panels.state);
+                                  vehicleSource_->panelLayout(id),instance.panels.state,cosmeticDetail_ >= CosmeticDetail::Cached);
         }
         if (prepared) {
             auto& lod = (*instance.lods)[level];
@@ -356,7 +356,7 @@ void Renderer::setVehiclePass(const VehiclePanelDraws* panels,std::size_t pass) 
 
 void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
     if (glass.empty()) return;
-    const bool cutout=activeBasicProgram_==daylightVehicleProgram_ &&
+    const bool cutout=activeBasicProgram_==materials_->vehicles.id &&
         std::any_of(glass.begin(),glass.end(),[](const auto& g){return g.panels;});
     if (cutout) selectBasicShader();
     std::stable_sort(glass.begin(),glass.end(),[](const auto& a,const auto& b) {return a.distance > b.distance;});
@@ -382,7 +382,7 @@ void Renderer::drawVehicleGlass(std::vector<VehicleGlass>& glass) {
     setVehicleAppearance(nullptr);
     vehicleStats_.transparentDrawCalls += glass.size();
     glDepthMask(GL_TRUE); glDisable(GL_BLEND); glFrontFace(GL_CCW);
-    if (cutout) bindBasicProgram(daylightVehicleProgram_,daylightVehicleUniforms_);
+    if (cutout) bindBasicProgram(materials_->vehicles);
 }
 
 void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* deferredGlass) {
@@ -431,7 +431,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
         upload(lod.instanceBuffer,transforms);
         const bool mask = close && lod.wheels->rolling.frontWheelWell.w>0;
         // A wheel cutout or alpha mask must still reject pixels before they write depth.
-        const bool cutout = (mask || lod.masked || panels) && activeBasicProgram_ == daylightVehicleProgram_;
+        const bool cutout = (mask || lod.masked || panels) && activeBasicProgram_ == materials_->vehicles.id;
         if (cutout) {
             selectBasicShader();
             glUniform1i(animatedLocation_,GL_FALSE);
@@ -439,7 +439,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
         }
         if (lod.appearance) {
             setVehicleAppearance(lod.appearance,lod.damageFit);
-            if (!shadowPass && lod.finishMap) {
+            if (!shadowPass && cosmeticDetail_ != CosmeticDetail::Off && lod.finishMap) {
                 if (lod.finishMap != boundFinish) {
                     glActiveTexture(GL_TEXTURE0 + vehicleFinishUnit);
                     glBindTexture(GL_TEXTURE_2D,lod.finishMap);
@@ -497,7 +497,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
         }
         if (cutout) {
             glUniform1i(instancedLocation_,GL_FALSE);
-            bindBasicProgram(daylightVehicleProgram_, daylightVehicleUniforms_);
+            bindBasicProgram(materials_->vehicles);
         }
     };
     for (auto& asset : vehicleAssets_) for (auto& lod : asset.second) {

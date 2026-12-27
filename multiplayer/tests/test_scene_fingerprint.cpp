@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
         changed.graphics.distantScenery = 1; changed.graphics.skipHighestDetail = true;
         changed.graphics.ambientOcclusion = true;
         changed.graphics.vehicleLighting = false;
-        changed.graphics.worldShadingCache = false;
+        changed.graphics.cosmeticDetail = viewer::CosmeticDetail::Off;
         changed.graphics.predictiveScenery = false;
         changed.graphics.gpuQueueLimit = 3;
         changed.settingsFile = "userdata/settings.toml";
