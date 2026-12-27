@@ -180,6 +180,41 @@ void regenerationAndBleeding() {
     dead.advance(2400, cycle, true);
     require(dead.health() == 0 && !dead.bleeding(), "Regeneration must not revive dead players");
 }
+void bleedOutBetweenUpdates() {
+    using namespace viewer;
+    PlayerHealth injured;
+    for (auto part : {InjuryBodyPart::LeftHand, InjuryBodyPart::RightHand, InjuryBodyPart::Head})
+        injured.addInjury(PlayerInjury::impact(part, InjuryCause::ZombieStrike, .32f));
+    // At 4% health these three cuts can kill before recovery overtakes
+    // bleeding. Checking only at the end of 30 game hours misses that point.
+    const DayNightCycle cycle{12, 1200};
+    auto hourly = injured;
+    for (int hour = 0; hour < 30; ++hour) hourly.advance(50, cycle, false);
+    require(hourly.health() == 0, "Untreated cuts should cause a fatal loss of blood");
+    auto elapsed = injured;
+    elapsed.advance(1500, cycle, false);
+    require(elapsed.health() == 0 && !elapsed.bleeding(), "A long update skipped a lethal period of bleeding");
+    elapsed.advance(2400, cycle, true);
+    require(elapsed.health() == 0, "Sleep revived a player who bled out");
+
+    auto mixed = injured;
+    // This older bruise finishes healing early. Its regeneration only
+    // offsets bleeding until it disappears.
+    mixed.addInjury({InjuryBodyPart::LeftKnee, InjuryType::Bruise, .01f, 0, 0, {}, 0, .5f});
+    mixed.advance(1500, cycle, false);
+    require(mixed.health() == 0, "Healing from an expired bruise masked a fatal bleed");
+
+    auto dressed = injured;
+    require(dressed.bandage(dressed.injuries().front().id()), "Could not dress a bleeding cut");
+    auto stepped = dressed;
+    for (int hour = 0; hour < 30; ++hour) stepped.advance(50, cycle, false);
+    dressed.advance(1500, cycle, false);
+    require(dressed.health() > 0 && dressed.bleeding(), "Timely treatment should avert the fatal blood loss");
+    near(dressed.health(), stepped.health(), "Treatment outcome changed with update size");
+    near(dressed.bloodLoss(), stepped.bloodLoss(), "Blood loss changed with update size");
+    injured.advance(1500, cycle, true);
+    require(injured.health() > 0 && !injured.bleeding(), "A sleeper's faster recovery should close the cuts");
+}
 void bloodLossQuery() {
     using namespace viewer;
     PlayerHealth player;
@@ -228,6 +263,14 @@ void attributeRegeneration() {
 }
 }
 int main() {
-    try { storageAndValidation(); injuryProfiles(); regenerationAndBleeding(); recoveryEstimates(); bloodLossQuery(); attributeRegeneration(); std::cout << "Player health and regeneration tests passed\n"; }
-    catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+    try {
+        storageAndValidation();
+        injuryProfiles();
+        regenerationAndBleeding();
+        bleedOutBetweenUpdates();
+        recoveryEstimates();
+        bloodLossQuery();
+        attributeRegeneration();
+        std::cout << "Player health and regeneration tests passed\n";
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -44,20 +44,20 @@ struct InjuryModifiers {
 
 class PlayerInjury {
 public:
-    static PlayerInjury impact(InjuryBodyPart part, InjuryCause cause, float fraction) {
+    static PlayerInjury impact(InjuryBodyPart part, InjuryCause cause, double fraction) {
         const auto type = injuryTypeFor(cause);
         const auto profile = injuryProfile(type);
-        return {part, type, fraction, std::min(1.f, profile.pain * fraction),
-                std::min(1.f, profile.weakness * fraction), {profile.bleeding > 0, profile.swelling},
+        return {part, type, fraction, std::min(1., profile.pain * fraction),
+                std::min(1., profile.weakness * fraction), {profile.bleeding > 0, profile.swelling},
                 0, -1, cause};
     }
 
     // Damage is a fraction of base health. This constructor restores current
     // scores without reapplying impact or treatment effects.
     // IDs stay stable when healed records are removed or snapshots are delayed.
-    PlayerInjury(InjuryBodyPart bodyPart, InjuryType type, float damage,
-                 float pain = 0, float weakness = 0, InjuryModifiers modifiers = {},
-                 std::uint64_t id = 0, float originalDamage = -1,
+    PlayerInjury(InjuryBodyPart bodyPart, InjuryType type, double damage,
+                 double pain = 0, double weakness = 0, InjuryModifiers modifiers = {},
+                 std::uint64_t id = 0, double originalDamage = -1,
                  InjuryCause cause = InjuryCause::Unspecified)
         : bodyPart_(bodyPart), type_(type), cause_(cause), damage_(damage),
           originalDamage_(originalDamage == -1 ? damage : originalDamage),
@@ -70,7 +70,7 @@ public:
             throw std::invalid_argument("Injury must have a valid location for its type");
         if (cause != InjuryCause::Unspecified && injuryTypeFor(cause) != type)
             throw std::invalid_argument("Injury type does not match its cause");
-        for (const double score : {double(damage), double(pain), double(weakness), originalDamage_})
+        for (const double score : {damage, pain, weakness, originalDamage_})
             if (!std::isfinite(score) || score < 0 || score > 1)
                 throw std::invalid_argument("Injury scores must be finite values between 0 and 1");
         if (originalDamage_ < damage || (modifiers.bleeding && profile().bleeding == 0))

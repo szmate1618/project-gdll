@@ -22,7 +22,7 @@ public:
     float health() const {
         return static_cast<float>(attributes_.baseStats().health * remainingFraction());
     }
-    // Wounds heal in double precision, but a new wound takes a float.
+    // Wounds heal in double precision, but combat hit amounts are floats.
     // Round up only the final hit so it consumes the entire remaining pool.
     float lethalDamageFraction() const {
         const double remaining = remainingFraction();
@@ -68,7 +68,7 @@ public:
     }
     // Consecutive contacts in one fly-through share the first abrasion.
     // Preserve healing already earned and any treatment applied mid-pass.
-    std::uint64_t addBirdAbrasion(InjuryBodyPart part, float fraction, std::uint64_t previous) {
+    std::uint64_t addBirdAbrasion(InjuryBodyPart part, double fraction, std::uint64_t previous) {
         if (!(fraction > 0 && fraction <= 1)) throw std::invalid_argument("Invalid abrasion damage");
         for (auto& injury : injuries_) if (injury.id_ == previous && injury.cause_ == InjuryCause::BirdPass) {
             injury.damage_ = std::min(1., injury.damage_ + fraction);
@@ -121,22 +121,32 @@ public:
         double days = seconds / cycle.dayLengthSeconds;
         const double regeneration = regenerationRate(sleeping);
         while (days > 1e-12 && health() > 0) {
-            double step = days, bleedingRate = 0;
+            double step = days, bleedingRate = 0, healingRate = 0;
             PlayerInjury* blood = nullptr;
             for (auto& injury : injuries_) {
                 if (injury.type_ == InjuryType::BloodLoss) blood = &injury;
-                else if (injury.modifiers_.bleeding) {
+                else {
                     bleedingRate += 24 * injury.bloodLossPerHour();
-                    // Integrate only while this wound still exists.
-                    if (regeneration > 0)
-                        step = std::min(step, injury.damage_ / injury.healingPerDay(regeneration));
+                    const double rate = injury.healingPerDay(regeneration);
+                    healingRate += rate;
+                    // A closing wound changes the combined rate, even if dressed.
+                    if (rate > 0) step = std::min(step, injury.damage_ / rate);
                 }
             }
             const double originalBlood = blood ? blood->originalDamage_ : 0;
             // Newly lost blood shares the same regeneration rule. Integrate its
             // growing original damage so results do not depend on tick size.
             const double growth = originalBlood < 1 ? bleedingRate : 0;
-            if (growth > 0) step = std::min(step, (1 - originalBlood) / growth);
+            if (growth > 0) {
+                step = std::min(step, (1 - originalBlood) / growth);
+                // Recovery of lost blood grows as the player bleeds. Check the
+                // lowest health in this interval before allowing recovery.
+                if (regeneration > 0) {
+                    const double lossRate = bleedingRate - healingRate - regeneration * originalBlood;
+                    const double minimumHealthTime = lossRate / (regeneration * growth);
+                    if (minimumHealthTime > 1e-12) step = std::min(step, minimumHealthTime);
+                }
+            }
             for (auto& injury : injuries_) if (&injury != blood) {
                 const double previous = injury.damage_;
                 injury.damage_ = std::max(0.0, previous - step * injury.healingPerDay(regeneration));
@@ -153,11 +163,8 @@ public:
                 blood->damage_ = std::min(1.0, bloodDamage);
                 blood->originalDamage_ = bloodOriginal;
             } else if (bloodDamage > 1e-10) {
-                const auto id = addInjury({InjuryBodyPart::None, InjuryType::BloodLoss,
-                    static_cast<float>(std::min(1.0, bloodDamage)), 0, 0, {}, 0, static_cast<float>(bloodOriginal)});
-                (void)id;
-                injuries_.back().damage_ = std::min(1.0, bloodDamage);
-                injuries_.back().originalDamage_ = bloodOriginal;
+                addInjury({InjuryBodyPart::None, InjuryType::BloodLoss,
+                    std::min(1.0, bloodDamage), 0, 0, {}, 0, bloodOriginal});
             }
             injuries_.erase(std::remove_if(injuries_.begin(), injuries_.end(),
                 [](const auto& injury) { return injury.damage_ <= 1e-10; }), injuries_.end());

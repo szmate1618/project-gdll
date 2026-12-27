@@ -27,7 +27,8 @@ public:
     }
 
     void birdContact(std::uint64_t pass, InjuryBodyPart part) {
-        const auto fraction = std::min(health_.lethalDamageFraction(), .01f);
+        // Keep one percent in double precision across successive passes.
+        const auto fraction = std::min<double>(health_.lethalDamageFraction(), .01);
         if (fraction <= 0) return;
         birdWound_ = health_.addBirdAbrasion(part, fraction, pass == birdPass_ ? birdWound_ : 0);
         birdPass_ = pass;
@@ -41,8 +42,11 @@ public:
         const float previous = health();
         amount = std::min(previous, amount);
         if (previous - amount == previous) return 0;
-        const float fraction = amount == previous ? health_.lethalDamageFraction() :
-            amount / attributes().baseStats().health;
+        // Division by base health can round a smaller hit up to the lethal
+        // fraction. Keep the decision in the same units as the incoming hit.
+        const float lethal = health_.lethalDamageFraction();
+        const float fraction = amount == previous ? lethal :
+            std::min(amount / attributes().baseStats().health, std::nextafter(lethal, 0.f));
         health_.addInjury(PlayerInjury::impact(part, cause, fraction));
         ++damageEvents_;
         return previous - health();

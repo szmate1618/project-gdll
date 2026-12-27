@@ -3,6 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -39,10 +40,60 @@ void finalHitAfterInjury() {
         }
     }
 }
+void scaledHitThreshold(float base, double elapsed) {
+    using namespace viewer;
+    PlayerVitals injured;
+    injured.attributes().setHealth(base);
+    injured.applyDamage(.33f, InjuryBodyPart::LeftForearm, InjuryCause::DogBite);
+    injured.advance(elapsed, {}, false);
+    const float remaining = injured.health();
+    // At base health 0.8 and 1.3, adjacent hit amounts can round to
+    // the same float when expressed as fractions of the player's pool.
+    auto survivor = injured;
+    survivor.applyDamage(std::nextafter(remaining, 0.f), InjuryBodyPart::Head, InjuryCause::ZombieStrike);
+    injured.applyDamage(remaining, InjuryBodyPart::Head, InjuryCause::ZombieStrike);
+    if (!(survivor.health() > 0 && survivor.health() < 1e-6f && survivor.bleeding() &&
+          injured.health() == 0 && !injured.bleeding()))
+        throw std::runtime_error("Wrong lethal threshold at base health " + std::to_string(base) +
+                                 " after " + std::to_string(elapsed) + " seconds");
+}
+void repeatedDrowning() {
+    using namespace viewer;
+    PlayerVitals submerged;
+    submerged.attributes().setHealth(1.5f);
+    for (int tick = 0; tick < 9; ++tick) require(submerged.drown(.1f), "Missed a hypoxia event");
+    require(std::abs(submerged.health() - .15f) < 1e-6f && submerged.healthState().injuries().size() == 1,
+            "Repeated hypoxia should use the base pool and share one injury");
+    require(submerged.drown(.1f) && submerged.health() == 0 && !submerged.drown(.1f) &&
+            submerged.damageEvents() == 10, "Hypoxia did not stop at death");
+}
+void repeatedBirdContacts() {
+    using namespace viewer;
+    for (int contactsPerPass = 1; contactsPerPass <= 5; ++contactsPerPass) {
+        PlayerVitals player;
+        player.attributes().setHealthRegeneration(0);
+        for (int hit = 0; hit < 99; ++hit) {
+            if (hit && hit % contactsPerPass == 0) player.advance(30, {}, false);
+            player.birdContact(1 + hit / contactsPerPass, InjuryBodyPart::LeftWrist);
+        }
+        require(std::abs(player.health() - .01f) < 1e-6f, "Ninety-nine contacts should leave one percent health");
+        player.birdContact(1 + 99 / contactsPerPass, InjuryBodyPart::Head);
+        require(player.health() == 0, "One hundred one-percent hits without healing should be lethal");
+        require(player.healthState().injuries().size() == 1 + 99u / contactsPerPass,
+                "Each bird pass should leave exactly one abrasion");
+        player.birdContact(101, InjuryBodyPart::Head);
+        require(player.damageEvents() == 100, "A dead player received another bird hit");
+    }
+}
 }
 int main() {
     try {
         finalHitAfterInjury();
+        for (int percent = 50; percent <= 250; ++percent)
+            for (double elapsed : {0., 1. / 60, 30.})
+                scaledHitThreshold(percent / 100.f, elapsed);
+        repeatedDrowning();
+        repeatedBirdContacts();
         using Part = viewer::InjuryBodyPart;
         viewer::PlayerVitals player;
         require(player.health() == 1.f && player.weariness() == 0 && !player.bleeding(), "Players begin at full normalized health");
