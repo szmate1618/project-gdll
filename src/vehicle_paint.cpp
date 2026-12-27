@@ -1,6 +1,7 @@
 #include "vehicle_paint.hpp"
 #include "vehicle_appearance.hpp"
 #include "vehicle_config.hpp"
+#include "vehicle_photo_finish.hpp"
 #include "vehicle_wheel_detail.hpp"
 #include <algorithm>
 #include <array>
@@ -100,7 +101,6 @@ struct Region {
     float x0,y0,x1,y1; // Rectangle or trapezoid, with optional bottom edge.
     float left=-1, right=-1;
 };
-struct WheelFace { float x,y,rx,ry; };
 struct Atlas {
     std::string_view type;
     bool photo; // Broad exposure range, with some glass the same color as paint.
@@ -181,7 +181,7 @@ void protectDetails(ImageData& atlas, const Atlas& layout) {
     }
 }
 
-void maskImage(ImageData& atlas, glm::vec3 paint, std::string_view id) {
+bool prepareAtlas(ImageData& atlas, glm::vec3 paint, std::string_view id) {
     const auto it = std::find_if(std::begin(layouts),std::end(layouts),[&](const Atlas& a){return a.type==id;});
     const bool photo = it!=std::end(layouts) && it->photo;
     const bool swift = id=="suzuki_swift_2024";
@@ -192,18 +192,27 @@ void maskImage(ImageData& atlas, glm::vec3 paint, std::string_view id) {
         const float amount = swift ? float(rgb==paint) : coverage(rgb,paint,photo);
         pixel[3] = static_cast<std::uint8_t>(amount*255.f+.5f);
     }
-    if (it!=std::end(layouts)) protectDetails(atlas,*it);
+    if (it==std::end(layouts)) return false;
+    protectDetails(atlas,*it);
+    return paintVehiclePhoto(atlas,id,paint,it->wheels);
 }
 
 // Downsample coverage separately from RGB so a blurred window frame or a
 // highlight cannot be reclassified as paint when the detail level changes.
-void copyCoverage(const ImageData& source, ImageData& dest) {
+void copyFinish(const ImageData& source, ImageData& dest, bool paintedPhoto) {
     const int dx = source.width/dest.width, dy = source.height/dest.height;
+    if (paintedPhoto && dx==1 && dy==1) {
+        dest.rgba = source.rgba;
+        return;
+    }
     for (int y=0; y<dest.height; ++y) for (int x=0; x<dest.width; ++x) {
-        int sum = 0;
-        for (int v=0; v<dy; ++v) for (int u=0; u<dx; ++u)
-            sum += source.rgba[4*((y*dy+v)*source.width+x*dx+u)+3];
-        dest.rgba[4*(y*dest.width+x)+3] = (sum + dx*dy/2)/(dx*dy);
+        const int start = paintedPhoto ? 0 : 3;
+        for (int c=start; c<4; ++c) {
+            int sum = 0;
+            for (int v=0; v<dy; ++v) for (int u=0; u<dx; ++u)
+                sum += source.rgba[4*((y*dy+v)*source.width+x*dx+u)+c];
+            dest.rgba[4*(y*dest.width+x)+c] = (sum + dx*dy/2)/(dx*dy);
+        }
     }
 }
 } // namespace
@@ -231,15 +240,16 @@ float prepareVehiclePaint(std::vector<Model>& levels, const VehicleConfig& confi
             if (other.alphaMode!="OPAQUE" && imageIndex(level,other)==image) return 0;
     }
     glm::vec3 reference(surface.baseColor);
+    bool paintedPhoto = false;
     if (image>=0) {
         const auto paint = panels.median();
         reference *= glm::convertSRGBToLinear(paint/255.f);
-        maskImage(near.images[image],paint,config.id);
+        paintedPhoto = prepareAtlas(near.images[image],paint,config.id);
     }
     for (auto& level : levels) {
         for (auto& m : level.materials)
             if (m.alphaMode=="OPAQUE") m.baseColor.a = &m==&level.materials[slot] ? 1.f : 0.f;
-        if (image>=0 && &level!=&near) copyCoverage(near.images[image],level.images[image]);
+        if (image>=0 && &level!=&near) copyFinish(near.images[image],level.images[image],paintedPhoto);
         // The Swift's rims share the paint material and sample plain body
         // texels. Their baked alloy vertex multipliers identify them at all LoDs.
         if (config.id=="suzuki_swift_2024")
@@ -265,5 +275,20 @@ glm::vec3 vehiclePaintTint(std::size_t car, std::string_view type, float luminan
     }
     // Same shadow floor as vehicleFinish in basic.frag.
     return glm::convertSRGBToLinear(color/255.f)/(luminance+.018f);
+}
+
+std::uint8_t vehicleWeathering(std::size_t car, std::string_view type) {
+    // Sample different bits from the paint selector. Cars of the same colour
+    // can have different histories, including those with the original finish.
+    const std::uint32_t key = (static_cast<std::uint32_t>(car) + 1u) * 2654435769u;
+    const unsigned pattern = 1u + (key >> 8) % 7u;
+    unsigned age = (key >> 18) & 7u;
+    if (type == "lada_2107" || type == "volkswagen_golf_mk1_1983" ||
+        type.rfind("fiat_126p_", 0) == 0 || type == "ural_4320")
+        age = std::min(age + 1u, 7u);
+    else if (type == "suzuki_swift_2024" || type == "volkswagen_passat_b8" ||
+             type == "mercedes_benz_s_500_1995")
+        age = age * 5u / 7u;
+    return static_cast<std::uint8_t>((pattern << 3) | age);
 }
 } // namespace viewer

@@ -4,6 +4,7 @@
 #include "vehicle_interior.hpp"
 #include "player_seated.hpp"
 #include "vehicle_paint.hpp"
+#include "vehicle_finish.hpp"
 #include "physics_world.hpp"
 #include "interior_fixture.hpp"
 #include <GLFW/glfw3.h>
@@ -54,11 +55,54 @@ void paintChecks(std::vector<viewer::Model>& levels,const viewer::VehicleConfig&
                 "Paint masks must not overwrite shared opacity");
     }
     const auto materials = levels.front().materials;
+    const bool corolla = type.id=="toyota_corolla_1999";
+    const auto before = corolla ? levels.front().images.front().rgba : std::vector<std::uint8_t>{};
     const float luma = viewer::prepareVehiclePaint(levels,type);
     require(luma>0 && luma<1,"No body paint detected");
+    if (corolla) {
+        const auto& atlas = levels.front().images.front();
+        const auto changes = [&](int x,int y,int width,int height) {
+            std::size_t changed=0;
+            for (int i=y;i<y+height;++i) for (int j=x;j<x+width;++j) {
+                const auto k=4*(i*atlas.width+j);
+                for (int c=0;c<3;++c) changed+=std::abs(int(before.at(k+c))-int(atlas.rgba.at(k+c)))>8;
+            }
+            return changed;
+        };
+        require(!changes(84,202,78,17),"Repainting the Corolla changed the plate artwork");
+        require(changes(270,179,30,20)>300 && changes(390,352,40,40)>600,
+                "The old lamp or wheel photograph survived the atlas pass");
+        require(levels[1].images.front().rgba==atlas.rgba,"A matching LoD lost the painted atlas");
+    }
+    if (type.id=="ford_focus_2005" || type.id=="japanese_kei_truck_1990s") {
+        const auto& atlas=levels.front().images.front();
+        const bool focus=type.id=="ford_focus_2005";
+        const int row=focus ? 698 : 50, center=focus ? 201 : 64;
+        for (int x=center-15; x<=center+15; ++x) {
+            const auto i=4*(row*atlas.width+x);
+            require(atlas.rgba.at(i+3)==0 && atlas.rgba.at(i+2)>atlas.rgba.at(i)+24 &&
+                    atlas.rgba.at(i)==atlas.rgba.at(4*(row*atlas.width+center)),
+                    "Photographic reflections or paint remain on the windshield");
+        }
+    }
     const auto tint = [&](std::size_t id){ return viewer::vehiclePaintTint(id,type.id,luma); };
     require(tint(0)==glm::vec3(0) && tint(1)!=glm::vec3(0) && tint(1)!=tint(2),
             "The original and distinct paint variants must be available");
+    std::set<std::tuple<float,float,float>> swatches;
+    std::set<unsigned> originalWear;
+    int originals = 0;
+    for (std::size_t id = 0; id < 100; ++id) {
+        const auto color = tint(id);
+        const auto wear = viewer::vehicleWeathering(id,type.id);
+        require(wear > 0 && wear < 64, "Weathering must fit beside lamp and damage bits");
+        if (color == glm::vec3(0)) {
+            ++originals;
+            originalWear.insert(wear);
+        } else swatches.emplace(color.r,color.g,color.b);
+    }
+    require(originals == 20 && swatches.size() == (type.id == "ural_4320" ? 4u : 8u),
+            "Each vehicle type must retain the full paint palette and original finishes");
+    require(originalWear.size() > 5, "Weathering must vary even on cars with identical paint");
     int body = -1;
     for (const auto& model : levels) {
         int selected = -1;
@@ -98,6 +142,8 @@ void paintChecks(std::vector<viewer::Model>& levels,const viewer::VehicleConfig&
 // Compare the painted pixels directly, independently of the renderer's fingerprints.
 struct VehicleTextures {
     std::set<std::tuple<int,int,int,int,int,int,std::vector<std::uint8_t>>> unique;
+    std::set<std::vector<std::uint8_t>> finishes; // Linear masks cannot alias sRGB atlases.
+    std::size_t count() const { return unique.size()+finishes.size(); }
     std::size_t slots = 0;
     void add(const viewer::Model& model) {
         for (const auto& texture : model.textures) {
@@ -108,6 +154,35 @@ struct VehicleTextures {
         }
     }
 };
+void checkFinishMask(const viewer::VehicleConfig& type,const viewer::RollingWheels& wheels,
+                     VehicleTextures* textures) {
+    auto finish=viewer::bakeVehicleFinish(type,&wheels);
+    auto& image=finish.image;
+    require(image.width>0 && image.height>0 && image.rgba.size()==4u*image.width*image.height,
+            "Missing vehicle finish pixels");
+    int oxidized=0, chipped=0;
+    for (int y=0;y<image.height;++y) for (int x=0;x<image.width;++x) {
+        const auto* p=&image.rgba[4*(y*image.width+x)];
+        if (y>image.height*9/10)
+            require(!p[0] && !p[1] && !p[2],"Wheel damage or dirt reached the roof");
+        oxidized+=p[1]>90;
+        chipped+=p[2]>100;
+    }
+    require(oxidized>10 && chipped>10,"Empty oxide or scratch layer");
+    // Sample above the *actual* tire on each axle, including both rear truck hubs.
+    for (std::size_t i=1;i<wheels.mounts.size();i+=2) {
+        const auto center=type.wheels[i<4?i:3]+wheels.mounts[i].offset;
+        const int x=int((center.z*finish.mapping.x+finish.mapping.z)*image.width);
+        const int y=int(((center.y+type.tireRadius)*finish.mapping.y+finish.mapping.w)*image.height);
+        int dust=0;
+        for (int k=-3;k<=3;++k) dust+=image.rgba.at(4*(y*image.width+x+k));
+        require(dust>7*65,"Dirt missed a wheel arch");
+    }
+    if (textures) {
+        textures->finishes.insert(std::move(image.rgba));
+        ++textures->slots;
+    }
+}
 void checkTires(const viewer::Model& model,const viewer::VehicleConfig& type) {
     // Measure indexed tread vertices before the renderer substitutes rounded
     // tires. Alloy rims can extend beyond the sidewalls on either side.
@@ -234,6 +309,7 @@ bool validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
     const bool truck=type.id=="ural_4320";
     require(rolling && rolling->mounts.size()==(truck ? 6u : 4u),
             "Missing road wheel or invalid fit. Rebuild the vehicle LoDs");
+    checkFinishMask(type,*rolling,textures);
     // Measure against the indexed LOD0 tires even if physics and rendering
     // run separately. Allow small size differences on asymmetric models.
     for (std::size_t i=0; i<rolling->mounts.size(); ++i) {
@@ -382,12 +458,22 @@ void frontLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std:
     const auto on=pixels();
     renderer.writeScreenshot(output/(type.id+"-front.ppm"));
     const auto bright = [&](const auto& image) {
-        std::array<int,2> count{};
+        std::array<int,2> count{}, horizontal{};
         for (std::size_t i=0;i<image.size();i+=4) {
-            if (image[i]>230 && image[i+1]>220 && image[i+2]>200 && image[i]>off[i]+90)
-                ++count[(i/4)%960<480 ? 0 : 1];
+            if (image[i]>230 && image[i+1]>220 && image[i+2]>200 && image[i]>off[i]+90) {
+                const int x = int((i/4)%960);
+                const int side = x < 480 ? 0 : 1;
+                ++count[side];
+                horizontal[side] += std::abs(x-480);
+            }
         }
         require(count[0]>10 && count[1]>10,"Front lenses did not emit on both sides");
+        // The Mk1's round lamps sit inside the grille. Its beam origins
+        // project onto the fenders, about 120 pixels from the image centre.
+        if (type.id == "volkswagen_golf_mk1_1983")
+            for (int side : {0,1})
+                require(horizontal[side] > 84*count[side] && horizontal[side] < 108*count[side],
+                        "Golf headlamp glow left the grille");
     };
     bright(on);
     renderer.setVehicleLighting(false);
@@ -696,7 +782,7 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         renderer.updateVehicles(car);
         viewer::Camera camera;
         lookAt(camera,{0,2,-40},{0,1,0}); renderer.render(camera);
-        require(renderer.vehicleTextureCount()==textures.unique.size(),
+        require(renderer.vehicleTextureCount()==textures.count(),
                 "Vehicle LoDs must share only identical painted textures and sampling settings");
         require(renderer.vehicleStats().wheelUploads==0 && renderer.vehicleStats().roundedWheelCars==0 &&
                 renderer.vehicleStats().contactPatches==0,
@@ -863,9 +949,10 @@ void run(const std::filesystem::path& models,const std::filesystem::path& config
         rollingChecks(renderer,rolling,output,detailedWheels);
         viewer::Renderer::checkErrors("rolling wheels");
     }
-    const auto uniqueTextures = textures.unique.size();
+    const auto uniqueTextures = textures.count();
     require(uniqueTextures>0 && uniqueTextures<textures.slots,"Expected duplicate vehicle textures");
-    std::cout<<textures.slots<<" vehicle texture slots use "<<uniqueTextures<<" distinct textures\n";
+    std::cout<<textures.slots<<" vehicle texture slots use "<<uniqueTextures<<" distinct textures including "
+             <<textures.finishes.size()<<" finish masks\n";
     textures.unique.clear();
     // Repeated types reuse uploaded geometry/textures. Isolated diagnostics time
     // complete render calls with a blocking query, never production render timing.

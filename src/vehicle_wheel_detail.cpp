@@ -180,20 +180,25 @@ std::vector<Primitive> roundedVehicleWheel(const VehicleWheelProfile& profile) {
     auto& faceMesh = result.back();
     faceMesh.material = profile.faceMaterial;
     faceMesh.vertices = profile.cap;
+    // Warm dust softens the alloy. Keep the shading radial so it can turn
+    // with the hub without a rotating shadow from the car body.
+    for (auto& vertex : faceMesh.vertices)
+        vertex.color *= glm::vec4(.91f,.86f,.79f,1);
     for (std::size_t i=0; i<profile.cap.size(); ++i) {
         faceMesh.indices.push_back(static_cast<unsigned>(i));
     }
-    const glm::vec3 rubber(.015f,.017f,.021f); // Linear charcoal, sRGB (33,35,40).
+    const glm::vec3 rubber(.018f,.019f,.021f);
+    const glm::vec3 dust(.053f,.043f,.033f);
     const auto& wheel = profile.tires[1];
     WheelSurface tire{result[0],wheel};
     if (photo) {
         WheelSurface face{result[1],wheel};
         // Some photographic shells have just 8 mm of clearance between
         // the wheel face and the painted side panel behind it.
-        face.ring(0, .99f, 1, 0, glm::vec3(1));
-        face.ring(.70f, .99f, 1, 0, glm::vec3(1), .74f);
-        face.ring(.81f, 1, 1, -.06f, glm::vec3(.86f), .85f);
-        face.ring(.87f, 1, 1, 0, glm::vec3(.93f), .91f);
+        face.ring(0, .99f, 1, 0, glm::vec3(.96f,.92f,.86f));
+        face.ring(.70f, .99f, 1, 0, glm::vec3(.91f,.86f,.79f), .74f);
+        face.ring(.81f, 1, 1, -.06f, glm::vec3(1.09f,.95f,.77f), .85f);
+        face.ring(.87f, 1, 1, 0, glm::vec3(1.38f,1.14f,.85f), .91f);
     } else {
         // Keep the original spokes. A dark disk behind them closes the
         // gaps and a narrow lip seats the rim in the new sidewall.
@@ -201,12 +206,12 @@ std::vector<Primitive> roundedVehicleWheel(const VehicleWheelProfile& profile) {
         tire.ring(0, -.34f, 1, 0, rubber*.38f);
         tire.ring(rim-.04f, -.34f, 1, 0, rubber*.38f);
         tire.ring(rim, .92f, .2f, -1, rubber*.56f);
-        tire.ring(rim+.025f, .97f, 1, -.15f, glm::vec3(.14f,.15f,.17f));
+        tire.ring(rim+.025f, .97f, 1, -.15f, glm::vec3(.15f,.14f,.12f));
         tire.ring(rim+.048f, .97f, 1, 0, rubber*.64f);
     }
-    tire.ring(.87f, 1, 1, 0, rubber*1.25f);
-    tire.ring(.89f, 1, 1, .10f, rubber*1.96f);
-    tire.ring(.95f, .97f, .80f, .60f, rubber*1.17f);
+    tire.ring(.87f, 1, 1, 0, glm::mix(rubber,dust,.56f));
+    tire.ring(.89f, 1, 1, .10f, dust*1.23f);
+    tire.ring(.95f, .97f, .80f, .60f, glm::mix(rubber,dust,.42f));
     tire.ring(1, .76f, .23f, 1, rubber*.87f);
     tire.ring(1, -.76f, -.23f, 1, rubber*.87f);
     tire.ring(.93f, -1, -1, .38f, rubber*.70f);

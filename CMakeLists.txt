@@ -681,7 +681,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_meshes.cpp src/
     src/liquid_renderer.cpp
     src/grenade_renderer.cpp
     src/vehicle_renderer.cpp src/vehicle_visibility.cpp src/vehicle_appearance.cpp src/vehicle_paint.cpp src/vehicle_patch_renderer.cpp
-    src/vehicle_panel_draws.cpp
+    src/vehicle_finish.cpp src/vehicle_photo_finish.cpp src/vehicle_panel_draws.cpp
     src/weapon_overlay.cpp src/first_person_hands.cpp src/hand_geometry.cpp src/player_body_renderer.cpp
     src/building_renderer.cpp src/railing_visibility.cpp src/gpu_buildings.cpp src/gpu_trees.cpp
     src/tree_renderer.cpp src/forest_renderer.cpp src/crop_renderer.cpp src/vegetation_cache.cpp

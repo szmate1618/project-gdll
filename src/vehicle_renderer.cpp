@@ -2,6 +2,7 @@
 #include "shader_program.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_appearance.hpp"
+#include "vehicle_finish.hpp"
 #include "vehicle_interior.hpp"
 #include "vehicle_paint.hpp"
 #include "vehicle_patch_renderer.hpp"
@@ -126,6 +127,26 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
             level.appearance = vehicleAppearance(id);
             level.damageFit = {.5f * config.bodyWidth.value_or(config.dimensions.x), .5f * config.dimensions.z,
                                2 * config.tireRadius - vehiclePivotHeight, float(levels.size() - 1)};
+            if (levels.size()==1 && paint>0) {
+                const auto finish = bakeVehicleFinish(config,level.wheels ? &level.wheels->rolling : nullptr);
+                level.finishUV = finish.mapping;
+                Texture sampler;
+                sampler.wrapS = sampler.wrapT = GL_CLAMP_TO_EDGE;
+                const auto& image = finish.image;
+                if (vehicleTextures_.acquire(image,sampler,GL_RGBA8,1.f,level.finishMap)) {
+                    glBindTexture(GL_TEXTURE_2D,level.finishMap);
+                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,image.width,image.height,0,
+                                 GL_RGBA,GL_UNSIGNED_BYTE,image.rgba.data());
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,sampler.wrapS);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,sampler.wrapT);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,sampler.minFilter);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,sampler.magFilter);
+                    glGenerateMipmap(GL_TEXTURE_2D);
+                }
+            } else if (levels.size()>1) {
+                level.finishMap = levels.front().finishMap;
+                level.finishUV = levels.front().finishUV;
+            }
             level.paintLuminance = paint;
             level.masked = std::any_of(source.materials.begin(), source.materials.end(),
                 [](const auto& material) { return material.alphaMode == "MASK"; });
@@ -316,6 +337,7 @@ void Renderer::setVehicleAppearance(const VehicleAppearance* fit, glm::vec4 dama
     }
     glUniform4fv(vehicleWindows_,1,glm::value_ptr(fit->windows));
     glUniform4fv(vehicleDamageFit_,1,glm::value_ptr(damageFit));
+    glUniform4fv(headlightLens_,1,glm::value_ptr(fit->headlight));
     glUniform4fv(brakeLens_,1,glm::value_ptr(fit->brake));
     glUniform4fv(reverseLens_,1,glm::value_ptr(fit->reverse));
     glUniform2f(rearPanel_,fit->centerX,fit->rearZ);
@@ -398,6 +420,7 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
     };
     std::vector<VehicleGlass> immediate;
     auto& transparent = deferredGlass ? *deferredGlass : immediate;
+    GLuint boundFinish = 0;
     const auto submit = [&](VehicleLodGPU& lod, const std::vector<VehicleBodyInstance>& transforms, bool close) {
         const auto posedWheels=[&](const VehicleRenderInstance& car) {
             return car.closeWheels && (!car.wheelsAtRest || lod.wheels->rolling.rounded);
@@ -414,7 +437,18 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
             glUniform1i(animatedLocation_,GL_FALSE);
             glUniform1i(treeCanopyLocation_,GL_FALSE);
         }
-        if (lod.appearance) setVehicleAppearance(lod.appearance,lod.damageFit);
+        if (lod.appearance) {
+            setVehicleAppearance(lod.appearance,lod.damageFit);
+            if (!shadowPass && lod.finishMap) {
+                if (lod.finishMap != boundFinish) {
+                    glActiveTexture(GL_TEXTURE0 + vehicleFinishUnit);
+                    glBindTexture(GL_TEXTURE_2D,lod.finishMap);
+                    glActiveTexture(GL_TEXTURE0);
+                    boundFinish = lod.finishMap;
+                }
+                glUniform4fv(vehicleFinishUV_,1,glm::value_ptr(lod.finishUV));
+            }
+        }
         if (mask) glUniform4fv(wheelWellLocation_,1,glm::value_ptr(lod.wheels->rolling.frontWheelWell));
         const auto drawBody=[&](const auto& draw,const VehicleRenderInstance* car,std::size_t pass) {
             if (close && isVehicleWheelDraw(draw)) return;
@@ -482,6 +516,11 @@ void Renderer::submitVehicleDraws(bool shadowPass, std::vector<VehicleGlass>* de
     upload(vehicleInstanceBuffer_,vehicleWheelTransforms_);
     batch(vehicleModel_,vehicleModel_.meshes[1],glm::mat4(1),vehicleWheelTransforms_);
     if (!deferredGlass) drawVehicleGlass(immediate);
+    if (boundFinish) {
+        glActiveTexture(GL_TEXTURE0 + vehicleFinishUnit);
+        glBindTexture(GL_TEXTURE_2D,0);
+        glActiveTexture(GL_TEXTURE0);
+    }
     glUniform1i(instancedLocation_,GL_FALSE);
     glBindBuffer(GL_ARRAY_BUFFER,0); glFrontFace(GL_CCW);
 }

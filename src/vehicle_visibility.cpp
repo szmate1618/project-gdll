@@ -42,8 +42,10 @@ void Renderer::syncVehicleInstances() {
             const auto& id = config.id;
             loadVehicleRenderAsset(config);
             instance.lods = &vehicleAssets_.at(id);
-            if (!instance.lods->empty())
+            if (!instance.lods->empty() && instance.lods->front().paintLuminance > 0) {
                 instance.finish = glm::vec4(vehiclePaintTint(i,id,instance.lods->front().paintLuminance),0);
+                instance.weathering = vehicleWeathering(i,id);
+            }
             for (const auto& lod : *instance.lods) instance.radius = std::max(instance.radius,lod.radius);
         }
         const auto revision = vehicleSource_->poseRevision(i);
@@ -54,8 +56,8 @@ void Renderer::syncVehicleInstances() {
         instance.chassis = glm::translate(glm::mat4(1),instance.center) * glm::mat4_cast(pose.chassis.rotation);
         instance.wheels = pose.wheels;
         instance.panels.update(vehicleSource_->panelLayout(i),pose.panels,instance.panels.inside);
-        // Integers through 18 bits are exact in the existing float attribute.
-        instance.finish.w = float((unsigned(pose.damage.bits) << 2) |
+        // All 24 bits fit exactly in the existing single-precision attribute.
+        instance.finish.w = float((unsigned(instance.weathering) << 18) | (unsigned(pose.damage.bits) << 2) |
                                   (pose.brakeLights ? 1u : 0u) | (pose.reverseLights ? 2u : 0u));
         instance.engineSmoke = pose.damage.leaking() || pose.damage.wrecked();
         if (!instance.lods->empty() && instance.lods->front().wheels)

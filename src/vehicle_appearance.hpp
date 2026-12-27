@@ -7,7 +7,7 @@ namespace viewer {
 // about centerX. The depth cutoff keeps the projection off the sides and front.
 struct VehicleAppearance {
     glm::vec4 windows; // Low and high Y, front and rear Z.
-    glm::vec4 brake, reverse; // Center XY and half extents.
+    glm::vec4 headlight, brake, reverse; // Lens center XY and half extents.
     float rearZ, centerX = 0;
 };
 const VehicleAppearance* vehicleAppearance(std::string_view id);

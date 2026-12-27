@@ -10,6 +10,11 @@ def check_vehicle_package(package):
     if not definitions or installed != definitions.keys():
         raise RuntimeError(f"Packaged vehicle definitions differ: {sorted(installed ^ definitions.keys())}")
 
+    # The vertex and fragment shaders share the packed per-car finish.
+    for name in ("shaders/basic.vert", "shaders/basic.frag"):
+        if (package / name).read_text(encoding="utf-8") != (root / name).read_text(encoding="utf-8"):
+            raise RuntimeError(f"Packaged vehicle shader differs at {name}")
+
     seats = root / "assets/player/seats.json"
     for source in [seats, *definitions.values()]:
         name = source.relative_to(root)

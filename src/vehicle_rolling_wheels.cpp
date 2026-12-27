@@ -13,7 +13,7 @@ void addTruckTire(Primitive& mesh) {
     const auto vertex = [&](float x, float r, float y, float z, float nx, float nr,
                             glm::vec2 pixel, float light) {
         mesh.vertices.push_back({{x,r*y,r*z}, glm::normalize(glm::vec3(nx,nr*y,nr*z)),
-                                 pixel/1024.f, {light,light,light,1}});
+                                 pixel/1024.f, {light*1.22f,light*1.06f,light*.87f,1}});
     };
     const auto strip = [&](unsigned a, unsigned b) {
         mesh.indices.insert(mesh.indices.end(), {a,b,b+1, a,b+1,a+1});
@@ -175,6 +175,20 @@ std::optional<RollingWheels> prepareRollingWheels(Model& model, const VehicleCon
         }
     }
     if (mesh.indices.empty()) return std::nullopt;
+    // Tint only after validation. The parked wheels and the rolling prototype
+    // share a dusty shoulder. Always start with the source colour since an
+    // index can occur in many triangles.
+    for (auto index : tires.indices) {
+        const auto& v = tires.vertices[index];
+        const auto& b = bounds[corner(v.position)];
+        const auto d = v.position - (b.low+b.high)*.5f;
+        const float radial = (d.y*d.y+d.z*d.z)/(config.tireRadius*config.tireRadius);
+        const auto tint = glm::mix(glm::vec4(.94f,.90f,.83f,1),glm::vec4(1.38f,1.14f,.85f,1),
+                                   glm::smoothstep(.41f,.84f,radial));
+        const auto color = v.color*tint;
+        body.vertices[index].color = color;
+        if (remap[index]>=0) mesh.vertices[remap[index]].color = color;
+    }
     body.indices.insert(body.indices.end(),tires.indices.begin(),tires.indices.end());
     // The Octavia has a second body material between the two shared draws.
     model.primitives.pop_back();

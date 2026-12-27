@@ -29,7 +29,7 @@ uniform samplerBuffer uTreeRecords;
 layout(location = 4) in mat4 aInstanceModel;
 // Zombie VAOs: phase, clip first frame, clip frame count (xyz).
 // Tree VAOs: foot Y, inverse visible height, lower light, upper light.
-// Vehicle bodies: paint (xyz), brake/reverse then eight two-bit panels (w).
+// Vehicle bodies: paint (xyz), lamps, eight two-bit panels, six wear bits (w).
 layout(location = 8) in vec4 aInstanceInfo;
 #endif
 layout(location = 9) in float aAnimationFrame; // Published clip-local frame in [0, count).
@@ -279,8 +279,9 @@ void main() {
     vChassisPosition = aPosition;
     vVehicleFinish = uInstanced ? aInstanceInfo : uVehicleFinish;
     vPanelDamage = 0.0;
-    if (uVehicleWindows.y > 0.0 && vVehicleFinish.w >= 4.0)
-        vPanelDamage = crushVehicle(position, int(vVehicleFinish.w) >> 2);
+    int panels = (int(vVehicleFinish.w) >> 2) & 65535;
+    if (uVehicleWindows.y > 0.0 && panels != 0)
+        vPanelDamage = crushVehicle(position, panels);
 #endif
     vec4 worldPosition = model * vec4(position, 1.0);
 #ifdef ACTOR_EYESIGHT

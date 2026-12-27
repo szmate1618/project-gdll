@@ -36,9 +36,11 @@ uniform vec4 uWheelWell;
 flat in vec4 vVehicleFinish;
 in float vPanelDamage;
 uniform vec4 uVehicleDamageFit;
+uniform sampler2D uVehicleFinishMap; // Linear dust, oxide, chips, panel light.
+uniform vec4 uVehicleFinishUV;
 uniform sampler2D uVehicleNoise;
 uniform vec4 uVehicleWindows; // Y and Z bounds, zero outside vehicle bodies.
-uniform vec4 uBrakeLens, uReverseLens;
+uniform vec4 uHeadlightLens, uBrakeLens, uReverseLens;
 uniform vec2 uRearPanel; // Lateral center and minimum Z of the rear lenses.
 #ifndef SOLID_VEHICLE
 uniform vec3 uVehiclePass; // Cut row count, selected part, minimum source Y.
@@ -777,16 +779,145 @@ float glassFracture(vec2 p) {
     return max(1.0-smoothstep(.008,.048,r), crack * (1.0-smoothstep(.10,.48,r)));
 }
 
+// Work on the undeformed shell in metres. A door keeps its splash marks
+// when opened, and impact damage is drawn over the older finish.
+vec3 weatheredPaint(vec3 coat, vec3 p, vec3 normal, vec3 reflection, int wear, float distanceFromEye) {
+    float age = float(wear & 7) / 7.0;
+    float top = smoothstep(.3, .92, normal.y);
+    float value = dot(coat, vec3(.213,.715,.072));
+    coat = mix(coat, vec3(value) + vec3(.084,.079,.062), age * (.08 + .23*top));
+    if (distanceFromEye >= 40.0) return coat;
+
+    float detail = 1.0 - smoothstep(18.0,40.0,distanceFromEye);
+    float seed = float(wear >> 3);
+    vec2 uv = vec2(p.z + .83*p.x, p.y + .31*p.x - .14*p.z) + vec2(seed, -seed);
+    float wash = panelNoise(uv * vec2(3.2,6.0));
+    // Both sides use one elevation. Turn the ends around the bumpers so
+    // spots don't stretch into straight lines across the front and rear.
+    float turn = smoothstep(.73,.98,abs(p.z)/uVehicleDamageFit.y);
+    float z = p.z + sign(p.z)*turn*max(0.0,uVehicleDamageFit.x-abs(p.x));
+    vec2 st = vec2(z,p.y)*uVehicleFinishUV.xy + uVehicleFinishUV.zw;
+    // Small registration changes vary the flakes without moving the arches.
+    st.x += (.0014*(seed-4.0))*clamp(1.6*p.x,-1.0,1.0);
+    vec4 mask = textureLod(uVehicleFinishMap,st,max(0.0,.13*(distanceFromEye-5.0)));
+    vec3 surface = coat * (.72 + .56*mask.a + (.075 + .135*age)*(wash - .5));
+
+    // Broad sky and sun strokes move across the sheet metal. They stay
+    // in the material so shadowing and the day/night light still apply.
+    float band = abs(reflection.y + .14*reflection.x - .12*reflection.z - .07);
+    float sky = .38*smoothstep(-.12,.42,reflection.y) + .62*(1.0-smoothstep(.025,.20,band));
+    float sun = smoothstep(.77,.98,dot(reflection,uSunDirection));
+    surface += (vec3(.085,.116,.15)*sky + vec3(.15,.128,.09)*sun) *
+               ((1.0-.65*age)*(1.0-uNightBlend));
+
+    float soil = mask.r*(.18+.82*age);
+    vec3 dust = vec3(.187,.130,.081)*(.53+.81*wash);
+    surface = mix(surface,dust,soil);
+    float close = 1.0-smoothstep(7.0,16.0,distanceFromEye);
+    float rust = mask.g*smoothstep(.63,1.0,age)*smoothstep(.26,.64,wash);
+    surface = mix(surface,vec3(.149,.047,.018),rust*close);
+    surface = mix(surface,vec3(.42,.39,.33),mask.b*age*close*(.12+.45*wash));
+    return mix(coat,surface,detail);
+}
+
+// Narrow cool highlights on unpainted metal, a dusty edge on the
+// darkest bumper trim. Leave insignia, plates and coloured lenses clear.
+void vehicleTrim(inout vec3 albedo, float paint, vec3 p, vec3 reflection, float distanceFromEye) {
+    float value = dot(albedo, vec3(.213,.715,.072));
+    float neutral = 1.0-smoothstep(.024,.088,max(abs(albedo.r-albedo.g),abs(albedo.b-albedo.g)));
+    float trim = (1.0-paint)*neutral*(1.0-smoothstep(13.0,24.0,distanceFromEye));
+    float metal = smoothstep(.058,.18,value)*(1.0-smoothstep(.38,.60,value));
+    float glint = 1.0-smoothstep(.025,.18,abs(reflection.y-.27));
+    albedo += trim*metal*glint*vec3(.074,.10,.12);
+    float bumper = smoothstep(.79,.96,abs(p.z)/uVehicleDamageFit.y);
+    float dust = bumper*(1.0-smoothstep(-.29,-.09,p.y))*(1.0-smoothstep(.04,.10,value));
+    albedo += trim*dust*vec3(.022,.014,.007);
+}
+
+void vehicleGlass(inout vec3 albedo, float paint, vec3 p, vec3 view, vec3 normal,
+                  vec3 reflection, int panels, float distanceFromEye) {
+    // The muted textures and separate glass materials share the Mk1's
+    // blue-grey palette. Exclude neutral pillars, black trim and paint.
+    float glass = smoothstep(.018, .080, albedo.b - albedo.r)
+                * smoothstep(.003, .036, albedo.b - albedo.g)
+                * (1.0 - smoothstep(.24, .36, albedo.b));
+    float grazing = 1.0 - abs(dot(view, normal));
+    // A broken green horizon below a cooler sky, with the original
+    // window texture still visible through both bands.
+    float horizon = reflection.y + .095*reflection.x - .08*reflection.z;
+    float foliage = panelNoise(reflection.xz*15.0);
+    float edge = horizon - .14*foliage;
+    float sky = smoothstep(-.035,.10,edge);
+    float trees = smoothstep(-.19,-.035,horizon)*(1.0-sky);
+    vec3 tint = albedo*.30 + mix(vec3(.017,.036,.060),vec3(.103,.163,.226),sky);
+    tint = mix(tint, vec3(.028,.075,.062)+.035*foliage, .69*trees);
+    tint += vec3(.093,.125,.152) * (grazing*grazing + .62*(1.0-smoothstep(.02,.11,abs(horizon-.28))));
+    albedo = mix(albedo, tint, (1.0 - paint) * glass * (1.0 - smoothstep(22.0, 42.0, distanceFromEye)));
+    if (panels != 0 && distanceFromEye < 25.0 && glass > .05) {
+        bool windscreen = abs(p.x) < .75 * uVehicleDamageFit.x;
+        int row = windscreen ? (p.z < 0.0 ? 0 : 3) : (p.z < 0.0 ? 1 : 2);
+        int pair = panels >> (4*row);
+        int left = pair & 3, right = (pair >> 2) & 3;
+        float side = p.x < 0.0 ? -1.0 : 1.0;
+        // A single star can cross the centre of one continuous windshield.
+        if (windscreen && (left < 2 || right < 2)) side = left > right ? -1.0 : 1.0;
+        int level = side < 0.0 ? left : right;
+        if (level >= 2) {
+            vec2 uv = vec2(windscreen ? p.x - side*.35*uVehicleDamageFit.x :
+                          p.z - sign(p.z)*.22*uVehicleDamageFit.y,
+                          p.y - mix(uVehicleWindows.x,uVehicleWindows.y,.41));
+            float cracks = glassFracture(uv * (level == 3 ? 1.0 : 1.85));
+            float soot = (level == 3 ? .62 : .19) * (1.0-smoothstep(.04,.54,length(uv)));
+            vec3 shattered = mix(albedo * (1.0-soot), vec3(.55,.65,.68), cracks);
+            albedo = mix(albedo, shattered, glass*(1.0-smoothstep(14.0,25.0,distanceFromEye)));
+        }
+    }
+}
+
+vec2 vehicleLamps(inout vec3 albedo, vec3 p, vec3 normal, int flags, int panels, float distanceFromEye) {
+    // The light sources sit ahead of the bumper. Match the active lamp in
+    // world space, but keep the lens on the original shell like the rear lights.
+    vec2 point = vec2(abs(p.x-uRearPanel.x), p.y);
+    if (p.z < -.72*uVehicleDamageFit.y) {
+        vec2 q = (point-uHeadlightLens.xy)/uHeadlightLens.zw;
+        float lens = 1.0-smoothstep(.28,1.12,dot(q,q));
+        if (lens == 0.0) return vec2(0);
+        float polish = lens*(1.0-smoothstep(15.0,32.0,distanceFromEye))*(1.0-smoothstep(.5,2.0,vPanelDamage));
+        albedo = mix(albedo,vec3(.46,.51,.53),polish*(.29+.32*smoothstep(-.6,.6,q.y)));
+        for (int i = 0; i < 2*uHeadlightVehicleCount; ++i) {
+            vec4 lamp = uHeadlightPositions[i];
+            if (lamp.w == 0.0) continue;
+            vec3 offset = vWorldPosition - lamp.xyz;
+            vec3 direction = uHeadlightDirections[i / 2];
+            vec3 delta = offset - direction * clamp(dot(offset, direction), -.55, 0.0);
+            if (dot(delta,delta) < .36*.36 && dot(normal,direction) > .12) return vec2(0,lens);
+        }
+    }
+    if (p.z <= uRearPanel.y || (flags & 3) == 0) return vec2(0);
+    if (((panels >> (p.x < uRearPanel.x ? 12 : 14)) & 3) == 3) return vec2(0);
+    vec2 lights = vec2(flags & 1, (flags >> 1) & 1);
+    vec2 signal = lights * vec2(lensMask(point, uBrakeLens), lensMask(point, uReverseLens));
+    signal.x *= 1.0 - signal.y;
+    return signal;
+}
+
 vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFromEye) {
     vec3 p = vChassisPosition;
+    int flags = int(vVehicleFinish.w);
+    int panels = (flags >> 2) & 65535;
+    int wear = flags >> 18;
+    vec3 view = (vWorldPosition - uEye) / max(distanceFromEye, .001);
+    vec3 reflection = reflect(view, normal);
     // Opaque body alpha holds coverage. Keep the original panel shading
     // and a small black floor so very dark photos retain their detail.
-    if (vVehicleFinish.x > 0.0 && paint > 0.0) {
+    if (wear == 0) paint = 0.0;
+    if (paint > 0.0) {
         float value = dot(albedo, vec3(.2126,.7152,.0722));
-        albedo = mix(albedo, vVehicleFinish.rgb * (value + .018), paint);
-    } else paint = 0.0;
-    int flags = int(vVehicleFinish.w);
-    int panels = flags >> 2;
+        vec3 coat = vVehicleFinish.x > 0.0 ? vVehicleFinish.rgb * (value + .018) : albedo;
+        albedo = mix(albedo, weatheredPaint(coat,p,normal,reflection,wear,distanceFromEye), paint);
+    }
+    if (paint < 1.0 && uAlphaMode == 0 && p.y < uVehicleWindows.x && distanceFromEye < 24.0)
+        vehicleTrim(albedo, paint, p, reflection, distanceFromEye);
     if (vPanelDamage > .01 && p.y < uVehicleWindows.x) {
         albedo = damagedPaint(albedo, p, vPanelDamage, distanceFromEye);
         if (vPanelDamage > 2.0 && abs(p.z) > .87*uVehicleDamageFit.y) {
@@ -797,56 +928,9 @@ vec2 vehicleFinish(inout vec3 albedo, float paint, vec3 normal, float distanceFr
     }
     if (p.y > uVehicleWindows.x && p.y < uVehicleWindows.y &&
         p.z > uVehicleWindows.z && p.z < uVehicleWindows.w && distanceFromEye < 42.0) {
-        // The muted textures and separate glass materials share the Mk1's
-        // blue-grey palette. Exclude neutral pillars, black trim and paint.
-        float glass = smoothstep(.018, .080, albedo.b - albedo.r)
-                    * smoothstep(.003, .036, albedo.b - albedo.g)
-                    * (1.0 - smoothstep(.24, .36, albedo.b));
-        vec3 view = (vWorldPosition - uEye) / max(distanceFromEye, .001);
-        float sky = smoothstep(-.08, .55, reflect(view, normal).y);
-        float grazing = 1.0 - abs(dot(view, normal));
-        vec3 tint = mix(albedo, vec3(.084,.144,.220), .30);
-        tint += vec3(.062,.084,.103) * (sky * .75 + grazing*grazing);
-        albedo = mix(albedo, tint, (1.0 - paint) * glass * (1.0 - smoothstep(22.0, 42.0, distanceFromEye)));
-        if (panels != 0 && distanceFromEye < 25.0 && glass > .05) {
-            bool windscreen = abs(p.x) < .75 * uVehicleDamageFit.x;
-            int row = windscreen ? (p.z < 0.0 ? 0 : 3) : (p.z < 0.0 ? 1 : 2);
-            int pair = panels >> (4*row);
-            int left = pair & 3, right = (pair >> 2) & 3;
-            float side = p.x < 0.0 ? -1.0 : 1.0;
-            // A single star can cross the centre of one continuous windshield.
-            if (windscreen && (left < 2 || right < 2)) side = left > right ? -1.0 : 1.0;
-            int level = side < 0.0 ? left : right;
-            if (level >= 2) {
-                vec2 uv = vec2(windscreen ? p.x - side*.35*uVehicleDamageFit.x :
-                              p.z - sign(p.z)*.22*uVehicleDamageFit.y,
-                              p.y - mix(uVehicleWindows.x,uVehicleWindows.y,.41));
-                float cracks = glassFracture(uv * (level == 3 ? 1.0 : 1.85));
-                float soot = (level == 3 ? .62 : .19) * (1.0-smoothstep(.04,.54,length(uv)));
-                vec3 shattered = mix(albedo * (1.0-soot), vec3(.55,.65,.68), cracks);
-                albedo = mix(albedo, shattered, glass*(1.0-smoothstep(14.0,25.0,distanceFromEye)));
-            }
-        }
+        vehicleGlass(albedo, paint, p, view, normal, reflection, panels, distanceFromEye);
     }
-    // Emitters sit ahead of the bumper. Project back onto recessed lenses
-    // so they glow even when illumination of the surrounding scene is off.
-    if (p.z < -.72*uVehicleDamageFit.y) {
-        for (int i = 0; i < 2*uHeadlightVehicleCount; ++i) {
-            vec4 lamp = uHeadlightPositions[i];
-            if (lamp.w == 0.0) continue;
-            vec3 offset = vWorldPosition - lamp.xyz;
-            vec3 direction = uHeadlightDirections[i / 2];
-            float d = length(offset - direction * clamp(dot(offset, direction), -.4, 0.0));
-            if (d < .11) return vec2(0,1.0-smoothstep(.055,.11,d));
-        }
-    }
-    if (p.z <= uRearPanel.y || (flags & 3) == 0) return vec2(0);
-    if (((panels >> (p.x < uRearPanel.x ? 12 : 14)) & 3) == 3) return vec2(0);
-    vec2 lights = vec2(flags & 1, (flags >> 1) & 1);
-    vec2 point = vec2(abs(p.x-uRearPanel.x), p.y);
-    vec2 signal = lights * vec2(lensMask(point, uBrakeLens), lensMask(point, uReverseLens));
-    signal.x *= 1.0 - signal.y;
-    return signal;
+    return vehicleLamps(albedo, p, normal, flags, panels, distanceFromEye);
 }
 #endif
 

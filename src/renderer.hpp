@@ -975,11 +975,12 @@ private:
     ModelGPU model_;
     ModelGPU vehicleModel_; // Procedural fallback retains independently posed wheels.
     std::unique_ptr<VehiclePatchRenderer> vehiclePatches_;
+    static constexpr GLint vehicleFinishUnit = 12; // Vehicle damage lattice uses 11.
     GLuint daylightVehicleProgram_ = 0, vehicleNoise_ = 0;
     BasicShaderUniforms daylightVehicleUniforms_;
     struct VehicleBodyInstance {
         glm::mat4 transform{1};
-        glm::vec4 finish{0}; // Linear paint multiplier, 2 lamp bits and 16 panel bits.
+        glm::vec4 finish{0}; // Linear paint multiplier, 2 lamp, 16 damage and 6 weathering bits.
     };
     struct CloseVehicleWheels {
         RollingWheels rolling;
@@ -997,6 +998,8 @@ private:
         ModelGPU model;
         const VehicleAppearance* appearance = nullptr;
         glm::vec4 damageFit{0}; // Half width and length, tire top and LoD.
+        GLuint finishMap = 0; // All LoDs borrow the same linear mask from vehicleTextures_.
+        glm::vec4 finishUV{0};
         float paintLuminance = 0;
         bool masked = false;
         std::vector<DrawInstance> draws;
@@ -1016,6 +1019,7 @@ private:
         std::array<glm::mat4,4> wheels;
         VehicleDetail detail;
         VehiclePanelDraws panels;
+        std::uint8_t weathering = 0;
         bool closeWheels = false, wheelsAtRest = true;
         bool engineSmoke = false;
         float radius = 2.6f;

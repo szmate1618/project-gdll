@@ -716,6 +716,7 @@ void Renderer::applyBasicSamplersAndVisibility() {
     glUniform1i(flashlightShadowMapLocation_, 4);
     glUniform1i(zombieWoundsLocation_, 5);
     if (vehicleNoiseLocation_ >= 0) glUniform1i(vehicleNoiseLocation_, vehicleNoiseUnit);
+    if (vehicleFinishMap_ >= 0) glUniform1i(vehicleFinishMap_, vehicleFinishUnit);
     glUniform1i(instancedLocation_, GL_FALSE);
     glUniform1i(animatedLocation_, GL_FALSE);
     glUniform1i(treeCanopyLocation_, GL_FALSE);

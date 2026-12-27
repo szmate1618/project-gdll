@@ -151,12 +151,52 @@ These fits are approximate on photographic textures. Review the exclusion
 regions and the [asset checks](../../tests/test_vehicle_lod_renderer.cpp)
 when replacing an atlas or changing UVs.
 
-The renderer stores coverage in the unused alpha of opaque base colors and
-downsamples it for each LoD. An atlas shared with a masked or transparent
+The [paint pass](../../src/vehicle_paint.cpp) stores coverage in the unused
+alpha of opaque base colors. Once the source paint is measured, the
+[photo pass](../../src/vehicle_photo_finish.cpp) simplifies the panel tones,
+glass, lamps, grilles and wheels on the Corolla, Golf V, V70, Grand Vitara and
+S 500. The Focus and kei truck get smaller edits to windows, lamps and wheels.
+These fits use pixel coordinates on the known source layouts. Check both the
+paint exclusions and the fitted shapes if an atlas changes.
+
+Lower detail levels receive the same coverage and any redrawn colors,
+downsampled from the near model. An atlas shared with a masked or transparent
 material keeps its original appearance. The [shader](../../shaders/basic.frag)
-applies the selected color using the original panel luminance before lighting.
-Variants share geometry, textures and instanced draws. No asset rebuild is
-needed for the current LoD publication.
+applies the selected color using the prepared panel luminance before lighting.
+Variants share geometry, textures and instanced draws. The source GLBs and
+installed LoD files stay unchanged.
+
+### Body finish and road grime
+
+The paint choice and the degree of wear vary independently. The renderer
+derives an age and a dirt pattern from the stable vehicle index, including
+for vehicles with their original paint. The Lada, early Golf, Fiat 126p and
+Ural tend to show more wear. The Swift, Passat and S 500 tend to stay
+cleaner. These are artistic choices and leave the paint palettes intact.
+
+The last component of the existing finish attribute holds an exact 24-bit
+integer. The two lamp bits and sixteen impact bits occupy the low end.
+Three bits each for age and pattern occupy the high end. Pattern zero
+disables the paint treatment on a model without a valid paint mask.
+The [vertex shader](../../shaders/basic.vert) isolates the impact bits
+before deforming the panels.
+
+At model load the CPU [bakes a finish mask](../../src/vehicle_finish.cpp)
+shared by all instances and detail levels of that type. Each 512 × 128 linear
+RGBA8 texture stores dust, rust, exposed metal and panel shading. The 18
+textures with mipmaps take about 6 MiB. The side profile extends around the
+bumpers and uses the near model's wheel centers, including both rear axles
+on the Ural. This also covers solid materials and panels that reuse UVs.
+
+The [fragment shader](../../shaders/basic.frag) samples the mask using
+undeformed chassis coordinates. A small offset and noise from the shared
+damage texture vary the pattern by vehicle. Scratches and rust fade out by
+16 m and the broader shading by 40 m. Paint and glass highlights follow the
+viewing angle. The sky and treeline are approximations computed from the
+reflection direction. The [lens fits](../../src/vehicle_appearance.cpp)
+control visible lamp surfaces separately from the positions of the beams.
+Check the lens centres, arch locations and paint exclusions when replacing
+a model. None of these effects change collision or vehicle condition.
 
 ### Swift lamp texture
 

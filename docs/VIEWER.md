@@ -3265,9 +3265,18 @@ Each vehicle keeps a consistent color across detail levels and multiplayer
 clients. The original muted colors remain in the mix, with a separate
 military palette for the Ural.
 
-The bodies use [fitted window and rear lens bounds](../src/vehicle_appearance.cpp).
-Blue-grey glass picks up a subtle, view-dependent sky gradient that fades by
-42 m. The existing surface colors and transparency still supply pane detail.
+Paint fades more on exposed roofs and hoods. A vehicle's [finish and road
+grime](../assets/vehicles/README.md#body-finish-and-road-grime) stay with
+it as it moves. Cars with the same paint can have different dust patterns,
+scuffs and rust. Loading the fleet prepares one shared wear texture per
+model and simplifies photographic details on seven vehicles. Cosmetic wear
+has no effect on driving or crash damage.
+
+The bodies use [fitted window and lamp bounds](../src/vehicle_appearance.cpp).
+Blue-grey glass picks up a view-dependent sky and a green horizon that fade by
+42 m. The window tint stays fixed while the reflections move with the
+camera. The shader approximates the landscape without capturing nearby
+objects. Glass materials retain their original transparency.
 The Ural has open cab frames. Its exterior reflections share the contact
 draw and 22 m cutoff, leaving the view from inside the cab unobstructed.
 The red brake lights follow braking, including automatic braking during a
