@@ -12,6 +12,7 @@
 #include "vehicle_access_fixture.hpp"
 #include "json.hpp"
 #include "../../tests/house_fixture.hpp"
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -148,11 +149,14 @@ void fixture(Scene& scene) {
 void roundtrip(const Message& message) {
     const auto bytes=encode(message); require(encode(decode(bytes.data(),bytes.size()))==bytes,"Mission wire roundtrip changed");
 }
+const PlayerState& survivorIn(const Snapshot& snapshot, std::uint32_t id) {
+    for (const auto& player : snapshot.players) if (player.id == id) return player;
+    throw std::runtime_error("Missing campaign survivor");
+}
 PlayerState observed(World& world, std::uint32_t id) {
     const auto bytes = encode(world.snapshot(id));
     const auto snapshot = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
-    for (const auto& player : snapshot.players) if (player.id == id) return player;
-    throw std::runtime_error("Missing campaign survivor");
+    return survivorIn(snapshot,id);
 }
 void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
     auto sequence = player.resolved;
@@ -326,34 +330,118 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
             "Discarding a knife must leave campaign fists usable and preserve the other knife");
     select(2, 1); attack(29);
 }
-void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
+void boardBasilicaTruck(Scene& scene,World& world,std::uint32_t id,std::size_t seat) {
     auto& player=const_cast<ServerPlayer&>(world.players().at(id));
     const auto start=scene.vehicles->pose(0);
     // The fixture supplies the cab approach in X/Z. Use the actual road
     // elevation here, since the campaign has already deployed the player.
     const auto spawn=scene.spawnEye;
-    const auto enter=vehicle_fixture::approach(scene,0);
+    const auto enter=vehicle_fixture::approach(scene,seat);
     const auto door=scene.spawnEye;
     scene.spawnEye=spawn;
     const auto floor=scene.collision->walkingGroundAt(door.x,door.z,start.chassis.center.y-3,start.chassis.center.y);
-    require(bool(floor),"No ground by the campaign truck's driver door");
+    require(bool(floor),"No ground by the campaign truck door");
     player.controller.teleport({door.x,floor->height+.05f,door.z});
     vehicle_fixture::walk(world,id,enter);
-    const auto seated=world.snapshot(id);
-    require(seated.players.at(0).vehicle==0 && seated.players.at(0).seat==0,"Could not board the Basilica truck");
+    const auto seated=observed(world,id);
+    require(seated.vehicle==0 && seated.seat==seat && !seated.vehicleClimb,
+        seat==0 ? "Could not board the Basilica truck as driver" : "Could not board the Basilica truck as passenger");
+}
+
+Snapshot departForBasilica(Scene& scene,World& world,std::uint32_t id) {
+    const auto& player=world.players().at(id);
+    const auto start=scene.vehicles->pose(0).chassis.center;
+    boardBasilicaTruck(scene,world,id,0);
+    const auto attempt=world.snapshot(id).missionAttempt;
     Command drive;
     drive.sequence=vehicle_fixture::drive(world,id);
     drive.movement.forward=1;
     drive.preserveEquippedSlot=true;
     for (int tick=0;tick<120;++tick) {
         ++drive.sequence;
-        world.submit(id,Commands{{drive},0,ReplicationView{player.camera.position()},seated.missionAttempt});
+        world.submit(id,Commands{{drive},0,ReplicationView{player.camera.position()},attempt});
         world.step();
     }
-    const auto moving=world.snapshot(id);
-    require(world.missionStatus(id).running && moving.players.at(0).driving && player.replicationView &&
-        glm::distance(start.chassis.center,scene.vehicles->pose(0).chassis.center)>3,
+    auto moving=world.snapshot(id);
+    require(world.missionStatus(id).running && survivorIn(moving,id).driving && player.replicationView &&
+        glm::distance(start,scene.vehicles->pose(0).chassis.center)>3,
         "Basilica mission stopped or lost its driver on departure");
+    return moving;
+}
+
+void reconnectDriver(World& world,std::uint32_t driver,const Snapshot& moving) {
+    // Drop a queued acceleration, then simulate the two resets made by the
+    // runtime on interruption and on binding the replacement connection.
+    Command throttle;
+    throttle.sequence=survivorIn(moving,driver).resolved+1;
+    throttle.movement.forward=1;
+    world.submit(driver,Commands{{throttle},moving.tick,{},moving.missionAttempt});
+    world.interruptConnection(driver);
+    world.step();
+    const auto braking=world.snapshot(driver);
+    const auto& unattended=survivorIn(braking,driver);
+    require(braking.missionAttempt==moving.missionAttempt && braking.missionRevision==moving.missionRevision &&
+        world.missionStatus(driver).running && braking.vehicles.size()==1 && braking.vehicles.front().brakeLights &&
+        unattended.driving && !unattended.resolved,
+        "Connection loss failed to brake the truck and reserve the driver seat");
+    world.interruptConnection(driver);
+    for (std::uint64_t sequence=1;sequence<=6;++sequence) {
+        throttle.sequence=sequence;
+        world.submit(driver,Commands{{throttle},0,{},moving.missionAttempt});
+        world.step();
+    }
+    const auto active=world.snapshot(driver);
+    const auto& resumed=survivorIn(active,driver);
+    require(resumed.resolved>0 && resumed.resolved<=throttle.sequence && resumed.vehicle==0 &&
+        resumed.seat==0 && resumed.driving && active.vehicles.size()==1 && !active.vehicles.front().brakeLights &&
+        world.missionStatus(driver).running,"Reconnected driver could not resume with fresh input");
+}
+
+void passengerLoss(Scene& scene,World& world,std::uint32_t driver) {
+    const auto guest=world.join("Late passenger");
+    world.missionControl(guest,{MissionAction::Ready,world.missionStatus(guest).revision,true});
+    boardBasilicaTruck(scene,world,guest,1);
+    const auto moving=departForBasilica(scene,world,driver);
+    reconnectDriver(world,driver,moving);
+    const auto rider=observed(world,guest);
+    require(rider.vehicle==0 && rider.seat==1 && !rider.driving,"Passenger lost their seat on departure");
+
+    auto& vitals=const_cast<ServerPlayer&>(world.players().at(guest)).vitals;
+    vitals.applyDamage(.25f,viewer::InjuryBodyPart::UpperTorso);
+    world.step();
+    require(world.missionStatus(driver).running && vitals.health()>0 && vitals.health()<1,
+        "A nonlethal passenger injury ended the mission");
+    vitals.applyDamage(vitals.health(),viewer::InjuryBodyPart::UpperTorso);
+    require(vitals.health()==0,"Final passenger hit did not deplete remaining health");
+    world.step();
+    const auto failed=world.missionStatus(driver);
+    roundtrip(failed);
+    require(failed.briefing && !failed.running && failed.completed==2 && !failed.finished &&
+        failed.notice.find("survivor")!=std::string::npos && world.missionStatus(guest).notice==failed.notice,
+        "Passenger death did not explain the failed attempt to both players");
+    require(failed.members.size()==2 && std::none_of(failed.members.begin(),failed.members.end(),
+        [](const auto& member){return member.ready || member.deployed;}),
+        "A survivor stayed deployed or ready after the team failed");
+    for (const auto id:{driver,guest}) {
+        const auto state=observed(world,id);
+        require(state.vehicle==noVehicle && state.seat==noVehicleSeat && !state.driving,
+            "Failure left a survivor in the truck");
+        world.missionControl(id,{MissionAction::Ready,failed.revision,true});
+    }
+    world.missionControl(driver,{MissionAction::Start,failed.revision,false});
+    world.step();
+    const auto recovered=observed(world,guest);
+    require(world.missionStatus(guest).running && world.missionStatus(guest).notice.empty() &&
+        world.snapshot(guest).missionAttempt==moving.missionAttempt+1 && recovered.health==1 &&
+        !recovered.damageEvents && recovered.vehicle==noVehicle && scene.groundItems->count()==6,
+        "Retry failed to restore the passenger's health or both Basilica kits");
+    world.leave(guest);
+}
+
+void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
+    const auto& player=world.players().at(id);
+    const auto start=scene.vehicles->pose(0);
+    const auto moving=departForBasilica(scene,world,id);
     world.missionControl(id,{MissionAction::Abandon,moving.missionRevision,false});
     const auto briefing=world.missionStatus(id);
     require(briefing.briefing && briefing.completed==2,"Abandoning the moving truck advanced the campaign");
@@ -361,8 +449,9 @@ void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
     world.missionControl(id,{MissionAction::Start,briefing.revision,false});
     world.step();
     const auto retry=world.snapshot(id);
+    const auto& onFoot=survivorIn(retry,id);
     require(world.missionStatus(id).running && retry.missionAttempt==moving.missionAttempt+1 &&
-        retry.players.at(0).vehicle==noVehicle && !retry.players.at(0).driving &&
+        onFoot.vehicle==noVehicle && onFoot.seat==noVehicleSeat && !onFoot.driving &&
         scene.vehicles->pose(0).chassis.center==start.chassis.center && !scene.vehicles->simulating(0),
         "Retry failed to separate the driver and restore the parked truck");
     require(!player.replicationView,"Retry retained the driver's old camera for visibility");
@@ -511,6 +600,9 @@ int main(int argc,char** argv) {
             world.missionControl(id,{MissionAction::Ready,revision,true});
             world.missionControl(id,{MissionAction::Start,revision,false});
             if (!world.missionStatus(id).running) throw std::runtime_error(world.missionStatus(id).notice);
+            passengerLoss(scene,world,id);
+            const auto checkpoint=saves.read(third.id);
+            require(checkpoint.completed==2 && checkpoint.decoyCharged,"Passenger death changed the saved checkpoint or decoy");
             retryBasilicaDrive(scene,world,id);
             auto& player=const_cast<ServerPlayer&>(world.players().at(id));
             const auto basilica=world.missionStatus(id);

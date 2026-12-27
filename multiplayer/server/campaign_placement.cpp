@@ -12,6 +12,10 @@
 namespace multiplayer {
 namespace {
 glm::vec2 xz(glm::vec3 p) { return {p.x,p.z}; }
+glm::mat3 roadFrame(glm::vec2 direction,glm::vec3 normal) {
+    const auto right=glm::normalize(glm::cross(glm::vec3(direction.x,0,direction.y),normal));
+    return {right,normal,glm::cross(right,normal)};
+}
 bool inside(glm::vec2 p, const CampaignBounds& b) {
     return p.x>=b[0] && p.y>=b[1] && p.x<=b[2] && p.y<=b[3];
 }
@@ -154,8 +158,7 @@ void CampaignSession::validateRoad(const viewer::VehicleConfig& truck) const {
             const auto hit = support(p);
             if (!hit || hit->normal.y < .90f) throw std::runtime_error("Unsupported campaign road");
             const glm::vec3 center{p.x,hit->height,p.y};
-            const auto right = glm::normalize(glm::cross(glm::vec3(delta.x,0,delta.y),hit->normal));
-            const glm::mat3 frame(right,hit->normal,-glm::cross(hit->normal,right));
+            const auto frame = roadFrame(delta,hit->normal);
             const auto half = truck.dimensions*.5f + glm::vec3(.29f,0,.32f);
             const viewer::CollisionBox box{center+hit->normal*(half.y+.12f),half,glm::quat_cast(frame)};
             for (const auto& contact : scene_.collision->contacts(box))
@@ -282,9 +285,13 @@ void CampaignSession::prepareTruck() {
     const bool home = mission_==2;
     const auto& road = config_.road;
     const auto direction = home ? road[road.size()-2]-road.back() : road[1]-road[0];
-    const auto rotation = glm::angleAxis(std::atan2(-direction.x,-direction.y),glm::vec3(0,1,0));
-    const auto& type = scene_.vehicles->typeConfig(truckType_);
-    const auto center = (home ? extraction_ : cache_)+glm::vec3(0,type.dimensions.y*.5f+.3f,0);
+    // A parked truck stays static until someone takes the controls. Align
+    // its tyre plane to the road so both cab doors are reachable on slopes.
+    const auto p = home ? config_.checkpoint : config_.cache;
+    const auto hit = scene_.collision->groundAt(p.x,p.y,scene_.model.boundsMin.y-1,scene_.model.boundsMax.y+1,true);
+    if (!hit || hit->normal.y < .9f) throw std::runtime_error("Unsupported campaign truck spawn");
+    const auto rotation = glm::quat_cast(roadFrame(direction,hit->normal));
+    const auto center = glm::vec3(p.x,hit->height,p.y) + hit->normal*viewer::vehiclePivotHeight;
     if (!truck_) {
         truck_ = scene_.vehicles->add(center,rotation,truckType_);
         initialTruck_ = scene_.vehicles->pose(*truck_);

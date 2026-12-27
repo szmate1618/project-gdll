@@ -176,9 +176,13 @@ ctest --test-dir build -R '^multiplayer_campaign(_level|_sessions)?$' --output-o
 The two level-dependent checks are registered when the map is present at
 configure time. The real-map test uses the movement controller to walk through
 both open entrances and drives the truck in both directions with steering,
-throttle and braking. A separate server test boards the Basilica truck and
-retries while driving. The loopback test starts, abandons and retries each
-mission, checking the connection and saved progress. The fixtures also cover
+throttle and braking. It checks wheel support at both truck spawns. The server
+tests cover boarding through both cab doors, reconnecting as the driver and
+retrying after passenger death or voluntary abandonment. They verify that
+the checkpoint and charged decoy survive a failed attempt.
+
+The loopback test starts, abandons and retries each mission, checking
+the connection and saved progress. The fixtures also cover
 legacy saves, late arrivals, team extraction, individual pickups, rack
 collection, interrupted charging, both patrol destinations, last-known
 positions and the distinction between patrol and garrison.

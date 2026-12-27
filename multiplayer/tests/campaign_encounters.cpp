@@ -140,6 +140,18 @@ void checkTeamExtraction(CampaignSession& session,CampaignParticipant player) {
     check(session.update({player,other}),"Two living players inside the checkpoint could not extract");
 }
 
+void truckSupport(const Scene& scene) {
+    const auto& truck=scene.vehicles->config(0);
+    const auto pose=scene.vehicles->pose(0);
+    for (const auto& wheel:pose.wheels) {
+        const auto hub=glm::vec3(wheel[3]);
+        const float bottom=hub.y-truck.tireRadius;
+        const auto support=scene.collision->groundAt(hub.x,hub.z,bottom-truck.suspension.droopTravel,
+            bottom+truck.suspension.compressionTravel,true);
+        check(bool(support),"Parked truck has a wheel outside suspension reach of the road");
+    }
+}
+
 void retryTruck(CampaignSession& session,viewer::VehicleLayer& cars) {
     const auto start=cars.pose(0);
     cars.drive(0,-1,1,false);
@@ -209,6 +221,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(living(scene)==52 && !traveling(scene),"Supply encounter caps changed");
     session.prepare(1,1,false);
     check(living(scene)==23 && !session.driver(0,1) && session.driver(0,0) && !session.driver(1,0),"Wrong ignition seat or supply count");
+    truckSupport(scene);
     survivor.feet=session.spawn(0);
     use(MissionAction::TakeSupplies);
     check(scene.groundItems->count()==16,"A remote supply pickup was accepted");
@@ -275,6 +288,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     session.prepare(2,1,true);
     survivor.feet=session.spawn(0);
     check(living(scene)==28 && !traveling(scene),"Solo garrison and reserve must be separate");
+    truckSupport(scene);
     if (actualMap) walkEntrances(scene,status());
     const auto reserve=scene.zombies.instances[16].restRoot;
     const auto patrolOnRoad=[&] {
