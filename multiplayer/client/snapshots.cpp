@@ -20,6 +20,7 @@ void Snapshots::resetConnection(Scene& scene) {
     applyZombies(scene, 0, 0);
     zombies_.clear();
     frames_.clear();
+    earliestPoseTick_ = 0;
     renderTick_ = propRenderTick_ = 0;
     playerPlayback_ = {};
     vehicles_ = {};
@@ -53,7 +54,7 @@ void Snapshots::trackZombies(const Snapshot& snapshot, double receivedSeconds) {
         if (!replica.motion.empty() && replica.motion.latestTick() >= snapshot.tick) continue;
         if (!replica.tracked) {
             replica.tracked = true;
-            replica.poses.resetHistory();
+            replica.poses.resetHistory(earliestPoseTick_);
             added.push_back(state.id);
         }
         replica.received = receivedSeconds;
@@ -88,17 +89,20 @@ void Snapshots::trackZombies(const Snapshot& snapshot, double receivedSeconds) {
 bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSeconds) {
     if (!frames_.empty() && snapshot.tick <= frames_.back().tick) return false;
     if (!frames_.empty() && snapshot.missionRevision<frames_.back().missionRevision) return false;
-    if (!frames_.empty() && snapshot.missionAttempt!=frames_.back().missionAttempt) {
-        for (const auto id:trackedZombieIds_) forgetZombie(id);
-        trackedZombieIds_.clear(); frames_.clear(); zombieClock_={}; woundContents_.clear(); pendingWindows_.clear(); resetWindows_=true;
-        renderTick_=propRenderTick_=static_cast<double>(snapshot.tick);
-    }
     if (!std::isfinite(receivedSeconds) || !std::isfinite(transitSeconds) || transitSeconds < 0 ||
         snapshot.zombies.size() > maxZombieUpdatesPerSnapshot)
         throw std::runtime_error("Invalid zombie update batch");
     for (const auto& state : snapshot.zombies)
         if (state.id >= maxZombies || (state.updatePeriodTicks != 3 && state.updatePeriodTicks != 12 && state.updatePeriodTicks != 60))
             throw std::runtime_error("Invalid zombie motion sample");
+    if (!frames_.empty() && snapshot.missionAttempt!=frames_.back().missionAttempt) {
+        // A reliable pose for the new attempt may arrive before its first
+        // motion snapshot. Only the previous attempt's ticks are obsolete.
+        earliestPoseTick_ = frames_.back().tick + 1;
+        for (const auto id:trackedZombieIds_) forgetZombie(id);
+        trackedZombieIds_.clear(); frames_.clear(); zombieClock_={}; woundContents_.clear(); pendingWindows_.clear(); resetWindows_=true;
+        renderTick_=propRenderTick_=static_cast<double>(snapshot.tick);
+    }
     if (snapshot.sleepPlan.rate() > 1 || (!frames_.empty() &&
             (frames_.back().sleepPlan.sleeping != snapshot.sleepPlan.sleeping ||
              frames_.back().sleepPlan.rate() != snapshot.sleepPlan.rate()))) {
@@ -169,9 +173,10 @@ void Snapshots::pushPose(const Scene& scene, const CorpsePose& pose, double rece
     const auto& complete = expanded ? *expanded : pose;
     if (complete.bones.size() != scene.zombies.assets[pose.asset].skeleton.size())
         throw std::runtime_error("Corpse pose does not match session assets");
-    if (pose.severedJoint >= 0 && (pose.asset >= scene.zombies.dismembermentAssets.size() ||
+    if (pose.severedJoint >= 0 && (pose.activeAttackRevision || pose.asset >= scene.zombies.dismembermentAssets.size() ||
         std::size_t(pose.severedJoint) >= scene.zombies.dismembermentAssets[pose.asset].meshes.size()))
         throw std::runtime_error("Corpse separation does not match session assets");
+    if (pose.tick < earliestPoseTick_) return;
     auto& replica = zombie(pose.id);
     replica.poses.push(complete, receivedSeconds, transitSeconds);
     if (!replica.tracked) replica.poses.resetHistory();

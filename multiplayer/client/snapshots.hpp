@@ -49,6 +49,7 @@ private:
     void applyZombies(Scene& scene, double now, double estimatedServerTick);
     void forgetZombie(std::uint32_t id);
     std::deque<Snapshot> frames_;
+    std::uint64_t earliestPoseTick_ = 0; // First possible tick after the previous attempt.
     PlayerPlayback playerPlayback_;
     std::vector<viewer::GrenadePose> grenades_;
     VehiclePlayback vehicles_;

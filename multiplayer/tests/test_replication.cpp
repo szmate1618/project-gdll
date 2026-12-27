@@ -215,6 +215,67 @@ void corpseTransfers(Scene& scene) {
     try { lateJoin.acknowledge({0, 1000}); } catch (const std::runtime_error&) { rejected = true; }
     require(rejected, "Unsent pose acknowledgement accepted");
 }
+void retryWithPendingCorpse(const Options& options) {
+    Scene host(options), client(options, {}, std::nullopt, SceneRole::Replica);
+    for (auto* scene : {&host, &client}) {
+        scene->zombies.assets.emplace_back().skeleton.resize(1);
+        scene->zombies.dismembermentAssets.emplace_back().meshes.resize(1);
+        scene->zombies.instances.emplace_back();
+    }
+    auto& source = host.zombies.instances[0];
+    auto& actor = client.zombies.instances[0];
+    actor.removed = true;
+    const glm::vec3 feet{5, 10, 0};
+    const auto blocked = [&] {
+        return !client.collision->contacts(feet, .3f, 1.8f, 0, 0, viewer::ContactPolicy::player).empty();
+    };
+    Replication peer;
+    Snapshots playback;
+    Snapshot base; base.tick = 60; base.missionAttempt = 1;
+    const auto deliver = [&](double now) {
+        const auto bytes = encode(peer.snapshot(host, feet, base));
+        require(playback.push(std::get<Snapshot>(decode(bytes.data(), bytes.size())), now),
+            "Fresh mission snapshot was rejected");
+        playback.apply(client, now);
+    };
+    source.severedJoint = 0;
+    host.zombies.setRagdollPalette(0, {glm::mat4(1)});
+    peer.snapshot(host, feet, base);
+    const auto setup = peer.nextSetups(host);
+    require(setup && setup->zombies.size() == 1, "Missing initial appearance");
+    peer.setupsSent(*setup);
+    playback.pushSetups(client, *setup);
+    peer.acknowledgeSetups(test_replication::acknowledge(*setup));
+    deliver(0);
+    const auto old = peer.nextPose(host);
+    require(old && old->severedJoint == 0, "Missing original corpse transfer");
+    peer.sent(*old);
+    playback.pushPose(client, *old, .01); playback.apply(client, .01);
+    require(actor.ragdoll && !actor.removed && actor.severedJoint == 0 && !blocked(),
+        "Severed corpse was not displayed correctly before retry");
+
+    // Keep the acknowledgement in flight while the server reuses the slot.
+    peer.resetMission();
+    host.zombies.removeRagdoll(0);
+    host.zombies.respawnZombie(0, glm::translate(glm::mat4(1), feet));
+    ++base.missionAttempt; base.tick += 3;
+    deliver(.05);
+    require(!peer.nextSetups(host) && !actor.removed && !actor.hasPhysicalPose() &&
+            actor.severedJoint == -1 && blocked(), "Retry failed to publish a living body with its cached setup");
+    host.zombies.setRagdollPalette(0, {glm::mat4(1)});
+    base.tick += 3;
+    deliver(.1);
+    require(actor.removed && !blocked() && !peer.nextPose(host), "Pending corpse left a ghost or bypassed its acknowledgement");
+    peer.acknowledge({old->id, old->version});
+    const auto next = peer.nextPose(host);
+    require(next && next->version > old->version && next->severedJoint == -1,
+        "Old acknowledgement suppressed the replacement corpse");
+    peer.sent(*next);
+    playback.pushPose(client, *next, .11); playback.apply(client, .11);
+    peer.acknowledge({next->id, next->version});
+    require(!actor.removed && actor.ragdoll && actor.severedJoint == -1 && !blocked() &&
+            glm::vec3(actor.transform[3]) == feet, "Replacement corpse has stale geometry or collision");
+}
 void retiredBoxes(Scene& scene, const Options& options) {
     scene.boxes->add({0,1,0},{1,1,1});
     scene.boxes->add({2,1,0},{.5f,1,.5f});
@@ -468,6 +529,7 @@ int main(int argc, char** argv) {
         staggeredSnapshots(); pacedSnapshots(); poseProtocol();
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         doorCommands(options); windowCommands(options); windows(options);
+        retryWithPendingCorpse(options);
         Scene scene(options); retiredBoxes(scene, options);
         for (const auto kind : {PhysicalPose::corpse, PhysicalPose::blast, PhysicalPose::vehicle, PhysicalPose::attack})
             poseCadence(scene, kind);

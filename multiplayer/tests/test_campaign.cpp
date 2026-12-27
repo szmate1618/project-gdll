@@ -166,6 +166,11 @@ void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
     };
     for (int i = 0; i < 12; ++i) world.step();
     require(player.controller.grounded() && player.started, "Campaign player never settled on the ground");
+    // At some house spawns a punch hits a wall and starts returning on its
+    // first tick. Use the clear road for the in-flight animation assertions.
+    player.controller.teleport(world.missionStatus(id).extraction);
+    for (int i = 0; i < 12; ++i) world.step();
+    require(player.controller.grounded() && world.missionStatus(id).running, "Unarmed test needs clear footing");
     auto shots = player.shots;
     const auto strike = [&](std::size_t slot) {
         send(slot);
@@ -412,8 +417,8 @@ int main(int argc,char** argv) {
                 std::count_if(scene.zombies.instances.begin(),scene.zombies.instances.end(),[](auto& z){return !z.removed;})==32,
                 "Late join resized the shared groups or lost personal setup");
             world.leave(late);
-            // Keep the original deployment and loadout, isolating the input
-            // and animation sequence from interruptions by the house horde.
+            // Keep the campaign loadout and isolate the input and animation
+            // sequence from interruptions by the house horde.
             for (std::size_t actor = 0; actor < scene.zombies.instances.size(); ++actor)
                 scene.zombies.setInteriorSleeping(actor, true);
             auto& players=const_cast<std::map<std::uint32_t,ServerPlayer>&>(world.players());

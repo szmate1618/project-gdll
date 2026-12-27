@@ -78,8 +78,11 @@ const CorpsePose* RagdollPlayback::sample(const viewer::AnimatedModel& asset, do
     return rendered_ ? &*rendered_ : &latest.pose;
 }
 
-void RagdollPlayback::resetHistory() {
-    if (samples_.size() > 1) samples_.erase(samples_.begin(), samples_.end() - 1);
+void RagdollPlayback::resetHistory(std::uint64_t earliestTick) {
+    if (!samples_.empty() && samples_.back().pose.tick < earliestTick) {
+        samples_.clear();
+        sampledVersion_ = 0;
+    } else if (samples_.size() > 1) samples_.erase(samples_.begin(), samples_.end() - 1);
     rendered_.reset();
     previousSamples_.clear();
     correctionFrom_.reset(); correctionTo_.reset(); correctionSeconds_ = -1;

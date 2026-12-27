@@ -290,6 +290,11 @@ void metadataAndNormalization(Scene& scene) {
     rejects([&] { playback.pushSetups(scene, ZombieSetups{{bad}}); }, "Unknown setup asset was accepted");
     bad = setup(0, 4); bad.normalization[0][3] = 1;
     rejects([&] { playback.pushSetups(scene, ZombieSetups{{bad}}); }, "Projective normalization was accepted");
+    bad = setup(0, 6); bad.bodyStains = 0x1000000;
+    rejects([&] { playback.pushSetups(scene, ZombieSetups{{setup(0, 5, .1f), bad}}); },
+        "Out-of-range body stains were accepted");
+    playback.apply(scene, .6);
+    require(instance.phase == .75f && !instance.bodyStains, "Rejected setup batch partially changed an actor");
 }
 void authoredAttackPlayback(Scene& scene) {
     reset(scene, 1);
@@ -336,16 +341,21 @@ void completePhysicsPoses(Scene& scene) {
     require(!scene.zombies.instances[0].removed && scene.zombies.instances[0].transform[3].x == 11,
         "Re-entering actor lost its retained complete physics pose");
 }
-void reusedCorpseSlot(Scene& scene, bool delayedEntry) {
+CorpsePose corpse(std::uint64_t tick, std::uint64_t version, int joint = -1) {
+    CorpsePose pose;
+    pose.tick = tick; pose.version = version; pose.severedJoint = joint;
+    pose.bones.emplace_back(1);
+    return pose;
+}
+enum class Reentry { immediate, later, expired, reconnect };
+void reusedCorpseSlot(Scene& scene, Reentry entry) {
     reset(scene, 1);
     scene.zombies.dismembermentAssets.emplace_back().meshes.resize(1);
     Snapshots playback;
     playback.pushSetups(scene, ZombieSetups{{setup(0)}});
     auto dead = motion(60, 0, 1, 3, true);
     dead.missionAttempt = 2;
-    CorpsePose pose;
-    pose.tick = dead.tick; pose.version = 1; pose.severedJoint = 0;
-    pose.bones.emplace_back(1);
+    auto pose = corpse(dead.tick, 1, 0);
     playback.push(dead, 0);
     playback.pushPose(scene, pose, 0);
     playback.apply(scene, 0);
@@ -355,14 +365,25 @@ void reusedCorpseSlot(Scene& scene, bool delayedEntry) {
 
     // The next mission can reuse the same ID immediately or only once the
     // player drives close enough to receive the new occupant's motion.
-    if (delayedEntry) {
+    if (entry == Reentry::later) {
         Snapshot start; start.tick = 63; start.missionAttempt = 3;
         playback.push(start, .05); playback.apply(scene, .05);
         require(actor.removed, "Previous mission's corpse remained visible");
+    } else if (entry == Reentry::expired) {
+        playback.apply(scene, 5);
+        require(actor.removed, "Severed corpse failed to expire");
+    } else if (entry == Reentry::reconnect) {
+        playback.resetConnection(scene);
+        require(actor.removed, "Disconnect left a visible severed corpse");
     }
-    auto alive = motion(120, 0, 30);
+    auto alive = motion(420, 0, 30);
     alive.missionAttempt = 3;
-    playback.push(alive, 1); playback.apply(scene, 1);
+    playback.push(alive, 6); playback.apply(scene, 6);
+    if (entry == Reentry::reconnect) {
+        require(actor.removed, "Reconnected actor appeared before receiving a fresh setup");
+        playback.pushSetups(scene, ZombieSetups{{setup(0)}});
+        playback.apply(scene, 6);
+    }
     require(!actor.removed && !actor.hasPhysicalPose() && actor.severedJoint == -1,
         "Living mission replacement inherited severed zombie geometry");
     require(actor.ragdollBones.empty() && scene.zombies.ragdollCount() == 0,
@@ -370,13 +391,147 @@ void reusedCorpseSlot(Scene& scene, bool delayedEntry) {
     require(actor.phase == .25f && actor.restRoot[3].x == 30,
         "Reusing a corpse lost the acknowledged setup or new position");
 
-    dead.tick = 123; dead.missionAttempt = 3;
-    playback.push(dead, 1.05); playback.apply(scene, 1.05);
+    dead.tick = 423; dead.missionAttempt = 3;
+    playback.push(dead, 6.05); playback.apply(scene, 6.05);
     require(actor.removed, "Old severed pose resurrected while waiting for the new death");
-    pose.version = 2; pose.tick = dead.tick; pose.severedJoint = -1;
-    playback.pushPose(scene, pose, 1.06); playback.apply(scene, 1.06);
+    playback.pushPose(scene, corpse(dead.tick, 2), 6.06); playback.apply(scene, 6.06);
     require(!actor.removed && actor.ragdoll && actor.severedJoint == -1 && scene.zombies.ragdollCount() == 1,
         "New intact corpse was not published after slot reuse");
+}
+void corpseFirstOnRetry(Scene& scene, bool poseFirst) {
+    reset(scene, 1);
+    scene.zombies.dismembermentAssets.emplace_back().meshes.resize(1);
+    Snapshots playback;
+    playback.pushSetups(scene, ZombieSetups{{setup(0)}});
+    auto dead = motion(60, 0, 1, 3, true);
+    dead.missionAttempt = 1;
+    playback.push(dead, 0);
+    playback.pushPose(scene, corpse(60, 1, 0), 0);
+    playback.apply(scene, 0);
+    const auto& actor = scene.zombies.instances.front();
+    require(!actor.removed && actor.severedJoint == 0, "Prior corpse was not displayed");
+
+    // The first observation of this ID on retry may already be a death.
+    // The reliable pose can beat the first observed snapshot of that attempt.
+    auto fresh = corpse(66, 3);
+    fresh.transform[3].x = 4;
+    if (poseFirst) playback.pushPose(scene, fresh, .1);
+    dead.tick = 69; dead.missionAttempt = 2;
+    playback.push(dead, .15); playback.apply(scene, .15);
+    if (!poseFirst) {
+        require(actor.removed, "Retry displayed a previous attempt's corpse without observing a living frame");
+        playback.pushPose(scene, corpse(60, 2, 0), .16); playback.apply(scene, .16);
+        require(actor.removed, "Delayed pose from the prior mission restored a severed mesh");
+        playback.pushPose(scene, fresh, .17); playback.apply(scene, .17);
+    }
+    require(!actor.removed && actor.ragdoll && actor.severedJoint == -1 && actor.transform[3].x == 4,
+        "Fresh corpse arriving out of order lost its mesh or placement");
+    playback.apply(scene, 5.2);
+    require(actor.removed, "Unobserved corpse stayed visible");
+    dead.tick = 381;
+    playback.push(dead, 5.35); playback.apply(scene, 5.35);
+    require(!actor.removed && actor.transform[3].x == 4 && scene.zombies.ragdollCount() == 1,
+        "Re-entering the same attempt lost an acknowledged pose or duplicated a corpse");
+}
+void attemptBoundaries(Scene& scene) {
+    reset(scene, 1);
+    Snapshots playback;
+    playback.pushSetups(scene, ZombieSetups{{setup(0)}});
+    playback.push(motion(60, 0, 3), 0);
+    playback.apply(scene, 0);
+    auto retry = motion(63, 0, 5, 3, true);
+    retry.missionAttempt = 1;
+    auto invalid = retry;
+    invalid.zombies.front().updatePeriodTicks = 0;
+    rejects([&] { playback.push(invalid, .01); }, "Invalid retry motion was accepted");
+    const auto& actor = scene.zombies.instances.front();
+    require(!playback.empty() && playback.latest().tick == 60 && playback.trackedZombieIds().size() == 1,
+        "Malformed retry discarded the current mission before validation");
+    playback.apply(scene, .01);
+    require(!actor.removed && !actor.ragdoll && actor.transform[3].x == 3, "Failed retry altered a live actor");
+    playback.push(retry, .05);
+    playback.pushPose(scene, corpse(61, 8), .06);
+    playback.apply(scene, .06);
+    require(!actor.removed && actor.ragdoll, "First possible pose of a new mission was dropped");
+
+    // A replacement connection starts its own clock and version sequence.
+    playback.resetConnection(scene);
+    playback.pushSetups(scene, ZombieSetups{{setup(0)}});
+    playback.pushPose(scene, corpse(3, 1), .07);
+    playback.push(motion(3, 0, 0, 3, true), .08);
+    playback.apply(scene, .08);
+    require(!actor.removed && actor.ragdoll && actor.ragdollBones.size() == 1,
+        "Old mission's clock rejected a new connection's first pose");
+}
+void attackAfterDeath(Scene& scene) {
+    reset(scene, 1);
+    scene.zombies.dismembermentAssets.emplace_back().meshes.resize(1);
+    Snapshots playback;
+    playback.pushSetups(scene, ZombieSetups{{setup(0)}});
+    playback.push(motion(60, 0, 0, 3, true), 0);
+    playback.pushPose(scene, corpse(60, 1, 0), 0);
+    playback.apply(scene, 0);
+    const auto& actor = scene.zombies.instances.front();
+    auto attack = motion(63, 0, 2);
+    attack.zombies.front().activeAttackRevision = 7;
+    playback.push(attack, .05); playback.apply(scene, .05);
+    require(!actor.removed && !actor.hasPhysicalPose() && actor.severedJoint == -1,
+        "Living attack fallback inherited the old severed mesh");
+    auto rig = corpse(63, 2);
+    rig.activeAttackRevision = 7;
+    rig.transform[3].x = 3;
+    playback.pushPose(scene, rig, .06); playback.apply(scene, .06);
+    require(actor.activeRagdoll && !actor.ragdoll && actor.transform[3].x == 3 && !scene.zombies.ragdollCount(),
+        "A living physical attack became a corpse");
+    auto invalid = corpse(66, 3, 0);
+    invalid.activeAttackRevision = 7;
+    rejects([&] { playback.pushPose(scene, invalid, .1); }, "Living pose accepted a corpse-only severed joint");
+    invalid.activeAttackRevision = 0; invalid.severedJoint = 1;
+    rejects([&] { playback.pushPose(scene, invalid, .1); }, "Uninstalled severed variant was accepted");
+    invalid = corpse(66, 3); invalid.asset = 1;
+    rejects([&] { playback.pushPose(scene, invalid, .1); }, "Pose from an unknown asset was accepted");
+    invalid = corpse(66, 3); invalid.bones.clear();
+    rejects([&] { playback.pushPose(scene, invalid, .1); }, "Incomplete skeleton was accepted");
+    playback.apply(scene, .1);
+    require(actor.activeRagdoll && actor.severedJoint == -1 && actor.transform[3].x == 3,
+        "Rejected pose modified the last valid attack");
+    playback.push(motion(69, 0, 5), .15); playback.apply(scene, .15);
+    require(!actor.removed && !actor.hasPhysicalPose() && actor.severedJoint == -1 && actor.transform[3].x == 5,
+        "Attack recovery published an invalid living mesh");
+}
+void independentCorpseSlots(Scene& scene) {
+    reset(scene, 2);
+    scene.zombies.dismembermentAssets.emplace_back().meshes.resize(1);
+    Snapshots playback;
+    auto injured = setup(0);
+    injured.woundMask = {1}; injured.bodyStains = 0xff;
+    playback.pushSetups(scene, ZombieSetups{{injured, setup(1)}});
+    auto pair = motion(60, 0, 0, 3, true);
+    pair.zombies.push_back(motion(60, 1, 1, 3, true).zombies.front());
+    playback.push(pair, 0);
+    for (std::uint32_t id : {0u, 1u}) {
+        auto pose = corpse(60, 1, 0);
+        pose.id = id;
+        playback.pushPose(scene, pose, 0);
+    }
+    playback.apply(scene, 0);
+    require(scene.zombies.ragdollCount() == 2 && scene.zombies.wounds().find(0), "Pair of corpses missing");
+    // New appearance on the reliable lane can arrive before respawn motion.
+    auto replacement = setup(0, 2, .5f);
+    replacement.bodyStains = 0x20;
+    playback.pushSetups(scene, ZombieSetups{{replacement}}); playback.apply(scene, .02);
+    playback.push(motion(63, 0, 8), .05); playback.apply(scene, .05);
+    playback.pushSetups(scene, ZombieSetups{{injured}});
+    playback.pushPose(scene, corpse(60, 2, 0), .06); playback.apply(scene, .06);
+    const auto& live = scene.zombies.instances[0];
+    const auto& other = scene.zombies.instances[1];
+    require(!live.removed && !live.hasPhysicalPose() && live.severedJoint == -1 && !scene.zombies.wounds().find(0) &&
+            live.bodyStains == 0x20 && live.phase == .5f, "Stale appearance crossed a respawn");
+    require(!other.removed && other.ragdoll && other.severedJoint == 0 &&
+            scene.zombies.ragdollIds() == std::vector<std::size_t>{1}, "Respawn corrupted an unrelated corpse");
+    playback.push(motion(66, 1, 9), .1); playback.apply(scene, .1);
+    require(!other.hasPhysicalPose() && other.severedJoint == -1 && !scene.zombies.ragdollCount(),
+        "The second corpse could not be retired after moving in the registry");
 }
 void smoothPhysicsPoses(Scene& scene, bool compact) {
     reset(scene, 1);
@@ -493,7 +648,12 @@ int main(int argc, char** argv) {
         delayedAndBurstMotion(scene);
         metadataAndNormalization(scene);
         authoredAttackPlayback(scene); completePhysicsPoses(scene);
-        reusedCorpseSlot(scene, false); reusedCorpseSlot(scene, true);
+        for (auto entry : {Reentry::immediate, Reentry::later, Reentry::expired, Reentry::reconnect})
+            reusedCorpseSlot(scene, entry);
+        independentCorpseSlots(scene);
+        corpseFirstOnRetry(scene, true); corpseFirstOnRetry(scene, false);
+        attemptBoundaries(scene);
+        attackAfterDeath(scene);
         smoothPhysicsPoses(scene, false); smoothPhysicsPoses(scene, true);
         changingPhysicsCadence(scene);
         populationCapacityAndOrder(scene);
