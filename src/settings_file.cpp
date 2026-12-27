@@ -29,6 +29,7 @@ std::string resolutionName(int index) {
 std::filesystem::path settingsPath() { return userDataDirectory() / "settings.toml"; }
 void validateGraphicsSettings(const GraphicsSettings& settings) {
     if (settings.resolution < 0 || settings.resolution >= static_cast<int>(renderResolutions.size()) ||
+        !validSunShadowResolution(settings.sunShadowResolution) ||
         settings.gpuQueueLimit < 0 || settings.gpuQueueLimit > maxGpuQueueLimit ||
         settings.distantScenery < 0 || settings.distantScenery >= static_cast<int>(distantSceneryDistances.size()) ||
         settings.shadowCasters < ShadowCasters::None || settings.shadowCasters > ShadowCasters::Objects)
@@ -39,6 +40,11 @@ GraphicsSettings parseGraphics(const toml::table& table) {
     GraphicsSettings result;
     result.fullscreen = required<bool>(table, "fullscreen");
     result.skipHighestDetail = required<bool>(table, "skip_highest_detail");
+    if (table.contains("sun_shadow_resolution")) {
+        const auto pixels = required<std::int64_t>(table, "sun_shadow_resolution");
+        if (!validSunShadowResolution(pixels)) throw std::invalid_argument("Invalid sun shadow resolution");
+        result.sunShadowResolution = static_cast<int>(pixels);
+    }
     if (table.contains("scenery_atlas")) result.sceneryAtlas = required<bool>(table, "scenery_atlas");
     if (table.contains("predictive_scenery")) result.predictiveScenery = required<bool>(table, "predictive_scenery");
     if (table.contains("gpu_queue_limit")) {
@@ -136,7 +142,8 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                    << "\nrender_resolution = \"" << resolutionName(settings.resolution)
                    << "\"\ndistant_scenery_meters = " << static_cast<int>(distantSceneryDistances[settings.distantScenery])
                    << "\nshadow_casters = \"" << casterNames[static_cast<int>(settings.shadowCasters)]
-                   << "\"\nskip_highest_detail = " << (settings.skipHighestDetail ? "true" : "false")
+                   << "\"\nsun_shadow_resolution = " << settings.sunShadowResolution
+                   << "\nskip_highest_detail = " << (settings.skipHighestDetail ? "true" : "false")
                    << "\nscenery_atlas = " << (settings.sceneryAtlas ? "true" : "false")
                    << "\npredictive_scenery = " << (settings.predictiveScenery ? "true" : "false")
                    << "\ngpu_queue_limit = " << settings.gpuQueueLimit

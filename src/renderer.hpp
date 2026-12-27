@@ -177,7 +177,8 @@ public:
     Renderer(const Model& model, const std::filesystem::path& shaderDirectory,
              const TreeLayer* trees = nullptr, const ZombieLayer* zombies = nullptr,
              const ForestLayer* forests = nullptr, const DogLayer* dogs = nullptr,
-             bool treeWind = false, WindowGeometry windows = WindowGeometry::Procedural);
+             bool treeWind = false, WindowGeometry windows = WindowGeometry::Procedural,
+             int sunShadowResolution = SunLighting::shadowResolution);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -965,7 +966,7 @@ private:
     std::size_t remoteFlashlightCount_ = 0;
     bool night_ = false;
     std::optional<DayNightLighting> dayNight_;
-    std::unique_ptr<ShadowMap> shadowMap_ = std::make_unique<ShadowMap>(SunLighting::shadowResolution);
+    std::unique_ptr<ShadowMap> shadowMap_;
     GpuTimer* sunShadowTimer_ = nullptr;
     double sunShadowCpuMs_ = 0;
     std::unique_ptr<ShadowMap> flashlightShadowMap_;

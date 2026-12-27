@@ -42,6 +42,12 @@
                 </div>
                 <div class="settings-row" id="graphics-shadow-row">
                     <label class="settings-label" for="graphics-shadows">Shadow casters</label>
+                    <div id="graphics-sun-label">Sun shadow resolution</div>
+                    <div class="graphics-mode" id="graphics-sun-sizes">
+                        <button id="graphics-sun-1024">1024</button>
+                        <button id="graphics-sun-2048">2048</button>
+                        <button id="graphics-sun-3072">3072</button>
+                    </div>
                     <div class="settings-control">
                         <div class="settings-value" id="graphics-shadows-value">+Objects</div>
                         <input id="graphics-shadows" type="range" min="0" max="4" step="1" value="4" />

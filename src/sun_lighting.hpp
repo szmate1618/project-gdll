@@ -11,7 +11,7 @@ struct SunLighting {
     glm::vec3 color{0.78f, 0.74f, 0.66f};
     glm::vec3 skyAmbient{0.25f, 0.29f, 0.35f};
     glm::vec3 groundAmbient{0.13f, 0.12f, 0.10f};
-    static constexpr int shadowResolution = 1024;
+    static constexpr int shadowResolution = 3072;
     static constexpr float shadowDistance = 120.0f;
     static constexpr float shadowFadeStart = 90.0f;
 };

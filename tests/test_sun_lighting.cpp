@@ -15,7 +15,7 @@ void checkReceivers() {
     viewer::Camera camera;
     camera.setPosition({1234,75,-2345});
     for (const auto sun : {glm::vec3(0,1,0), glm::vec3(1,.08f,-.2f)}) {
-        for (const int resolution : {256,1024,4096}) {
+        for (const int resolution : {256,1024,3072,4096}) {
             const auto light = viewer::sunShadowView(camera.position(),sun,resolution);
             for (float pitch : {-75.f,0.f,50.f}) {
                 camera.setOrientation(32,pitch);
@@ -74,17 +74,18 @@ void checkCoverage(glm::vec3 eye, glm::vec3 sun,int resolution) {
 int main() {
     try {
         checkReceivers();
-        for(const auto resolution:{1024,2048}) {
+        for(const auto resolution:{1024,2048,3072}) {
             checkCoverage({0, 1.7f, 0}, {-0.4f, 0.85f, 0.3f},resolution);
             checkCoverage({1234, 75, -2345}, {-0.4f, 0.85f, 0.3f},resolution);
             checkCoverage({0, 1.7f, 0}, {0, 1, 0},resolution);
             checkCoverage({1234, 75, -2345}, {1, 0.07f, 0.02f},resolution);
             checkCoverage({1234, 75, -2345}, {-1, 0.07f, 0.02f},resolution);
-            // This displacement advances exactly one texel in either grid.
-            // Checking normalized image movement detects a stale resolution.
+            // A 16 cm step snaps to one texel at 1024 and 2048, two at 3072.
+            // Check the projected step in pixels to detect a stale grid size.
+            const float expectedPixels = resolution == 3072 ? 2.f : 1.f;
             const auto a=viewer::sunShadowView({0,0,0},{0,1,0},resolution).projectionView()*glm::vec4(0,0,0,1);
             const auto b=viewer::sunShadowView({.16f,0,0},{0,1,0},resolution).projectionView()*glm::vec4(0,0,0,1);
-            require(std::abs(glm::length(glm::vec2(b-a))*resolution*.5f-1)<.0001f,
+            require(std::abs(glm::length(glm::vec2(b-a))*resolution*.5f-expectedPixels)<.0001f,
                     "Shadow snapping does not follow selected pixel resolution");
         }
         const auto initial = viewer::sunShadowView({0, 0, 0}, {-0.4f, 0.85f, 0.3f}).projectionView();

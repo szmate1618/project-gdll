@@ -175,6 +175,7 @@ int main(int argc, char** argv) {
         changed.display.fullscreen = false;
         changed.display.resolution = glm::ivec2(960, 540);
         changed.graphics.shadowCasters = viewer::ShadowCasters::Trees;
+        changed.graphics.sunShadowResolution = 1024;
         changed.graphics.distantScenery = 1; changed.graphics.skipHighestDetail = true;
         changed.graphics.ambientOcclusion = true;
         changed.graphics.vehicleLighting = false;

@@ -1084,6 +1084,15 @@ int main(int argc, char** argv) {
                     "Turning prediction off must preserve the single image and distance");
             graphics = graphicsClick(420, 483);
             require(graphics.shadowCasters == viewer::ShadowCasters::None, "Shadow slider must disable shadows at its left end");
+            require(graphics.sunShadowResolution == 3072, "Sun shadows must start at 3072");
+            graphics = graphicsClick(187, 510);
+            require(graphics.sunShadowResolution == 1024, "First sun shadow button must select 1024");
+            graphics = graphicsClick(261, 510);
+            require(graphics.sunShadowResolution == 2048, "Middle sun shadow button must select 2048");
+            if (argc > 1) capture((std::string(argv[1]) + "-graphics-sun.ppm").c_str(), pixels(1280, 720), 1280, 720);
+            graphics = graphicsClick(335, 510);
+            require(graphics.sunShadowResolution == 3072 && graphics.shadowCasters == viewer::ShadowCasters::None &&
+                    !graphics.ambientOcclusion, "Choosing 3072 must preserve disabled casters and ambient occlusion");
             graphics = graphicsClick(422, 556);
             require(graphics.skipHighestDetail, "LOD checkbox must enable the highest-detail restriction");
             graphics = graphicsClick(422, 556);
@@ -1107,6 +1116,7 @@ int main(int argc, char** argv) {
             viewer::GraphicsSettings nondefault;
             nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
             nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
+            nondefault.sunShadowResolution = 1024;
             nondefault.ambientOcclusion = true; nondefault.sceneryAtlas = true;
             nondefault.vehicleLighting = false;
             nondefault.predictiveScenery = false; nondefault.gpuQueueLimit = 2;
@@ -1116,7 +1126,8 @@ int main(int argc, char** argv) {
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
             require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
-                    graphics.shadowCasters == viewer::ShadowCasters::Objects && !graphics.skipHighestDetail &&
+                    graphics.shadowCasters == viewer::ShadowCasters::Objects && graphics.sunShadowResolution == 3072 &&
+                    !graphics.skipHighestDetail &&
                     !graphics.ambientOcclusion && graphics.vehicleLighting && graphics.worldShadingCache &&
                     graphics.predictiveScenery && graphics.gpuQueueLimit == 0,
                     "Reset to defaults must restore every graphics control and publish one complete change");

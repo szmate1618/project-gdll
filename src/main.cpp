@@ -140,7 +140,6 @@ struct Options {
     bool hidden = false, allowSoftware = false, selfTest = false, help = false;
     bool fps = false, collisionDebug = false, selfTestFPS = false;
     bool shadows = true;
-    int sunShadowResolution = viewer::SunLighting::shadowResolution;
     bool treeShadows = true;
     bool treeCanopyShading = true;
     bool treeDepthOrdering = true;
@@ -274,9 +273,9 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         }
         else if (argument == "--sun-shadow-resolution") {
             const auto text=value();std::size_t used=0;
-            try { options.sunShadowResolution=std::stoi(text,&used); }
+            try { options.graphics.sunShadowResolution=std::stoi(text,&used); }
             catch(const std::exception&) { throw std::runtime_error(argument+" requires integer pixels (256..8192)"); }
-            if(used!=text.size() || options.sunShadowResolution<256 || options.sunShadowResolution>8192)
+            if(used!=text.size() || !viewer::validSunShadowResolution(options.graphics.sunShadowResolution))
                 throw std::runtime_error(argument+" requires integer pixels (256..8192)");
         }
         else if (argument == "--tree-billboard-distance" || argument == "--old-forest-distance") {
@@ -634,7 +633,8 @@ void printHelp() {
               << "  --no-hrtf           Use ordinary positional audio\n"
               << "  --audio-dir DIR     Load PCM16 WAV effects and ambience from DIR\n"
               << "  --no-shadows        Disable sun and flashlight shadows for comparison\n"
-              << "  --sun-shadow-resolution N Sunlight shadow-map width/height (1024; 256..8192)\n"
+              << "  --sun-shadow-resolution N Sunlight shadow-map size in pixels (default "
+              << viewer::SunLighting::shadowResolution << ", range 256..8192)\n"
               << "  --no-tree-shadows   Disable tree casting for both lights\n"
               << "  --distant-scene-cache Set the scenery cache to 1 km (default). F7 toggles it, F12 selects the mode\n"
               << "  --[no-]predictive-scenery Look ahead during turns with the adaptive scenery cache (default on)\n"
@@ -2291,7 +2291,7 @@ int run(const Options& options) {
         vk.sky = options.sky;
         vk.haze = options.haze;
         vk.treeShadows = options.treeShadows;
-        vk.shadowSize = options.shadows ? options.sunShadowResolution : 0;
+        vk.shadowSize = options.shadows ? options.graphics.sunShadowResolution : 0;
         vk.coarseTerrain = options.terrainMaterial != viewer::TerrainMaterial::Full;
         vk.allowSoftware = options.allowSoftware;
         vk.hidden = options.hidden;
@@ -2552,7 +2552,8 @@ int run(const Options& options) {
     viewer::prepareBuildingAppearance(model);
     viewer::Renderer renderer(model, options.shaders, trees ? &*trees : nullptr,
                               zombies ? &*zombies : nullptr, forests ? &*forests : nullptr, &dogs,
-                              options.weather.treeWind || options.weather.changing);
+                              options.weather.treeWind || options.weather.changing, viewer::WindowGeometry::Procedural,
+                              options.graphics.sunShadowResolution);
     std::optional<viewer::CropLayout> mapCrops;
     if (options.crops && !options.noTrees && options.vegetation.source != viewer::VegetationSource::None) {
         const auto textures = std::filesystem::path(VIEWER_FOREST_CONFIG).parent_path() / "assets/crops";
@@ -2667,7 +2668,6 @@ int run(const Options& options) {
     renderer.setTreeDepthOrdering(options.treeDepthOrdering);
     renderer.setTreeCardShape(options.treeCardShape, options.shrubOutlines);
     renderer.setTreeNearestFiltering(options.treeNearestFiltering);
-    renderer.setSunShadowResolution(options.sunShadowResolution);
     renderer.setTreeBillboardDistance(options.treeBillboardDistance);
     renderer.setOldForestDistance(options.oldForestDistance);
     std::optional<viewer::GpuTrees> gpuTrees;

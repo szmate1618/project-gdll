@@ -11,7 +11,8 @@ void require(bool condition, const char* message) { if (!condition) throw std::r
 bool same(const viewer::Settings& first, const viewer::Settings& second) {
     const auto& a = first.graphics; const auto& b = second.graphics;
     return a.fullscreen == b.fullscreen && a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
-        a.shadowCasters == b.shadowCasters && a.skipHighestDetail == b.skipHighestDetail &&
+        a.shadowCasters == b.shadowCasters && a.sunShadowResolution == b.sunShadowResolution &&
+        a.skipHighestDetail == b.skipHighestDetail &&
         a.ambientOcclusion == b.ambientOcclusion && a.vehicleLighting == b.vehicleLighting && a.sceneryAtlas == b.sceneryAtlas &&
         a.predictiveScenery == b.predictiveScenery && a.gpuQueueLimit == b.gpuQueueLimit &&
         a.worldShadingCache == b.worldShadingCache && first.audio.volume == second.audio.volume && first.audio.voice == second.audio.voice;
@@ -37,6 +38,8 @@ int main() {
         require(!viewer::loadSettings(path), "Missing settings must use defaults");
         require(!std::filesystem::exists(path.parent_path()), "Reading missing settings must not create directories");
         viewer::Settings chosen;
+        require(chosen.graphics.sunShadowResolution == 3072, "Sun shadows must default to 3072 pixels");
+        chosen.graphics.sunShadowResolution = 1536; // Custom viewer override.
         require(chosen.graphics.vehicleLighting, "Vehicle lighting must default to on");
         chosen.graphics.vehicleLighting = false;
         chosen.graphics.fullscreen = true; chosen.graphics.resolution = 2; chosen.graphics.distantScenery = 0;
@@ -58,6 +61,11 @@ int main() {
                     viewer::saveSettings(path, chosen);
                     require(same(*viewer::loadSettings(path), chosen), "Every supported selector value must round-trip");
                 }
+        for (const int pixels : {1024, 2048, 3072}) {
+            chosen.graphics.sunShadowResolution = pixels;
+            viewer::saveSettings(path, chosen);
+            require(same(*viewer::loadSettings(path), chosen), "Sun shadow sizes must round-trip with the caster choice");
+        }
         viewer::saveSettings(path, viewer::Settings{});
         require(same(*viewer::loadSettings(path), viewer::Settings{}), "Reset defaults must replace an existing save");
         auto invalid = chosen; invalid.graphics.resolution = 5;
@@ -65,6 +73,14 @@ int main() {
         try { viewer::saveSettings(path, invalid); } catch (const std::exception&) { rejected = true; }
         require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
                 "Invalid writes must preserve the last good preferences");
+        for (const int pixels : {255, 8193}) {
+            invalid = chosen;
+            invalid.graphics.sunShadowResolution = pixels;
+            rejected = false;
+            try { viewer::saveSettings(path, invalid); } catch (const std::invalid_argument&) { rejected = true; }
+            require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
+                    "Invalid sun shadow sizes must preserve the last good save");
+        }
         for (const int limit : {-1, 4}) {
             invalid = chosen;
             invalid.graphics.gpuQueueLimit = limit;
@@ -94,6 +110,7 @@ int main() {
                 oldSettings->graphics.distantScenery == viewer::distantSceneryDisabledIndex,
                 "Preserve an older disabled cache and default to the single image");
         require(oldSettings && !oldSettings->graphics.ambientOcclusion, "Older settings must default ambient occlusion to off");
+        require(oldSettings->graphics.sunShadowResolution == 3072, "Older settings must use the new sunlight default");
         require(oldSettings->graphics.vehicleLighting, "Older settings must default vehicle lighting to on");
         require(oldSettings && oldSettings->graphics.worldShadingCache, "Older settings must enable world shading by default");
         require(oldSettings->graphics.predictiveScenery && oldSettings->graphics.gpuQueueLimit == 0,
@@ -116,6 +133,9 @@ int main() {
                 {"fullscreen = false", "fullscreen = 1"}, {"1280x720", "800x600"},
                 {"distant_scenery_meters = 0", "distant_scenery_meters = 501"}, {"objects", "anything"},
                 {"skip_highest_detail = false", "skip_highest_detail = 'false'"},
+                {"[audio]", "sun_shadow_resolution = 0\n[audio]"},
+                {"[audio]", "sun_shadow_resolution = 4294970368\n[audio]"},
+                {"[audio]", "sun_shadow_resolution = '1024'\n[audio]"},
                 {"[audio]", "scenery_atlas = 'false'\n[audio]"},
                 {"[audio]", "predictive_scenery = 1\n[audio]"},
                 {"[audio]", "gpu_queue_limit = -1\n[audio]"},

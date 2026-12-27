@@ -9,6 +9,9 @@
 #graphics-atlas-label, #graphics-predictive-label { position: absolute; left: 0dp; top: 50dp; width: 220dp; }
 #graphics-predictive-label { top: 77dp; }
 #graphics-shadow-row { top: 282dp; }
+#graphics-sun-label { position: absolute; left: 0dp; top: 41dp; font-size: 13dp; color: #f5f6f2bf; }
+#graphics-sun-sizes { position: absolute; left: 0dp; top: 60dp; width: 230dp; }
+#graphics-sun-sizes button { width: 64dp; height: 24dp; line-height: 24dp; }
 #graphics-lod-row { top: 377dp; padding-top: 10dp; }
 #graphics-world-row { top: 435dp; padding-top: 10dp; }
 #graphics-lod-row .settings-label, #graphics-world-row .settings-label { top: 13dp; }

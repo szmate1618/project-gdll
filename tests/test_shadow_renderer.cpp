@@ -158,11 +158,11 @@ void checkResolutionSwitch() {
     viewer::Renderer renderer(scene(false),VIEWER_SHADER_DIR);renderer.resize(width,height);
     renderer.setFlashlight(false);
     renderer.setLighting(lighting());renderer.setHaze(false);renderer.setGroundFog(false);
-    require(renderer.sunShadowResolution()==1024,"Sunlight map default is not 1024");
+    require(renderer.sunShadowResolution()==3072,"Sunlight map must default to 3072");
     const auto camera=cameraAt({0,4,2});
     std::vector<unsigned char> original(width*height*4),restored(original.size());
     bool captured=false;
-    for(const auto resolution:{2048,1024,2048}) {
+    for(const auto resolution:{2048,1024,3072,2048}) {
         renderer.setSunShadowResolution(resolution);renderer.render(camera);
         require(renderer.sunShadowResolution()==resolution,"Selected resolution was not retained");
         GLint active=0,w=0,h=0;glGetIntegerv(GL_ACTIVE_TEXTURE,&active);glActiveTexture(GL_TEXTURE3);
@@ -258,12 +258,20 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     viewer::GraphicsSettings startup;
     startup.distantScenery = viewer::distantSceneryDisabledIndex;
     startup.shadowCasters = viewer::ShadowCasters::Trees;
+    startup.sunShadowResolution = 1024;
     viewer::applyRendererSettings(renderer, model, startup);
     viewer::RuntimeGraphicsSettings graphics(window, renderer, model, false, {1280, 720});
     auto settings = graphics.settings();
     require(settings.distantScenery == viewer::distantSceneryDisabledIndex &&
-            settings.shadowCasters == viewer::ShadowCasters::Trees,
+            settings.shadowCasters == viewer::ShadowCasters::Trees && settings.sunShadowResolution == 1024,
             "Live settings must reflect the initial scenery and shadow choices");
+    for (const int pixels : {2048, 3072, 1024}) {
+        settings.sunShadowResolution = pixels;
+        graphics.apply(settings);
+        require(renderer.sunShadowResolution() == pixels && graphics.settings().sunShadowResolution == pixels &&
+                renderer.shadowCasters() == viewer::ShadowCasters::Trees,
+                "Changing sun shadow resolution must apply live and preserve shadow casters");
+    }
     require(settings.worldShadingCache, "Graphics must reflect the active world shading cache");
     require(!settings.skipHighestDetail, "Highest-detail restriction must default off");
     int originalWidth, originalHeight; glfwGetWindowSize(window, &originalWidth, &originalHeight);
@@ -313,7 +321,8 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryShortcutIndex &&
             renderer.distantSceneCacheEnabled() && !renderer.sceneryAtlasEnabled() && renderer.worldShadingCacheEnabled() &&
             renderer.predictiveSceneryEnabled() && queue.limit() == 0 &&
-            restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail,
+            restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail &&
+            restored.sunShadowResolution == 3072 && renderer.sunShadowResolution() == 3072,
             "Reset must apply every graphics default");
     if (switchDisplay) {
         settings.fullscreen = false; graphics.apply(settings);

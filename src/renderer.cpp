@@ -81,8 +81,9 @@ struct Renderer::GroundEffects {
 
 Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirectory,
                    const TreeLayer* trees, const ZombieLayer* zombies, const ForestLayer* forests, const DogLayer* dogs,
-                   bool treeWind, WindowGeometry windows)
-    : shaderDirectory_(shaderDirectory), sceneVisibility_(model) {
+                   bool treeWind, WindowGeometry windows, int sunShadowResolution)
+    : shaderDirectory_(shaderDirectory), shadowMap_(std::make_unique<ShadowMap>(sunShadowResolution)),
+      sceneVisibility_(model) {
     try {
         weather_.wind = treeWind ? 1.f : 0.f;
         clipControl_ = sceneClipControl();

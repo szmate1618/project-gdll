@@ -13,6 +13,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
     for (std::size_t i = 0; i < renderResolutions.size(); ++i)
         if (renderResolutions[i] == selected) settings_.resolution = static_cast<int>(i);
     settings_.shadowCasters = renderer.shadowCasters();
+    settings_.sunShadowResolution = renderer.sunShadowResolution();
     settings_.skipHighestDetail = renderer.skipHighestDetail();
     settings_.ambientOcclusion = renderer.ambientOcclusionEnabled();
     settings_.vehicleLighting = renderer.vehicleLightingEnabled();
@@ -36,6 +37,7 @@ void RuntimeGraphicsSettings::setFullscreen(bool enabled) {
 }
 void applyRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& next) {
     validateGraphicsSettings(next);
+    renderer.setSunShadowResolution(next.sunShadowResolution);
     renderer.setSceneryAtlas(next.sceneryAtlas);
     renderer.setPredictiveScenery(next.predictiveScenery);
     renderer.frameQueue().setLimit(next.gpuQueueLimit);

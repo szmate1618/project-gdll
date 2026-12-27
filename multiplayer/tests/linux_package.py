@@ -23,6 +23,10 @@ def check_credits(package):
     for layer in ("satellite", "forest", "vegetation", "water", "fences"):
         if f'id="layer-{layer}"' not in map_ui:
             raise RuntimeError(f"Missing packaged map layer control for {layer}")
+    settings = (package / "ui/settings.rml").read_text(encoding="utf-8")
+    for size in (1024, 2048, 3072):
+        if f'id="graphics-sun-{size}"' not in settings:
+            raise RuntimeError(f"Missing packaged sun shadow resolution control for {size}")
     expected = {
         "README.txt": "ASSET AND DATA CREDITS",
         "OPENSTREETMAP.txt": "© OpenStreetMap contributors",

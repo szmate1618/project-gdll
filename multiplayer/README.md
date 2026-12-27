@@ -475,6 +475,11 @@ walls and ground in daylight. It defaults on. Turn it off if you prefer
 sharper textures. This [local setting](../docs/VIEWER.md#settings) is
 independent of distant scenery and does not affect the session fingerprint.
 
+**F12 → Graphics → Sun shadow resolution** sets the sunlight shadow map to
+1024, 2048 or 3072 pixels per side. The default of 3072 gives the finest
+detail. Lower sizes reduce GPU work. Changes apply immediately on your
+client and leave flashlight shadows and the caster selection unchanged.
+
 **F12 → Graphics → Ambient occlusion** adds soft shading where nearby surfaces
 meet. It defaults off and applies immediately on your client. Other players
 can choose their own setting without affecting the session fingerprint.

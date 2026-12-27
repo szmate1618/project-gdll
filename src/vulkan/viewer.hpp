@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tree_card_split.hpp"
+#include "sun_lighting.hpp"
 
 struct GLFWwindow;
 namespace viewer {
@@ -14,7 +15,7 @@ struct Options {
     TreeCardShape treeShape = defaultTreeCardShape;
     float billboardDistance = 100, oldForestDistance = 100;
     bool sky = true, haze = true, treeShadows = true;
-    unsigned shadowSize = 1024;
+    unsigned shadowSize = SunLighting::shadowResolution;
     bool coarseTerrain = true, allowSoftware = false;
     bool hidden = false, fixedStep = false, profile = false;
     int frames = 0;

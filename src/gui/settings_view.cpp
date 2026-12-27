@@ -9,6 +9,12 @@ namespace viewer {
 namespace {
 constexpr std::array<const char*, maxGpuQueueLimit + 1> queueButtons{
     "graphics-queue-driver", "graphics-queue-1", "graphics-queue-2", "graphics-queue-3"};
+struct SunShadowButton {
+    const char* id;
+    int pixels;
+};
+constexpr std::array<SunShadowButton, 3> sunShadowButtons{{
+    {"graphics-sun-1024", 1024}, {"graphics-sun-2048", 2048}, {"graphics-sun-3072", 3072}}};
 }
 
 SettingsView::SettingsView(Rml::ElementDocument& document, const Settings& settings)
@@ -29,6 +35,7 @@ Rml::Element& SettingsView::element(const char* id) const {
 void SettingsView::setSettings(const Settings& settings) {
     if (settings_.graphics.fullscreen == settings.graphics.fullscreen && settings_.graphics.resolution == settings.graphics.resolution &&
         settings_.graphics.distantScenery == settings.graphics.distantScenery && settings_.graphics.shadowCasters == settings.graphics.shadowCasters &&
+        settings_.graphics.sunShadowResolution == settings.graphics.sunShadowResolution &&
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
         settings_.graphics.ambientOcclusion == settings.graphics.ambientOcclusion &&
         settings_.graphics.vehicleLighting == settings.graphics.vehicleLighting &&
@@ -92,6 +99,13 @@ void SettingsView::refresh() {
     slider("graphics-shadows", shadow);
     text("graphics-shadows-value", shadows.at(shadow));
     text("graphics-shadow-groups", descriptions.at(shadow));
+    const auto pixels = settings_.graphics.sunShadowResolution;
+    bool preset = false;
+    for (const auto& button : sunShadowButtons) {
+        element(button.id).SetClass("selected", button.pixels == pixels);
+        preset |= button.pixels == pixels;
+    }
+    text("graphics-sun-label", preset ? "Sun shadow resolution" : "Sun shadows (" + std::to_string(pixels) + " px)");
     const auto checkbox = [&](const char* id, bool checked) {
         auto& control = element(id);
         if (checked == control.HasAttribute("checked")) return;
@@ -134,7 +148,10 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
         }
         if (id == "voice-test") { testingMicrophone_ = !testingMicrophone_; refresh(); return; }
         const auto queue = std::find(queueButtons.begin(), queueButtons.end(), id);
+        const auto sun = std::find_if(sunShadowButtons.begin(), sunShadowButtons.end(),
+            [&](const SunShadowButton& button) { return button.id == id; });
         if (queue != queueButtons.end()) settings_.graphics.gpuQueueLimit = static_cast<int>(queue - queueButtons.begin());
+        else if (sun != sunShadowButtons.end()) settings_.graphics.sunShadowResolution = sun->pixels;
         else if (id == "graphics-windowed") settings_.graphics.fullscreen = false;
         else if (id == "graphics-fullscreen") settings_.graphics.fullscreen = true;
         else if (id == "graphics-reset") settings_.graphics = GraphicsSettings{};

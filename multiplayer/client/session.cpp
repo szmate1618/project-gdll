@@ -617,7 +617,8 @@ struct Graphics {
             weather.changing = weather.rain = weather.fogPatches = weather.windDebris = false;
         viewer::prepareBuildingAppearance(scene.model);
         renderer = std::make_unique<viewer::Renderer>(scene.model, shaders, scene.trees ? &*scene.trees : nullptr,
-            &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, weather.changing || weather.treeWind);
+            &scene.zombies, scene.forests ? &*scene.forests : nullptr, &scene.dogs, weather.changing || weather.treeWind,
+            viewer::WindowGeometry::Procedural, options.graphics.sunShadowResolution);
         renderer->configureWeather(weather, *scene.collision, true, options.rainEffects);
         auto mapLayers = viewer::prepareMapLayers(scene.model, scene.forests ? &*scene.forests : nullptr,
                                                   scene.crops ? &*scene.crops : nullptr);

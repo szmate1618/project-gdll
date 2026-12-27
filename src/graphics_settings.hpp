@@ -1,6 +1,8 @@
 #pragma once
 
+#include "sun_lighting.hpp"
 #include <array>
+#include <cstdint>
 #include <glm/vec2.hpp>
 #include <stdexcept>
 #include <string_view>
@@ -17,6 +19,11 @@ inline constexpr std::array<float, 5> distantSceneryDistances{{250, 500, 750, 10
 inline constexpr int distantSceneryDisabledIndex = static_cast<int>(distantSceneryDistances.size()) - 1;
 inline constexpr int distantSceneryShortcutIndex = distantSceneryDisabledIndex - 1; // 1000 m.
 inline constexpr int maxGpuQueueLimit = 3;
+// The menu offers presets. Keep custom viewer CLI sizes valid when saving
+// or reapplying unrelated settings.
+inline constexpr bool validSunShadowResolution(std::int64_t pixels) {
+    return pixels >= 256 && pixels <= 8192;
+}
 inline int parseGpuQueueLimit(std::string_view value) {
     if (value.size() != 1 || value[0] < '0' || value[0] > '0' + maxGpuQueueLimit)
         throw std::invalid_argument("--gpu-queue-limit requires 0 (driver), 1, 2 or 3 frames");
@@ -33,6 +40,7 @@ struct GraphicsSettings {
     bool worldShadingCache = true;
     bool predictiveScenery = true;
     int gpuQueueLimit = 0; // Maximum outstanding frames. Zero leaves scheduling to the driver.
+    int sunShadowResolution = SunLighting::shadowResolution; // Pixels per side.
 };
 
 // Shared by initial scene setup and live menu changes. Window mode and

@@ -104,6 +104,7 @@ void parser() {
     saved.graphics.fullscreen = false;
     saved.audio.volume = .27f;
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
+    saved.graphics.sunShadowResolution = 2048;
     saved.graphics.skipHighestDetail = true; saved.graphics.ambientOcclusion = true; saved.graphics.sceneryAtlas = true;
     saved.graphics.worldShadingCache = false;
     saved.graphics.vehicleLighting = false;
@@ -112,6 +113,7 @@ void parser() {
     const auto restored = parse({"game"}, saved).scene;
     require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) &&
             restored.graphics.distantScenery == 0 && restored.graphics.sceneryAtlas && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
+            restored.graphics.sunShadowResolution == 2048 &&
             restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion && !restored.graphics.worldShadingCache &&
             !restored.graphics.vehicleLighting && !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
             restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
@@ -119,6 +121,7 @@ void parser() {
                                    "--predictive-scenery", "--gpu-queue-limit", "1"}, saved).scene;
     require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
             viewer::distantSceneryDistances.at(overridden.graphics.distantScenery) == 1000 &&
+            overridden.graphics.sunShadowResolution == 2048 &&
             overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion && !overridden.graphics.worldShadingCache &&
             !overridden.graphics.vehicleLighting && overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
             overridden.audioSettings.volume == .27f,

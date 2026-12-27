@@ -626,6 +626,11 @@ Trees includes vegetation; NPCs includes zombies and dogs; Objects includes cars
 boxes, forest props and grenades. Choosing a level applies the same policy to
 sunlight and flashlight shadows. Pigeons remain non-casters.
 
+**Sun shadow resolution** switches immediately between 1024, 2048 and 3072
+pixels per side. The default of 3072 gives the finest shadow edges. Lower
+sizes reduce GPU work and memory use. The setting preserves the caster
+selection, shadow distance and flashlight resolution.
+
 Never use highest detail defaults off. When enabled, NPC and car meshes with
 prepared LoDs start at LOD1 even up close, while farther levels keep their normal
 selection. Wounded/severed zombie surfaces retain their required original
@@ -667,8 +672,8 @@ executable: `build/userdata/settings.toml` for the development viewer, or
 `build/multiplayer/userdata/settings.toml` for the client. Installed games use
 `userdata` in their own executable directory, regardless of the working directory.
 Character-profile overrides do not relocate this shared settings file.
-Under `[graphics]`, `predictive_scenery` defaults to `true` and
-`gpu_queue_limit` to `0` when absent from older files.
+Under `[graphics]`, older files default to `predictive_scenery = true`,
+`gpu_queue_limit = 0` and `sun_shadow_resolution = 3072` for missing fields.
 
 If the shared file is missing, the previous `userdata/graphics.toml` is loaded with
 default audio volume and the current maximized window default, preserving its
@@ -683,7 +688,7 @@ a temporary file and replace the previous save atomically.
 
 **Reset Graphics** applies and saves Maximized, 1280x720, driver-managed GPU queue,
 single-image caching at 1000 m with turn prediction,
-+Objects shadow casters, highest detail allowed, world shading cache and
++Objects shadow casters, 3072 sun shadow resolution, highest detail allowed, world shading cache and
 vehicle lighting on, and ambient occlusion off.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
@@ -5248,10 +5253,11 @@ number of exposed sky pixels.
 
 ### Local sun shadows
 
-One 1024 × 1024 depth map follows the camera. Use `--sun-shadow-resolution 2048`
-to compare the previous resolution; the option accepts 256–8192 pixels per side,
-subject to the GPU texture-size limit. This changes sunlight shadows for all
-casters. Flashlight shadows keep their separate 1024 × 1024 target. Shadows fade smoothly between
+One depth map follows the camera, with a default size of 3072 × 3072.
+Choose 1024, 2048 or 3072 in **Graphics → Sun shadow resolution**.
+The viewer also accepts `--sun-shadow-resolution N` to override the saved size
+with 256–8192 pixels per side, subject to the GPU texture-size limit.
+Flashlight shadows keep their separate 1024 × 1024 target. Sun shadows fade smoothly between
 90 and 120 meters from the eyes; ordinary shading continues beyond that range.
 Coverage is independent of view direction and zoom. The light-space origin is
 snapped to texels to reduce swimming during movement; four filtered depth
