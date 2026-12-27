@@ -204,6 +204,48 @@ void interestReentry(Scene& scene) {
     }
 }
 
+void missionReentry(Scene& scene) {
+    // Include a slower update tier and one actor that is only in range of
+    // the old spawn. All appearances are unchanged between attempts.
+    std::vector<glm::vec3> feet(300, glm::vec3(10, 0, 0));
+    feet.push_back({230, 0, 0});
+    placements(scene.zombies, feet);
+    Replication peer;
+    Snapshot frame; frame.tick = 60; frame.missionAttempt = 1;
+    const glm::vec3 oldSpawn{20, 0, 0};
+    peer.snapshot(scene, oldSpawn, frame);
+    while (const auto batch = peer.nextSetups(scene)) acknowledge(peer, *batch);
+    require(peer.snapshot(scene, oldSpawn, frame).zombies.size() == feet.size(), "Missing initial crowd poses");
+    frame.tick += 3;
+    require(peer.snapshot(scene, oldSpawn, frame).zombies.size() < feet.size(), "Fixture never reached sparse motion");
+    peer.resetMission();
+    frame.tick += 3; ++frame.missionAttempt;
+    const auto fresh = peer.snapshot(scene, {}, frame);
+    require(peer.interestedCount() == 300, "Retry retained the last spawn's extended visibility range");
+    require(fresh.zombies.size() == 300 && !peer.nextSetups(scene),
+        "Retry postponed visible actors or repeated acknowledged appearances");
+
+    // A previous attempt's stain change is already on the reliable channel.
+    scene.zombies.instances[0].bodyStains = 1;
+    frame.tick += 3;
+    peer.snapshot(scene, {}, frame);
+    const auto changed = peer.nextSetups(scene);
+    require(changed && changed->zombies.size() == 1, "Missing pending appearance change");
+    peer.setupsSent(*changed);
+    peer.resetMission();
+    scene.zombies.instances[0].bodyStains = 0;
+    frame.tick += 3; ++frame.missionAttempt;
+    peer.snapshot(scene, {}, frame);
+    require(!peer.nextSetups(scene), "Retry overtook an outstanding appearance change");
+    const auto version = changed->zombies.front().version;
+    peer.acknowledgeSetups({{{0, version}}});
+    const auto clean = peer.nextSetups(scene);
+    require(clean && clean->zombies.size() == 1 && clean->zombies.front().id == 0 &&
+        clean->zombies.front().version > version && !clean->zombies.front().bodyStains,
+        "Late acknowledgement hid the new attempt's clean appearance");
+    acknowledge(peer, *clean);
+}
+
 void capacityAndCadence(Scene& scene) {
     std::vector<glm::vec3> feet(maxZombies);
     for (std::size_t id = 0; id < feet.size(); ++id)
@@ -298,7 +340,7 @@ int main(int argc, char** argv) {
         options.trees = options.forests = false;
         Scene scene(options);
         cellOrder(); groupedVisibility(scene); visibility(scene); boundsAcrossCells(scene); affineSetup(scene); interestReentry(scene);
-        capacityAndCadence(scene); adversarialIds(scene);
+        missionReentry(scene); capacityAndCadence(scene); adversarialIds(scene);
         std::cout << "Cell ordering, visibility, 100k/10k capacity and idle update tiers passed\n";
         return 0;
     } catch (const std::exception& error) {

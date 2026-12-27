@@ -6,10 +6,20 @@
 #include <stdexcept>
 #include <glm/gtc/matrix_transform.hpp>
 namespace multiplayer {
-void DogPlayback::push(std::uint64_t tick, const std::vector<DogState>& states, double receivedSeconds) {
+void DogPlayback::beginAttempt(std::uint64_t earliestTick) {
+    for (auto& replica : replicas_) {
+        if (replica.latest && replica.latest->tick < earliestTick) replica = {};
+        else if (replica.previous && replica.previous->tick < earliestTick) replica.previous.reset();
+    }
+}
+void DogPlayback::validate(const std::vector<DogState>& states, double receivedSeconds) {
     if (states.size() > maxDogUpdatesPerSnapshot || !std::isfinite(receivedSeconds)) throw std::runtime_error("Invalid dog updates");
-    for (const auto& state : states) {
+    for (const auto& state : states)
         if (state.id >= viewer::maxDogs || state.asset >= 3) throw std::runtime_error("Invalid dog identity");
+}
+void DogPlayback::push(std::uint64_t tick, const std::vector<DogState>& states, double receivedSeconds) {
+    validate(states, receivedSeconds);
+    for (const auto& state : states) {
         if (replicas_.size() <= state.id) replicas_.resize(state.id+1);
         auto& replica = replicas_[state.id];
         if (replica.latest && tick <= replica.latest->tick) continue;

@@ -11,6 +11,20 @@ Replication::SetupState* Replication::findSetup(std::size_t id) {
     return &setups_[setupSlots_[id] - 1];
 }
 
+void Replication::resetMission() {
+    resetWindows();
+    contents_ = {};
+    dogs_ = {};
+    // The client retires motion on a retry. Recompute visibility from the
+    // new spawn and publish fresh motion even for actors on a slow cadence.
+    // Keep connection-wide setup versions and outstanding acknowledgements.
+    for (const auto id : interestedIds_) interested_[id] = 0;
+    interestedIds_.clear();
+    interestedCorpses_.clear();
+    for (const auto id : pendingSetups_) findSetup(id)->queued = false;
+    pendingSetups_.clear();
+}
+
 void Replication::acknowledgeSnapshot(std::uint64_t tick) {
     vehicles_.acknowledge(tick);
     contents_.acknowledge(tick);

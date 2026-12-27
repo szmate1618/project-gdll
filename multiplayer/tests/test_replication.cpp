@@ -276,6 +276,55 @@ void retryWithPendingCorpse(const Options& options) {
     require(!actor.removed && actor.ragdoll && actor.severedJoint == -1 && !blocked() &&
             glm::vec3(actor.transform[3]) == feet, "Replacement corpse has stale geometry or collision");
 }
+void dogsAcrossAttempts(const Options& options) {
+    Scene client(options);
+    client.dogs.instances.resize(2);
+    Snapshots playback;
+    Snapshot first;
+    first.tick = 60; first.missionAttempt = 1;
+    first.dogs.resize(2);
+    first.dogs[0].feet.x = 18;
+    first.dogs[1].id = 1; first.dogs[1].dead = true; first.dogs[1].health = 0;
+    playback.push(first, 0); playback.apply(client, 0);
+    const auto& dogs = client.dogs.instances;
+    require(!dogs[0].removed && dogs[1].dead && !dogs[1].removed, "Missing initial dog samples");
+    // The setup lane can deliver a new pose before the mission change, and
+    // a delayed packet can arrive for an ID omitted from the new snapshot.
+    DogState fresh;
+    fresh.feet.x = -12;
+    playback.pushDogs({63, {fresh}}, .05);
+    Snapshot retry;
+    retry.tick = 66; retry.missionAttempt = 2;
+    playback.push(retry, .1); playback.apply(client, .1);
+    require(!dogs[0].removed && dogs[0].root[3].x == -12, "Dog interpolated across attempts or lost its early setup");
+    require(dogs[1].removed, "Old dog corpse appeared in the new attempt");
+    playback.pushDogs({60, {first.dogs[1]}}, .11);
+    playback.apply(client, .11);
+    require(dogs[1].removed, "Delayed dog pose restored the previous attempt's corpse");
+    fresh.id = 1; fresh.feet.x = 5;
+    playback.pushDogs({69, {fresh}}, .15); playback.apply(client, .15);
+    require(!dogs[1].dead && !dogs[1].removed && dogs[1].root[3].x == 5,
+        "Fresh living dog did not replace the retired corpse");
+
+    Scene host(options);
+    host.dogs.instances.resize(1);
+    auto& dog = host.dogs.instances.front();
+    dog.root[3].x = 120; // Outside the high-frequency update range.
+    Replication peer;
+    Snapshot base; base.tick = 90;
+    require(peer.snapshot(host, {}, base).dogs.size() == 1, "First dog pose missing");
+    const auto initial = peer.nextDogs(host, base.tick);
+    require(initial.has_value(), "First reliable dog setup missing");
+    peer.dogsSent(*initial);
+    base.tick += 3;
+    require(peer.snapshot(host, {}, base).dogs.empty(), "Distant dog did not use sparse updates");
+    peer.resetMission();
+    dog.root[3].x = -120;
+    base.tick += 3; ++base.missionAttempt;
+    const auto restarted = peer.snapshot(host, {}, base);
+    require(restarted.dogs.size() == 1 && restarted.dogs.front().feet.x == -120 &&
+            peer.nextDogs(host, base.tick).has_value(), "Retry inherited the previous dog's send timer or setup");
+}
 void retiredBoxes(Scene& scene, const Options& options) {
     scene.boxes->add({0,1,0},{1,1,1});
     scene.boxes->add({2,1,0},{.5f,1,.5f});
@@ -530,6 +579,7 @@ int main(int argc, char** argv) {
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         doorCommands(options); windowCommands(options); windows(options);
         retryWithPendingCorpse(options);
+        dogsAcrossAttempts(options);
         Scene scene(options); retiredBoxes(scene, options);
         for (const auto kind : {PhysicalPose::corpse, PhysicalPose::blast, PhysicalPose::vehicle, PhysicalPose::attack})
             poseCadence(scene, kind);

@@ -95,10 +95,16 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     for (const auto& state : snapshot.zombies)
         if (state.id >= maxZombies || (state.updatePeriodTicks != 3 && state.updatePeriodTicks != 12 && state.updatePeriodTicks != 60))
             throw std::runtime_error("Invalid zombie motion sample");
-    if (!frames_.empty() && snapshot.missionAttempt!=frames_.back().missionAttempt) {
+    const bool newAttempt = !frames_.empty() && snapshot.missionAttempt != frames_.back().missionAttempt;
+    // Reject malformed actor batches before retiring the current attempt or
+    // advancing the vehicle clock. VehiclePlayback validates before committing.
+    DogPlayback::validate(snapshot.dogs, receivedSeconds);
+    vehicles_.push(snapshot.tick, snapshot.vehicles, newAttempt);
+    if (newAttempt) {
         // A reliable pose for the new attempt may arrive before its first
         // motion snapshot. Only the previous attempt's ticks are obsolete.
         earliestPoseTick_ = frames_.back().tick + 1;
+        dogs_.beginAttempt(earliestPoseTick_);
         for (const auto id:trackedZombieIds_) forgetZombie(id);
         trackedZombieIds_.clear(); frames_.clear(); zombieClock_={}; woundContents_.clear(); pendingWindows_.clear(); resetWindows_=true;
         renderTick_=propRenderTick_=static_cast<double>(snapshot.tick);
@@ -111,7 +117,6 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
         frames_.clear(); zombieClock_ = {}; renderTick_ = propRenderTick_ = static_cast<double>(snapshot.tick);
     }
     dogs_.push(snapshot.tick, snapshot.dogs, receivedSeconds);
-    vehicles_.push(snapshot.tick, snapshot.vehicles);
     // Materialize the frame before acknowledging it. Playback may skip the
     // only snapshot carrying a final pose, or render an older frame first.
     for (const auto id : snapshot.removedWoundContents) woundContents_.erase(id);

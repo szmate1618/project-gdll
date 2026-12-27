@@ -315,6 +315,72 @@ void sparseSnapshotsAndOccupancy(const Options& options) {
     playback.push(seated, 2.65);
     rejects([&] { playback.apply(scene, 2.65); }, "Occupancy referred to a car absent from persistent state");
 }
+void vehicleRetry(const Options& options) {
+    Scene scene(options);
+    Snapshots playback;
+    Snapshot driving;
+    driving.tick = 60; driving.missionAttempt = 2; driving.missionRevision = 4;
+    driving.vehicles = {car(0, 100), car(1, 25)};
+    auto& old = driving.vehicles[0];
+    old.velocity = {8, 0, 0}; old.damage = 2; old.cabinFill = .8f; old.stalled = true;
+    old.brakeLights = true;
+    auto& driver = driving.players.emplace_back();
+    driver.id = 1; driver.vehicle = 0; driver.seat = 0; driver.driving = true;
+    playback.push(driving, 0);
+    playback.apply(scene, 0);
+    const auto parkedRevision = scene.vehicles->poseRevision(1);
+
+    // The truck respawns facing a slightly different direction. The small
+    // change in yaw is a new starting pose, not a measured turn.
+    Snapshot retry;
+    retry.tick = 63; retry.missionAttempt = 3; retry.missionRevision = 6;
+    retry.players.emplace_back().id = 1;
+    retry.vehicles = {car(0, -30)};
+    const auto yaw = [](float angle) { return glm::angleAxis(angle, glm::vec3(0, 1, 0)); };
+    retry.vehicles[0].chassis.rotation = yaw(.1f);
+    require(playback.push(retry, .05, .05), "Vehicle retry was rejected");
+    playback.apply(scene, .05);
+    const auto pose = scene.vehicles->pose(0);
+    rotationNear(pose.chassis.rotation, yaw(.1f), "Truck predicted a turn across attempts");
+    near(pose.chassis.center.x, -30, "Truck kept driving through the retry");
+    for (std::size_t wheel = 0; wheel < pose.wheels.size(); ++wheel)
+        require(glm::distance(glm::vec3(pose.wheels[wheel][3]), retry.vehicles[0].wheels[wheel].center) < .001f,
+            "Wheel retained motion from the previous mission");
+    require(!pose.damage.bits && !pose.water.stalled && !pose.water.fill && !pose.brakeLights &&
+            scene.vehicles->velocity(0) == glm::vec3(0), "Truck retained damage or velocity on retry");
+    require(playback.players().size() == 1 && playback.players()[0].vehicle == noVehicle && !playback.players()[0].driving,
+        "Driver remained in the old seat after a retry");
+    require(scene.vehicles->count() == 2 && scene.vehicles->poseRevision(1) == parkedRevision,
+        "Resetting the truck discarded an omitted parked car");
+    driving.tick = 66;
+    require(!playback.push(driving, .08), "Old mission's delayed vehicle update was accepted");
+    retry.tick = 66;
+    retry.vehicles[0].chassis.rotation = yaw(.2f);
+    playback.push(retry, .1, .05); playback.apply(scene, .1);
+    rotationNear(scene.vehicles->pose(0).chassis.rotation, yaw(.3f), "Fresh truck motion stopped predicting turns");
+}
+
+void rejectedRetry(const Options& options) {
+    Scene scene(options);
+    Snapshots playback;
+    Snapshot first;
+    first.tick = 60; first.missionAttempt = 1; first.vehicles = {car(0, 2)};
+    playback.push(first, 0); playback.apply(scene, 0);
+    Snapshot retry;
+    retry.tick = 63; retry.missionAttempt = 2; retry.vehicles = {car(0, 8), car(0, 10)};
+    rejects([&] { playback.push(retry, .05); }, "Duplicate truck was accepted at a mission boundary");
+    require(!playback.empty() && playback.latest().tick == 60, "Rejected truck batch erased the current attempt");
+    retry.vehicles.pop_back();
+    retry.dogs.emplace_back().asset = 3;
+    rejects([&] { playback.push(retry, .05); }, "Invalid dog was accepted at a mission boundary");
+    require(!playback.empty() && playback.latest().tick == 60, "Rejected dog batch erased the current attempt");
+    retry.dogs.clear();
+    retry.vehicles = {car(0, 12)};
+    require(playback.push(retry, .06), "Corrected truck batch at the same tick was rejected");
+    playback.apply(scene, .06);
+    near(scene.vehicles->pose(0).chassis.center.x, 12, "Corrected truck batch failed to replace the old pose");
+}
+
 void occupantSnapshots(const Options& options) {
     Scene scene(options);
     Snapshots playback;
@@ -382,6 +448,8 @@ int main(int argc, char** argv) {
         batchValidationIsAtomic();
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         sparseSnapshotsAndOccupancy(options);
+        vehicleRetry(options);
+        rejectedRetry(options);
         occupantSnapshots(options);
         std::cout << "Sparse vehicle states, linear/angular extrapolation and driver/passenger cameras passed\n";
         return 0;

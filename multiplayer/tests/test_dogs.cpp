@@ -85,6 +85,11 @@ void playback() {
     state.dead=true; state.walking=state.running=false; state.health=0; playback.push(72,{state},1.2);
     playback.apply(dogs,73,1.21); require(dogs.instances[0].dead && !dogs.instances[0].walking,"Dog death must publish immediately");
     playback.push(69,{DogState{}},1.3); playback.apply(dogs,75,1.3); require(dogs.instances[0].dead,"Late living sample resurrected dog");
+    DogState invalid;
+    invalid.id=viewer::maxDogs;
+    rejects([&]{ playback.push(78,{DogState{},invalid},1.4); });
+    playback.apply(dogs,78,1.4);
+    require(dogs.instances[0].dead,"Invalid batch published its first dog before rejecting the second");
     playback.apply(dogs,500,7); require(dogs.instances[0].removed,"Stale dog replica must hide");
 }
 void corpseReplication() {

@@ -35,7 +35,7 @@ glm::vec3 angularVelocity(glm::quat before, glm::quat after, double seconds) {
 }
 } // namespace
 
-void VehiclePlayback::push(std::uint64_t tick, const std::vector<VehicleState>& updates) {
+void VehiclePlayback::push(std::uint64_t tick, const std::vector<VehicleState>& updates, bool newAttempt) {
     if (latestTick_ && tick <= *latestTick_) return;
     if (updates.size() > maxVehicles) throw std::runtime_error("Vehicle update batch exceeds capacity");
     std::array<bool, maxVehicles> seen{};
@@ -62,7 +62,7 @@ void VehiclePlayback::push(std::uint64_t tick, const std::vector<VehicleState>& 
         auto& replica = cars_[state.id];
         // Every intervening complete snapshot confirmed an omitted car was
         // unchanged. Measure resumed rotation from the last such confirmation.
-        replica.angularVelocity = state.id >= previousCount ? glm::vec3(0) : angularVelocity(
+        replica.angularVelocity = newAttempt || state.id >= previousCount ? glm::vec3(0) : angularVelocity(
             replica.latest.chassis.rotation, state.chassis.rotation, double(tick - *latestTick_) / 60);
         replica.latest = state;
         replica.tick = tick;

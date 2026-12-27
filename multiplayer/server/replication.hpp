@@ -25,7 +25,7 @@ public:
     std::optional<DogFrame> nextDogs(const Scene& scene, std::uint64_t tick) const { return dogs_.nextFrame(scene.dogs,tick); }
     void dogsSent(const DogFrame& frame) { dogs_.frameSent(frame); }
     void acknowledgeSnapshot(std::uint64_t tick);
-    void resetMission() { resetWindows(); contents_={}; }
+    void resetMission();
     void resetWindows() { acknowledgedWindows_=0; windowReceipts_.clear(); }
     std::optional<ZombieSetups> nextSetups(const Scene& scene) const;
     void setupsSent(const ZombieSetups& setups);

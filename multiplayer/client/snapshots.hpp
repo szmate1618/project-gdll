@@ -17,7 +17,9 @@ class Snapshots {
 public:
     void resetConnection(Scene& scene);
     bool push(Snapshot snapshot, double receivedSeconds, double transitSeconds = 0);
-    void pushDogs(const DogFrame& frame, double received) { dogs_.push(frame.tick,frame.dogs,received); }
+    void pushDogs(const DogFrame& frame, double received) {
+        if (frame.tick >= earliestPoseTick_) dogs_.push(frame.tick, frame.dogs, received);
+    }
     void pushSetups(Scene& scene, const ZombieSetups& setups);
     void pushPose(const Scene& scene, const CorpsePose& pose, double receivedSeconds, double transitSeconds = 0);
     const Snapshot& latest() const { return frames_.back(); }

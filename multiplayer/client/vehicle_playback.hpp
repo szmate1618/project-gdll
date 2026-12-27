@@ -12,7 +12,9 @@ namespace multiplayer {
 // estimated current server time. Omission retains its confirmed state.
 class VehiclePlayback {
 public:
-    void push(std::uint64_t tick, const std::vector<VehicleState>& updates);
+    // A restart preserves acknowledged parked cars, but a repositioned car's
+    // first orientation is independent of the preceding attempt.
+    void push(std::uint64_t tick, const std::vector<VehicleState>& updates, bool newAttempt = false);
     // Owns client vehicle poses; clients do not advance vehicle physics.
     // New cars are available immediately, including for newest-state occupancy.
     void apply(viewer::VehicleLayer& vehicles, double serverTick);
