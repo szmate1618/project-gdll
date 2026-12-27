@@ -56,11 +56,16 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
         if (!prepared) prepareVegetationGeometry(trees.assets[index],fallback);
         const auto& data = prepared ? *prepared : fallback;
         batch.cards = data.cards;
-        uploadModel(source, batch.model, &data.geometry, nullptr, prepared.get());
+        uploadModel(source, batch.model, &data.geometry, nullptr, prepared.get(), vegetationPaint(trees.assets[index]));
         for (const auto& texture : source.textures)
             batch.textureFilters.push_back({texture.minFilter, texture.magFilter});
-        if (canopyColor && trees.assets[index].matchCanopyColor)
+        if (canopyColor && trees.assets[index].matchCanopyColor) {
             batch.model.materials = matchTreeTextureColors(source, *canopyColor, prepared.get());
+            // Shrubs sit below the crown. Compensate for the combined
+            // canopy and forest tint without changing their coverage.
+            if (batch.shrub)
+                for (auto& m : batch.model.materials) m.baseColor *= glm::vec4(1.84f,1.9f,2.1f,1.f);
+        }
         batch.visibleInstances[0].reserve(counts[index]);
         glGenBuffers(1, &batch.instanceBuffer);
         glBindBuffer(GL_ARRAY_BUFFER, batch.instanceBuffer);

@@ -66,7 +66,7 @@ class RuntimeAssets:
         if not manifest.is_file():
             return
         document = self.document(manifest)
-        if (document.get("version") != 1 or document.get("kind") != kind
+        if (document.get("version") != 2 or document.get("kind") != kind
                 or document.get("source") != self.files[source] or not document.get("images")):
             raise ValueError(f"Stale prepared vegetation for {source}; rerun tools/prepare_runtime_assets.py")
         for index, image in enumerate(document["images"]):

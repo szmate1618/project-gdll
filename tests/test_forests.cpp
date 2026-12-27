@@ -4,6 +4,7 @@
 #include "forest_placement.hpp"
 #include "forest_shrub.hpp"
 #include "prepared_vegetation.hpp"
+#include "vegetation_palette.hpp"
 #include "tree_card_split.hpp"
 #include "vegetation_blast.hpp"
 #include "collision_world.hpp"
@@ -320,6 +321,33 @@ viewer::Model terrainScene() {
     model.draws.push_back({0,root,"terrain"});
     return model;
 }
+void checkPlantPaint() {
+    using namespace viewer;
+    const ImageData leaves{3,2,{155,160,40,255, 104,146,34,170, 25,20,19,0,
+                                64,89,19,255, 80,124,23,61, 255,0,0,0}};
+    auto padding = leaves;
+    padding.rgba[20] = 0;
+    const auto crop = cropPaint(Crop::Reedbed,false);
+    const auto atlas = paintedVegetation(leaves,crop);
+    const auto other = paintedVegetation(padding,crop);
+    require(atlas.width==3 && atlas.height==2 && atlas.rgba!=leaves.rgba,
+            "Rendering must paint the source at its original size");
+    for (std::size_t i=0;i<leaves.rgba.size();i+=4) {
+        require(atlas.rgba[i+3]==leaves.rgba[i+3],"Paint changed a coverage value");
+        if (leaves.rgba[i+3])
+            require(std::equal(atlas.rgba.begin()+i,atlas.rgba.begin()+i+3,other.rgba.begin()+i),
+                    "Transparent padding affected a visible leaf");
+    }
+    const auto wheat = paintedVegetation(leaves,cropPaint(Crop::Wheat,true));
+    require(wheat.rgba[0]>wheat.rgba[1] && atlas.rgba[0]<atlas.rgba[1],
+            "Straw and reeds should retain distinct hues");
+    TreeAsset side{"crop_side","reedbed.png",{}};
+    require(vegetationPaint(side).plant==crop.plant && !vegetationPaint(side).canopy,
+            "Prepared and fallback reeds use different palettes");
+    side.path="reedbed.glb";
+    require(vegetationPaint(side).plant==Plant::Broadleaf,"A tree ID was interpreted as a crop role");
+}
+
 void checkPreparedCropTextures(const Fixtures& files, const viewer::Model& scene, const viewer::CropLayer& original) {
     const auto crops = files.directory/"crops", forests = files.directory/"forests";
     const auto prepare = [](const std::filesystem::path& source, const char* kind, const char* suffix=".vegetation") {
@@ -582,6 +610,8 @@ void checkLoader() {
     viewer::TreeLayer trees;
     const auto layer=viewer::loadForestLayer(files.config,files.map,scene,world,trees);
     require(layer.patches.size()==2 && trees.assets.size()==3 && !trees.instances.empty(), "Runtime layer is empty");
+    require(layer.volumePaint.plant==viewer::Plant::Forest && layer.volumePaint.canopy,
+            "Uncompressed forest volumes lost the atlas palette");
     std::size_t shrubCount=0;
     for (const auto& tree:trees.instances) {
         const auto feet=glm::vec3(tree.transform[3]);
@@ -739,6 +769,6 @@ void checkDryTreeDenominator() {
 }
 }
 int main() {
-    try {checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkCropColumns(); checkPreparedShrubCover(); checkShrubConfigurationCompatibility(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest and crop geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
+    try {checkPlantPaint(); checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkCropColumns(); checkPreparedShrubCover(); checkShrubConfigurationCompatibility(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest and crop geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

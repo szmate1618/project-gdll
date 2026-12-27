@@ -16,7 +16,6 @@
 namespace viewer {
 namespace {
 using Json = nlohmann::json;
-constexpr std::array<const char*, cropCount> names{"maize", "sunflower", "wheat", "reedbed", "hedge", "scrub"};
 
 glm::dvec2 point(const Json& p) {
     if (!p.is_array() || p.size() != 2 || !p[0].is_number() || !p[1].is_number())
@@ -267,10 +266,10 @@ CropLayout loadCropLayout(const MapSource& map, const std::filesystem::path& tex
     layout.ground = vegetationGround(scene);
     for (const auto& field : doc.at("fields")) {
         const auto name = field.at("crop").get<std::string>();
-        const auto found = std::find(names.begin(), names.end(), name);
-        if (found==names.end() || (!cover && found>=names.begin()+int(Crop::Reedbed)))
+        const auto found = std::find(cropNames.begin(), cropNames.end(), name);
+        if (found==cropNames.end() || (!cover && found>=cropNames.begin()+int(Crop::Reedbed)))
             throw std::runtime_error("Unknown crop " + name);
-        const auto kind = static_cast<std::size_t>(found - names.begin());
+        const auto kind = static_cast<std::size_t>(found - cropNames.begin());
         const auto crop = static_cast<Crop>(kind);
         auto& placement = layout.fields.emplace_back();
         placement.crop = crop;
@@ -328,7 +327,7 @@ CropLayer prepareCropLayer(CropLayout layout, bool prepareClumps, PreparedVegeta
                 texture.wrapS = 33071;
             } else {
                 addImage(face ? "crop_side" : "crop_top",
-                         face ? mask : mask.parent_path()/(std::string(names[kind])+"_top.png"));
+                         face ? mask : mask.parent_path()/(std::string(cropNames[kind])+"_top.png"));
             }
             if (idx%2) {
                 texture.minFilter = 9984; // Match tree cards. Filter the repeating roof separately.

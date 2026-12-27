@@ -1,5 +1,6 @@
 // CPU-only preparation. No GL context or driver-specific compressor is needed.
 #include "vegetation_ktx.hpp"
+#include "vegetation_palette.hpp"
 #include "file_fingerprint.hpp"
 #include <algorithm>
 #include <array>
@@ -101,8 +102,9 @@ int main(int argc, char** argv) {
         if (asset.model.images.empty() || !asset.model.warnings.empty())
             throw std::runtime_error("Expected a complete vegetation asset with textures");
         const auto textureKind=vegetationTextureKind(asset);
+        const auto paint=vegetationPaint(asset);
         for (std::size_t i=0;i<asset.model.images.size();++i)
-            bake(asset.model.images[i],directory/(std::to_string(i)+".ktx2"),textureKind);
+            bake(paintedVegetation(asset.model.images[i],paint),directory/(std::to_string(i)+".ktx2"),textureKind);
         writeVegetationMetadata(asset,directory,digest);
         const auto format=vegetationFormat(textureKind)==vegetationBC1 ? "BC1" : "BC3";
         std::cout<<source<<"  "<<asset.model.images.size()<<" "<<format<<" textures verified\n";

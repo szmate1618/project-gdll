@@ -158,7 +158,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         packed = prepare_map(self.map)
         texture = self.write("assets/tree.glb.vegetation/0.ktx2", b"prepared")
         metadata = self.json("assets/tree.glb.vegetation/manifest.json", {
-            "version": 1, "kind": "tree", "source": self.digest(self.tree),
+            "version": 2, "kind": "tree", "source": self.digest(self.tree),
             "images": [{"sha256": self.digest(texture)}]})
         self.package()
         with zipfile.ZipFile(self.output) as archive:
@@ -171,6 +171,12 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             for name in ("play-town.cmd", "play-town.sh"):
                 self.assertIn(b"output/town.glb.zst", archive.read(name))
             self.assertIn(self.digest(self.map).encode(), archive.read("credits/assets/MAP.txt"))
+        # A photograph-era cache has valid file digests but different RGB.
+        painted = metadata.read_bytes()
+        metadata.write_text(json.dumps({**json.loads(painted), "version": 1}))
+        with self.assertRaisesRegex(ValueError, "Stale prepared vegetation"):
+            self.package()
+        metadata.write_bytes(painted)
         packed.write_bytes(packed.read_bytes()[:-1])
         with self.assertRaisesRegex(ValueError, "compressed map|Compressed map"):
             self.package()
@@ -236,7 +242,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             directory = f"assets/{source}{suffix}"
             texture = self.write(f"{directory}/0.ktx2", kind.encode())
             manifest = self.json(f"{directory}/manifest.json", {
-                "version": 1, "kind": kind, "source": self.digest(png),
+                "version": 2, "kind": kind, "source": self.digest(png),
                 "images": [{"sha256": self.digest(texture)}]})
             expected.update((png, manifest, texture))
         self.write("assets/forests/top.png.vegetation/manifest.json", b"unused")

@@ -2,6 +2,7 @@
 #include "map_source.hpp"
 #include "forest_geometry.hpp"
 #include "tree_layer.hpp"
+#include "vegetation_palette.hpp"
 #include "visibility.hpp"
 
 namespace viewer {
@@ -31,6 +32,9 @@ struct ForestLayer {
     std::vector<ForestPatch> patches;
     float detailDistance = 350;
     std::shared_ptr<const PreparedVegetation> prepared{};
+    // Loaded forest atlases carry their palette into the uncompressed upload.
+    // In-memory volumes already have their intended colours, like tree cards.
+    PlantPaint volumePaint{};
 };
 // Validates map identity/frame, creates all placements once and appends them to
 // the shared tree layer. An error leaves the supplied trees unchanged.

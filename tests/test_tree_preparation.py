@@ -63,6 +63,7 @@ class DefaultTreePreparationTests(SatelliteTreeFixture, unittest.TestCase):
         directory = prepared_directory(self.asset)
         metadata = json.loads((directory / "manifest.json").read_bytes())
         self.assertEqual(metadata["source"], hashlib.sha256(self.asset.read_bytes()).hexdigest())
+        self.assertEqual(metadata["version"], 2)
         self.assertTrue(metadata["geometry"] and metadata["images"])
         total = 0
         for i, image in enumerate(metadata["images"]):

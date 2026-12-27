@@ -229,7 +229,7 @@ void Renderer::SharedTextures::releaseFrom(std::size_t first) noexcept {
 
 void Renderer::uploadModel(const Model& model, ModelGPU& destination,
                            const std::vector<Primitive>* geometry, SharedTextures* shared,
-                           const PreparedVegetation* prepared) {
+                           const PreparedVegetation* prepared, PlantPaint paint) {
     materialState_.reset(); // Uploads may replace the unit-0 binding during a draw.
     destination.materials = model.materials;
     GLint maximumTexture = 0;
@@ -305,6 +305,12 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
             } else if (baked) {
                 png=loadVegetationTexture(baked->source,baked->kind);
                 pixels=&png;
+            }
+            ImageData painted;
+            const auto palette = crops ? cropPaint(Crop(i/2),i%2==0) : paint;
+            if (palette.plant != Plant::None) {
+                painted = paintedVegetation(*pixels,palette);
+                pixels = &painted;
             }
             glTexImage2D(GL_TEXTURE_2D, 0, format, pixels->width, pixels->height,
                          0, GL_RGBA, GL_UNSIGNED_BYTE, pixels->rgba.data());

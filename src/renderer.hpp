@@ -1,6 +1,7 @@
 #pragma once
 
 #include "opengl.hpp"
+#include "vegetation_palette.hpp"
 #include "window_shards.hpp"
 #include "graphics_settings.hpp"
 #include "gpu_frame_queue.hpp"
@@ -691,7 +692,7 @@ private:
     static void releaseModel(ModelGPU& model) noexcept;
     void uploadModel(const Model& source, ModelGPU& destination,
                      const std::vector<Primitive>* geometry = nullptr, SharedTextures* shared = nullptr,
-                     const PreparedVegetation* prepared = nullptr);
+                     const PreparedVegetation* prepared = nullptr, PlantPaint paint = {});
     template<class T> struct BuildingUploadPage;
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination,
                       const std::vector<DrawInstance>* sceneDraws = nullptr);

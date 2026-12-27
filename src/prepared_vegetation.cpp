@@ -30,7 +30,7 @@ void prepareVegetationGeometry(const TreeAsset& asset, PreparedVegetation& resul
 
 namespace {
 using Json = nlohmann::json;
-constexpr unsigned version = 1;
+constexpr unsigned version = 2; // Render texture RGB uses the painted palette. Coverage is unchanged.
 std::string kind(const TreeAsset& asset) {
     if (asset.id=="forest_volume" || asset.id=="forest_shrub" || asset.id=="pine" ||
         vegetationTextureKind(asset)!=VegetationTexture::Original) return asset.id;

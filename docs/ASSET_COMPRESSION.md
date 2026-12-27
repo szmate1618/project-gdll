@@ -147,10 +147,19 @@ sRGB BC1 blocks for opaque crop and scrub tops and sRGB BC3 for all other
 vegetation. Zstandard compresses each mip level down to 1×1 losslessly
 after the lossy block encoding step.
 
+Version 2 applies the [painted vegetation palette](../src/vegetation_palette.cpp)
+to a render copy before mip generation. Nearby pixels contribute to broad
+leaf colours in proportion to their alpha. Each plant keeps a distinct
+palette, with more fine detail on flowers and seed heads. This step preserves
+the atlas dimensions and alpha and leaves the original material averages,
+geometry, collision and sight masks alone. Rebuild the vegetation baker
+and rerun asset preparation before packaging a version 1 cache.
+
 On S3TC-capable drivers the [renderer](../src/renderer.cpp) uploads the
 decoded blocks directly. The original plant files remain in the pack for
-geometry, content checks and fallback. Missing or invalid prepared assets
-and drivers without S3TC use the original images.
+geometry, content checks and fallback. When a cache is absent, outdated
+or invalid, or the driver lacks S3TC, the uploader paints the source once
+using the same palette. No per-frame image filtering is required.
 
 The [crop loader](../src/crop_layer.cpp) accepts a mix of prepared and
 original textures. The baker and PNG fallback use the same

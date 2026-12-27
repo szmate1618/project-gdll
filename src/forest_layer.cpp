@@ -234,6 +234,7 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const MapSource& m
         for (const auto& texturePath:{sidePath,
                                     assetPath(settings,"top_texture","assets/forests/top.png",parent)}) {
             auto surface = loadVegetationAsset("forest_volume",texturePath,usePrepared);
+            layer.volumePaint = vegetationPaint(surface);
             if (surface.prepared) {
                 prepared->images.push_back(surface.prepared->images.at(0));
                 prepared->means.push_back(surface.prepared->means.at(0));

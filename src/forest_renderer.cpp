@@ -20,7 +20,7 @@ void Renderer::uploadForests(const ForestLayer& forests) {
     oldForestVisibility_=OldForestVisibility(forestPatches_);
     forestDetailDistance_=forests.detailDistance;
     auto batched = batchForestVolumes(forests);
-    uploadModel(batched.model, forestModel_, nullptr, nullptr, forests.prepared.get());
+    uploadModel(batched.model, forestModel_, nullptr, nullptr, forests.prepared.get(), forests.volumePaint);
     forestBatches_.resize(batched.ranges.size());
     for (std::size_t i = 0; i < forestBatches_.size(); ++i) {
         auto& batch = forestBatches_[i];

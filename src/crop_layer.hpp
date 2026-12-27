@@ -12,6 +12,7 @@ namespace viewer {
 
 enum class Crop : unsigned { Maize, Sunflower, Wheat, Reedbed, Hedge, Scrub, Count };
 inline constexpr std::size_t cropCount = static_cast<std::size_t>(Crop::Count);
+inline constexpr std::array<const char*, cropCount> cropNames{"maize", "sunflower", "wheat", "reedbed", "hedge", "scrub"};
 inline constexpr double cropCellMeters = 8.0;
 inline constexpr float cropRowRadius = 12.f;
 constexpr bool hasCropRows(Crop crop) {
