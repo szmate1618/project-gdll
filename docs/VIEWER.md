@@ -656,10 +656,10 @@ inspection. Both preserve sharp gravel and stains near the base of a wall.
 The [foundation treatment](../assets/terrain/README.md#shoulders-soil-and-grass-blades)
 follows the existing facade wear. Pristine houses have no added grime.
 Off and Low skip the nearby ground capture, including weeds and soil borders.
-Off uses separate shaders for the base materials. The distant ground
-tint follows the ground textures and switches off with them. Foliage
-uses the same programs at all four stops. Changing the slider invalidates
-cached scenery and vegetation so the new colours appear immediately.
+Off uses separate shaders for the base materials and for tree cards
+in clear daylight. The distant ground tint follows the ground textures
+and switches off with them. Changing the slider invalidates cached scenery
+and vegetation so the new colours appear immediately.
 
 During loading, both applications draw hidden 128×72 views of the starting
 scene, a nearby car, a facade and the ground where available. These draws
@@ -1071,6 +1071,16 @@ reads the transform and canopy values from a static texture buffer. If the
 layer exceeds the device's texture buffer limit, the renderer streams the
 full records as it does for twilight, night and blast motion. Direct
 rendering and distant captures use the same selection.
+
+With Cosmetic detail Off, the renderer also compiles a simpler indexed
+colour shader at load time if every tree material has a texture and a
+fixed alpha cutoff. It runs above water with a clear daylight sky and
+ground fog starting at the eye. Scattered clouds and wind are supported.
+It keeps canopy shade, haze, colour grading, the player's flashlight
+and its shadows, and one pair of headlights. A second headlight pair,
+brake or reverse lights, another player's flashlight, muzzle flashes,
+overcast, mist or rain select the usual lighting path for that frame.
+The tree depth and shadow passes are unchanged.
 
 Flashlights and vehicle lights work in the daylight shader. Up to eight
 cars contribute their lights in the same surface lighting pass. Every

@@ -1814,7 +1814,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     add_test(NAME viewer_tree_canopy COMMAND test_tree_canopy)
 
     add_executable(test_tree_canopy_renderer tests/test_tree_canopy_renderer.cpp)
-    target_link_libraries(test_tree_canopy_renderer PRIVATE viewer_renderer glfw)
+    target_link_libraries(test_tree_canopy_renderer PRIVATE viewer_renderer viewer_vehicles glfw)
     target_compile_definitions(test_tree_canopy_renderer PRIVATE
         GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
         VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")

@@ -87,7 +87,26 @@ uniform bool uPropHighlights;
 #endif
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
+#ifdef CLEAR_DAY_TREES
+// Renderer::canUseClearDayTrees and uploadTreeRecords guarantee these inputs.
+// Keep the same colour, local flashlight, shadow and air calculations below.
+const bool uHasTexture = true;
+const float uMinifiedAlphaCutoff = 0.;
+const bool uAerialPerspective = true;
+const float uClearSkyWeight = 1.;
+const float uNightBlend = 0.;
+const int uRemoteFlashlightCount = 0;
+const bool groundFogFromEye = true;
+#else
 uniform bool uHasTexture;
+uniform float uMinifiedAlphaCutoff; // Zero keeps the material's fixed cutoff.
+uniform bool uAerialPerspective; // Use sky light in the air above water.
+uniform float uClearSkyWeight; // Fade the clear-air colour into the local weather.
+uniform float uNightBlend;
+uniform int uRemoteFlashlightCount;
+uniform int uRearLampGroupCount;
+const bool groundFogFromEye = false;
+#endif
 // CosmeticDetail in graphics_settings.hpp. Cached and Full share close-up
 // surface finishes. Full also varies the crown light in world space.
 const int DETAIL_OFF = 0;
@@ -175,7 +194,6 @@ uniform int uAlphaMode; // 0 = opaque, 1 = mask, 2 = blend, 3 = packed building 
 uniform bool uShadowPass;
 #endif
 uniform float uAlphaCutoff;
-uniform float uMinifiedAlphaCutoff; // Zero keeps the material's fixed cutoff.
 uniform bool uShadows;
 uniform sampler2DShadow uShadowMap;
 uniform vec2 uShadowHalfTexel; // Half a texel in UV space for the square sun and flashlight maps.
@@ -196,17 +214,13 @@ uniform int uInteriorShellVertexCount; // Zero keeps the rectangular fast path.
 uniform vec2 uInteriorShellVertices[128]; // Outer boundary and courtyard rings.
 uniform int uInteriorShellNext[128]; // Next vertex within the same closed ring.
 uniform vec3 uHazeColor;
-uniform bool uAerialPerspective; // Use sky light in the air above water.
-uniform float uClearSkyWeight; // Fade the clear-air colour into the local weather.
 uniform float uHazeDensity;
 uniform float uHazeStart;
 uniform vec4 uGroundFog; // Base Y, inverse layer height, base density, clear distance.
-uniform float uNightBlend;
 uniform vec3 uUnlitLight;
 uniform float uBeamExposure;
 uniform vec3 uBeamRanges; // Eye distances in meters: flashlight far, vehicle lights near and far.
 uniform int uHeadlightVehicleCount;
-uniform int uRearLampGroupCount;
 // XYZ world center, W squared radius. Rear groups only include active cars.
 uniform vec4 uHeadlightBounds[8], uRearLampBounds[8];
 uniform vec4 uRearLamps[32]; // XYZ position, W enabled. Brake pair then reverse pair.
@@ -220,7 +234,6 @@ uniform mat4 uFlashlightMatrix;
 uniform vec3 uFlashlightShadowDistances; // Near plane, fade start, shadow distance, in meters.
 uniform vec3 uFlashlightColor;
 uniform vec3 uFlashlightCone; // Range in meters, cosine of inner/outer half angles.
-uniform int uRemoteFlashlightCount;
 uniform vec3 uRemoteFlashlightPositions[8];
 uniform vec3 uRemoteFlashlightDirections[8];
 uniform vec3 uRemoteFlashlightColor;
@@ -258,11 +271,16 @@ out vec4 fragColor;
 #endif
 
 float groundFogDepth(float distanceFromEye) {
+#ifdef CLEAR_DAY_TREES
+    float fogLength = distanceFromEye;
+    float startY = uEye.y;
+#else
     float fogLength = max(distanceFromEye - uGroundFog.w, 0.0);
     if (uGroundFog.z <= 0.0 || fogLength <= 0.0) return 0.0;
     // Integrate only the ray segment beyond the clear foreground. Work in
     // normalized layer heights: density is clamp(1 - height, 0, 1).
     float startY = mix(uEye.y, vWorldPosition.y, uGroundFog.w / distanceFromEye);
+#endif
     float a = (startY - uGroundFog.x) * uGroundFog.y;
     float b = (vWorldPosition.y - uGroundFog.x) * uGroundFog.y;
     float low = min(a, b), high = max(a, b);
@@ -476,10 +494,12 @@ vec3 beamLighting(vec3 normal, float distanceFromEye) {
         // Keep its two lamps on constant indices and bound additional cars.
         vec3 lamps = vec3(0.0);
         if (uHeadlightVehicleCount > 0) addHeadlights(lamps, normal, 0);
+#ifndef CLEAR_DAY_TREES
         for (int i = 1; i < uHeadlightVehicleCount; ++i)
             if (inLightBounds(uHeadlightBounds[i])) addHeadlights(lamps, normal, i);
         for (int i = 0; i < uRearLampGroupCount; ++i)
             if (inLightBounds(uRearLampBounds[i])) addRearLights(lamps, normal, i);
+#endif
         beams += lamps;
     }
     return uBeamExposure * beams;
@@ -1427,10 +1447,14 @@ void main() {
 #ifdef CANOPY_COLOR
     lightCanopy(color.rgb, light, crown, distanceFromEye, coarse);
 #endif
+#ifdef CLEAR_DAY_TREES
+    light += beamLighting(normal, distanceFromEye);
+#else
     if (distanceFromEye < max(max(uBeamRanges.x, uBeamRanges.z), uMuzzleFlashRange.y)) {
         light += beamLighting(normal, distanceFromEye);
         light += pointLight(normal, uMuzzleFlashPosition, uMuzzleFlashColor, uMuzzleFlashRange.x);
     }
+#endif
 #ifndef TOWN_DAYLIGHT
     for (int i = 0; i < uExplosionCount; ++i)
         light += pointLight(normal, uExplosionPositions[i], uExplosionColors[i], uExplosionRanges[i]);
@@ -1476,9 +1500,9 @@ void main() {
 #endif
     // Haze affects unlit tree cards too, after alpha discard and lighting but
     // before output encoding. Keep material alpha intact for blended surfaces.
-    if (uHazeDensity > 0.0 || uGroundFog.z > 0.0) {
+    if (groundFogFromEye || uHazeDensity > 0.0 || uGroundFog.z > 0.0) {
         float transmission = 1.0;
-        if ((uHazeDensity > 0.0 && distanceFromEye > uHazeStart) ||
+        if (groundFogFromEye || (uHazeDensity > 0.0 && distanceFromEye > uHazeStart) ||
             (uGroundFog.z > 0.0 && distanceFromEye > uGroundFog.w)) {
             float opticalDepth = max(uHazeDensity, 0.0) * max(distanceFromEye - uHazeStart, 0.0)
                                + groundFogDepth(distanceFromEye);

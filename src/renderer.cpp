@@ -380,6 +380,7 @@ void Renderer::release() noexcept {
     glDeleteProgram(indexedTreeDepth_.program);
     glDeleteProgram(indexedTreeClippedDepth_.program);
     glDeleteProgram(indexedTreeColor_.program);
+    glDeleteProgram(clearDayTreeColor_.program);
     glDeleteFramebuffers(1, &framebuffer_);
     glDeleteTextures(1, &colorBuffer_);
     glDeleteRenderbuffers(1, &depthBuffer_);
@@ -499,12 +500,12 @@ void Renderer::applyMaterial(const ModelGPU& model, int index, bool mirrored) {
 }
 
 void Renderer::applyMaterial(const ModelGPU& model, const Material& mat, bool mirrored, bool packedSolid) {
-    const int texture = mat.baseColorTexture;
-    const bool textured = texture >= 0 && static_cast<std::size_t>(texture) < model.textures.size() && model.textures[static_cast<std::size_t>(texture)] != 0;
+    const GLuint texture = model.baseTexture(mat);
+    const bool textured = texture != 0;
     if (mat.doubleSided) glDisable(GL_CULL_FACE); else glEnable(GL_CULL_FACE);
     glFrontFace(mirrored ? GL_CW : GL_CCW);
     const MaterialState state{mat.baseColor,
-        textured ? model.textures[static_cast<std::size_t>(texture)] : 0,
+        texture,
         packedSolid ? 3 : mat.alphaMode == "MASK" ? 1 : mat.alphaMode == "BLEND" ? 2 : 0,
         mat.alphaCutoff, mat.minifiedAlphaCutoff, mat.unlit, mat.wallFinish};
     if (!materialState_ || state.baseColor != materialState_->baseColor)
@@ -881,7 +882,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (shader.wind >= 0) glUniform3f(shader.wind, float(animationSeconds), maxTreeBend, weather_.wind);
         };
         prepareTrees(cameraTreeDepthShader());
-        prepareTrees(indexedTreeColor_);
+        sceneStats_.clearDayTrees = canUseClearDayTrees(lighting, atmosphere, beams);
+        prepareTrees(cameraTreeColorShader());
     } else if (treeProgram_) {
         selectTreeShader();
         prepareCameraProgram();

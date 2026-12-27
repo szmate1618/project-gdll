@@ -123,6 +123,16 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
         shader.wind = glGetUniformLocation(shader.program, "uTreeWind");
     };
     compile(indexedTreeColor_, defines);
+    // One colour program covers every asset, including distant captures.
+    // Check the actual uploaded textures once, before specializing the mask.
+    const auto fixedMasks = [this](const TreeBatch& batch) {
+        return std::all_of(batch.model.meshes.begin(), batch.model.meshes.end(), [&](const MeshGPU& mesh) {
+            const auto& mat = material(batch.model, mesh.material);
+            return batch.model.baseTexture(mat) && mat.minifiedAlphaCutoff == 0.f;
+        });
+    };
+    if (std::all_of(treeBatches_.begin(), treeBatches_.end(), fixedMasks))
+        compile(clearDayTreeColor_, defines + "\n#define COSMETICS_OFF\n#define CLEAR_DAY_TREES");
     // Only unrestricted camera views can omit the per-fragment forest cutoff.
     compile(indexedTreeDepth_, defines + "\n#define TREE_DEPTH 1\n#define TREE_CAMERA_DEPTH 1");
     compile(indexedTreeClippedDepth_, defines + "\n#define TREE_DEPTH 1");
@@ -152,9 +162,24 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
     }
 }
 
+bool Renderer::canUseClearDayTrees(const DayNightLighting& lighting, const Atmosphere& atmosphere,
+                                   const SceneBeams& beams) const {
+    // The indexed path already requires full daylight and no explosion lights.
+    // Keep the first headlight pair. Even on foot a parked car can cast
+    // light, and rejecting it here would often disable this path across town.
+    return clearDayTreeColor_.program && cosmeticDetail_ == CosmeticDetail::Off &&
+           dayNight_ && sky_ && waterImmersion_ == 0.f && weather_.rain == 0.f &&
+           lighting.clearSkyWeight(weather_.overcast, weather_.mist) == 1.f &&
+           atmosphere.groundFog.startDistance == 0.f && atmosphere.groundFog.density > 0.f &&
+           remoteFlashlightCount_ == 0 && beams.headlightCount <= 1 && beams.rearLampGroupCount == 0 &&
+           beams.muzzleFlashFar == 0.f;
+}
+
 void Renderer::selectTreeShader() {
-    if (indexedTrees_) bindBasicProgram(indexedTreeColor_.program, indexedTreeColor_.uniforms);
-    else bindBasicProgram(treeProgram_, treeUniforms_);
+    if (indexedTrees_) {
+        const auto& shader = cameraTreeColorShader();
+        bindBasicProgram(shader.program, shader.uniforms);
+    } else bindBasicProgram(treeProgram_, treeUniforms_);
 }
 
 void Renderer::setTreeBillboardDistance(float meters) {
