@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "particle_draw_state.hpp"
+#include "visibility_buffer.hpp"
 #include "zombie_gore_geometry.hpp"
 #include "zombie_wound_surface.hpp"
 
@@ -94,9 +95,8 @@ void Renderer::warmCombatDraws() {
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(identity));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(identity));
     };
-    const auto draw = [&](ActorMode mode, const ZombieGeometry& geometry, bool torsoBackfaces) {
+    const auto draw = [&](GLint eyesight, const ZombieGeometry& geometry, bool torsoBackfaces) {
         if (geometry.model.meshes.empty()) return;
-        const auto eyesight = selectReceiverShader(mode, true);
         prepare();
         glUniform3f(eyesight, 1, 1, 2);
         setZombieInstanceUniforms(false);
@@ -113,12 +113,23 @@ void Renderer::warmCombatDraws() {
     };
     const auto& batch = zombieBatches_.front();
     glDisable(GL_BLEND);
-    draw(ActorMode::Mixed, batch, false);
-    draw(ActorMode::Baked, batch, false);
+    draw(selectReceiverShader(ActorMode::Mixed, true), batch, false);
+    draw(selectReceiverShader(ActorMode::Baked, true), batch, false);
+    if (earlyCrowd_ && opaqueCrowd_ && !opaqueCrowd_->visibility) {
+        // drawCrowdDepth uses the opaque program with color writes off.
+        // Some drivers defer that variant even after drawing actors in color.
+        bindBasicProgram(opaqueCrowd_->program, opaqueCrowd_->uniforms);
+        GLboolean color[4];
+        glGetBooleani_v(GL_COLOR_WRITEMASK, 0, color);
+        glColorMaski(0, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        draw(opaqueCrowd_->eyesight, batch, false);
+        glColorMaski(0, color[0], color[1], color[2], color[3]);
+    }
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    if (!batch.severed.empty()) draw(ActorMode::Wounded, batch.severed.front(), false);
-    draw(ActorMode::Wounded, batch, true);
+    const auto wounded = selectReceiverShader(ActorMode::Wounded, true);
+    if (!batch.severed.empty()) draw(wounded, batch.severed.front(), false);
+    draw(wounded, batch, true);
     glDisable(GL_BLEND);
     selectBasicShader();
     prepare();

@@ -293,17 +293,24 @@ void renderSharedTextures() {
 void renderCombatStartup() {
     // Installing eyesight after resize gives the same camera without the
     // loading draws. Compare both the first clear and the first real impact.
-    const auto render = [](bool prepare) {
+    struct Startup {
+        std::vector<unsigned char> clean, hit;
+        GLuint primitives;
+    };
+    const auto render = [](bool prepare, viewer::CrowdShading shading) {
         viewer::ZombieLayer layer;
         layer.assets.push_back(makeAsset(1, 2));
         layer.dismembermentAssets.resize(1);
         layer.dismembermentAssets[0].meshes.push_back(layer.assets.front());
         layer.instances.emplace_back();
         viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR, nullptr, &layer);
+        renderer.setEarlyCrowd(true);
+        renderer.setCrowdShading(shading);
         if (prepare) renderer.setPlayerAttributes(viewer::PlayerAttributes{});
         glViewport(2, 3, 41, 47);
         glFrontFace(GL_CW);
         glEnable(GL_BLEND);
+        glColorMask(GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         const auto resizeDraws = [&](int w) {
             GLuint query = 0, primitives = 0;
@@ -315,16 +322,20 @@ void renderCombatStartup() {
             glDeleteQueries(1, &query);
             return primitives;
         };
-        if ((resizeDraws(width - 1) != 0) != prepare || resizeDraws(width) != 0)
+        const auto primitives = resizeDraws(width - 1);
+        if ((primitives != 0) != prepare || resizeDraws(width) != 0)
             throw std::runtime_error("Combat draws must run once on the first player target");
         std::array<GLint, 4> viewport{};
+        std::array<GLboolean, 4> color{};
         GLint winding = 0, alignment = 0;
         glGetIntegerv(GL_VIEWPORT, viewport.data());
+        glGetBooleanv(GL_COLOR_WRITEMASK, color.data());
         glGetIntegerv(GL_FRONT_FACE, &winding);
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
         if (viewport != std::array<GLint, 4>{2, 3, 41, 47} || winding != GL_CW || alignment != 4 ||
-            !glIsEnabled(GL_BLEND))
+            !glIsEnabled(GL_BLEND) || color != std::array<GLboolean, 4>{GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE})
             throw std::runtime_error("Combat setup leaked draw state");
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glFrontFace(GL_CCW);
         glDisable(GL_BLEND);
@@ -343,10 +354,18 @@ void renderCombatStartup() {
         const auto hit = colorPixels();
         if (clean == hit || renderer.zombieVisibleCount() != 1 || renderer.zombieDrawCalls() != 1)
             throw std::runtime_error("First combat effect or actor batch missing");
-        return std::make_pair(clean, hit);
+        return Startup{clean, hit, primitives};
     };
-    const auto reference = render(false);
-    if (render(true) != reference) throw std::runtime_error("Combat setup changed camera pixels");
+    const auto check = [&](viewer::CrowdShading shading) {
+        const auto reference = render(false, shading);
+        const auto prepared = render(true, shading);
+        if (prepared.clean != reference.clean || prepared.hit != reference.hit)
+            throw std::runtime_error("Combat setup changed camera pixels");
+        return prepared.primitives;
+    };
+    const auto standard = check(viewer::CrowdShading::Standard);
+    if (check(viewer::CrowdShading::OpaqueForward) <= standard)
+        throw std::runtime_error("Missing startup draw for nearby crowd depth");
 }
 
 void renderBodyStains() {

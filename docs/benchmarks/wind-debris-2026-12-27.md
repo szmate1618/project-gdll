@@ -210,7 +210,8 @@ unchanged game. The two street profiles missed two and one GPU samples
 respectively. Both builds had a separate slow CPU frame before the wind
 started on each route. Street frame 464 took 34.9 versus 33.6 ms and
 forest frame 238 took 34.1 versus 32.1 ms. The forest GPU interval one
-frame earlier was 15.3 versus 27.9 ms. These pauses remain unresolved.
+frame earlier was 15.3 versus 27.9 ms. The [follow-up investigation](crowd-depth-2026-12-27.md)
+traced both pauses to the first depth-only draw of nearby zombies.
 
 The [20 fixed views](../../tests/outdoor_views.txt) used three rounds of
 48 frames with building appearance, world shading and distant scenery
