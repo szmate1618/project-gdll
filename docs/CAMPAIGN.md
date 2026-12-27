@@ -179,7 +179,9 @@ both open entrances and drives the truck in both directions with steering,
 throttle and braking. It checks wheel support at both truck spawns. The server
 tests cover boarding through both cab doors, reconnecting as the driver and
 retrying after passenger death or voluntary abandonment. They verify that
-the checkpoint and charged decoy survive a failed attempt.
+the checkpoint and charged decoy survive a failed attempt. They also check
+that a survivor bleeding out on the extraction tick prevents completion
+and that the next deployment starts free of injuries.
 
 The loopback test starts, abandons and retries each mission, checking
 the connection and saved progress. The fixtures also cover

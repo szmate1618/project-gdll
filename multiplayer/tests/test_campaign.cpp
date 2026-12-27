@@ -14,6 +14,7 @@
 #include "../../tests/house_fixture.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -457,6 +458,24 @@ void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
     require(!player.replicationView,"Retry retained the driver's old camera for visibility");
 }
 
+void bleedOutAtExtraction(World& world,ServerPlayer& leader,ServerPlayer& friendPlayer,std::uint32_t id) {
+    const auto checkpoint=world.missionStatus(id).extraction;
+    leader.controller.teleport(checkpoint);
+    friendPlayer.controller.teleport(checkpoint+glm::vec3(1,0,0));
+    // Both players reach the goal alive, but the next simulation tick is
+    // enough to bleed out before the server decides whether to save.
+    auto& vitals=friendPlayer.vitals;
+    vitals.attributes().setHealthRegeneration(0);
+    vitals.applyDamage(std::nextafter(1.f,0.f),viewer::InjuryBodyPart::LeftForearm);
+    require(vitals.health()>0 && vitals.bleeding(),"Expected a living survivor at the checkpoint");
+    world.step();
+    const auto failed=world.missionStatus(id);
+    require(vitals.health()==0 && vitals.damageEvents()==1 && vitals.healthState().bloodLoss()>0,
+            "The survivor should bleed out without another direct hit");
+    require(failed.briefing && !failed.running && failed.completed==0 && failed.notice.find("survivor")!=std::string::npos,
+            "Extraction won over a death during the same tick");
+}
+
 void lobby(Scene& scene) {
     scene.campaignMode=false;
     World world(scene,{true,"Fixture mission","Wait for the team",{},{}});
@@ -558,6 +577,13 @@ int main(int argc,char** argv) {
             world.missionControl(a,{MissionAction::Abandon,world.missionStatus(a).revision,false});
             require(saves.read(run.id).completed==0,"Abandon advanced campaign progress");
             start();
+            bleedOutAtExtraction(world,players.at(a),players.at(b),a);
+            require(saves.read(run.id).completed==0,"A death at extraction advanced the saved checkpoint");
+            start();
+            const auto retry=observed(world,b);
+            require(retry.health==1 && !retry.damageEvents && retry.medical && retry.medical->injuries().empty() &&
+                retry.attributes.baseStats().healthRegeneration==viewer::PlayerAttributes::defaults.healthRegeneration,
+                "The next deployment inherited the previous attempt's injuries or regeneration");
             const auto extract=world.missionStatus(a).extraction;
             players.at(a).controller.teleport(extract); world.step();
             require(world.missionStatus(a).running,"Mission completed with only one survivor extracted");
