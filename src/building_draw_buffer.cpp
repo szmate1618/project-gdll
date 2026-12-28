@@ -33,6 +33,10 @@ BuildingDrawBuffer packBuildingDraws(const Model& scene, std::vector<Primitive> 
         solid.doubleSided = true;
     }
 
+    // Keep solids separate so a single textured railing cannot force all
+    // merged walls to carry UVs. Ranges stay in their original draw order.
+    constexpr auto unused = std::numeric_limits<std::size_t>::max();
+    std::size_t active[2] = {unused, unused};
     const auto pack = [&](std::vector<Primitive>& cells, std::vector<BuildingDrawRange>& ranges, bool solids) {
         constexpr std::size_t maxVertices = std::numeric_limits<std::uint32_t>::max();
         constexpr std::size_t maxIndices = std::numeric_limits<int>::max();
@@ -40,10 +44,6 @@ BuildingDrawBuffer packBuildingDraws(const Model& scene, std::vector<Primitive> 
         for (auto& cell : cells) {
             if (cell.vertices.size() > maxVertices || cell.indices.size() > maxIndices)
                 throw std::length_error("Building cell exceeds OpenGL index limits");
-            if (result.pages.empty() || result.pages.back().vertices.size() > maxVertices - cell.vertices.size() ||
-                result.pages.back().indices.size() > maxIndices - cell.indices.size())
-                result.pages.emplace_back();
-            auto& page = result.pages.back();
             auto material = cell.material < 0 ? fallbackId : static_cast<std::size_t>(cell.material);
             const auto& source = cell.material < 0 ? fallback : materials.at(material);
             // Opaque surfaces ignore alpha. Carry sidedness there so alternating
@@ -61,7 +61,15 @@ BuildingDrawBuffer packBuildingDraws(const Model& scene, std::vector<Primitive> 
                 }
                 material = solidBase + source.unlit;
             }
-            ranges.push_back({result.pages.size() - 1, material, page.indices.size(),
+            auto& slot = active[packedSolid];
+            if (slot == unused || result.pages[slot].vertices.size() > maxVertices - cell.vertices.size() ||
+                result.pages[slot].indices.size() > maxIndices - cell.indices.size()) {
+                slot = result.pages.size();
+                auto& page = result.pages.emplace_back();
+                if (packedSolid) page.material = static_cast<int>(solidBase);
+            }
+            auto& page = result.pages[slot];
+            ranges.push_back({slot, material, page.indices.size(),
                               static_cast<int>(cell.indices.size()), packedSolid});
             const auto base = static_cast<std::uint32_t>(page.vertices.size());
             for (const auto index : cell.indices) page.indices.push_back(base + index);

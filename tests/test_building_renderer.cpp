@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "building_appearance.hpp"
+#include "building_vertex_buffer.hpp"
 #include "scene_upload_memory.hpp"
 #include "door_layer.hpp"
 #include "physics_world.hpp"
@@ -433,6 +434,57 @@ void checkBuildingSourcePages() {
     viewer::Renderer::checkErrors("building source page upload, draw and release");
 }
 
+void checkNormalTableLimit() {
+    // The second page needs two more normals but only one slot is left.
+    viewer::BuildingNormalTable table(2);
+    const bool supported = viewer::BuildingNormalTable::supportedEntries() > 0;
+    GLuint vaos[2], buffers[2];
+    glGenVertexArrays(2, vaos);
+    glGenBuffers(2, buffers);
+    std::vector<viewer::SolidBuildingVertex> vertices(3);
+    for (auto& vertex : vertices) {
+        vertex.position = glm::vec3(1);
+        vertex.color = glm::u8vec4(255);
+        vertex.normal = {.125f,-.5f,-0.f};
+    }
+    const auto first = vertices[0].normal;
+    for (int page = 0; page < 2; ++page) {
+        glBindVertexArray(vaos[page]);
+        glBindBuffer(GL_ARRAY_BUFFER, buffers[page]);
+        if (page) {
+            vertices[1].normal = {1,0,0};
+            vertices[2].normal = {0,1,0};
+        }
+        table.upload(vertices);
+        GLint stride = 0, components = 0;
+        glGetVertexAttribiv(1, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride);
+        glGetVertexAttribiv(2, GL_VERTEX_ATTRIB_ARRAY_SIZE, &components);
+        const bool indexed = !page && supported;
+        require(stride == (indexed ? 20 : 28) && components == (indexed ? 4 : 2),
+                "A full normal table must fall back for the entire page");
+    }
+    viewer::SolidBuildingVertex fallback[3];
+    glGetBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(fallback), fallback);
+    for (int i = 0; i < 3; ++i)
+        require(fallback[i].normal == vertices[i].normal, "A fallback page lost an inline normal");
+    table.finish();
+    if (supported) {
+        glBindBuffer(GL_COPY_READ_BUFFER, table.buffer());
+        GLint bytes = 0;
+        glGetBufferParameteriv(GL_COPY_READ_BUFFER, GL_BUFFER_SIZE, &bytes);
+        glm::vec3 stored;
+        glGetBufferSubData(GL_COPY_READ_BUFFER, 0, sizeof(stored), &stored);
+        require(bytes == 12 && glm::floatBitsToUint(stored) == glm::floatBitsToUint(first),
+                "Overflow changed an earlier normal or kept unused entries");
+        glBindBuffer(GL_COPY_READ_BUFFER, 0);
+    } else {
+        require(!table.buffer(), "Unsupported texture format allocated a normal table");
+    }
+    glDeleteVertexArrays(2, vaos);
+    glDeleteBuffers(2, buffers);
+    viewer::Renderer::checkErrors("building normal table limit");
+}
+
 void checkBuildingAppearance() {
     viewer::Model model;
     model.materials.resize(3);
@@ -467,6 +519,12 @@ void checkBuildingAppearance() {
     for (auto i = panels; i < model.draws.size(); ++i)
         model.draws[i].transform = glm::scale(model.draws[i].transform, {2.2f, 1, 1});
     card(model, {1, 2, -7}, {3, 3}, 2); // Visible through the clear part of the window.
+    // The simple exterior shares its lower vertices with the buried cap.
+    // Simulate the averaged normals produced when the GLB lacks normals.
+    auto& shell = model.primitives[0];
+    shell.vertices[0].normal = shell.vertices[1].normal = {0, -.8f, .6f};
+    shell.vertices.push_back({{0, 0, -8}, {0, -1, 0}});
+    shell.indices.insert(shell.indices.end(), {0, 4, 1});
     const auto glass = model.primitives[2];
     auto other = model;
     std::reverse(other.draws.begin(), other.draws.end());
@@ -530,11 +588,32 @@ void checkBuildingAppearance() {
     renderer.render(camera);
     require(glm::length(pixel(camera, {1, 2, -6}) - wall) < 3,
             "The distant shell must replace glass with matching plaster");
+    auto directional = lighting;
+    directional.groundAmbient = glm::vec3(.05f);
+    renderer.setLighting(directional);
+    renderer.render(camera);
+    const auto top = pixel(camera, {0, 3.5f, -6});
+    require(top.r > 20 && glm::length(top - pixel(camera, {0, .5f, -6})) < 2,
+            "The underside darkened a vertical wall");
     const auto packed = colorPixels();
+    const auto sizes = renderer.sceneBufferSizes();
+    require(bool(sizes.buildingNormalBytes) == bool(viewer::BuildingNormalTable::supportedEntries()) &&
+            sizes.buildingBatchBytes, "Unexpected packed building buffers");
+    // A renderer without buildings clears the normal table binding. The
+    // previous renderer must restore its own table for both draw paths.
+    {
+        viewer::Renderer empty({}, VIEWER_SHADER_DIR);
+        empty.resize(width, height);
+        empty.render(camera);
+        require(!empty.sceneBufferSizes().buildingNormalBytes, "Empty scene retained building normals");
+        renderer.render(camera);
+        require(colorPixels() == packed, "Another renderer changed the building normal table");
+    }
     renderer.setRoofBatching(false);
     renderer.setWallBatching(false);
     renderer.render(camera);
     require(colorPixels() == packed, "Packing must preserve the painted wall and roof colors");
+    renderer.setLighting(lighting);
     // The 6.6 m detailed wall fits two equal panels, independent of world origin.
     camera.setPosition({86.7f, 2, 0});
     renderer.render(camera);
@@ -1037,6 +1116,7 @@ int main(int argc, char** argv) {
         checkCrossCellDraws();
         checkRailingMask();
         checkBuildingSourcePages();
+        checkNormalTableLimit();
         checkBuildingAppearance();
         checkFoundationSlope(.1f);
         checkFoundationSlope(.9f);

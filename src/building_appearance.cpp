@@ -188,16 +188,18 @@ void prepareBuildingAppearance(Model& model) {
 
     int wallTexture = -1;
     int frames[4] = {-1, -1, -1, -1};
-    std::map<std::tuple<int, int, WallFinish>, int> materials;
+    std::map<std::tuple<int, int, WallFinish, bool>, int> materials;
     const auto finish = [&](const DrawInstance& draw, glm::vec4 color, int texture = -1,
-                            WallFinish surface = WallFinish::None) -> Primitive& {
+                            WallFinish surface = WallFinish::None, bool flatWall = false) -> Primitive& {
         auto& mesh = model.primitives[draw.primitive];
-        const auto entry = materials.try_emplace({mesh.material, texture, surface}, static_cast<int>(model.materials.size()));
+        const auto entry = materials.try_emplace({mesh.material, texture, surface, flatWall},
+                                                 static_cast<int>(model.materials.size()));
         if (entry.second) {
             auto mat = model.materials[mesh.material];
             mat.baseColor = glm::vec4(1);
             mat.baseColorTexture = texture;
             mat.wallFinish = surface;
+            mat.flatWallNormals = flatWall;
             model.materials.push_back(mat);
         }
         mesh.material = entry.first->second;
@@ -237,7 +239,7 @@ void prepareBuildingAppearance(Model& model) {
         // The ground field projects opaque roofs to locate the wall footprint.
         // Store remaining finish so unpainted exteriors (alpha 1) stay clean.
         finish(*b.roof, glm::vec4(glm::vec3(roof), 255u - wear) / 255.f);
-        const auto& shell = finish(*b.walls, color);
+        const auto& shell = finish(*b.walls, color, -1, WallFinish::None, true);
         if (b.detail) {
             if (wallTexture < 0) {
                 wallTexture = static_cast<int>(model.textures.size());

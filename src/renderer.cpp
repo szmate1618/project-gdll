@@ -4,6 +4,7 @@
 #include <iostream>
 #include "zombie_instance_stream.hpp"
 #include "gpu_buildings.hpp"
+#include "building_vertex_buffer.hpp"
 #include "gpu_trees.hpp"
 #include "crop_renderer.hpp"
 #include "vegetation_cache.hpp"
@@ -90,6 +91,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
         if (clipControl_) sceneDepthMode_ = SceneDepthMode::Reversed32;
         fallback_.baseColor = glm::vec4(0.65f, 0.68f, 0.72f, 1.0f);
         if (windows == WindowGeometry::Procedural) windowQuads_ = std::make_unique<WindowQuadBuffer>();
+        buildingNormals_ = std::make_unique<BuildingNormalTable>();
         uploadModel(model, model_);
         std::vector<VisibilityBounds> waterBounds;
         for (const auto& source : model.draws) {
@@ -119,6 +121,7 @@ Renderer::Renderer(const Model& model, const std::filesystem::path& shaderDirect
             sceneDraws_.push_back(draw);
         }
         uploadBuildingBatches(model);
+        buildingNormals_->finish();
         waterIndex_ = VisibilityIndex(waterBounds);
         if (groundDetail_) groundDetail_->init(shaderDirectory);
         // Compile both sets before play, including the shaders used by distant scenery.
@@ -312,7 +315,7 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
             glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, textureAnisotropy);
         if (!uploaded) glGenerateMipmap(GL_TEXTURE_2D);
     }
-    uploadMeshes(geometry ? *geometry : model.primitives, destination, &destination == &model_ ? &model.draws : nullptr);
+    uploadMeshes(geometry ? *geometry : model.primitives, destination, &destination == &model_ ? &model : nullptr);
 }
 
 Renderer::~Renderer() { release(); }
@@ -323,6 +326,7 @@ void Renderer::releaseModel(ModelGPU& model) noexcept {
 }
 
 void Renderer::release() noexcept {
+    buildingNormals_.reset();
     vegetationCache_.reset();
     terrainShading_.reset();
     worldShading_.reset();
@@ -730,6 +734,7 @@ void Renderer::applyBasicSamplersAndVisibility() {
     else glUniform3f(forestVisibilityLocation_, 0, 0, 0);
     // Assign active sampler types distinct units, including empty scenes.
     glUniform1i(animationLocation_, 1);
+    glUniform1i(buildingNormalsLocation_, BuildingNormalTable::unit);
     glUniform1i(skinningBonesLocation_, 2);
     glUniform1i(shadowMapLocation_, 3);
     glUniform1i(flashlightShadowMapLocation_, 4);
@@ -760,6 +765,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     if (terrainShading_) terrainShading_->beginFrame(camera, width_, height_);
     if (width_ <= 0 || height_ <= 0) return;
     materialState_.reset(); // Other renderers and callers can change GL state between frames.
+    buildingNormals_->bind();
     treeViewEye_ = camera.position();
     treeViewForward_ = camera.direction();
     treeBillboardsForFrame_ = camera.viewMode() == Camera::ViewMode::original && treeBillboardDistance_ > 0;

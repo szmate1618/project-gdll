@@ -53,6 +53,8 @@ struct Material {
     // Upload raises that floor if needed to stay above the image's mean opacity.
     float minifiedAlphaCutoff = 0.0f;
     WallFinish wallFinish = WallFinish::None;
+    // Runtime only. Split generated shell normals at hard edges during GPU upload.
+    bool flatWallNormals = false;
 };
 
 struct Primitive {

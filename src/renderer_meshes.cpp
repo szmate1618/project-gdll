@@ -1,4 +1,6 @@
 #include "renderer.hpp"
+#include "building_batch.hpp"
+#include "building_vertex_buffer.hpp"
 #include "window_quads.hpp"
 
 #include <algorithm>
@@ -18,14 +20,20 @@ struct TownVertex {
     glm::u8vec4 color;
 };
 
-bool packTownVertices(const std::vector<Vertex>& vertices, std::vector<TownVertex>& packed) {
+template<class T>
+bool packTownVertices(const std::vector<Vertex>& vertices, std::vector<T>& packed) {
     packed.clear();
     packed.reserve(vertices.size());
     for (const auto& v : vertices) {
         const auto bytes = glm::round(v.color * 255.f);
         // Keep authored gradients, HDR colors and mask alpha lossless.
         if (glm::vec4(glm::clamp(bytes, 0.f, 255.f)) / 255.f != v.color) return false;
-        packed.push_back({v.position, v.normal, v.uv, glm::u8vec4(bytes)});
+        if constexpr (std::is_same_v<T, SolidBuildingVertex>) {
+            if (v.uv != glm::vec2(0)) return false;
+            packed.push_back({v.position, v.normal, glm::u8vec4(bytes)});
+        } else {
+            packed.push_back({v.position, v.normal, v.uv, glm::u8vec4(bytes)});
+        }
     }
     return true;
 }
@@ -41,6 +49,8 @@ void uploadStatic(GLenum target, const std::vector<T>& data) {
 template<class T>
 struct Renderer::BuildingUploadPage {
     static constexpr std::size_t maxBytes = 4 * 1024 * 1024;
+    explicit BuildingUploadPage(BuildingNormalTable& normals) : normals(normals) {}
+    BuildingNormalTable& normals;
     std::vector<T> vertices;
     std::vector<std::uint16_t> indices;
     MeshGPU* owner = nullptr; // The destination mesh array is sized before the first append.
@@ -71,9 +81,13 @@ struct Renderer::BuildingUploadPage {
         if (!owner) return;
         glBindVertexArray(owner->vao);
         glBindBuffer(GL_ARRAY_BUFFER, owner->vbo);
-        uploadStatic(GL_ARRAY_BUFFER, vertices);
+        if constexpr (std::is_same_v<T, SolidBuildingVertex>) {
+            normals.upload(vertices);
+        } else {
+            uploadStatic(GL_ARRAY_BUFFER, vertices);
+            bindMeshAttributes(std::is_same_v<T, TownVertex>);
+        }
         uploadStatic(GL_ELEMENT_ARRAY_BUFFER, indices);
-        bindMeshAttributes(std::is_same_v<T, TownVertex>);
         vertices.clear();
         indices.clear();
         owner = nullptr;
@@ -90,15 +104,17 @@ void Renderer::MeshGPU::createBuffers() {
 }
 
 void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination,
-                            const std::vector<DrawInstance>* sceneDraws) {
+                            const Model* scene) {
     // A primitive can have multiple instances. If any uses another render
     // path (including spatial chunks with their own EBO), keep it standalone.
     enum class Use { Unused, Building, Window, Standalone };
     std::vector<Use> usage;
-    if (sceneDraws) {
+    std::optional<WallUploadMesh> wall;
+    if (scene) {
+        wall.emplace(*scene);
         usage.resize(source.size(), Use::Unused);
-        for (std::size_t i = 0; i < sceneDraws->size(); ++i) {
-            const auto& draw = (*sceneDraws)[i];
+        for (std::size_t i = 0; i < scene->draws.size(); ++i) {
+            const auto& draw = scene->draws[i];
             auto& use = usage.at(draw.primitive);
             if (draw.name.rfind("building_", 0) != 0 || largeSceneDraw(sceneVisibility_.drawBounds(i)))
                 use = Use::Standalone;
@@ -110,14 +126,16 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
         }
     }
 
-    BuildingUploadPage<Vertex> full;
-    BuildingUploadPage<TownVertex> packed;
+    BuildingUploadPage<Vertex> full(*buildingNormals_);
+    BuildingUploadPage<TownVertex> packed(*buildingNormals_);
+    BuildingUploadPage<SolidBuildingVertex> solid(*buildingNormals_);
+    std::vector<SolidBuildingVertex> solidVertices;
     std::vector<TownVertex> packedVertices;
     std::vector<WindowQuad> windows;
     destination.meshes.resize(source.size());
     for (std::size_t i = 0; i < source.size(); ++i) {
         auto& mesh = destination.meshes[i];
-        const auto& input = source[i];
+        const auto& input = wall ? wall->prepare(i) : source[i];
         if (input.indices.size() > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()))
             throw std::runtime_error("Primitive has too many triangle indices for an OpenGL draw call");
         mesh.count = static_cast<GLsizei>(input.indices.size());
@@ -125,7 +143,7 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
         glm::vec3 lo(std::numeric_limits<float>::max()), hi(std::numeric_limits<float>::lowest());
         for (const auto& vertex : input.vertices) { lo = glm::min(lo, vertex.position); hi = glm::max(hi, vertex.position); }
         mesh.center = (lo + hi) * 0.5f;
-        if (sceneDraws && usage[i] == Use::Window) {
+        if (scene && usage[i] == Use::Window) {
             const auto& surface = material(destination, input.material);
             const auto first = windows.size();
             if (surface.alphaMode == "BLEND" && surface.wallFinish == WallFinish::None &&
@@ -135,9 +153,18 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
                 continue;
             }
         }
+        const bool shell = scene && input.material >= 0 && destination.materials.at(input.material).flatWallNormals;
+        const bool solidPage = &destination == &buildingModel_ && input.material >= 0;
+        if ((shell || solidPage) && packTownVertices(input.vertices, solidVertices)) {
+            if (shell && usage[i] == Use::Building && solid.append(mesh, solidVertices, input.indices)) continue;
+            mesh.createBuffers();
+            buildingNormals_->upload(solidVertices);
+            uploadStatic(GL_ELEMENT_ARRAY_BUFFER, input.indices);
+            continue;
+        }
         const bool byteColors = input.vertices.size() >= 128 && (&destination == &model_ || &destination == &buildingModel_) &&
                                 packTownVertices(input.vertices, packedVertices);
-        if (sceneDraws && (usage[i] == Use::Building || usage[i] == Use::Window)) {
+        if (scene && (usage[i] == Use::Building || usage[i] == Use::Window)) {
             const bool shared = byteColors ? packed.append(mesh, packedVertices, input.indices)
                                            : full.append(mesh, input.vertices, input.indices);
             if (shared) continue;
@@ -150,6 +177,7 @@ void Renderer::uploadMeshes(const std::vector<Primitive>& source, ModelGPU& dest
     }
     full.flush();
     packed.flush();
+    solid.flush();
     if (!windows.empty()) windowQuads_->upload(windows, shaderDirectory_);
 }
 
@@ -166,6 +194,8 @@ Renderer::SceneBufferSizes Renderer::sceneBufferSizes() const {
     SceneBufferSizes result;
     // Only the owning mesh has buffer names, even on a shared page.
     for (const auto& mesh : model_.meshes) result.meshBytes += bytes(mesh.vbo) + bytes(mesh.ebo);
+    for (const auto& mesh : buildingModel_.meshes) result.buildingBatchBytes += bytes(mesh.vbo) + bytes(mesh.ebo);
+    result.buildingNormalBytes = bytes(buildingNormals_->buffer());
     if (windowQuads_) result.windowQuadBytes = bytes(windowQuads_->buffer);
     glBindBuffer(GL_COPY_READ_BUFFER, previous);
     return result;

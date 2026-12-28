@@ -1728,6 +1728,29 @@ Both wall detail levels share the same base color. Pitched roofs use clay
 and slate colors, while flat roofs use muted grays. Authored landmarks
 retain their original finishes.
 
+The simple exterior uses flat normals on each wall. During upload the
+renderer separates corners where walls meet or touch the underside of
+the building. This prevents diagonal shading across a flat facade.
+Individual draws and distant batches use the same normals. The original
+closed mesh stays intact for collision and floorplans. Existing maps
+pick up the change without regeneration.
+
+On generated terrain, adjacent underside triangles can share a downward
+normal when every point is at least 2 cm below the ground. This check
+runs at load time against both triangles of each overlapping terrain cell.
+Shoreline cuts, unverified terrain, incompatible transforms and exposed
+foundations retain their individual face normals. All triangles remain
+available to depth and shadow passes.
+
+Solid wall and exterior pages with zero UVs and byte-exact colors use
+20 bytes per vertex. A scene-wide table stores each distinct normal as
+three full-precision floats. If the driver lacks [RGB32F buffer textures](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_texture_buffer_object_rgb32.txt)
+or the table fills, the renderer stores those floats directly in 28-byte
+vertices for the remaining pages. Textured surfaces and colors that need
+higher precision keep their existing layouts. See the [wall lighting
+measurements](benchmarks/distant-wall-normals-2026-12-28.md) for buffer
+sizes and frame times.
+
 Detailed walls have fine grain, uneven paint, rain streaks and damp patches
 near the ground. On older-looking plaster, chips can expose the brick beneath.
 Panel joints follow the spacing of the generated window columns. These

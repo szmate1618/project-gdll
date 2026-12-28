@@ -46,6 +46,10 @@ and ambient occlusion off and on.
 The [Cached and Full comparison](benchmarks/daylight-tree-detail-2026-12-28.md)
 repeats those settings with canopy shading and checks the rendered colours
 and depth against the general tree shader.
+The [distant wall lighting comparison](benchmarks/distant-wall-normals-2026-12-28.md)
+measures frame times, load time and GPU storage on the Máriabesnyő wheat
+field and Gödöllő town routes with ambient occlusion off and on. It covers
+both the shading fix and the compact building buffers.
 
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer

@@ -8,7 +8,10 @@
 
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
-layout(location = 2) in vec2 aUV;
+layout(location = 2) in vec4 aUVandMode;
+#if defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
+uniform samplerBuffer uBuildingNormals;
+#endif
 layout(location = 3) in vec4 aColor;
 #if defined(WORLD_WALLS) || defined(WORLD_GROUND)
 out vec2 vPageUV;
@@ -234,7 +237,13 @@ void main() {
     vWoundBase = uAnimated ? int(aInstanceInfo.w) : 0;
 #endif
     vec3 position = aPosition;
+    vec2 aUV = aUVandMode.xy;
     vec3 normal = aNormal;
+#if defined(PACKED_BUILDINGS) && !defined(OPAQUE_TERRAIN)
+    // Regular two-component UVs have W=1. Only indexed solid pages supply W=0.
+    if (aUVandMode.w == 0.0 && !uShadowPass)
+        normal = texelFetch(uBuildingNormals, int(aNormal.x)).xyz;
+#endif
 #if !TOWN_GEOMETRY
     if (uAnimated && aSkinningAndStep.x > 0.5 && uSkinningEnabled && uSkinningBoneCount > 0) {
         vec4 skinnedPosition = vec4(0.0);

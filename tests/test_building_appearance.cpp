@@ -67,9 +67,11 @@ void checkFinishes() {
         const auto& far = model.materials.at(shell.material);
         require(near.wallFinish == cases[i].second && near.baseColorTexture == 0,
                 "Building type selected the wrong finish");
-        require(far.wallFinish == WallFinish::None && far.baseColorTexture < 0 &&
+        require(far.flatWallNormals && !near.flatWallNormals &&
+                far.wallFinish == WallFinish::None && far.baseColorTexture < 0 &&
                 shell.vertices.front().color == detail.vertices.front().color, "Near and far paint must agree");
         const auto& roof = model.primitives[3*i + 2];
+        require(!model.materials.at(roof.material).flatWallNormals, "Roof inherited the wall normal policy");
         require(std::abs(roof.vertices.front().color.a + detail.vertices.front().color.a - 1.f) < .0001f,
                 "The ground footprint must carry the same wear as the walls");
         require(model.draws[3*i + 1].buildingFloor == 7.f && detail.vertices[0].uv.y == 8.f,
@@ -90,6 +92,93 @@ void checkFinishes() {
             require(before.vertices[j].position == after.vertices[j].position &&
                     before.vertices[j].normal == after.vertices[j].normal, "Finishes changed geometry");
     }
+}
+
+void checkShellNormals() {
+    Model model;
+    model.materials.emplace_back();
+    addBuilding(model, "building_corner", "house");
+    auto& shell = model.primitives[0];
+    // Two perpendicular walls share an edge and both share the bottom cap.
+    shell.vertices.push_back({{5,-2,-3}});
+    shell.vertices.push_back({{5,6,-3}});
+    shell.indices = {0,1,2, 0,2,3, 1,4,5, 1,5,2, 0,4,1};
+    for (auto& vertex : shell.vertices) {
+        vertex.normal = glm::normalize(glm::vec3(1,-1,1));
+        vertex.uv = {vertex.position.x, vertex.position.z};
+    }
+    prepareBuildingAppearance(model);
+    const auto original = shell;
+    WallUploadMesh upload(model);
+    const auto& rendered = upload.prepare(0);
+    require(rendered.indices.size() == shell.indices.size() && rendered.vertices.size() == 11,
+            "Split shared edges but keep each rectangular wall indexed");
+    for (std::size_t i = 0; i < shell.indices.size(); ++i) {
+        const auto& v = rendered.vertices.at(rendered.indices[i]);
+        const auto& source = shell.vertices.at(shell.indices[i]);
+        require(v.position == source.position && v.uv == source.uv && v.color == source.color,
+                "Wall upload changed a corner attribute or triangle order");
+        const auto expected = i < 6 ? glm::vec3(0,0,1) : i < 12 ? glm::vec3(1,0,0) : glm::vec3(0,-1,0);
+        require(v.normal == expected, "Lighting crossed a wall corner or the foundation");
+    }
+    const auto batches = buildWallBatches(model, ModelVisibility(model));
+    const auto& batch = batches.meshes.at(batches.batchForDraw.at(0));
+    const auto world = model.draws[0].transform;
+    for (std::size_t i = 0; i < rendered.indices.size(); ++i) {
+        const auto& v = rendered.vertices.at(rendered.indices[i]);
+        const auto& baked = batch.vertices.at(batch.indices.at(i));
+        require(glm::length(baked.position - glm::vec3(world * glm::vec4(v.position,1))) < .0001f &&
+                glm::dot(glm::normalize(baked.normal), glm::normalize(glm::mat3(world) * v.normal)) > .9999f,
+                "Merged and individual wall lighting disagree");
+    }
+    require(shell.indices == original.indices && shell.vertices.size() == original.vertices.size() &&
+            shell.vertices[1].normal == original.vertices[1].normal, "GPU split changed the collision mesh");
+    const auto& detailed = model.primitives[1];
+    require(&upload.prepare(1) == &detailed, "Rebuilt existing detailed normals");
+}
+
+void checkFoundationCover() {
+    Model model;
+    const glm::mat4 world({1,0,0,0}, {0,0,-1,0}, {0,1,0,0}, {0,0,0,1});
+    model.draws.push_back({0,world,"terrain"});
+    model.draws.push_back({1,world,"building_slope_walls"});
+    model.materials.emplace_back().flatWallNormals = true;
+    model.primitives.resize(2);
+    auto& terrain = model.primitives[0];
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 3; ++x)
+            terrain.vertices.push_back({{float(x), -float(y), 0}});
+    terrain.indices = {0,3,4, 1,4,5, 3,6,7, 4,7,8, 0,4,1, 1,5,2, 3,7,4, 4,8,5};
+    auto& cap = model.primitives[1];
+    cap.material = 0;
+    cap.vertices = {{{.1f,-.1f,-.1f}}, {{1.9f,-.1f,-.2f}}, {{1.9f,-1.9f,-.3f}}, {{.1f,-1.9f,-.4f}}};
+    cap.indices = {0,1,2, 0,2,3};
+    const auto check = [&](bool covered) {
+        WallUploadMesh upload(model);
+        const auto& mesh = upload.prepare(1);
+        require(mesh.indices.size() == cap.indices.size(), "Lost foundation faces");
+        require(mesh.vertices.size() == (covered ? 4u : 6u), "Unexpected foundation vertex sharing");
+        for (std::size_t i = 0; i < cap.indices.size(); ++i) {
+            const auto& v = mesh.vertices.at(mesh.indices[i]);
+            require(v.position == cap.vertices.at(cap.indices[i]).position, "Moved a foundation corner");
+            require((v.normal == glm::vec3(0,0,-1)) == covered, "Flattened an exposed foundation normal");
+        }
+    };
+    check(true);
+    // The four corners remain buried, but both triangles cross a depression.
+    terrain.vertices[4].position.z = -1;
+    check(false);
+    terrain.vertices[4].position.z = 0;
+    cap.vertices[0].position.z = -.01f;
+    check(false);
+    cap.vertices[0].position.z = -.1f;
+    model.draws[1].transform[3].y = 3;
+    check(false);
+    model.draws[1].transform = world;
+    model.terrainPatch = Model::TerrainPatch{0,9,3};
+    check(true);
+    terrain.indices.resize(terrain.indices.size()-3);
+    check(false);
 }
 
 void checkResidentGeometry() {
@@ -154,6 +243,8 @@ void checkResidentGeometry() {
 int main() {
     try {
         checkFinishes();
+        checkShellNormals();
+        checkFoundationCover();
         checkResidentGeometry();
         std::cout << "Building finish tests passed\n";
     } catch (const std::exception& e) {

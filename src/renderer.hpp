@@ -77,6 +77,7 @@ class ZombieGpuCrowd;
 class GpuTrees;
 enum class TreePass { Camera, SunShadow, FlashlightShadow };
 class GpuBuildings;
+class BuildingNormalTable;
 class SurfaceBuffer;
 class WorldShadingCache;
 enum class CrowdShading { Standard, TriangleIds, OpaqueForward };
@@ -380,9 +381,10 @@ public:
     Atmosphere cameraAtmosphere() const;
     const VisibilityIndex& cameraBuildingIndex() const { return buildingVisibility_.cameraIndex(); }
     const SceneRenderStats& sceneStats() const { return sceneStats_; }
-    // Diagnostic GL buffer queries for the original scene upload, outside frame timing.
+    // Diagnostic GL buffer queries for the scene upload, outside frame timing.
     struct SceneBufferSizes {
         std::size_t meshBytes = 0, windowQuadBytes = 0;
+        std::size_t buildingBatchBytes = 0, buildingNormalBytes = 0;
     };
     SceneBufferSizes sceneBufferSizes() const;
     void setVehicleAssets(const std::filesystem::path& directory, const CollisionWorld* ground = nullptr);
@@ -712,7 +714,7 @@ private:
                      const PreparedVegetation* prepared = nullptr, PlantPaint paint = {});
     template<class T> struct BuildingUploadPage;
     void uploadMeshes(const std::vector<Primitive>& source, ModelGPU& destination,
-                      const std::vector<DrawInstance>* sceneDraws = nullptr);
+                      const Model* scene = nullptr);
     static void bindMeshAttributes(bool byteColors);
     void uploadBuildingBatches(const Model& source);
     bool drawRainSurfaces(const VisibilityBounds& area, GLint modelLocation, GLint groundLocation);
@@ -1110,6 +1112,7 @@ private:
     std::uint64_t doodadRevision_ = 0;
     std::size_t doodadVisibleCount_ = 0;
     ModelGPU buildingModel_;
+    std::unique_ptr<BuildingNormalTable> buildingNormals_;
     std::vector<BuildingDrawRange> fixedExteriorRanges_, wallRanges_, poleRanges_;
     std::vector<float> railingSpans_;
     float railingScale_ = 0;

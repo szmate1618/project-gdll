@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -11,6 +12,54 @@
 #include <glm/gtc/matrix_inverse.hpp>
 
 namespace viewer {
+
+const Primitive& WallUploadMesh::prepare(std::size_t primitive) {
+    const auto& source = model_.primitives.at(primitive);
+    if (source.material < 0 || !model_.materials.at(source.material).flatWallNormals) return source;
+    if (source.indices.size() % 3 != 0) throw std::invalid_argument("Wall indices must describe triangles");
+
+    // The closed shell shares foundation vertices with its underside. Keep it
+    // intact for collision and floorplans. Only the GPU copy splits corners.
+    constexpr auto none = std::numeric_limits<std::uint32_t>::max();
+    first_.assign(source.vertices.size(), none);
+    next_.clear();
+    mesh_.material = source.material;
+    mesh_.vertices.clear();
+    mesh_.indices.clear();
+    mesh_.indices.reserve(source.indices.size());
+    for (std::size_t i = 0; i < source.indices.size(); i += 3) {
+        const auto point = [&](std::size_t j) {
+            return glm::dvec3(source.vertices.at(source.indices[i + j]).position);
+        };
+        const auto a = point(0), b = point(1), c = point(2);
+        const auto face = glm::cross(b - a, c - a);
+        const double length = glm::length(face);
+        auto normal = length > 0 ? glm::vec3(face / length) : glm::vec3(0);
+        // Let adjacent buried triangles share a corner. Keep the entire
+        // underside in the draw for depth and shadow coverage.
+        if (normal.z < 0 && cover_.buried(primitive, a, b, c)) normal = {0,0,-1};
+        for (std::size_t j = i; j < i + 3; ++j) {
+            const auto index = source.indices[j];
+            const auto& vertex = source.vertices[index];
+            const auto n = length > 0 ? normal : vertex.normal;
+            // Reuse a corner along coplanar triangles without joining UV or
+            // paint seams. Each list covers just one source vertex.
+            auto copy = first_[index];
+            while (copy != none && mesh_.vertices[copy].normal != n) copy = next_[copy];
+            if (copy == none) {
+                if (mesh_.vertices.size() >= none) throw std::length_error("Too many wall vertices");
+                copy = static_cast<std::uint32_t>(mesh_.vertices.size());
+                mesh_.vertices.push_back(vertex);
+                mesh_.vertices.back().normal = n;
+                next_.push_back(first_[index]);
+                first_[index] = copy;
+            }
+            mesh_.indices.push_back(copy);
+        }
+    }
+    return mesh_;
+}
+
 namespace {
 bool endsWith(std::string_view name, std::string_view suffix) {
     return name.size() >= suffix.size() && name.substr(name.size() - suffix.size()) == suffix;
@@ -45,10 +94,13 @@ BuildingBatches buildBatches(const Model& model, Eligible eligible, const ModelV
     using Key = std::tuple<int, double, double>;
     std::map<Key, std::size_t> groups;
     constexpr double cellSize = 128.0;
+    std::optional<WallUploadMesh> wall;
+    if (visibility) wall.emplace(model);
     for (std::size_t drawIndex = 0; drawIndex < model.draws.size(); ++drawIndex) {
         const auto& draw = model.draws[drawIndex];
-        const auto& source = model.primitives.at(draw.primitive);
-        if (!eligible(draw, source, model) || source.vertices.empty() || source.indices.empty()) continue;
+        const auto& mesh = model.primitives.at(draw.primitive);
+        if (!eligible(draw, mesh, model) || mesh.vertices.empty() || mesh.indices.empty()) continue;
+        const auto& source = wall ? wall->prepare(draw.primitive) : mesh;
         const float determinant = glm::determinant(glm::mat3(draw.transform));
         // Degenerate transforms cannot be baked with a usable normal matrix.
         if (!std::isfinite(determinant) || determinant == 0) continue;

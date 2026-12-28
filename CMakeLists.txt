@@ -203,6 +203,7 @@ viewer_warnings(viewer_zombie_animation_buffer)
 
 add_library(viewer_building_batches STATIC src/building_appearance.cpp src/wall_finish.cpp
     src/building_batch.cpp src/building_draw_buffer.cpp src/building_visibility.cpp src/terrain_horizon.cpp
+    src/foundation_cover.cpp
     src/opaque_scene_order.cpp src/scenery_occlusion.cpp src/scenery_panels.cpp src/scenery_projection.cpp)
 target_link_libraries(viewer_building_batches PUBLIC viewer_visibility)
 viewer_warnings(viewer_building_batches)
@@ -667,6 +668,7 @@ target_link_libraries(viewer_ground_textures PUBLIC viewer_model)
 viewer_warnings(viewer_ground_textures)
 
 add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_meshes.cpp src/renderer_shadows.cpp src/binding_renderer.cpp src/grip_renderer.cpp src/basic_shader_uniforms.cpp src/graphics_settings.cpp
+    src/building_vertex_buffer.cpp
     src/distant_scene_cache.cpp src/renderer_distant.cpp src/scenery_atlas.cpp src/renderer_atlas.cpp
     src/renderer_chunks.cpp src/renderer_water.cpp src/camera_occlusion.cpp src/visibility_buffer.cpp src/surface_buffer.cpp
     src/renderer_warmup.cpp src/material_programs.cpp src/ground_detail.cpp src/world_shading.cpp src/terrain_shading.cpp

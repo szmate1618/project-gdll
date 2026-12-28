@@ -13,6 +13,8 @@ struct BuildingDrawRange {
 // Cells remain separate visibility units. Each range addresses world-space
 // vertices and rebased indices shared by the fixed exteriors and distant walls.
 struct BuildingDrawBuffer {
+    // Solid pages carry the base solid material as a layout marker. Other
+    // pages use -1. The range selects the actual material for every draw.
     std::vector<Primitive> pages;
     std::vector<Material> materials;
     std::vector<BuildingDrawRange> fixedExteriors, walls, poles;

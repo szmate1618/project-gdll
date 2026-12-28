@@ -410,6 +410,8 @@ int main(int argc, char** argv) {
                  << "\nbuilding_appearance=" << buildingAppearance
                  << "\nprocedural_windows=" << (windows == viewer::WindowGeometry::Procedural)
                  << "\nscene_mesh_bytes=" << buffers.meshBytes
+                 << "\nbuilding_batch_bytes=" << buffers.buildingBatchBytes
+                 << "\nbuilding_normal_bytes=" << buffers.buildingNormalBytes
                  << "\nwindow_quad_bytes=" << buffers.windowQuadBytes
                  << "\nworld_shading_cache=" << worldShading
                  << "\ncompare_depth=" << compareDepth << "\nwarmup=" << warmup << "\nprofile_stages=" << profileStages

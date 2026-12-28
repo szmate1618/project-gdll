@@ -278,6 +278,12 @@ reused source code.
   (2013). Our [opt-in experiment](../src/visibility_buffer.cpp) saves animated
   vertices with transform feedback and shades the [winning triangle](../shaders/visibility.frag)
   at each covered pixel in a later pass.
+- **Clipping buried foundations.** Ivan E. Sutherland and Gary W. Hodgman,
+  [Reentrant Polygon Clipping](https://doi.org/10.1145/360767.360802) (1974).
+  Our independent [foundation check](../src/foundation_cover.cpp) clips
+  the projected underside against each terrain triangle one edge at a time.
+  It carries height through the intersections to check the minimum clearance
+  across the overlap.
 - **Octahedral normals.** Quirin Meyer, Jochen Süßmuth, Gerd Süßner, Marc
   Stamminger and Günther Greiner, [On Floating-Point Normal Vectors](https://diglib.eg.org/server/api/core/bitstreams/bf6b8e46-ad4a-4c12-83c4-cde7728b82b2/content)
   (2010). The separate [compact surface experiment](../docs/benchmarks/unified-surfaces-2026-12-13.md)

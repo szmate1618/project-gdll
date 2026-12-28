@@ -38,6 +38,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     treeWindSpanLocation_ = glGetUniformLocation(program, "uTreeWindSpan");
     animatedLocation_ = glGetUniformLocation(program, "uAnimated");
     animationLocation_ = glGetUniformLocation(program, "uAnimation");
+    buildingNormalsLocation_ = glGetUniformLocation(program, "uBuildingNormals");
     animationCountLocation_ = glGetUniformLocation(program, "uAnimationCount");
     animationLayoutLocation_ = glGetUniformLocation(program, "uAnimationLayout");
     skinningLocation_ = glGetUniformLocation(program, "uSkinningEnabled");
