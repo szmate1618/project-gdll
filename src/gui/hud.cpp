@@ -507,6 +507,8 @@ struct Hud::Impl {
         }
         setText("capture", state.mouseCaptured ? "" : "CURSOR FREE");
         setText("prompt", state.prompt);
+        document->SetClass("has-radio", state.carRadio.has_value() && screen == HudScreen::Gameplay);
+        document->SetClass("radio-on", state.carRadio.value_or(false));
         document->SetClass("mission-active", !state.missionObjective.empty() && screen==HudScreen::Gameplay);
         setText("mission-objective", state.missionObjective);
         setText("mission-hint", state.missionHint);

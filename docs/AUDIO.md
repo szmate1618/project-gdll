@@ -30,6 +30,44 @@ with 60% as the default. It applies immediately to every game sound and saves
 alongside graphics preferences in `userdata/settings.toml` beside the executable.
 Muting this slider does not alter AI hearing; `--no-audio` still skips opening a device.
 
+## Car radio
+
+The first driver or passenger to settle into a car starts **101.0 FM — Human Music**.
+Press **M** from any cabin seat to change that car’s switch for everyone. The
+radio stays on when you step out. If you switch it off, it stays off when
+someone else gets in. Untouched cars are silent. A fresh race or mission
+reset restores the starting state.
+
+The cabin mix follows your seat in either camera view. From outside, listen
+for the sound coming from the dashboard. With the car shut, the station is
+quiet and muffled and fades out by 10 m. Lower a window or open a door to
+let more sound through, up to 24 m. The widest opening sets the volume and
+clarity. Broken glass counts as a fully open window. A trunk lid has a
+smaller effect, and someone in the trunk hears the outside mix.
+
+To lure zombies, lower a window, leave the radio on and slip away out of
+sight. Once per simulated second, the standalone game or multiplayer server
+checks each playing car against the [zombie hearing grid](VIEWER.md#zombie-crowd).
+Active, idle zombies walk toward the nearest audible car and stop beside it.
+They react once on approach. If the car goes quiet or moves out of earshot,
+they lose interest at the next check. A player sighting takes priority.
+
+This rule is specific to the ongoing broadcast. Individual noises still use
+the usual 10% investigation chance. The radio itself doesn't alert dogs or
+wake sleeping players.
+
+The build synthesizes a 57-second loop of beeps and electronic woofs with
+deliberately late replies. All receivers tune to the same point in the loop.
+Multiplayer uses the estimated server time, so late arrivals hear the
+broadcast in progress. Clients exchange switch state and play the local
+`car_radio.wav`. One mono buffer loads on first use and feeds up to four
+simultaneous sources, prioritizing the listener’s car and the loudest nearby
+radios. Without OpenAL EFX, distance and openings still control volume.
+
+Master volume and underwater filtering apply locally. The dashboard and
+zombie hearing follow the car’s switch even with `--no-audio`, a missing track
+or no player within earshot.
+
 ## Multiplayer voice chat
 
 The graphical multiplayer client uses Opus 1.5.2 and the existing network
@@ -85,8 +123,8 @@ the four weapon shots are CC-BY 3.0 and require the included Michel Baradari
 attribution. Credits and the manifest are copied alongside the runtime sounds.
 Normal builds do not download audio or require ffmpeg.
 
-`tools/create_audio_assets.py` still generates the original landing effect and
-30-second wind/rain placeholders. The executable records the absolute build audio
+`tools/create_audio_assets.py` generates the landing, explosion, car radio and
+30-second wind/rain loops. The executable records the absolute build audio
 directory, so launching from another working directory still finds the files.
 `tools/prepare_audio_assets.py` reproduces the edited recordings from the cached
 sources, with explicit `--download` available for missing inputs; see the credits.
@@ -109,6 +147,7 @@ Use `--audio-dir DIR` to replace the sound directory. Supply these names:
 | `rustle.wav`, `rustle2.wav`, `rustle3.wav` | Movement through leafy shrubs, crops, reeds and hedges |
 | `dry_rustle.wav`, `dry_rustle2.wav`, `twig_snap.wav` | Dry shrub movement and occasional running cracks |
 | `wind.wav` | Continuous background ambience |
+| `car_radio.wav` | [Human Music](#car-radio) cabin radio loop |
 | `rain.wav` | Continuous ambience with `--rain` or during showers and storms with `--weather` |
 | `thunder_close.wav`, `thunder_close2.wav` | Sharp claps after nearby lightning |
 | `thunder_distant.wav`, `thunder_distant2.wav` | Quieter rolling thunder after distant lightning |
@@ -117,14 +156,15 @@ There are no pain, injury, damage, or death audio cues. Reload playback begins
 when a reload starts; gameplay timing follows weapon handling and storage access.
 
 All files must be RIFF/WAVE **signed 16-bit PCM**, with sample rates from 8 to
-192 kHz. Effects must be **mono** and no longer than ten seconds. Ambience can
-be mono or stereo and should have a suitable loop boundary. Compressed WAV,
+192 kHz. Effects must be **mono** and no longer than ten seconds. Radio requires
+mono audio up to 8 MiB of PCM. Ambience can be mono or stereo. Both the radio
+and ambience should have a suitable loop boundary. Compressed WAV,
 floating-point WAV, MP3, Ogg, and RF64 are not decoded. Missing or unsupported
 files produce a diagnostic and disable only that sound.
 
 Short effects are decoded and uploaded once at startup. Repeated footsteps,
 shots, and zombie calls share their preloaded buffers; playback does not reopen
-those files. Wind/rain remain open and are decoded in chunks: each stream has
+those files. Wind and rain decode in chunks during playback. Each stream has
 four 4096-frame buffers, about 64 KiB of queued PCM for stereo. Memory does not
 grow with the recording's duration. Finished buffers are refilled during app
 updates, including while minimized; a completely drained queue restarts after
@@ -142,7 +182,7 @@ players receive the server's splash events once through the sound history.
 
 When the listener's mouth goes under, the game reduces the master gain to
 48% of the selected volume. On devices with OpenAL EFX, a low-pass filter
-also softens effects, zombie voices and wind. Rain and thunder keep their
+also softens effects, zombie voices, wind and the radio. Rain and thunder keep their
 indoor filters. Surfacing restores the current volume setting, including
 changes made while submerged.
 
@@ -326,7 +366,7 @@ there is no additional axis flip. Camera mode changes and teleports do not cause
 Doppler pitch spikes. The master gain defaults to 0.6.
 
 There are separate fixed pools of **24 short-effect sources** and **eight zombie
-sources**, plus the wind/rain streaming sources. World effects can replace a
+sources**, plus four radio sources and separate wind and rain streams. World effects can replace a
 farther world effect but cannot evict the player's attached gunfire/reload sounds.
 Sustained local effects reuse the pool when full.
 
@@ -469,7 +509,7 @@ cannot change the wake-up decision.
 ## Multiplayer playback
 
 The graphical game client shares the same clips, HRTF playback, 24-effect pool,
-eight zombie voices and 40 m world-sound range. Wind is streamed locally.
+eight zombie voices and 40 m world-sound range. Wind and rain stream locally.
 `--no-audio` skips playback and audio candidate queries; AI hearing is unchanged.
 
 Own firearm shots, reloads and empty clicks use presentation-only prediction.
@@ -515,21 +555,23 @@ than replaying a burst. Explosion sounds reuse grenade IDs/ages; door slams use
 the existing angle/speed tracker. These are presentation cues, independent of
 AI noise and perception.
 
-Protocol 24 requires matching rebuilt peers. Audio is positional with distance
-attenuation; wall occlusion, room acoustics and voice chat are not implemented.
+Use matching builds of the [multiplayer client and server](../multiplayer/README.md).
+World audio uses positional distance attenuation. The car radio estimates
+cabin isolation from panel state alone. Walls and room acoustics have no effect.
 
 ## Checks and code
 
 ```bash
-ctest --test-dir build -R '^viewer_(audio.*|rain_audio|scene_audio|weapons|player_noise|zombie_behavior)$' --output-on-failure
-ctest --test-dir build -R '^multiplayer_(sounds|client_audio|game_sessions|client_weapons)$' --output-on-failure
+ctest --test-dir build -R '^viewer_(audio.*|radio_audio|rain_audio|scene_audio|context_action|weapons|player_noise|zombie_behavior)$' --output-on-failure
+ctest --test-dir build -R '^multiplayer_(sounds|client_audio|game_sessions|client_weapons|vehicles|vehicle_playback|vehicle_replication|racing)$' --output-on-failure
 .venv/bin/python -m unittest discover -s tests -p 'test_audio_assets.py' -v
 ```
 
 The backend tests use OpenAL Soft's **null output**, so no audio device or display
 is required. They check camera coordinates/orientation, fixed voice limits,
 nearby priority, HRTF initialization, preload reuse, bounded streaming and restart
-after underrun. The rain test uses OpenAL Soft loopback to measure low and high
+after underrun. The radio test uses OpenAL Soft loopback to check stereo direction,
+window muffling, and synchronization on a late join. The rain test measures low and high
 tones while entering and leaving shelter. It also checks the four thunder
 recordings, arrival timing, shelter gain and cleanup. A separate process tests fallback
 when no device is available. Scene tests check corpse removal, neighborhood
@@ -546,6 +588,8 @@ or asset quality.
   listener, voice priority, and streaming queues.
 - `src/weather_shelter.hpp/.cpp` controls rain and thunder gain and treble at doorways.
 - `src/thunder_audio.hpp/.cpp` schedules and plays thunder from local lightning.
+- `src/vehicle_radio.hpp/.cpp` selects cabin and nearby dashboard sources.
+- `src/radio_audio.hpp/.cpp` keeps those sources on the broadcast clock.
 - `src/scene_audio.hpp/.cpp`: Camera/gameplay routing and indexed zombie selection.
 - `src/zombie_audio.hpp/.cpp`: Deterministic reaction, moan, and footstep scheduling.
 - `src/door_slam.hpp/.cpp`: Shared closure thresholds and speed-scaled slam levels.
@@ -558,7 +602,7 @@ or asset quality.
 - `multiplayer/client/remote_weapon_playback.hpp/.cpp`: Event-timed remote guns and muzzle lights.
 - `multiplayer/client/sound_cues.hpp/.cpp`: Repeated snapshot event filtering/deduplication.
 - `multiplayer/server/sounds.hpp/.cpp`: Bounded authoritative event history and observer filtering.
-- `tools/create_audio_assets.py`: Original synthesized landing and ambience.
+- `tools/create_audio_assets.py` generates the original effects, ambience and radio.
 - `tools/prepare_audio_assets.py`: Hash-checked recording preparation.
 - `assets/audio/`: Curated WAVs, credits, and provenance manifest.
 

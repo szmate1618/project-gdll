@@ -611,7 +611,7 @@ void printHelp() {
               << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Molotov, 8 Sword, 9 Axe; R reload; hold left mouse for automatic fire\n"
               << "Combat: scoped weapons use right mouse to cycle normal, 10-degree, and 1-degree views\n"
               << "Sword, axe and crafted equipment: left click + drag swings; right click thrusts forward\n"
-              << "Alt handling / vehicle camera, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
+              << "Alt handling / vehicle camera, M car radio, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
               << "  --renderer MODE     opengl (default) or vulkan (experimental map viewer, build with -DGD_VULKAN=ON)\n"
@@ -1004,6 +1004,12 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
     }
     if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) {
         if (app.capture && !app.driver.busy() && !app.actionSelection.open()) app.enterQueued = true;
+        return;
+    }
+    if (key == GLFW_KEY_M && app.hudScreen == viewer::HudScreen::Gameplay && !app.actionSelection.open()) {
+        if (const auto car = app.driver.cabinCar(); car && app.capture && app.cars && app.vitals.health() > 0 &&
+            !(app.sleepPlan && app.sleepPlan->state().asleep(1)))
+            app.cars->setRadioOn(*car, !app.cars->radioOn(*car));
         return;
     }
     if (key == GLFW_KEY_F && app.driver.occupied() && app.capture && app.cars && app.vitals.health() > 0 &&
@@ -2542,7 +2548,7 @@ int run(const Options& options) {
     std::cout << "Camera mode: " << app.rig.modeName() << "; speed: " << app.rig.speed()
               << " m/s; F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 walk, F10 collisions, WASD move, Space jump, Ctrl hold crouch/airborne tuck, "
               << (proneKeyName ? proneKeyName : "C")
-              << " toggle prone, mouse look, F throw, G pick up into backpack, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, Home cursor, Escape mission menu\n";
+              << " toggle prone, mouse look, F throw, G pick up into backpack, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, M car radio, Home cursor, Escape mission menu\n";
     std::array<viewer::Model,viewer::weaponIds.size()> droppedModels;
     for (std::size_t i=0; i<droppedModels.size(); ++i)
         droppedModels[i] = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
@@ -3039,6 +3045,10 @@ int run(const Options& options) {
                 nextDoodadSave = now+5;
             }
         }
+        const auto radio = app.vitals.health() > 0 && !sleepPlan.state().asleep(1)
+            ? viewer::carRadioMix(cars, app.rig.camera().position(), app.driver.cabinCar(), audio.enabled())
+            : viewer::CarRadioMix{};
+        audio.setCarRadios(radio, now);
         if (!simulated) audio.service();
         app.displayedAnimationSeconds = options.animationTime.value_or(simulationClock.seconds());
         displayedHour = options.night ? 0.0 : options.dayNight.hourAt(simulationClock.seconds());
@@ -3230,6 +3240,7 @@ int run(const Options& options) {
         hudState.position = app.driver.occupied() ? app.driver.eyePosition(cars) : app.rig.camera().position();
         hudState.yawDegrees = viewCamera.yawDegrees();
         hudState.vehicleMapHeading = app.driver.mapHeading();
+        hudState.carRadio = radio.cabinPower;
         if (app.driver.occupied() && app.rig.player().water().breath == viewer::PlayerWater::fullBreath)
             hudState.movement = app.driver.status();
         else if (app.rig.walking() || app.driver.occupied()) hudState.movement = viewer::movementStatus(app.rig.player());

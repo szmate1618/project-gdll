@@ -55,12 +55,14 @@ void protocolChecks() {
         car.brakeLights = (flags & 1) != 0;
         car.reverseLights = (flags & 2) != 0;
         car.stalled = (flags & 4) != 0;
+        car.radioOn = flags == 2 || flags == 7;
         car.cabinFill = flags / 7.f;
         car.damage = static_cast<std::uint16_t>(0xe4b1u + flags);
         car.panels.broken=static_cast<std::uint16_t>(flags<<7);
         car.panels.travel[flags]=static_cast<std::uint8_t>(flags*31);
         const auto received = wire(s).vehicles.at(0);
         require(received.panels==car.panels,"Lost independent vehicle panels");
+        require(received.radioOn == car.radioOn, "Vehicle radio did not survive the wire");
         require(received.stalled == car.stalled && received.cabinFill == car.cabinFill,
                 "Vehicle water state did not survive the wire");
         require(received.damage == car.damage, "Vehicle panel damage did not survive the wire");
@@ -769,6 +771,17 @@ void ownershipAndDriving(const Options& o) {
     vehicle_fixture::walk(world,third,enter);
     require(world.snapshot(third).players.back().vehicle == 0, "Disconnected driver left a stale seat reservation");
 }
+void pressRadio(World& world, std::uint32_t id) {
+    Command press;
+    press.sequence = world.players().at(id).resolved + 1;
+    press.toggleRadio = true;
+    const auto bytes = encode(Commands{{press}});
+    const auto commands = std::get<Commands>(decode(bytes.data(), bytes.size()));
+    world.submit(id, commands);
+    world.submit(id, commands); // The redundant copy and subsequent held inputs must not toggle again.
+    for (int i = 0; i < 6; ++i) world.step();
+    require(world.players().at(id).resolved == press.sequence, "Radio request was not consumed");
+}
 void luggage(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.68f,0});
     auto enter = vehicle_fixture::approach(scene,viewer::vehicleTrunk);
@@ -802,6 +815,8 @@ void luggage(const Options& o) {
     const auto seated=wire(world.snapshot(id)).players[0];
     require(!seated.vehicleClimb && seated.movement.stance==viewer::PlayerStance::Prone &&
             seated.seat==viewer::vehicleTrunk && !scene.vehicles->simulating(0),"Trunk posture or parked physics lost");
+    pressRadio(world, id);
+    require(!scene.vehicles->radioOn(0), "Luggage compartment had control of the radio");
     auto backOut=enter;
     backOut.movement.forward=-1;
     vehicle_fixture::walk(world,id,backOut);
@@ -870,6 +885,18 @@ void passengers(const Options& o) {
             "A fifth player entered an occupied four-seat car through a side door");
     Scene client(o); Snapshots playback; playback.push(snapshot,0); playback.apply(client,0);
     require(client.vehicles->type(0)==1,"Late join lost the configured car type");
+    require(client.vehicles->radioOn(0), "Late join missed the car's station");
+    pressRadio(world, extra);
+    require(scene.vehicles->radioOn(0), "A player on foot controlled a nearby radio");
+    pressRadio(world, occupants[1]);
+    require(!scene.vehicles->radioOn(0), "Passenger switch repeated or did not reach the server");
+    for (auto id : occupants)
+        require(!wire(world.snapshot(id)).vehicles.at(0).radioOn, "Occupants heard different radio states");
+    playback.push(wire(world.snapshot(extra)), .2);
+    playback.apply(client, .2);
+    require(!client.vehicles->radioOn(0), "A pedestrian missed the passenger's switch");
+    pressRadio(world, occupants[0]);
+    require(wire(world.snapshot(occupants[1])).vehicles.at(0).radioOn, "Driver could not restore the station");
     viewer::VehiclePlayer passenger; viewer::Camera camera;
     passenger.followCar(0,*client.vehicles,camera,1);
     require(passenger.occupied() && !passenger.driving() && passenger.toggleThirdPerson(*client.vehicles,camera,*client.collision) && passenger.thirdPerson(),
@@ -936,6 +963,39 @@ void extrapolation(const Options& o) {
     driver.followCar({}, *scene.vehicles, camera);
     require(!driver.thirdPerson() && !driver.toggleThirdPerson(*scene.vehicles, camera, *scene.collision),
             "Leaving the car must reset and disable third person");
+}
+void parkedRadioLure(const Options& o) {
+    Scene scene(o);
+    openGround(scene);
+    auto& cars = *scene.vehicles;
+    cars.add({0, .8f, 0});
+    const auto enter = vehicle_fixture::approach(scene, 0);
+    World world(scene);
+    const auto driver = world.join();
+    vehicle_fixture::walk(world, driver, enter);
+    cars.movePanel(0, viewer::VehiclePart::LeftGlass, 255);
+    vehicle_fixture::leave(world, driver, enter);
+    require(world.snapshot(driver).players.front().vehicle == noVehicle && cars.radioOn(0),
+            "The driver did not leave a playing radio behind");
+    cars.movePanel(0, viewer::VehiclePart::FrontLeft, 0);
+    world.leave(driver);
+    // Keep an observer behind the zombie and well outside the radio's range.
+    scene.spawnEye = {0, 1.7f, -55};
+    const auto observer = world.join();
+    auto& model = scene.zombies.assets.emplace_back();
+    model.skeleton.resize(1);
+    model.boneFrames = {glm::mat4(1), glm::mat4(1)};
+    model.frameCount = 2;
+    model.duration = 1;
+    auto& zombie = scene.zombies.instances.emplace_back();
+    zombie.transform = zombie.restTransform = zombie.restRoot = glm::translate(glm::mat4(1), {0,0,-18});
+    scene.zombies.rebuildSpatialIndex();
+    for (int tick = 0; tick < 150; ++tick) world.step();
+    require(zombie.heardNoiseRevision == 1 && zombie.restRoot[3].z > -16 && !cars.simulating(0),
+            "An unoccupied parked radio did not lure a zombie on the server");
+    const auto snapshot = wire(test_replication::readySnapshot(world, observer));
+    require(snapshot.zombies.size() == 1 && snapshot.zombies.front().root[3].z > -16,
+            "The observer did not receive the zombie's approach");
 }
 void zombieImpacts(const Options& o) {
     for (float speed : {1.f, 9.f}) {
@@ -1069,7 +1129,7 @@ int main(int argc, char** argv) {
         protocolChecks(); floodedPassenger(o); panelInteractions(o); contextBoarding(o); seatReservations(o);
         luggage(o); emergencyExit(o); upperWindow(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
-        extrapolation(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
+        extrapolation(o); parkedRadioLure(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);
         std::cout << "Multiplayer vehicle ownership, physics, late join, timeout, camera and wire checks passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

@@ -57,6 +57,11 @@
         <div id="mission-objective"></div><div id="mission-hint"></div>
     </div>
     <div id="prompt"></div>
+    <div id="car-radio">
+        <div id="radio-key">M</div>
+        <div id="radio-power">RADIO OFF</div>
+        <div id="radio-station">101.0 FM <span>HUMAN MUSIC</span></div>
+    </div>
     <div id="replay-notice"></div>
     <div id="bird-warning"></div>
     <div id="capture"></div>

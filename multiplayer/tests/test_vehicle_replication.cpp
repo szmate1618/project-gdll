@@ -39,6 +39,17 @@ void parkedFleetAndLateJoin() {
     vehicles.add({6000, .8f, 0});
     const auto added = snapshot(first, vehicles, 12);
     require(added.size() == 1 && added[0].id == 1000, "New car resent the acknowledged fleet");
+    first.acknowledge(12);
+    vehicles.startRadioOnEntry(37);
+    const auto radio = snapshot(first, vehicles, 15);
+    require(radio.size() == 1 && radio[0].id == 37 && radio[0].radioOn && !vehicles.simulating(37),
+            "A parked radio change must replicate without waking the car or resending the fleet");
+    vehicles.setRadioOn(37, false);
+    first.acknowledge(15);
+    const auto off = snapshot(first, vehicles, 18);
+    require(off.size() == 1 && !off[0].radioOn, "An old receipt swallowed a newer radio switch");
+    first.acknowledge(18);
+    require(snapshot(first, vehicles, 21).empty(), "Acknowledged radio switch kept resending");
 }
 
 void tickZeroAndUnsentReceipts() {

@@ -67,6 +67,22 @@ body.selecting #campaign-tracker { top: 132dp; }
 #mission-objective { margin-top: 5dp; line-height: 19dp; font-size: 14dp; }
 #mission-hint { margin-top: 5dp; font-size: 12dp; line-height: 16dp; color: #ffe193; }
 #prompt { position: absolute; bottom: 110dp; left: 25%; width: 50%; text-align: center; font-size: 13dp; }
+#car-radio {
+    display: none; position: absolute; bottom: 80dp; left: 50%; margin-left: -53dp;
+    width: 106dp; height: 23dp; background-color: #161a1ce6; color: #c3c6c5;
+    font-family: plex-mono; font-size: 12dp; line-height: 23dp;
+}
+.has-radio #car-radio { display: block; }
+#radio-key {
+    position: absolute; left: 5dp; top: 3dp; width: 17dp; line-height: 15dp;
+    text-align: center; border-width: 1dp; border-color: #f5f6f28c; color: #f5f6f2;
+}
+#radio-power, #radio-station { position: absolute; left: 32dp; white-space: nowrap; }
+#radio-station { display: none; color: #ffe193; }
+#radio-station span { margin-left: 6dp; padding-left: 10dp; border-left-width: 1dp; letter-spacing: 1dp; }
+.radio-on #car-radio { margin-left: -103dp; width: 206dp; }
+.radio-on #radio-station { display: block; }
+.radio-on #radio-power { display: none; }
 #capture { position: absolute; bottom: 18dp; left: 25%; width: 50%; text-align: center; font-size: 10dp; }
 #weapon-selection { display: none; position: absolute; left: 24dp; top: 24dp; width: 346dp; height: 94dp; }
 .selecting #weapon-selection { display: block; }

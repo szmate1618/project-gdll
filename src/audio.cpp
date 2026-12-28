@@ -2,6 +2,7 @@
 #include "audio_wave.hpp"
 #include "bird_sounds.hpp"
 #include "impact_audio.hpp"
+#include "radio_audio.hpp"
 #include "thunder_audio.hpp"
 #include "weather_shelter.hpp"
 #include "weather.hpp"
@@ -113,6 +114,7 @@ struct AudioSystem::Impl {
     std::array<Sound, effectCount> sounds{};
     std::vector<Voice> effects, zombies;
     std::unique_ptr<Stream> wind;
+    std::optional<RadioAudio> radio;
     std::unique_ptr<RainStream> rain;
     std::optional<ThunderAudio> thunder;
     std::filesystem::path rainPath;
@@ -158,6 +160,7 @@ struct AudioSystem::Impl {
         if (context) {
             alcMakeContextCurrent(context);
             wind.reset();
+            radio.reset();
             rain.reset();
             thunder.reset();
             for (const auto& voice : effects) if (voice.source) alDeleteSources(1, &voice.source);
@@ -262,6 +265,7 @@ struct AudioSystem::Impl {
     }
 
     void initializeEffects(const AudioOptions& options) {
+        radio.emplace(options.directory / "car_radio.wav");
         for (std::size_t i = 0; i < effectFiles.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
         loadPunchAir();
         loadSplash();
@@ -419,6 +423,16 @@ void AudioSystem::setWeather(const WeatherState& weather) {
     impl_->setRain(weather.rain);
 }
 
+void AudioSystem::setCarRadios(const CarRadioMix& mix, double seconds) {
+    if (!enabled() || !impl_->radio) return;
+    try {
+        impl_->radio->update(mix, seconds, impl_->underwater);
+    } catch (const std::exception& error) {
+        std::cerr << "Car radio disabled: " << error.what() << '\n';
+        impl_->radio.reset(); // A missing replacement WAV must not retry every frame.
+    }
+}
+
 void AudioSystem::lightning(const LightningStrike& strike) {
     if (!enabled() || impl_->rainPath.empty()) return;
     if (!impl_->thunder) impl_->thunder.emplace(impl_->rainPath.parent_path(), impl_->rainIndoors);
@@ -569,6 +583,7 @@ AudioStats AudioSystem::stats() const {
         result.zombieEmitters.push_back(*voice.zombie);
         if (sourceState(voice.source) == AL_PLAYING) result.zombies.push_back(*voice.zombie);
     }
+    if (impl_->radio) result.playingRadios = impl_->radio->playing();
     for (const auto* stream : std::array<const Impl::Stream*, 2>{impl_->wind.get(), impl_->rain.get()}) {
         if (!stream) continue;
         ALint queued = 0;

@@ -115,6 +115,10 @@ void gridChecks(const std::filesystem::path& root, const viewer::RaceScenarioCon
     require(scene.vehicles->count()==2,"Race did not create one car per authored grid slot");
     const auto first=world.join(), second=world.join();
     auto snapshot=world.snapshot(first);
+    require(snapshot.vehicles.at(0).radioOn && snapshot.vehicles.at(1).radioOn,
+            "Directly assigned drivers should start their radios");
+    scene.vehicles->setRadioOn(0, false);
+    require(scene.vehicles->radioOn(1), "The two race cars shared a switch");
     require(snapshot.players[0].vehicle==0 && snapshot.players[1].vehicle==1 &&
         snapshot.players[0].seat==0 && snapshot.players[1].seat==0,"Race players did not spawn in distinct driver seats");
     require(std::abs(world.players().at(first).camera.yawDegrees()-90)<.001f &&
@@ -131,6 +135,7 @@ void gridChecks(const std::filesystem::path& root, const viewer::RaceScenarioCon
     require(scene.vehicles->powertrain(0).pendingGear<0,"Race driver did not start shifting into reverse");
     world.leave(first); const auto replacement=world.join();
     const auto reused=world.snapshot(replacement).players.back();
+    require(scene.vehicles->radioOn(0), "Reset grid slot retained the previous driver's switch");
     require(scene.vehicles->powertrain(0).pendingGear==1 && scene.vehicles->simulating(0) && scene.vehicles->simulating(1),
         "Replacement driver inherited a gear change or disabled another car");
     require(replacement>second && reused.vehicle==0 && reused.race->completedLaps==0 &&

@@ -345,7 +345,7 @@ target_link_libraries(viewer_undergrowth PUBLIC viewer_trees viewer_noise viewer
 viewer_warnings(viewer_undergrowth)
 
 if(GD_VIEWER)
-add_library(viewer_audio STATIC src/audio.cpp src/audio_wave.cpp src/weather_shelter.cpp src/thunder_audio.cpp
+add_library(viewer_audio STATIC src/audio.cpp src/audio_wave.cpp src/radio_audio.cpp src/weather_shelter.cpp src/thunder_audio.cpp
     src/impact_synthesis.cpp src/impact_audio.cpp src/bird_sounds.cpp)
 target_include_directories(viewer_audio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(viewer_audio PUBLIC glm::glm viewer_acoustics PRIVATE OpenAL::OpenAL)
@@ -357,7 +357,7 @@ viewer_warnings(viewer_undergrowth_audio)
 
 set(VIEWER_AUDIO_DIR "${CMAKE_CURRENT_BINARY_DIR}/audio")
 set(VIEWER_AUDIO_FILES)
-foreach(sound landing wind rain explosion)
+foreach(sound landing wind rain explosion car_radio)
     list(APPEND VIEWER_AUDIO_FILES "${VIEWER_AUDIO_DIR}/${sound}.wav")
 endforeach()
 file(GLOB VIEWER_RECORDED_AUDIO CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/*.wav")
@@ -376,7 +376,7 @@ add_custom_command(
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/sources.json" "${VIEWER_AUDIO_DIR}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/create_audio_assets.py" ${VIEWER_RECORDED_AUDIO}
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/CREDITS.md" "${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/sources.json"
-    COMMENT "Preparing recorded effects and synthesized landing/ambience"
+    COMMENT "Preparing audio effects, ambience and car radio"
     VERBATIM
 )
 add_custom_target(viewer_audio_assets DEPENDS ${VIEWER_AUDIO_FILES})
@@ -384,7 +384,7 @@ endif()
 
 add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_damage.cpp src/vehicle_collision.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp src/vehicle_powertrain.cpp src/vehicle_braking.cpp src/vehicle_cornering.cpp)
 target_sources(viewer_physics PRIVATE src/physics_mount.cpp src/water_world.cpp src/water_forces.cpp src/vehicle_water.cpp
-    src/vehicle_panels.cpp src/vehicle_panel_query.cpp)
+    src/vehicle_panels.cpp src/vehicle_panel_query.cpp src/vehicle_radio.cpp)
 target_link_libraries(viewer_physics PRIVATE viewer_visibility)
 target_link_libraries(viewer_physics PUBLIC viewer_model viewer_acoustics viewer_noise box3d::box3d PRIVATE tomlplusplus::tomlplusplus)
 target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp src/physics_mesh_adjacency.cpp src/corpse_settling.cpp)
@@ -1052,6 +1052,13 @@ if(BUILD_TESTING AND GD_VIEWER)
     set_tests_properties(viewer_audio PROPERTIES ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0" TIMEOUT 15)
     add_test(NAME viewer_audio_unavailable COMMAND test_audio "${CMAKE_CURRENT_BINARY_DIR}/audio-tests/unavailable" unavailable)
     set_tests_properties(viewer_audio_unavailable PROPERTIES ENVIRONMENT "ALSOFT_DRIVERS=gdll-unavailable;ALSOFT_LOGLEVEL=0" TIMEOUT 15)
+
+    add_executable(test_radio_audio tests/test_radio_audio.cpp)
+    target_link_libraries(test_radio_audio PRIVATE viewer_vehicles viewer_audio OpenAL::OpenAL)
+    viewer_warnings(test_radio_audio)
+    add_dependencies(test_radio_audio viewer_audio_assets)
+    add_test(NAME viewer_radio_audio COMMAND test_radio_audio "${VIEWER_AUDIO_DIR}")
+    set_tests_properties(viewer_radio_audio PROPERTIES ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0" TIMEOUT 15)
 
     add_executable(test_rain_audio tests/test_rain_audio.cpp)
     target_link_libraries(test_rain_audio PRIVATE viewer_audio OpenAL::OpenAL)

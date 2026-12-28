@@ -2566,7 +2566,7 @@ Between observations, zombies retain the last observed visibility and target;
 cached sight never copies the player's current position into that target.
 Movement, looking turns, the cheap attack-distance guard, and idle expiration
 still run every simulation step. Attack visibility has its own fixed 10 Hz
-schedule within 1.5 m. Hearing remains immediate and event-driven. Sight can
+schedule within 1.5 m. Zombies hear individual noise events immediately. Sight can
 take up to roughly 100/200/1000 ms plus frame scheduling to react, and brief
 glimpses between checks may be missed. `--no-zombie-staggering` restores
 every-step sight checks for comparison. Rays stop once partial visibility is
@@ -2598,7 +2598,7 @@ playback, once per accepted shot including shotgun volleys. Misses and cover do
 not suppress this noise. Grenades emit **130 dB** on detonation, not on throwing.
 
 Ordinary idle, living members of the behavior pool have a **10% chance** to
-investigate an audible noise, remembering its actual world position without
+investigate an individual noise, remembering its actual world position without
 seeing a player. The other 90% store its horizontal direction and enter **looking**, turning in place along
 the shortest yaw arc at **90 degrees/s** (180 degrees in two seconds) while
 playing idle. Further noises do not redirect a looking zombie. Visibility can
@@ -2608,6 +2608,10 @@ Noise choices are deterministic by stable zombie ID and event sequence for
 repeatable simulation. A source directly above/below has no turn direction,
 but can still trigger investigation. Hiding ambushers retain their turn-only
 policy, and midnight actors ignore hearing before activation.
+
+Once a second, active idle zombies listen for [car radios](AUDIO.md#car-radio).
+They walk to the closest audible car, face it and wait beside it. They stop
+investigating when they lose the signal. Seeing a player takes priority.
 
 A surviving damaging hit puts an idle zombie into normal **looking**, facing
 back along the incoming hit direction. Sight can interrupt the turn normally.
@@ -3341,6 +3345,13 @@ Returning to first person restores the seat view. Exiting resets to first person
 Occupants can use firearms and switch camera views. Grabbing objects outside
 the car and switching to free flight are disabled while inside.
 
+**Radio.** The first occupant starts [101.0 FM — Human Music](AUDIO.md#car-radio).
+Press **M** from a driver or passenger seat to switch that car’s radio off or on.
+The HUD shows the station or **RADIO OFF** above the speedometer while seated.
+It keeps playing when you leave. Open a door or lower a window to hear it
+more clearly outside and lure idle zombies from up to 24 m away. A closed
+car reaches about 10 m. Stay out of sight as you leave.
+
 Each [vehicle collision profile](../src/vehicle_collision.cpp) follows the
 fitted model. Small objects can pass beneath the raised body between the tires.
 Bonnet, sloping glass and roof contacts follow the same shapes used by loose
@@ -3758,6 +3769,7 @@ fires. Seated lean ignores vehicle hull collision.
 | Enter while seated | Aim at your door to exit, or at the full side window to raise or lower the glass |
 | Enter in trunk | Climb out and close the lid |
 | Enter in driver seat | Look forward to start driving. While driving, stop and stay seated regardless of aim |
+| M in a cabin seat | Toggle the Human Music radio |
 | Move toward your door or trunk lid | Push it open and keep moving to climb out |
 | Face your open door and hold S | Pull the door shut |
 | Move toward the other seat in your row | Change seats if the seat is free |
@@ -6275,7 +6287,7 @@ src/model.{hpp,cpp}         glTF loading and scene data
 shaders/basic.{vert,frag}   GLSL 330 sun/ambient lighting and shadow passes
 shaders/debug.{vert,frag}   GLSL 330 collision lines
 tools/create_test_asset.py Reproducible test-model generator
-tools/create_audio_assets.py Synthesized landing and ambience in build/audio/
+tools/create_audio_assets.py Synthesized effects, ambience and car radio in build/audio/
 tools/prepare_audio_assets.py Hash-checked recorded sound preparation
 assets/audio/              Curated sound effects, credits and source manifest
 assets/test.glb            Generated test model, ignored by Git

@@ -116,6 +116,7 @@ void VehiclePlayback::apply(viewer::VehicleLayer& vehicles, double serverTick, c
                 turn * (state.wheels[wheel].center - state.chassis.center)) *
                 glm::mat4_cast(glm::normalize(turn * state.wheels[wheel].rotation));
         vehicles.setPose(id, pose, state.velocity);
+        vehicles.setRadioOn(id, state.radioOn);
         replica.appliedAge = age;
         replica.appliedTurning = turning;
     }

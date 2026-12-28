@@ -1,4 +1,4 @@
-"""Check shipped recordings against their credit/provenance manifest, offline."""
+"""Check shipped recordings and generated radio audio offline."""
 
 import array
 import hashlib
@@ -8,11 +8,33 @@ import sys
 import unittest
 import wave
 
+from tools.create_audio_assets import RATE, car_radio
+
 
 DIRECTORY = Path(__file__).resolve().parents[1] / "assets/audio"
 
 
 class AudioAssetsTests(unittest.TestCase):
+    def test_radio_loop_has_beeps_woofs_and_quiet_gaps(self):
+        samples = car_radio()
+        self.assertEqual((samples[0], samples[-1]), (0, 0))
+        self.assertLess(max(map(abs, samples)), 32767)
+        # Count upward zero crossings in loud 50 ms slices. A low woof
+        # and a high beep should be distinguishable even on a mono speaker.
+        size = RATE // 20
+        pitches = []
+        pauses = 0
+        for i in range(0, len(samples) - size + 1, size):
+            block = samples[i:i + size]
+            peak = max(map(abs, block))
+            if not peak:
+                pauses += 1
+            elif peak > 4000:
+                pitches.append(20 * sum(a <= 0 < b for a, b in zip(block, block[1:])))
+        self.assertTrue(any(80 <= hz <= 240 for hz in pitches))
+        self.assertTrue(any(480 <= hz <= 720 for hz in pitches))
+        self.assertGreater(pauses, len(pitches))
+
     def test_shipped_files_are_credited_and_match_manifest(self):
         manifest = json.loads((DIRECTORY / "sources.json").read_text())
         self.assertEqual(manifest["version"], 1)

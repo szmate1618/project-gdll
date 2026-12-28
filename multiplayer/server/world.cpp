@@ -470,6 +470,7 @@ void World::step() {
             command.sleepAction.reset();
             command.contextAction = false;
             command.punchWindow = false;
+            command.toggleRadio = false;
             if (player.started && !player.pending.empty()) {
                 const auto first = player.pending.begin();
                 if (first->first == player.resolved + 1) {
@@ -527,6 +528,7 @@ void World::step() {
             }
             if (player.weaponSwitch.pending() || player.weaponReload.pending() || command.cancelInteraction ||
                 player.vitals.health() <= 0) command.punchWindow = false;
+            if (command.cancelInteraction || player.vitals.health() <= 0) command.toggleRadio = false;
             command.movement.pitchDegrees = command.pitch;
             if (player.handInventory.active() || player.vitals.health() <= 0 || player.controller.movementState().vault)
                 player.context = {};

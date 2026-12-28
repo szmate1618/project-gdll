@@ -69,6 +69,14 @@ int main(int argc, char** argv) {
         multiplayer::ClientAudio audio(settings);
         require(audio.enabled(), "Null audio device failed to initialize");
         require(audio.stats().playingStreams == 1 && audio.stats().streamBuffers == 4, "Local wind ambience did not start");
+        viewer::CarRadioMix radio;
+        radio.speakers.front() = {{}, .18f, 1, true};
+        audio.setCarRadios(radio, 5);
+        require(audio.stats().playingRadios == 1 && audio.stats().playingStreams == 1,
+                "Client did not play the built station alongside wind");
+        audio.setCarRadios({}, 6);
+        require(!audio.stats().playingRadios && audio.stats().playingStreams == 1,
+                "Stopping a car radio must leave wind playing");
         multiplayer::Snapshot initial; initial.tick = 100;
         auto& self = initial.players.emplace_back(); self.id = 1; self.loaded = 2; self.reserve = 120;
         self.movement.feet = scene.spawnEye - glm::vec3(0, 1.7f, 0); self.movement.grounded = true;
@@ -200,6 +208,8 @@ int main(int argc, char** argv) {
         seatedWeapons(scene,audio);
         settings.enabled = false;
         multiplayer::ClientAudio disabled(settings);
+        disabled.setCarRadios(radio, 5);
+        require(!disabled.stats().playingRadios, "--no-audio should suppress the car radio");
         multiplayer::WeaponFeedbackPrediction mutedFeedback;
         auto mutedPlayer = initial.players[0]; mutedPlayer.vehicle = 0; mutedPlayer.seat = 0;
         mutedFeedback.reconcile(mutedPlayer);

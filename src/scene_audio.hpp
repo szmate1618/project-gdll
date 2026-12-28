@@ -27,6 +27,8 @@ public:
     void emptyClick() { audio_.playLocal(AudioEffect::emptyClick, 1.0f); }
     void grabDoor(const DoorLayer& doors, std::size_t id);
     void setUnderwater(bool underwater) { audio_.setUnderwater(underwater); }
+    bool enabled() const { return audio_.enabled(); }
+    void setCarRadios(const CarRadioMix& mix, double seconds) { audio_.setCarRadios(mix, seconds); }
     void setGain(float gain) { audio_.setGain(gain); }
     void setWeather(const WeatherState& weather) { audio_.setWeather(weather); }
     void lightning(const LightningStrike& strike) { audio_.lightning(strike); }

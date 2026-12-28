@@ -281,8 +281,10 @@ void sparseSnapshotsAndOccupancy(const Options& options) {
     Scene scene(options);
     test_replication::usePlaybackFloor(scene);
     Snapshots playback;
+    require(playback.estimatedServerSeconds(1) == 0, "Broadcast clock ran before joining");
     Snapshot first; first.tick = 60; first.vehicles = {car(0, 0)};
     Snapshot moved; moved.tick = 72; moved.vehicles = {car(0, 12)};
+    moved.vehicles.front().radioOn = true;
     playback.push(first, 0);
     playback.push(moved, .2);
     playback.apply(scene, .2);
@@ -298,11 +300,15 @@ void sparseSnapshotsAndOccupancy(const Options& options) {
         playback.apply(scene, now);
     }
     near(scene.vehicles->pose(0).chassis.center.x, 12, "Global snapshot retirement discarded a persistent car");
+    require(scene.vehicles->radioOn(0), "Omitted parked car lost its radio");
     Snapshot added; added.tick = 213; added.vehicles = {car(1, 100)};
     auto& driver = added.players.emplace_back(); driver.id = 1; driver.vehicle = 1; driver.seat = 0;
-    playback.push(added, 2.55);
+    playback.push(added, 2.55, .025);
+    require(std::abs(playback.estimatedServerSeconds(2.6) - 3.625) < 1e-6,
+            "Broadcast clock missed packet transit or elapsed time");
     playback.apply(scene, 2.55);
-    require(scene.vehicles->count() == 2, "Newest occupied car was unavailable behind the render buffer");
+    require(scene.vehicles->count() == 2 && !scene.vehicles->radioOn(1),
+            "Newest occupied car was unavailable or inherited the previous car's radio");
     viewer::VehiclePlayer occupied; viewer::Camera camera;
     occupied.followCar(1, *scene.vehicles, camera);
     require(occupied.occupied() && glm::distance(camera.position(), viewer::vehicleSeat(*scene.vehicles, 1, 0)) < .001f,

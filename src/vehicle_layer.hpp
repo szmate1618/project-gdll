@@ -53,6 +53,10 @@ public:
     bool simulating(std::size_t car) const;
     const std::vector<std::size_t>& simulatedCars() const;
     VehiclePose pose(std::size_t car) const;
+    // The first occupant switches on the station. The switch stays put on exit.
+    void startRadioOnEntry(std::size_t car);
+    bool radioOn(std::size_t car) const;
+    void setRadioOn(std::size_t car, bool on);
     const VehiclePanels& panels(std::size_t car) const;
     const VehiclePanelLayout& panelLayout(std::size_t car) const;
     std::vector<std::size_t> panelCandidates(glm::vec3 origin, glm::vec3 end, float padding) const;

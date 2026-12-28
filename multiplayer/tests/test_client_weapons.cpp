@@ -598,6 +598,11 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
                     "Confirmed passenger seat enabled driver controls or scope");
             const auto oldSlot = in.slot;
             (void)command(in,window,false,0);
+            key(window,GLFW_KEY_M,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_M,0,GLFW_REPEAT,0);
+            key(window,GLFW_KEY_M,0,GLFW_RELEASE,0);
+            require(command(in,window,false,0).toggleRadio && !command(in,window,false,0).toggleRadio,
+                    "Passenger M must send one radio request");
             key(window,GLFW_KEY_F,0,GLFW_PRESS,0);
             key(window,GLFW_KEY_F,0,GLFW_REPEAT,0);
             key(window,GLFW_KEY_F,0,GLFW_RELEASE,0);

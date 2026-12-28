@@ -183,6 +183,6 @@ versions may produce slightly different samples when rebuilding from scratch.
 Review edits and refresh the recorded output metadata when intentionally changing
 the preparation recipe.
 
-The synthesized landing and explosion sounds, wind, and rain are created by
-`tools/create_audio_assets.py` in the build directory; they are original project
-placeholders and contain no downloaded samples.
+The build generates the landing, explosion, wind, rain and `car_radio.wav`
+with `tools/create_audio_assets.py`. The Human Music broadcast uses original
+synthesized beeps and woofs. None of these sounds use downloaded samples.

@@ -31,6 +31,7 @@ public:
     bool driving() const { return occupied() && access_.driving; }
     std::size_t seat() const { return seat_; }
     bool thirdPerson() const { return thirdPerson_; }
+    std::optional<std::size_t> cabinCar() const { return access_.inCabin(seat_) ? car_ : std::nullopt; }
     std::optional<float> mapHeading() const { return thirdPerson_ && car_ ? std::optional<float>(lastYaw_) : std::nullopt; }
     // Only first-person occupants use the cabin waterline instead of the lake.
     std::optional<float> cameraWaterDepth(const VehicleLayer& cars) const;

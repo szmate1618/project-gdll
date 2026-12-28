@@ -1,9 +1,19 @@
 """Verify the vehicle data shipped in both desktop applications."""
 import json
 from pathlib import Path
+import wave
 
 
 def check_vehicle_package(package):
+    with wave.open(str(package / "assets/audio/car_radio.wav"), "rb") as radio:
+        if (radio.getsampwidth() != 2 or radio.getnchannels() != 1 or
+                radio.getnframes() < 30 * radio.getframerate() or
+                radio.getnframes() * 2 > 8 * 1024 * 1024 or
+                len(radio.readframes(radio.getnframes())) != 2 * radio.getnframes()):
+            raise RuntimeError("Missing or incomplete car radio broadcast")
+    if 'id="radio-station"' not in (package / "ui/hud.rml").read_text(encoding="utf-8"):
+        raise RuntimeError("Missing car radio display")
+
     root = Path(__file__).resolve().parents[2]
     definitions = {path.stem: path for path in (root / "vehicles").glob("*.toml")}
     installed = {path.stem for path in (package / "vehicles").glob("*.toml")}

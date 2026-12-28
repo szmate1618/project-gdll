@@ -324,6 +324,8 @@ private:
     void advanceStaggers(float seconds, const CollisionWorld& world);
     void interruptForStagger(std::size_t id, std::uint32_t attacker, glm::vec3 impulse);
     void recordReaction(std::size_t id, double now, bool chase);
+    void reactToNoise(std::size_t id, double now);
+    void listenForCarRadios(const VehicleLayer& cars, double now);
     void reactToDamage(std::size_t id, glm::vec3 incomingDirection);
     std::deque<ZombieReactionEvent> reactionEvents_;
     void emitBloodParticles(const ZombieShotHit& hit, glm::vec3 point, glm::vec3 direction,
@@ -414,6 +416,7 @@ private:
     ZombieCrowd crowd_;
     ZombieHouseInvestigation houseInvestigations_;
     std::uint64_t noiseSequence_ = 0;
+    double nextRadioCheckSeconds_ = 0;
     struct InteriorBehavior { ZombieState state; double wakeSeconds; };
     // Sparse policies survive behavior eviction/AI disabling and streamed sleep.
     // Erased after the first chase or midnight activation; ordinary actors need none.

@@ -32,6 +32,8 @@ public:
     std::vector<viewer::GrenadeExplosion> explosions(double now) const;
     const viewer::FireEffects& fireEffects() const { return fire_; }
     double animationSeconds() const { return renderTick_ / 60; }
+    // Unbuffered server time used by the vehicles and the FM broadcast.
+    double estimatedServerSeconds(double now) const;
     // Stable IDs in ascending order, including entries waiting for their first
     // complete setup/physics pose. Membership is bounded independently of the
     // authoritative population and is refreshed by ordinary motion samples.

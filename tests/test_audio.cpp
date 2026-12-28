@@ -42,6 +42,8 @@ int main(int argc, char** argv) {
         options.zombieVoices = 2;
         options.rain = true;
         options.hrtf = false;
+        viewer::CarRadioMix radio;
+        radio.speakers.front() = {{}, .18f, 1, true};
         if (argc == 3) {
             // A separate process with an unavailable driver exercises the real
             // device-failure path, rather than only the explicit mute switch.
@@ -50,6 +52,8 @@ int main(int argc, char** argv) {
             audio.setGain(.5f);
             audio.setListener({}, {0, 0, -1});
             audio.playLocal(viewer::AudioEffect::pistol);
+            audio.setCarRadios(radio, 0);
+            require(!audio.stats().playingRadios, "No radio without a device");
             audio.setZombieEmitters({{1, {0, 0, 1}}});
             audio.update();
             require(audio.stats().effects == 0, "Disabled backend has no sources");
@@ -63,6 +67,7 @@ int main(int argc, char** argv) {
             writeAudioFixture(options.directory / (std::string(name) + ".wav"), 1, samples);
         writeAudioFixture(options.directory / "wind.wav", 2, std::vector<std::int16_t>(96000, 100));
         writeAudioFixture(options.directory / "rain.wav", 2, {100, -100, 200, -200});
+        writeAudioFixture(options.directory / "car_radio.wav", 1, std::vector<std::int16_t>(5000, 100));
         for (const auto* material : viewer::acousticMaterialNames)
             for (const auto* surface : {"soft", "hard"})
                 writeAudioFixture(options.directory / (std::string("impact_")+material+"_"+surface+".wav"), 1, samples);
@@ -183,9 +188,28 @@ int main(int argc, char** argv) {
         }
         require(alcGetCurrentContext() == nullptr, "Audio destruction restores the previous context");
         {
+            auto cabin = options;
+            cabin.ambience = false;
+            viewer::AudioSystem audio(cabin);
+            require(!audio.stats().playingRadios, "Radio started before entry");
+            audio.setUnderwater(true);
+            audio.setCarRadios(radio, 1);
+            require(audio.stats().playingRadios == 1 && !audio.stats().playingStreams && !audio.stats().effects,
+                    "Radio must leave ambience and effect voices alone");
+            audio.setUnderwater(false);
+            audio.setCarRadios(radio, 1.45);
+            audio.update();
+            require(audio.stats().playingRadios == 1, "Repeated cabin updates accumulated sources");
+            audio.setCarRadios({}, 2);
+            require(!audio.stats().playingRadios, "Power off left a playing radio");
+            require(alGetError() == AL_NO_ERROR, "Switching the radio caused OpenAL errors");
+        }
+        {
             auto title = options;
             title.effectVoices = title.zombieVoices = 0;
             viewer::AudioSystem audio(title);
+            audio.setCarRadios(radio, 0);
+            require(!audio.stats().playingRadios, "Title ambience must not start a car radio");
             audio.playLocal(viewer::AudioEffect::pistol);
             audio.update();
             const auto stats = audio.stats();
@@ -202,8 +226,14 @@ int main(int argc, char** argv) {
         writeAudioFixture(options.directory / "footstep.wav", 2, {100, -100});
         std::filesystem::remove(options.directory / "zombie.wav");
         std::filesystem::remove(options.directory / "wind.wav");
+        std::filesystem::remove(options.directory / "car_radio.wav");
         {
             viewer::AudioSystem audio(options);
+            audio.setCarRadios(radio, 0);
+            require(!audio.stats().playingRadios, "Missing radio should stay silent");
+            writeAudioFixture(options.directory / "car_radio.wav", 1, samples);
+            audio.setCarRadios(radio, 1);
+            require(!audio.stats().playingRadios, "Failed radio must not retry every frame");
             require(audio.enabled(), "Missing/unsupported assets cannot disable other playback");
             audio.playLocal(viewer::AudioEffect::footstep);
             audio.setZombieEmitters({{1, {0, 0, 1}}});

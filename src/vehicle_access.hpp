@@ -63,6 +63,9 @@ struct VehicleAccess {
     std::optional<VehicleClimb> climb;
     std::optional<VehicleStrike> strike;
     bool driving = false;
+    bool inCabin(std::size_t seat) const {
+        return seat != vehicleTrunk && (!climb || climb->route == VehicleRoute::across);
+    }
     bool toggleDriving(VehicleLayer& cars, VehicleSeatRef place);
     bool punchWindow(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world, glm::vec3 aim);
     std::optional<VehicleSeatRef> board(float dt, VehicleLayer& cars, const CollisionWorld& world,

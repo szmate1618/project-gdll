@@ -58,6 +58,8 @@ bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
         return true;
     }
     auto& place = occupied->second;
+    if (command.toggleRadio && motion.inCabin(place.seat))
+        cars.setRadioOn(place.car, !cars.radioOn(place.car));
     if (command.punchWindow && !use.toggleDriving && use.kind == viewer::VehicleUse::none)
         motion.punchWindow(cars,place,*scene_.collision,camera.direction());
     const auto exit = motion.update(dt,cars,place,*scene_.collision,controller,command.movement,available,&use);
@@ -81,6 +83,7 @@ void VehicleSeats::assign(std::uint32_t player, std::size_t car, std::size_t sea
     if (seat == 0) access_[player].toggleDriving(*scene_.vehicles,{car,seat});
     else access_[player] = {};
     occupants_.emplace(player, viewer::VehicleSeatRef{car, seat});
+    scene_.vehicles->startRadioOnEntry(car);
     const auto forward = scene_.vehicles->pose(car).chassis.rotation * glm::vec3(0, 0, -1);
     camera.setOrientation(glm::degrees(std::atan2(forward.z, forward.x)), 0);
     updateSeat(player, controller, camera);

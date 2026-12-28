@@ -196,6 +196,8 @@ void roundTrip(const VehicleConfig& type, std::size_t seat, float distance) {
     c.press(!trunk && partIndex(part)!=seat);
     require(c.player.occupied() && c.player.seat()==seat && !c.player.driving() && !c.player.climbing(),
             name+" failed to climb in, travel "+std::to_string(c.travel(part)));
+    require(c.player.cabinCar().has_value() == !trunk && c.cars.radioOn(0) == !trunk,
+            name+" only a cabin occupant should start the radio");
     require(c.travel(part)==(trunk ? 255u : 0u),name+" wrong door or trunk state after entry");
     if (!trunk) {
         const auto pane = Part(partIndex(Part::LeftGlass)+seat);
@@ -221,6 +223,27 @@ void roundTrip(const VehicleConfig& type, std::size_t seat, float distance) {
     } else if (distance >= 1.f) c.cars.movePanel(0,part,0);
     c.press();
     require(!c.player.occupied() && c.rig.walking() && !c.travel(part),name+" failed to exit and close");
+    require(!c.player.cabinCar() && c.cars.radioOn(0) == !trunk, name+" exit changed the radio switch");
+}
+
+void cabinRadio(const VehicleConfig& type) {
+    Car c(type);
+    auto& player = c.player;
+    auto& camera = c.rig.camera();
+    player.followCar(0, c.cars, camera, 0, VehicleClimb{});
+    require(!player.cabinCar() && !c.cars.radioOn(0), "Radio started before boarding finished");
+    c.cars.startRadioOnEntry(0);
+    player.followCar(0, c.cars, camera, 0, {}, true);
+    require(player.toggleThirdPerson(c.cars, camera, c.world) && player.cabinCar() == 0,
+            "Chase camera moved the listener out of the cabin");
+    c.cars.setRadioOn(0, false);
+    player.followCar(0, c.cars, camera, 0, VehicleClimb{{}, .5f, false, VehicleRoute::across});
+    require(player.cabinCar() == 0, "Seat transfer interrupted the radio");
+    c.cars.startRadioOnEntry(0);
+    player.followCar(0, c.cars, camera, 1);
+    require(player.cabinCar() == 0 && !c.cars.radioOn(0), "A new passenger reset the switch");
+    player.followCar(0, c.cars, camera, 1, VehicleClimb{{}, .25f, true});
+    require(!player.cabinCar(), "Radio controls followed the passenger out of the cabin");
 }
 
 void seatPromptsAndPrediction(const VehicleConfig& type) {
@@ -313,6 +336,7 @@ int main(int argc,char** argv) {
         });
         require(sedan != types.end(), "Missing sedan fixture");
         blockedExit(*sedan);
+        cabinRadio(*sedan);
         seatPromptsAndPrediction(*sedan);
         for (const auto& type : types) {
             for (float distance : {1.1f,.65f}) {

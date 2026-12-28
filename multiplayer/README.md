@@ -848,14 +848,15 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 124. Rebuild both client and server together.
+The current wire protocol is version 125. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
 Hotbar confirmations identify the selected item. Inventory snapshots carry
 each gun's loaded rounds and cooldown so copies of the same model remain distinct.
-Vehicle updates include the position of each opening panel and the broken panes.
-Cars with the original closed, intact body omit this extra payload.
+Vehicle updates carry the shared radio switch in the existing flags byte.
+They also include the position of each opening panel and the broken panes.
+Cars with the original closed, intact body omit the panel payload.
 Movement checkpoints carry swimming state, breath, time toward the next
 hypoxia injury, arm strength for strokes and whether a climb started in water.
 The client replays dives using the command's camera pitch. The server owns
@@ -1190,6 +1191,14 @@ aim at your door and press **Enter** to climb out and close it. From the trunk,
 press **Enter** to get out and close the lid. Aim at a side window from inside
 and press **Enter** to lower or raise the glass. Aim at its fully raised position
 even when the glass is down.
+
+Press **M** in a driver or passenger seat to toggle [101.0 FM — Human Music](../docs/AUDIO.md#car-radio).
+Everyone in the car shares one switch. The server clock keeps the broadcast
+in sync when someone joins mid-drive. The radio keeps playing when you get out.
+Nearby players hear it more clearly through open windows, broken glass and open
+doors. Leave a window down to lure idle zombies from up to 24 m away, or
+close the car to limit the range to 10 m. The server checks once a second
+even after the driver disconnects. Master volume only affects your own audio.
 
 For manual control, stop driving and release the movement keys. Move toward your
 door to push it open and climb out. Face the opening and hold **S** to close

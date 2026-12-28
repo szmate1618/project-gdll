@@ -57,7 +57,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 124; // Bird checkpoints carry the map's four flight limits.
+constexpr std::uint32_t protocolVersion = 125; // Shared vehicle radio switch and input.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxWindowUpdates = 128;
@@ -146,6 +146,7 @@ struct Command {
     std::uint8_t slot = 0;
     bool contextAction = false; // One Enter press. The server resolves the seat and aim.
     bool punchWindow = false; // One press, resolved from the authoritative seat and aim.
+    bool toggleRadio = false; // One press, resolved from the authoritative cabin seat.
     std::vector<viewer::InventoryDragAction> inventoryActions{};
     SignalKind signal = SignalKind::None; // One-shot, resolved with this command's aim.
     // Reports share this command's sequence and are retried/deduplicated with it.
@@ -336,6 +337,7 @@ struct VehicleState {
     float cabinFill = 0;
     bool stalled = false;
     viewer::VehiclePanels panels;
+    bool radioOn = false;
 };
 // Zombies and vehicles are partial updates to persistent replicas; absence means
 // no update. Other entity lists retain their complete-snapshot semantics.

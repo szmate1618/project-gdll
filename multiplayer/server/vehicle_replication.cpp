@@ -29,7 +29,9 @@ void VehicleReplication::append(const viewer::VehicleLayer& vehicles, std::uint6
         // Impulses and velocity-only explicit updates need not change the pose
         // revision. Sampling velocity is cheap and also publishes the final stop.
         const auto velocity = vehicles.velocity(id);
-        if (!entry.initialized || entry.poseRevision != revision || entry.state.velocity != velocity) {
+        const bool radioOn = vehicles.radioOn(id);
+        if (!entry.initialized || entry.poseRevision != revision || entry.state.velocity != velocity ||
+            entry.state.radioOn != radioOn) {
             const auto pose = vehicles.pose(id);
             entry.state.id = static_cast<std::uint32_t>(id);
             entry.state.type = static_cast<std::uint32_t>(vehicles.type(id));
@@ -37,6 +39,7 @@ void VehicleReplication::append(const viewer::VehicleLayer& vehicles, std::uint6
             entry.state.velocity = velocity;
             entry.state.brakeLights = pose.brakeLights;
             entry.state.reverseLights = pose.reverseLights;
+            entry.state.radioOn = radioOn;
             entry.state.damage = pose.damage.bits;
             entry.state.panels = pose.panels;
             entry.state.cabinFill = pose.water.fill;

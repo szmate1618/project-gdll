@@ -1,5 +1,7 @@
 #include "simulation_clock.hpp"
 #include "noise.hpp"
+#include "physics_world.hpp"
+#include "vehicle_layer.hpp"
 #include "zombie_layer.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -318,6 +320,95 @@ void hearingThresholdAndEligibility() {
     farther.makeNoise({0, 0, 0}, viewer::landingDecibels);
     require((state(farther, 1) == ZombieState::looking || state(farther, 1) == ZombieState::investigating) &&
             farther.instances[1].heardNoiseRevision == 1, "Landing must trigger a normal hearing reaction at 50 m");
+}
+
+void radioAttraction() {
+    using namespace viewer;
+    auto& clock = SimulationClock::instance();
+    clock.reset();
+    auto physics = std::make_shared<PhysicsWorld>();
+    VehicleLayer cars(physics);
+    cars.add({0, .8f, 8});
+    CollisionWorld world(Model{});
+    world.setVehicles(&cars);
+    // The car is ahead, the player is behind, and no playback device exists.
+    auto layer = crowd({{0,0,0}, {0,0,-7}, {0,0,-14}, {0,0,-20}});
+    const auto tick = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            clock.advance(.05);
+            layer.chase(.05f, {0,0,-45}, world);
+        }
+    };
+    tick(1);
+    require(layer.takeReactionEvents().empty(), "A silent parked car attracted zombies");
+    cars.startRadioOnEntry(0);
+    tick(22);
+    require(state(layer, 0) == ZombieState::investigating && state(layer, 1) == ZombieState::idle,
+            "A closed radio should attract only the near listener");
+    auto pose = cars.pose(0);
+    pose.panels.travel[partIndex(VehiclePart::LeftGlass)] = 128;
+    cars.setPose(0, pose, {});
+    tick(22);
+    require(state(layer, 1) == ZombieState::investigating && state(layer, 2) == ZombieState::idle,
+            "A partly lowered window did not extend the hearing range");
+    pose.panels.travel[partIndex(VehiclePart::LeftGlass)] = 255;
+    cars.setPose(0, pose, {});
+    tick(110);
+    require(state(layer, 2) == ZombieState::investigating && state(layer, 3) == ZombieState::idle &&
+            layer.instances[2].restRoot[3].z > -10, "A distant listener did not walk toward the open car");
+    require(!layer.instances[0].walking && layer.instances[0].restRoot[3].z > 5 &&
+            layer.instances[0].restRoot[3].z < 6, "Listener failed to stop outside the car");
+    require(layer.takeReactionEvents().size() == 3 && layer.instances[0].heardNoiseRevision == 1,
+            "Refreshing the station repeated the initial hearing reactions");
+
+    pose.panels = {};
+    cars.setPose(0, pose, {});
+    tick(22);
+    require(state(layer, 0) == ZombieState::investigating && state(layer, 2) == ZombieState::idle,
+            "Closing the window did not release a distant listener");
+    pose.panels.broken = 1;
+    cars.setPose(0, pose, {});
+    tick(22);
+    require(state(layer, 2) == ZombieState::investigating, "Broken glass did not let the radio through");
+    cars.setRadioOn(0, false);
+    tick(22);
+    require(state(layer, 0) == ZombieState::idle && state(layer, 2) == ZombieState::idle &&
+            !layer.instances[2].walking, "Switching off the radio left zombies pursuing a silent car");
+}
+
+void radioPriority() {
+    using namespace viewer;
+    auto& clock = SimulationClock::instance();
+    clock.reset();
+    VehicleLayer cars(std::make_shared<PhysicsWorld>());
+    cars.add({6, .8f, 0});
+    cars.add({-4, .8f, 0});
+    CollisionWorld world(Model{});
+    world.setVehicles(&cars);
+    auto layer = crowd();
+    cars.startRadioOnEntry(0);
+    cars.startRadioOnEntry(1);
+    layer.chase(.01f, {0,0,-30}, world);
+    require(state(layer) == ZombieState::investigating && layer.behaviors.find(0)->target.x == -4,
+            "The nearest car should win when two stations are audible");
+    auto departing = cars.pose(1);
+    departing.chassis.center.x = -9;
+    cars.setPose(1, departing, {});
+    clock.advance(1);
+    layer.chase(.01f, {0,0,-30}, world);
+    require(layer.behaviors.find(0)->target.x == 6 && layer.instances[0].heardNoiseRevision == 1,
+            "Changing the nearest radio should redirect the walk without a second hearing reaction");
+    layer.chase(.01f, {0,0,10}, world);
+    require(state(layer) == ZombieState::chasing, "A visible player did not interrupt the lure");
+    clock.advance(2);
+    layer.chase(.01f, {0,0,-30}, world);
+    require(state(layer) == ZombieState::chasing && layer.behaviors.find(0)->target == glm::vec3(0,0,10),
+            "A later broadcast stole a remembered chase target");
+    layer.setPerceptionEnabled(false);
+    clock.advance(2);
+    layer.chase(.01f, {0,0,-30}, world);
+    require(layer.behaviors.entries().empty() && !layer.behaviorStats().hearingCandidates,
+            "A radio bypassed disabled zombie perception");
 }
 
 void lookingTurnAndIdleTimer() {
@@ -767,6 +858,8 @@ int main() {
         targetMemoryAndEveryIdleTimeout();
         removalAndInvalidInputs();
         hearingThresholdAndEligibility();
+        radioAttraction();
+        radioPriority();
         lookingTurnAndIdleTimer();
         lookingPerceptionAndShortestTurn();
         staggeredObservationsAndContinuousMovement();

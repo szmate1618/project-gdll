@@ -199,6 +199,12 @@ void VehicleLayer::setDriven(std::size_t index,bool driven) {
     }
 }
 VehiclePose VehicleLayer::pose(std::size_t index) const { return impl_->cars.at(index)->pose(index); }
+void VehicleLayer::startRadioOnEntry(std::size_t index) {
+    auto& power = impl_->cars.at(index)->radioOn;
+    if (!power.has_value()) power = true;
+}
+bool VehicleLayer::radioOn(std::size_t index) const { return impl_->cars.at(index)->radioOn.value_or(false); }
+void VehicleLayer::setRadioOn(std::size_t index, bool on) { impl_->cars.at(index)->radioOn = on; }
 const VehiclePanels& VehicleLayer::panels(std::size_t index) const { return impl_->cars.at(index)->panels; }
 const VehiclePanelLayout& VehicleLayer::panelLayout(std::size_t index) const { return collision(index).panels; }
 void VehicleLayer::movePanel(std::size_t index,VehiclePart part,std::uint8_t travel) {
@@ -267,6 +273,7 @@ void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 v
 void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start) {
     setPose(index,start,{});
     setDriven(index,false);
+    impl_->cars[index]->radioOn.reset();
     impl_->cars[index]->hotSeconds=0;
     if (simulating(index)) {
         impl_->park(index);

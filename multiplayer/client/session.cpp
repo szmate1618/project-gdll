@@ -91,7 +91,7 @@ struct Input {
 
     viewer::VehiclePlayer driver;
     std::optional<multiplayer::MissionControl> missionAction, requestedMissionAction;
-    bool contextAction = false, toggleDrivingCamera = false, punchWindow = false;
+    bool contextAction = false, toggleDrivingCamera = false, punchWindow = false, toggleRadio = false;
     bool capture = true, firstMouse = true, prone = false, reload = false;
     bool equipmentCursor = false, equipmentGripHeld = false;
     bool craftingReturnCapture = true, craftingReturnEquipmentCursor = false;
@@ -223,7 +223,7 @@ void showHudScreen(GLFWwindow* window, Input& in, viewer::HudScreen screen) {
     in.cancelSignal();
     in.actionSelection.close();
     in.leftPressed = in.rightPressed = in.prone = in.reload = false;
-    in.contextAction = in.toggleDrivingCamera = in.punchWindow = false;
+    in.contextAction = in.toggleDrivingCamera = in.punchWindow = in.toggleRadio = false;
     if (!preserveGrip) {
         in.craftingExitPending = false; in.craftingExitSequence = 0;
         in.craftingHandling = screen == viewer::HudScreen::Crafting;
@@ -306,7 +306,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         return;
     }
     if (code == GLFW_KEY_TAB) {
-        in.contextAction = false;
+        in.contextAction = in.toggleRadio = false;
         in.equipmentCursor = in.capture; in.capture = !in.capture;
         if (in.equipmentCursor) in.equipmentGripHeld = in.handling() && in.leftHeld;
         if (!in.handling()) {
@@ -338,6 +338,10 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
             in.contextAction = true;
         return;
     }
+    if (code == GLFW_KEY_M && in.hudScreen == viewer::HudScreen::Gameplay && !in.actionSelection.open()) {
+        if (in.capture && in.driver.cabinCar()) in.toggleRadio = true;
+        return;
+    }
     if (code == GLFW_KEY_F && in.driver.occupied() && in.capture && !in.driver.thirdPerson() &&
         !in.driver.driving() && !in.driver.busy() && !in.actionSelection.open() && !in.weaponSwitching && !in.weaponReloading)
         in.punchWindow = true;
@@ -357,7 +361,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         in.leftPressed = false;
     }
     if (code == GLFW_KEY_HOME) {
-        in.contextAction = false;
+        in.contextAction = in.toggleRadio = false;
         in.equipmentCursor = false;
         in.altHeld.fill(false);
         in.cancelInteraction = true;
@@ -541,7 +545,7 @@ void focus(GLFWwindow* window, int focused) {
         in.actionSelection.close();
         if (in.hud) in.hud->cancelPointerInteraction();
         in.drag = {}; in.gripScroll = 0; in.prone = in.reload = false;
-        in.contextAction = in.toggleDrivingCamera = in.punchWindow = false;
+        in.contextAction = in.toggleDrivingCamera = in.punchWindow = in.toggleRadio = false;
         in.leftPressed = in.rightPressed = in.leftHeld = false;
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
     }
@@ -758,7 +762,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     (void)releasePointer;
 #endif
     c.flashlight = in.flashlight;
-    if (in.inSleepSession) { in.contextAction = false; c.cancelInteraction = true; return c; }
+    if (in.inSleepSession) { in.contextAction = in.toggleRadio = false; c.cancelInteraction = true; return c; }
     if (bot) { c.movement.forward = 1; c.movement.yawDegrees = 0; c.pitch = 0; return c; }
     c.cancelInteraction = true;
     if (!window) return c;
@@ -797,6 +801,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     in.cancelInteraction = false;
     c.contextAction = std::exchange(in.contextAction,false) && !in.wheelOpen && !in.actionSelection.open();
     c.punchWindow = std::exchange(in.punchWindow,false) && !c.cancelInteraction && in.driver.occupied();
+    c.toggleRadio = std::exchange(in.toggleRadio,false) && !c.cancelInteraction && in.driver.cabinCar();
     c.reload = in.reload; in.reload = false; c.drag = in.drag; in.drag = {};
     c.signal = in.pendingSignal; in.pendingSignal = multiplayer::SignalKind::None;
     if (!in.wheelOpen && !in.leftHeld && !in.rightHeld) in.signalMouseSuppressed = false;
@@ -957,6 +962,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         const bool inputPaused = prediction.outstanding() >= Prediction::commandLimit;
         const bool waiting = !prediction.ready() || link.recovering() || inputPaused;
 #ifdef MP_GRAPHICS
+        if (waiting && graphics.audio) graphics.audio->setCarRadios({}, now);
         if (graphics.window && inputPaused && !inputWasPaused && !link.recovering()) {
             const bool capture = in.capture;
             graphics.bindInput(in);
@@ -1314,6 +1320,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             snapshots.latest().missionRevision<missionStatus.revision;
         if (graphics.window && in.briefing!=waitingForMissionState) {
             in.briefing=waitingForMissionState; in.firstMouse=true;
+            if (in.briefing) graphics.audio->setCarRadios({}, now);
             in.missionAction.reset();
             in.requestedMissionAction.reset();
             in.leftHeld=in.rightHeld=in.leftPressed=in.rightPressed=false;
@@ -1597,6 +1604,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             if (lighting.lightning.brightness > 0) graphics.audio->lightning(lighting.lightning);
             const auto listener = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : prediction.eye();
             graphics.audio->setUnderwater(viewer::waterExposure(*scene.collision,listener,in.driver.car()).submerged());
+            const auto radio = ownState.health > 0 && !in.inSleepSession
+                ? viewer::carRadioMix(*scene.vehicles, in.camera.position(), in.driver.cabinCar(), graphics.audio->enabled())
+                : viewer::CarRadioMix{};
+            graphics.audio->setCarRadios(radio, snapshots.estimatedServerSeconds(now));
             graphics.audio->update(in.camera, scene, snapshots, self, static_cast<float>(dt), now);
             int width = 0, height = 0; glfwGetFramebufferSize(graphics.window, &width, &height);
             if (width > 0 && height > 0) {
@@ -1731,6 +1742,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 hudState.position = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : in.camera.position();
                 hudState.yawDegrees = viewCamera.yawDegrees();
                 hudState.vehicleMapHeading = in.driver.mapHeading();
+                hudState.carRadio = radio.cabinPower;
                 hudState.showLocalMapPlayer = prediction.ready();
                 hudState.raceCheckpoints.assign(options.raceCheckpoints.begin(), options.raceCheckpoints.end());
                 if (!snapshots.empty()) hudState.mapMarks = snapshots.latest().mapMarks;

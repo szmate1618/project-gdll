@@ -3,6 +3,8 @@
 #include "simulation_clock.hpp"
 #include "source_id_bits.hpp"
 #include "noise.hpp"
+#include "vehicle_layer.hpp"
+#include "vehicle_radio.hpp"
 #include "zombie_chase.hpp"
 #include "zombie_attack.hpp"
 #include "zombie_melee_attack.hpp"
@@ -37,6 +39,7 @@ bool investigateNoise(std::size_t id, std::uint64_t sequence) {
 void changeState(ZombieBehavior& behavior, ZombieState state, double now) {
     if (behavior.state == state) return;
     behavior.state = state;
+    behavior.radioStopDistance = 0;
     if (state == ZombieState::idle) behavior.idleSinceSeconds = now;
 }
 
@@ -158,6 +161,8 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
             houses.erase(behavior.zombie);
             changeState(behavior, ZombieState::investigating, now);
         }
+        // Even a partial sighting can replace a radio without changing state.
+        behavior.radioStopDistance = 0;
         behavior.target = player.feet;
         behavior.targetVelocity = {player.velocity.x, player.velocity.z};
         behavior.targetObservedSeconds = now;
@@ -249,6 +254,15 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         return true;
     }
 
+    if (behavior.radioStopDistance > 0) {
+        const glm::vec2 toward(behavior.target.x - feet.x, behavior.target.z - feet.z);
+        const float distance = glm::length(toward);
+        if (distance <= behavior.radioStopDistance) {
+            if (distance > 1e-4f) turnZombieToward(instance, toward / distance, seconds);
+            else stopZombieLocomotion(instance);
+            return true;
+        }
+    }
     const bool searching = behavior.state == ZombieState::searching;
     const bool houseRoute = searching || houses.prepare(behavior, feet);
     std::optional<glm::vec3> flank;
@@ -445,6 +459,7 @@ void ZombieLayer::interruptForStagger(std::size_t id, std::uint32_t attacker, gl
     if (source == collisionPlayers_.end()) return;
 
     behavior.targetPlayer = attacker;
+    behavior.radioStopDistance = 0;
     behavior.target = source->feet;
     behavior.targetVelocity = {};
     behavior.targetObservedSeconds = now;
@@ -500,11 +515,52 @@ void ZombieLayer::makeNoise(glm::vec3 position, float decibels) {
                 houseInvestigations_.prepare(*behavior, feet);
             } else changeState(*behavior, ZombieState::looking, now);
         }
-        ++instance.heardNoiseRevision;
-        instance.heardNoiseSeconds = now;
-        recordReaction(id, now, false);
-        if (instance.walking) markRenderChanged(id, false);
-        stopZombieLocomotion(instance);
+        reactToNoise(id, now);
+    }
+}
+
+void ZombieLayer::reactToNoise(std::size_t id, double now) {
+    auto& instance = instances[id];
+    ++instance.heardNoiseRevision;
+    instance.heardNoiseSeconds = now;
+    recordReaction(id, now, false);
+    if (instance.walking) markRenderChanged(id, false);
+    stopZombieLocomotion(instance);
+}
+
+void ZombieLayer::listenForCarRadios(const VehicleLayer& cars, double now) {
+    // Include parked cars. The local listener's four playback slots have no
+    // bearing on which radios reach the simulation's hearing grid.
+    for (std::size_t car = 0; car < cars.count(); ++car) {
+        if (!cars.radioOn(car)) continue;
+        const auto pose = cars.pose(car);
+        const auto source = carRadioSource(cars.config(car), pose);
+        const auto& box = pose.chassis;
+        const float stopDistance = glm::length(glm::vec2(box.halfExtents.x, box.halfExtents.z)) +
+                                   ZombieCrowd::bodyRadius;
+        const float range = source.range();
+        behaviors.query(source.position, range, spatialCandidates_);
+        behaviorStats_.hearingCandidates += spatialCandidates_.size();
+        for (const auto id : spatialCandidates_) {
+            if (id >= instances.size() || (sleepTravel_ && scenarioDestination(id))) continue;
+            auto& behavior = *behaviors.find(id);
+            if (behavior.state != ZombieState::idle && !behavior.radioStopDistance) continue;
+            const auto& instance = instances[id];
+            if (instance.removed || instance.ragdoll || instance.staggered() || instance.asset >= assets.size()) continue;
+            const auto feet = glm::vec3(instance.restRoot[3]);
+            if (glm::distance(feet, source.position) >= range) continue;
+            // Choose the closest audible car. Refresh a moving target without
+            // replaying the initial reaction on every hearing check.
+            if (behavior.radioStopDistance && behavior.targetObservedSeconds == now &&
+                glm::distance(feet, behavior.target) <= glm::distance(feet, box.center)) continue;
+            if (!behavior.radioStopDistance) reactToNoise(id, now);
+            changeState(behavior, ZombieState::investigating, now);
+            behavior.target = box.center;
+            behavior.targetVelocity = {};
+            behavior.targetObservedSeconds = now;
+            // Stop around the body instead of walking into the dashboard.
+            behavior.radioStopDistance = stopDistance;
+        }
     }
 }
 
@@ -603,6 +659,14 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
         }
     }
 
+    // Refresh once per simulated second, after newly active listeners have
+    // joined the hearing grid. A missed refresh releases the old target.
+    const bool checkRadios = now >= nextRadioCheckSeconds_ && !behaviors.entries().empty();
+    if (checkRadios) {
+        nextRadioCheckSeconds_ = now + 1;
+        if (const auto* cars = world.vehicles()) listenForCarRadios(*cars, now);
+    }
+
     // Creation precedes expiration: a removed idle member stays absent for
     // this step and can be recreated in idle on the next nearby-player step.
     // Pool swap removal must not change collision priority. Reuse the scratch
@@ -612,6 +676,8 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     std::sort(behaviorOrder_.begin(), behaviorOrder_.end());
     for (const auto id : behaviorOrder_) {
         auto& behavior = *behaviors.find(id);
+        if (checkRadios && behavior.radioStopDistance && behavior.targetObservedSeconds < now)
+            changeState(behavior, ZombieState::idle, now);
         if (id < instances.size() && instances[id].staggered()) continue;
         if (sleepTravel_ && scenarioDestination(id)) continue;
         const bool scenarioFallback = scenarioDestination(id) && !scenarioFinished(id);

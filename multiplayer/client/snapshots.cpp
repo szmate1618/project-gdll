@@ -203,6 +203,12 @@ std::vector<viewer::MuzzleFlashLight> Snapshots::explosionLights(double now) con
     }
     return result;
 }
+double Snapshots::estimatedServerSeconds(double now) const {
+    if (empty()) return 0; // A graphical client may draw before the first snapshot.
+    // RTT/2 estimates incoming transit for unbuffered presentation.
+    return double(latest().tick) / 60 + std::max(0.0, now - received_) + transitSeconds_;
+}
+
 void Snapshots::apply(Scene& scene, double now) {
     if (frames_.empty()) return;
     if (resetWindows_ || !pendingWindows_.empty()) {
@@ -216,8 +222,7 @@ void Snapshots::apply(Scene& scene, double now) {
         pendingWindows_.clear();
     }
     const double latestTick = static_cast<double>(frames_.back().tick);
-    // RTT/2 estimates incoming transit for unbuffered presentation.
-    const double estimatedServerTick = latestTick + (std::max(0.0, now - received_) + transitSeconds_) * 60;
+    const double estimatedServerTick = estimatedServerSeconds(now) * 60;
     const auto* limits = scene.collision->mapLimits();
     dogs_.apply(scene.dogs,estimatedServerTick,now,limits);
     // Render six ticks behind incoming state; freeze at the latest state on starvation.
