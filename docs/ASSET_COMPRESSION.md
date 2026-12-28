@@ -16,7 +16,7 @@ vegetation. The following commands preserve the original files and placements.
 cmake --build build --parallel 4 --target prepare_map prepare_vegetation prepare_zombie_animations
 .venv/bin/python tools/prepare_runtime_assets.py
 if test -f output/mariabesnyo/mariabesnyo.glb; then
-    .venv/bin/python tools/prepare_runtime_assets.py --map output/mariabesnyo/mariabesnyo.glb --vegetation none --no-zombies
+    .venv/bin/python tools/prepare_runtime_assets.py --map output/mariabesnyo/mariabesnyo.glb --no-zombies
 fi
 .venv/bin/python tools/package_multiplayer_assets.py
 ```

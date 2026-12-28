@@ -150,10 +150,11 @@ def render_cells(area):
             yield [int(i), int(j), rings]
 
 
-def prepare_crops(config_path: Path, map_path: Path, source: Path, output: Path, cover_source: Path | None = None):
+def prepare_crops(config_path: Path, map_path: Path, source: Path, output: Path,
+                  cover_source: Path | None = None, *, root: Path = ROOT):
     config = load_config(config_path)
     _, frame, metadata = load_tree_map(map_path, config)
-    payload, _ = load_map_osm(map_path, ROOT)
+    payload, _ = load_map_osm(map_path, root)
     args = (payload, frame["transformer"], frame["origin"], frame["clip"])
     buildings, roads = parse_osm(*args)
     railways = parse_railways(*args)

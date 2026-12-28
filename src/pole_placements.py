@@ -10,6 +10,7 @@ from pathlib import Path
 import tempfile
 
 import requests
+from shapely import Point
 
 from .buildings import parse_length
 from .config import ROOT, load_config
@@ -74,6 +75,10 @@ def make_columns(payload, config, terrain, frame):
             continue
         x, northing = frame["transformer"].transform(lon, lat)
         x, northing = x - frame["origin"][0], northing - frame["origin"][1]
+        # A grid level downloads an enclosing geographic bbox. Only sample
+        # terrain inside its actual projected footprint, including the edge.
+        if "projected_bounds_m" in config and not frame["clip"].covers(Point(x, northing)):
+            continue
         y = float(terrain(x, northing))
         default_height, width = POLE_DIMENSIONS[kind]
         height = parse_length(tags.get("height"))

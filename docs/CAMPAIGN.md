@@ -115,7 +115,8 @@ uses `godollo.campaign` version 3. Launch it through the Campaign menu.
 Standalone `--scenario` files keep their own versions 4 through 7. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
-live under `output/mariabesnyo/`. Both clients and hosts include the raw LF
+live under `output/mariabesnyo/`. Use the [level builder](../maps/mariabesnyo/README.md)
+to regenerate the map and its companions. Both clients and hosts include the raw LF
 campaign file in their resource fingerprints. Protocol 123 requires matching
 client and server builds.
 

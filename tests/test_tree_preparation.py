@@ -53,6 +53,9 @@ class DefaultTreePreparationTests(SatelliteTreeFixture, unittest.TestCase):
         self.assertEqual(document["map"]["path"], "map.glb")
         self.assertEqual(document["assets"]["tree"]["path"], "tree.glb")
         self.assertEqual(document["source"]["default_preparation"], "osm-tuned2")
+        for layer in document["source"]["layers"]:
+            path = self.target.parent / layer["path"]
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), layer["sha256"])
         self.assertEqual(self.target.with_name("trees.original.instances.json").read_bytes(), self.original)
         self.assertTrue((self.root / "satellite_trees/tuned2-osm/trees.instances.json").exists())
 

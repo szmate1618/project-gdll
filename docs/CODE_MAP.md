@@ -9,6 +9,7 @@ working agreements and verification steps.
 | Work area | Start here |
 | --- | --- |
 | Visual effects backlog | [Remaining weather, lighting and vehicle ideas](../tasks/visual-effects.md) |
+| Map generation backlog | [Walls and retaining walls in Gödöllő and Máriabesnyő](../tasks/mapped-walls.md) |
 | Suggested optimization backlog | [tasks/suggested-optimizations.md](../tasks/suggested-optimizations.md), [multiplayer up to 100,000 zombies](../tasks/multiplayer-100k-zombies.md) |
 | Standard benchmarks and reports | [docs/BENCHMARKS.md](BENCHMARKS.md), [CPU-load-dependent GPU timing on integrated hardware](benchmarks/cpu-gpu-overlap-2026-10-22.txt), `tests/benchmark_*.cpp`, `src/frame_profile.hpp/.cpp`, `tools/summarize_render_benchmark.py`; rendering comparisons include the 100,000-zombie open-area case |
 | GPU scenery benchmark | [OpenGL 4.3 trial](benchmarks/gpu-scenery-2026-12-20.md), `tests/benchmark_render_wins.cpp`, `src/gpu_trees.hpp/.cpp`, `src/gpu_buildings.hpp/.cpp`, `shaders/scenery_*.comp` |
@@ -23,6 +24,7 @@ working agreements and verification steps.
 | Work area | Start here |
 | --- | --- |
 | Setup, generator usage, geography | [README.md](../README.md), `config.json`, `src/config.py` |
+| Máriabesnyő level | [Preparation and inspection](../maps/mariabesnyo/README.md), `tools/prepare_mariabesnyo.py`, `src/tree_clearance.py`, `src/parked_cars.py`, `tests/test_mariabesnyo.py` |
 | Downloads and map publication | `src/data.py`, `src/generate.py`, `src/fence_scene_update.py`, `src/glb.py`, `src/verify.py` |
 | Prepared map and scene loading | [Preparation and fallback](ASSET_COMPRESSION.md#faster-map-loading), `tools/prepare_runtime_assets.py`, `tools/prepare_map.cpp`, `src/prepared_map.py`, `src/prepared_map.hpp/.cpp`, `src/prepared_map_file.cpp` (standalone scene and checksum), `src/map_binary.hpp/.cpp`, `src/map_source.hpp` (per-load GLB fingerprint), `multiplayer/scene_preload.hpp/.cpp` (menu handoff), `src/tree_manifest.hpp` (placements before role-specific assets), `src/map_compression.py`, `src/compressed_map.cpp`, `multiplayer/scene.cpp` |
 | Vegetation and zombie animation compression | [Build, packaging and measurements](ASSET_COMPRESSION.md), `tools/prepare_runtime_assets.py`, `tools/prepare_vegetation.cpp`, `src/vegetation_preparation.py`, `src/prepared_vegetation.cpp`, `src/vegetation_texture.cpp` (shared crop and scrub filtering), [painted RGB for baking and fallback](../src/vegetation_palette.cpp), `src/vegetation_ktx.cpp`, `tools/prepare_zombie_animations.cpp`, `src/zombie_animation_preparation.py`, `src/zombie_animation_cache.hpp/.cpp`, `src/zombie_models.hpp/.cpp` (ordered model loading and placement), `cmake/AssetCompression.cmake` |

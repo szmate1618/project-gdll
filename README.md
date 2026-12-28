@@ -249,8 +249,8 @@ the town and water, run `.venv/bin/python tools/prepare_crops.py` to include
 [binary scenes, KTX2 vegetation and zombie animations](docs/ASSET_COMPRESSION.md)
 from existing data, build the `prepare_map`, `prepare_vegetation` and
 `prepare_zombie_animations` targets and run
-`.venv/bin/python tools/prepare_runtime_assets.py`. For Máriabesnyő, repeat
-with `--map output/mariabesnyo/mariabesnyo.glb --vegetation none --no-zombies`.
+`.venv/bin/python tools/prepare_runtime_assets.py`. For a [prepared Máriabesnyő level](maps/mariabesnyo/README.md), repeat
+with `--map output/mariabesnyo/mariabesnyo.glb --no-zombies`.
 Run `.venv/bin/python tools/package_multiplayer_assets.py` locally. It ships
 only the compressed `.glb.gdmap` for each prepared level. Extract
 `build/godollo-assets.zip` into a fresh matching application folder, then start

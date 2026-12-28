@@ -269,25 +269,39 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Stale prepared vegetation"):
             self.package(forests=False)
 
-    def test_campaign_plant_cover_uses_its_own_water_and_credits(self):
+    def test_campaign_layers_use_their_own_map_water_poles_and_credits(self):
         campaign = "output/mariabesnyo"
-        self.write(f"{campaign}/mariabesnyo.glb", self.map.read_bytes())
+        level = self.write(f"{campaign}/mariabesnyo.glb", glb({"scenes": [{"extras": {
+            "crs": "EPSG:32634", "origin_projected_m": [789, 456], "units": "meters",
+            "gltf_axes": {"X": "projected east", "Y": "up", "Z": "projected south"}}}]}))
+        fingerprint = {"map_sha256": self.digest(level)}
         self.json(f"{campaign}/trees.instances.json", {
-            "map": {"map_sha256": self.digest(self.map)}, "source": {"default_preparation": "osm-tuned2"}})
+            "map": fingerprint, "source": {"default_preparation": "osm-tuned2"}})
+        poles = self.json(f"{campaign}/poles.instances.json", {"map": fingerprint})
+        lights = self.json(f"{campaign}/streetlights.instances.json", {"poles_sha256": self.digest(poles)})
         name = f"{campaign}/osm/crops.json"
-        self.json(name, {"schema": "godollo.crop-fields", "version": 2, "cell_m": 8,
-                         "map_sha256": self.digest(self.map), "crs": "EPSG:32634", "origin_projected_m": [123, 456],
-                         "fields": [{"crop": "reedbed"}]})
-        for texture in ("reedbed.png", "reedbed_top.png"):
-            self.write(f"assets/crops/{texture}", b"texture")
+        layer = {"schema": "godollo.crop-fields", "version": 2, "cell_m": 8, **fingerprint,
+                 "crs": "EPSG:32634", "origin_projected_m": [789, 456],
+                 "fields": [{"crop": "reedbed"}, {"crop": "wheat"}]}
+        self.json(name, layer)
+        textures = [self.write(f"assets/crops/{kind}{suffix}.png", b"texture")
+                    for kind in ("reedbed", "wheat") for suffix in ("", "_top")]
+        self.package(forests=False)  # Only the main level has water so far.
+        water = self.write(f"{campaign}/water.glb", glb({"scenes": [{"extras": fingerprint}]}))
+        with self.assertRaisesRegex(ValueError, "water fingerprint"):
+            self.package(forests=False)
+        self.json(name, {**layer, "water_sha256": self.digest(water)})
         self.package(forests=False)
         with zipfile.ZipFile(self.output) as archive:
             self.assertIn(name, archive.namelist())
+            for path in (poles, lights, water, *textures):
+                self.assertEqual(archive.read(path.relative_to(self.root).as_posix()), path.read_bytes())
             self.assertNotIn(b"crops.json", archive.read("credits/assets/VEGETATION.txt"))
             notice = f"credits/assets/levels/{campaign}/mariabesnyo.glb.vegetation.txt"
             self.assertIn(name.encode(), archive.read(notice))
-        self.write(f"{campaign}/water.glb", (self.root / "output/water.glb").read_bytes())
-        with self.assertRaisesRegex(ValueError, "water fingerprint"):
+        self.json(f"{campaign}/streetlights.instances.json",
+                  {"poles_sha256": self.digest(self.root / "output/poles.instances.json")})
+        with self.assertRaisesRegex(ValueError, "pole fingerprint"):
             self.package(forests=False)
 
     def test_bad_plant_cover_preserves_previous_pack(self):

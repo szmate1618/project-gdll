@@ -70,6 +70,18 @@ class PolePlacementTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "coordinates"):
                 make_columns({"elements": [node]}, self.config, Mock(), self.frame)
 
+    def test_projected_grid_excludes_poles_in_the_download_margin(self):
+        x, y = self.frame["origin"]
+        config = {**self.config, "projected_bounds_m": [x - 50, y - 50, x + 50, y + 50]}
+        frame = coordinate_frame(config)
+        lon, lat = frame["center"]
+        center = dict(self.node(1, power="pole"), lon=lon, lat=lat)
+        margin = self.node(2, highway="street_lamp")  # Inside the geographic bbox.
+        terrain = Mock(return_value=4)
+        columns = make_columns({"elements": [center, margin]}, config, terrain, frame)
+        self.assertEqual([column["id"] for column in columns], ["node/1"])
+        terrain.assert_called_once_with(0, 0)
+
     def test_pole_query_cache_is_separate_and_reusable_offline(self):
         response = Mock()
         response.json.return_value = {"elements": []}

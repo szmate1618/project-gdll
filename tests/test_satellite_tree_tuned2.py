@@ -203,6 +203,9 @@ class Tuned2PreparationTests(SatelliteTreeFixture,unittest.TestCase):
         self.assertGreater(len(document['instances']),0)
         self.assertEqual(document['source']['color_model'],self.reference_model)
         self.assertEqual(document['map']['map_sha256'],target_forest['source']['map_sha256'])
+        self.assertEqual(document['source']['forest'], {
+            'path': 'forest.json', 'relative_to': 'map_directory',
+            'sha256': hashlib.sha256(exclusions.read_bytes()).hexdigest()})
         self.assertEqual(document['source']['reference_calibration']['image_sha256'],
                          hashlib.sha256(self.image.read_bytes()).hexdigest())
         self.assertNotEqual(document['source']['satellite']['sha256'],
@@ -211,6 +214,14 @@ class Tuned2PreparationTests(SatelliteTreeFixture,unittest.TestCase):
             x,y = profile['transform']*(item['source']['pixel_column']+.5,item['source']['pixel_row']+.5)
             self.assertAlmostEqual(item['position'][0],x-origin[0])
             self.assertAlmostEqual(item['position'][2],-(y-origin[1]))
+        # A clipped opening in a runtime forest must not fill back up with
+        # satellite trees. Clearance is in local east/north, not runtime X/Z.
+        first = document['instances'][0]
+        x, _, z = first['position']
+        prepare_tuned2_trees(exclusions, clearance=Point(x, -z).buffer(.25), **arguments)
+        cleared = json.loads((self.output/'trees.instances.json').read_text())
+        self.assertEqual(cleared['counts']['cleared_candidates'], 1)
+        self.assertEqual(cleared['instances'], document['instances'][1:])
         previous = (self.output/'trees.instances.json').read_bytes()
         with rasterio.open(self.image,'r+') as source:
             pixels = source.read();pixels[:,0,0] = 0;source.write(pixels)

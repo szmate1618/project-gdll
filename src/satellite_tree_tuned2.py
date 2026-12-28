@@ -33,7 +33,7 @@ from .tree_map import load_tree_map
 def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", map_path=ROOT/"output/godollo.glb",
                          training_forest_path=None, image_path=None, output_dir=None, asset_path=None,
                          settings=None, root=ROOT, recall_profile_path=None, precision_profile_path=None,
-                         reuse_calibration=False, reference=None):
+                         reuse_calibration=False, reference=None, clearance=None):
     """Run the fixed colour/context model outside a caller-selected forest file."""
     root, map_path, config_path = Path(root).resolve(), Path(map_path).resolve(), Path(config_path).resolve()
     exclusion_path = Path(forest_exclusions).resolve()
@@ -124,9 +124,16 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
     asset = load_impostor(asset_path)
     offset = raster_info["window"]["column"],raster_info["window"]["row"]
     unsupported_ground = 0
+    cleared = 0
     if candidates:
-        supported = np.isfinite(terrain([c['east_m'] for c in candidates], [c['north_m'] for c in candidates]))
+        east = [c['east_m'] for c in candidates]
+        north = [c['north_m'] for c in candidates]
+        supported = np.isfinite(terrain(east, north))
         unsupported_ground = int(np.count_nonzero(~supported))
+        if clearance is not None:
+            blocked = intersects_xy(clearance, east, north)
+            cleared = int(np.count_nonzero(supported & blocked))
+            supported &= ~blocked
         baseline_retained = sum(bool(keep) for c, keep in zip(candidates, supported)
                                 if c.get('method') != 'missed_reference_colour_and_nearby_greenness')
         candidates = [c for c, keep in zip(candidates, supported) if keep]
@@ -148,6 +155,11 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
                   "Keep scores are not calibrated probabilities; threshold-selection coverage is validation, not an independent test.",
                   "Tree dimensions use display-asset defaults, not satellite measurements."]}
     if reference_data is not None:
+        # A transferred level can be staged and moved with its own forest.
+        # The map stays the same anchor across the three tree manifests.
+        if exclusion_path.is_relative_to(map_path.parent):
+            source['forest'].update(path=exclusion_path.relative_to(map_path.parent).as_posix(),
+                                    relative_to='map_directory')
         source['reference_calibration'] = reference_data['source']
         source['limitations'].append('Model transferred from a separately validated reference area; target-area accuracy is uncalibrated.')
     counts = {"valid_pixels":int(valid.sum()),"forest_centre_pixels":int(forest_centres.sum()),
@@ -158,6 +170,8 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
               "baseline_instances_before_precision_filter":baseline_count,"baseline_instances_retained":baseline_retained,
               "tuned_instances_before_precision_filter":before_precision_count,
               "suppressed_instances":before_precision_count-len(instances),"additional_instances":len(instances)-baseline_retained}
+    if clearance is not None:
+        counts["cleared_candidates"] = cleared
     placement = {"schema":"godollo.tree-instances","version":1,
                  "map":{**map_info,"path":os.path.relpath(map_path,output_dir)},"source":source,
                  "assets":{"tree":{**asset,"path":os.path.relpath(asset_path,output_dir)}},

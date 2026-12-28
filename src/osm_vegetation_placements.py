@@ -38,9 +38,11 @@ def _polygons(geometry):
             yield from _polygons(part)
 
 
-def forest_patches(forests, terrain_bounds):
+def forest_patches(forests, terrain_bounds, *, clearance=None):
     """Union overlapping OSM areas, retain holes and split into <=500 m cells."""
     woodland = set_precision(unary_union([f["geometry"] for f in forests]).intersection(box(*terrain_bounds)), .001)
+    if clearance is not None:
+        woodland = woodland.difference(set_precision(clearance, .001))
     patches = []
     if woodland.is_empty:
         return patches
@@ -123,7 +125,8 @@ def tree_instances(trees, rows, terrain, assets):
 
 
 def prepare_osm_vegetation(*, config_path=ROOT / "config.json", map_path=ROOT / "output/godollo.glb",
-                           input_path=None, output_dir=None, offline=False, refresh=False, root=ROOT):
+                           input_path=None, output_dir=None, offline=False, refresh=False, root=ROOT,
+                           clearance=None):
     # Match the generator's installed projection resources, including offline runs.
     network.set_network_enabled(False)
     config = load_config(Path(config_path))
@@ -151,7 +154,7 @@ def prepare_osm_vegetation(*, config_path=ROOT / "config.json", map_path=ROOT / 
     trees, rows, forests = parse_vegetation(payload, frame)
     assets = {kind: load_impostor(root / f"assets/{kind}_impostor.glb") for kind in ("tree", "pine")}
     instances = tree_instances(trees, rows, terrain, assets)
-    patches = forest_patches(forests, terrain.bounds)
+    patches = forest_patches(forests, terrain.bounds, clearance=clearance)
     source = {**payload.get("source", {}), **provenance, "path": os.path.relpath(input_path, output_dir),
               "sha256": source_hash, "timestamp_osm_base": payload.get("osm3s", {}).get("timestamp_osm_base")}
     tree_document = {"schema": "godollo.tree-instances", "version": 1,

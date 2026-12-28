@@ -42,6 +42,12 @@ def publish_default_trees(placement_path, map_path):
         fingerprints[path] = asset["sha256"]
         asset["path"] = os.path.relpath(path, target.parent)
     document["map"]["path"] = os.path.relpath(map_path, target.parent)
+    if document["source"].get("method") == "osm_trees_and_rows_with_tuned2":
+        # Source manifests stay in their preparation directories when the
+        # combined layer moves up beside the level.
+        for layer in document["source"]["layers"]:
+            path = (placement_path.parent / layer["path"]).resolve()
+            layer["path"] = os.path.relpath(path, target.parent)
     document["source"].setdefault("default_preparation", "tuned2")
     pine_counts = {"pine_cluster_centers": 0, "pine_cluster_trees": 0, "new_pines": 0}
     if document["instances"]:
