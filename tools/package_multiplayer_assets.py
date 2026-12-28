@@ -292,6 +292,14 @@ def race_level_path(assets, value):
     return assets.reference(assets.root, value)
 
 
+def collect_density_images(assets, directory, section):
+    for population in ("zombies", "dogs"):
+        for group in section.get(population, {}).values():
+            for key in ("spawn_density", "destination_density"):
+                if key in group:
+                    assets.add(assets.reference(directory, group[key]))
+
+
 def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, forests=True, vegetation="osm-tuned2",
                    player_rig=None):
     root, map_path, output = root.resolve(), map_path.resolve(), output.resolve()
@@ -336,11 +344,9 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
                 collect_level_assets(assets, level, trees=trees, forests=forests, vegetation=vegetation)
                 collect_navigation(assets, level)
                 levels.add(level)
-        for population in ("zombies", "dogs"):
-            for group in scenario.get(population, {}).values():
-                for key in ("spawn_density", "destination_density"):
-                    if key in group:
-                        assets.add(assets.reference(path.parent, group[key]))
+        collect_density_images(assets, path.parent, scenario)
+        for mission in scenario.get("mission", []):
+            collect_density_images(assets, path.parent, mission)
     # Verify placements, navigation and credits against the original GLB first.
     # Resolve each logical .glb to exactly one physical file. A standalone
     # scene needs neither the source GLB nor the older compressed copy.

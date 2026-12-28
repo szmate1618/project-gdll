@@ -34,12 +34,10 @@ void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
     auto population=mission.zombies;
     population.seed=seed(mission.id);
     auto& zombies=scene_.zombies;
-    const auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,zombies.navigation()->mesh(),population,deployed);
-    for (const auto& placement : actors.placements) {
-        const auto feet=glm::vec3(placement[3]);
-        if (glm::distance(xz(feet),config_.checkpoint)<config_.safeDistance)
-            throw std::runtime_error("Encounter overlaps the checkpoint");
-    }
+    // A map-wide image may cover the checkpoint. Reject individual samples
+    // during placement so a valid layout cannot fail just because of its seed.
+    const auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,zombies.navigation()->mesh(),
+        population,deployed,{config_.checkpoint,config_.safeDistance});
     viewer::deployZombieScenario(zombies,actors,first);
 }
 

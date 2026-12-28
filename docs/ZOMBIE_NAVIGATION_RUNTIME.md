@@ -260,7 +260,9 @@ destination_density = "../density/gray_scott_corridors_cropped.png"
 placement_search_radius = 100.0 # Meters; default 100, zero disables adjustment.
 ```
 
-Image paths are relative to the scenario TOML, using portable `/` separators.
+[Campaign missions](CAMPAIGN.md#density-maps) also accept these image fields
+on their named zombie groups. Image paths are relative to the scenario TOML,
+using portable `/` separators.
 PNG images may contain 8-bit or 16-bit grayscale, including RGB exports whose
 channels are equal. Any alpha must be fully opaque. Images are limited to
 16,777,216 pixels. Raw grayscale values are relative probability weights, with

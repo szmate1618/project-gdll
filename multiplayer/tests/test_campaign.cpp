@@ -153,7 +153,7 @@ void fixture(Scene& scene) {
     scene.spawnEye={0,1.7f,0};
     scene.collision->setVehicles(scene.vehicles.get());
     using namespace viewer::navmesh_path;
-    Mesh mesh({{-490,-900},{490,-900},{490,490},{-490,490}},
+    Mesh mesh({{-500,-2000},{500,-2000},{500,2000},{-500,2000}},
         std::vector<Triangle>{{{0,1,2},{noTriangle,noTriangle,1}},{{0,2,3},{0,noTriangle,noTriangle}}});
     scene.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),scene.zombies.instances.size()));
 }
@@ -643,7 +643,8 @@ int main(int argc,char** argv) {
             require(scene.groundItems->count()==2,"Mission one must place one knife per player");
             std::size_t living=0;
             for (const auto& actor:scene.zombies.instances) if (!actor.removed) ++living;
-            require(living==28,"Two players need eight house residents, eight garden lurkers and twelve crossing walkers");
+            const auto outdoors=campaignConfig().missions[0].zombies.count(2);
+            require(living==outdoors+8,"Two players need eight house residents and the shared outdoor population");
             for (const auto& [id,player]:world.players()) {
                 (void)id;
                 require(player.inventory.items().empty() && player.weapons.slot()==viewer::punchSlot,"Mission one inventory is not empty");
@@ -658,7 +659,8 @@ int main(int argc,char** argv) {
             const auto late=world.join("Late survivor");
             world.missionControl(late,{MissionAction::Ready,world.missionStatus(late).revision,true});
             require(world.players().at(late).deployed && scene.groundItems->count()==3 &&
-                std::count_if(scene.zombies.instances.begin(),scene.zombies.instances.end(),[](auto& z){return !z.removed;})==32,
+                std::size_t(std::count_if(scene.zombies.instances.begin(),scene.zombies.instances.end(),
+                    [](const auto& z){return !z.removed;}))==outdoors+12,
                 "Late join resized the shared groups or lost personal setup");
             world.leave(late);
             // Keep the campaign loadout and isolate the input and animation

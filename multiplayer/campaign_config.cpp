@@ -107,13 +107,28 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
     m.zombies.hordes = viewer::parseZombieHordes(table(t,"zombies"),path,m.zombies.version);
     (void)m.zombies.count();
     for (const auto& horde : m.zombies.hordes) {
-        require(horde.spawn && horde.spawnDensity.empty() && horde.destinationDensity.empty(), horde.name);
+        require(horde.spawn || !horde.spawnDensity.empty(), "missing spawn region for " + horde.name);
         const bool travel = horde.movement == viewer::ZombieScenarioMovement::travel;
-        require((horde.destination.has_value() || !horde.destinations.empty()) == travel, "movement for " + horde.name);
+        const bool hasGoal = horde.destination || !horde.destinations.empty() || !horde.destinationDensity.empty();
+        require(hasGoal == travel, "movement for " + horde.name);
         required += horde.scaling ? horde.scaling->cap : horde.count;
     }
     require(required <= c.slots,"actor budget for " + m.id);
 }
+}
+
+std::vector<std::filesystem::path> CampaignConfig::densityImages() const {
+    std::vector<std::filesystem::path> images;
+    for (const auto& mission : missions) {
+        for (const auto& horde : mission.zombies.hordes) {
+            for (const auto* path : {&horde.spawnDensity, &horde.destinationDensity}) {
+                if (path->empty()) continue;
+                const auto image = path->lexically_normal();
+                if (std::find(images.begin(), images.end(), image) == images.end()) images.push_back(image);
+            }
+        }
+    }
+    return images;
 }
 
 std::filesystem::path campaignConfigPath() {

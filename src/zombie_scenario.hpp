@@ -13,6 +13,12 @@ struct ZombieScenarioPopulation {
     std::vector<ZombieRouteContinuation> continuations; // Sparse, in increasing placement ID order.
 };
 
+// Runtime X/Z metres. Applies only to initial placement, never to travel goals.
+struct ZombieSpawnExclusion {
+    glm::vec2 center{0};
+    float radius = 0;
+};
+
 // Idle hordes sample safe rendered ground in their spawn rectangle or scene X/Z
 // bounds, without touching navigation. Travel hordes use the navmesh and choose
 // reachable destinations in their spawn's component. Bodies cannot overlap
@@ -24,11 +30,13 @@ struct ZombieScenarioPopulation {
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,
-                                               std::size_t survivors = 1);
+                                               std::size_t survivors = 1,
+                                               ZombieSpawnExclusion exclusion = {});
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh& mesh,
                                                const ZombieScenarioConfig& config,
-                                               std::size_t survivors = 1);
+                                               std::size_t survivors = 1,
+                                               ZombieSpawnExclusion exclusion = {});
 
 // Deploy into retired slots of an existing authority layer. Other slots, such
 // as a campaign garrison or the interior reserve, have no scenario route.

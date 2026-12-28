@@ -468,7 +468,11 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     content.insert(content.end(), definitions.begin(), definitions.end());
     for (const auto& file : viewer::acousticConfigFiles(resourceRoot() / "storage"))
         if (std::find(content.begin(), content.end(), file) == content.end()) content.push_back(file);
-    if (campaignMode) content.push_back(campaignConfigPath());
+    if (campaignMode) {
+        content.push_back(campaignConfigPath());
+        const auto images = campaignConfig().densityImages();
+        content.insert(content.end(), images.begin(), images.end());
+    }
     content.push_back(resourceRoot() / "inventory.toml");
     content.push_back(resourceRoot() / "doors.toml");
     content.push_back(resourceRoot() / "skills.toml");

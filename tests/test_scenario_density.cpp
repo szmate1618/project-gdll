@@ -188,6 +188,33 @@ void weightedPopulation() {
         require(goal->x <= 0 && goal->z >= 0, "Unbounded destination density must cover map bounds");
 }
 
+void excludedSpawnArea() {
+    const Files files;
+    const auto scene = terrain();
+    const viewer::CollisionWorld world(scene);
+    const auto navmesh = mesh();
+    auto settings = config(24);
+    auto& horde = settings.hordes.front();
+    horde.spawnDensity = files.png(2,1,1,{0,255});
+    horde.spawn = {{-20,-10,20,10}};
+    horde.movement = viewer::ZombieScenarioMovement::travel;
+    horde.destination = {{6,-4,14,4}};
+    horde.placementSearchRadius = 2;
+    const viewer::ZombieSpawnExclusion area{{10,0},8};
+    const auto population = viewer::generateZombieScenario(world,scene,navmesh,settings,1,area);
+    require(population.placements.size() == horde.count, "An exclusion must resample rather than drop actors");
+    for (std::size_t i = 0; i < population.placements.size(); ++i) {
+        const auto p = population.placements[i][3];
+        require(p.x >= 0 && glm::distance(glm::vec2(p.x,p.z),area.center) >= area.radius,
+                "A weighted spawn or nearby adjustment entered a black pixel or the exclusion");
+        const auto goal = population.destinations[i].value();
+        require(glm::distance(glm::vec2(goal.x,goal.z),area.center) < area.radius,
+                "Spawn clearance must not ban later travel through the area");
+    }
+    horde.spawn = horde.destination;
+    rejects([&] { viewer::generateZombieScenario(world,scene,navmesh,settings,1,area); }, "spawn exclusion");
+}
+
 void nearbyRepairForBothEndpoints() {
     const Files files;
     const auto scene = terrain();
@@ -255,6 +282,7 @@ int main(int argc, char** argv) {
         require(argc == 3, "Expected 16-bit fixture and supplied Gray-Scott image paths");
         imageMappingAndWeights(argv[1], argv[2]);
         weightedPopulation();
+        excludedSpawnArea();
         dogPopulation();
         nearbyRepairForBothEndpoints();
         constrainedFailures();

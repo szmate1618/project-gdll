@@ -67,9 +67,10 @@ expire removes that survivor. Mission marks are protected from deletion.
 
 Each survivor starts in a separate family house with an empty inventory and
 a hunting knife within reach. Four infected occupy other rooms, at least 4 m
-from the starting position. Avoid the group in the gardens and watch the road
-bend. The column crossing it can be intercepted early, evaded or allowed to
-pass. Reaching the checkpoint together is enough.
+from the starting position. Watch the streets before stepping outside. A
+passing column can leave a road clear behind it. Yards and wooded shortcuts
+can hide stragglers, so listen as you move between patches of cover.
+Reaching the checkpoint together is enough.
 
 Survivors start with **Punch** on **0** and **Kick** on **7**. In Inventory,
 drag a gun or hunting knife to a free shortcut. In gameplay, press its number
@@ -111,14 +112,14 @@ home to finish the campaign.
 ## Authoring and runtime
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
-uses `godollo.campaign` version 4. Launch it through the Campaign menu.
+uses `godollo.campaign` version 5. Launch it through the Campaign menu.
 Standalone `--scenario` files keep their own versions 4 through 9. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
 live under `output/mariabesnyo/`. Use the [level builder](../maps/mariabesnyo/README.md)
-to regenerate the map and its companions. Both clients and hosts include the raw LF
-campaign file in their resource fingerprints. The [multiplayer protocol](../multiplayer/README.md)
-requires matching client and server builds.
+to regenerate the map and its companions. Both clients and hosts fingerprint
+the LF campaign file and the bytes of each referenced density PNG across all
+three missions. Install matching application and [asset packages](../multiplayer/README.md#portable-asset-pack).
 
 The definition orders three compiled mission IDs, `escape`, `supply` and
 `basilica`. Coordinates are runtime metres, X east and Z south. The authority
@@ -133,27 +134,58 @@ Campaign version 4 uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME
 for each `[mission.zombies.NAME]` table. Set the campaign's top-level
 `version = 5` to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
 with the same `destinations` and `route_mode` settings as standalone version 9.
-For example, the bend patrol starts with 10 walkers solo and adds two for
-each additional survivor up to 20.
+To migrate a version 3 definition, move both fields from each
+`[mission.scaling.NAME]` into its zombie table, remove the scaling tables
+and set the campaign version to 4 or 5. Omit both fields for a fixed group.
+The server freezes counts at deployment. Late joiners receive their own
+equipment without respawning groups.
+
+### Density maps
+
+Versions 4 and 5 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
+as standalone scenarios. Give each group a spawn rectangle, a spawn image
+or both. Travel groups also need a destination rectangle, a destination
+image, or an ordered list of rectangles. A single goal can combine a rectangle
+and an image. An ordered list cannot use `destination_density`.
+
+Each stray starts in the woods and heads toward a randomly chosen yard.
 
 ```toml
-[mission.zombies.bend]
-count = 10
-extra_per_survivor = 2
-cap = 20
+[mission.zombies.strays]
+count = 6
 movement = "travel"
-spawn = [-40, -457, -21, -433]
-destination = [37, -437, 57, -412]
+spawn = [-500, -2000, 500, 2000]
+spawn_density = "density/woodland.png"
+destination = [-500, -2000, 500, 2000]
+destination_density = "density/yards.png"
 placement_search_radius = 3
 ```
 
-To migrate a version 3 definition, move both fields from each
-`[mission.scaling.NAME]` into its zombie table, remove the scaling tables
-and set the campaign version to 4. Omit both fields for a fixed group.
-Campaign groups require a spawn rectangle and travel groups also require
-at least one destination rectangle. The campaign accepts no density images. The server
-freezes counts at deployment. Late joiners receive their own equipment
-without respawning groups.
+Paths are relative to the campaign TOML. Each image fills its rectangle,
+or the full model bounds when the rectangle is omitted. Black excludes
+placement, brighter pixels are more likely. The group count sets the number
+of actors. The server checks the 25 m checkpoint clearance during spawn
+sampling and nearby adjustment. Walkers can enter that area later.
+
+### Outdoor population
+
+The first mission uses 208 outdoor slots for every team size. It reserves
+another 32 for four residents per starting house. Six walkers choose their
+own endpoints and three columns follow the road network. The northern
+column retraces the divided road between the lakes. The central column
+circles a block of large buildings. The southern column leaves the village
+and gathers by the farm after crossing the wheat fields.
+
+The three 500 × 2,000 weight maps cover the entire level at 2 m per pixel,
+west on the left and north at the top. They use the [published level](../maps/mariabesnyo/README.md)
+and its navigation, vegetation and water layers. They contain no mission
+markers or timings. Recheck them when roads, forests or banks change.
+
+| Weight map | Places with high weights | Use |
+| --- | --- | --- |
+| [Yards](../scenarios/campaign/mariabesnyo/density/yards.png) | Open ground near clusters of buildings, road edges and parking | 24 residents and 6 walkers' destinations |
+| [Woodland](../scenarios/campaign/mariabesnyo/density/woodland.png) | Patches inside the trees near trails, water and rail lines | 18 lurkers and 6 walkers' starts |
+| [Lakebed](../scenarios/campaign/mariabesnyo/density/lakebed.png) | Submerged ground just inside the deep margins of both northern lakes | 6 idle zombies with normal underwater perception |
 
 All outdoor groups start with the mission. Groups set to `idle` have no
 route. Groups set to `travel` immediately follow the standard scenario
@@ -161,13 +193,14 @@ routes, including during sleep. The campaign derives a base seed from the run
 and mission IDs. The shared generator combines it with each group name.
 This changes outdoor layouts from version 3 while preserving saved progress.
 The server picks a reachable point for each
-traveler in each destination rectangle, leaving at least one body width
+traveler at every stop, leaving at least one body width
 between endpoints. Ordinary perception can interrupt travel.
 
 | Encounter | Solo | Extra per survivor | Cap |
 | --- | ---: | ---: | ---: |
-| Gardens | 6 | 2 | 16 |
-| Bend | 10 | 2 | 20 |
+| Divided road, block and farm lane | 48 + 32 + 28 | 0 | 108 |
+| Forecourt and railway houses | 38 + 8 | 0 | 46 |
+| Residents, woodland, lakebed and strays | 24 + 18 + 6 + 6 | 0 | 54 |
 | Asphalt crossing | 9 | 2 | 19 |
 | Cache lookouts | 4 | 1 | 8 |
 | Southern group | 10 | 3 | 25 |

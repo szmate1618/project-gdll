@@ -765,7 +765,11 @@ class MultiplayerAssetPackTests(unittest.TestCase):
     def test_campaign_definition_and_navigation_ship_together(self):
         level = self.write("output/mariabesnyo/mariabesnyo.glb", self.map.read_bytes())
         name = "scenarios/campaign/mariabesnyo/scenario.toml"
-        scenario = self.write(name, (Path(__file__).resolve().parents[1] / name).read_bytes())
+        source = Path(__file__).resolve().parents[1] / name
+        scenario = self.write(name, source.read_bytes())
+        images = [self.write(Path(name).parent / "density" / path.name, path.read_bytes())
+                  for path in (source.parent / "density").glob("*.png")]
+        self.assertTrue(images)
         with self.assertRaisesRegex(ValueError, "requires prepared navigation"):
             package_assets(self.root, self.map, self.output, self.zombies, trees=False, forests=False)
         navigation = self.navigation_publication(level)
@@ -773,10 +777,29 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         with zipfile.ZipFile(self.output) as archive:
             manifest = json.loads(archive.read("asset-pack.json"))
             self.assertIn(name, manifest["scenarios"])
-            for path in (scenario, level, *navigation):
+            for path in (scenario, level, *navigation, *images):
                 entry = path.relative_to(self.root).as_posix()
                 self.assertEqual(archive.read(entry), path.read_bytes())
                 self.assertEqual(manifest["files"][entry], self.digest(path))
+
+    def test_campaign_collects_images_across_missions_and_requires_destination(self):
+        self.write("scenarios/campaign/example/scenario.toml",
+                   b"[[mission]]\n[mission.zombies.homes]\nspawn_density='yards.png'\n"
+                   b"[[mission]]\n[mission.zombies.walkers]\nspawn_density='yards.png'\n"
+                   b"destination_density='../../density/tracks.png'\n")
+        yards = self.write("scenarios/campaign/example/yards.png", b"yards")
+        tracks = self.write("scenarios/density/tracks.png", b"tracks")
+        self.write("scenarios/campaign/example/unused.png", b"draft")
+        self.package()
+        previous = self.output.read_bytes()
+        with zipfile.ZipFile(self.output) as archive:
+            for image in (yards, tracks):
+                self.assertEqual(archive.read(image.relative_to(self.root).as_posix()), image.read_bytes())
+            self.assertNotIn("scenarios/campaign/example/unused.png", archive.namelist())
+        tracks.unlink()
+        with self.assertRaisesRegex(ValueError, "tracks.png"):
+            self.package()
+        self.assertEqual(self.output.read_bytes(), previous)
 
     def test_installed_campaign_map_is_included_without_scenario_toml(self):
         campaign = self.write("output/mariabesnyo/mariabesnyo.glb", self.map.read_bytes())

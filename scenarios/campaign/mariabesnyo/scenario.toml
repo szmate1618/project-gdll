@@ -5,7 +5,7 @@
 # Rectangles use [min_x, min_z, max_x, max_z]. Resolve Y on the server.
 # Mission IDs select compiled C++ handlers. Order here is story order.
 schema = "godollo.campaign"
-version = 4
+version = 5
 id = "mariabesnyo"
 title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
@@ -46,7 +46,7 @@ via = [
   [-54.1, -69.3], [-42.0, -87.0], [26.3, -190.2]
 ]
 
-# Outdoor groups use version 8 zombie fields. Travel starts at deployment.
+# Outdoor groups use version 9 zombie fields. Travel starts at deployment.
 # Omit both extra_per_survivor and cap to keep a group at its solo count.
 
 # 01. Get to the road. No kill requirement.
@@ -66,21 +66,89 @@ starting_item = "hunting_knife"
 # Only occupy houses with a checked escape route. Prefer a second way out.
 # Reserve spare houses for late joins. Populate each at first deployment.
 
-[mission.zombies.gardens]
-count = 6
-extra_per_survivor = 2
-cap = 16
+# A map-wide outdoor population, fixed for any team size. The three
+# north-up rasters span the same 1 x 4 km terrain at 2 m per pixel.
+# The house residents above have their own slots.
+[mission.zombies.residents]
+count = 24
 movement = "idle"
-spawn = [-69, -531, -38, -497]
+spawn = [-500, -2000, 500, 2000]
+spawn_density = "density/yards.png"
 placement_search_radius = 3
 
-[mission.zombies.bend]
-count = 10
-extra_per_survivor = 2
-cap = 20
+[mission.zombies.woodland]
+count = 18
+movement = "idle"
+spawn = [-500, -2000, 500, 2000]
+spawn_density = "density/woodland.png"
+placement_search_radius = 3
+
+# These weights cover the bed just offshore in both northern lakes.
+[mission.zombies.submerged]
+count = 6
+movement = "idle"
+spawn = [-500, -2000, 500, 2000]
+spawn_density = "density/lakebed.png"
+placement_search_radius = 1
+
+# A few independent walkers drift from cover back towards habitation.
+[mission.zombies.strays]
+count = 6
 movement = "travel"
-spawn = [-40, -457, -21, -433]
-destination = [37, -437, 57, -412]
+spawn = [-500, -2000, 500, 2000]
+spawn_density = "density/woodland.png"
+destination = [-500, -2000, 500, 2000]
+destination_density = "density/yards.png"
+placement_search_radius = 3
+
+# The largest stationary gathering fills the forecourt where several
+# streets meet. A smaller knot waits at the houses beside the railway.
+[mission.zombies.forecourt]
+count = 38
+movement = "idle"
+spawn = [-410, -20, -365, 14]
+placement_search_radius = 4
+
+[mission.zombies.railside]
+count = 8
+movement = "idle"
+spawn = [-423, 439, -391, 455]
+placement_search_radius = 3
+
+# The divided road between the lakes has long sightlines on both sides.
+[mission.zombies.carriageway]
+count = 48
+movement = "travel"
+spawn = [-295, -1678, -265, -1657]
+destinations = [
+  [-170, -1702, -149, -1679], [-45, -1750, -19, -1726],
+  [75, -1828, 94, -1799], [177, -1917, 194, -1889]
+]
+route_mode = "patrol"
+placement_search_radius = 3
+
+# Round the block of large buildings using the street and rear track.
+[mission.zombies.block]
+count = 32
+movement = "travel"
+spawn = [38, -540, 64, -516]
+destinations = [
+  [10, -463, 29, -437], [36, -372, 61, -345], [82, -426, 103, -399],
+  [114, -517, 131, -485], [125, -611, 146, -594], [68, -626, 86, -605]
+]
+route_mode = "circular"
+placement_search_radius = 3
+
+# A one-way column leaves the southern houses, crosses the wheat and
+# collects near the farm buildings. Its starting street gradually clears.
+[mission.zombies.farm_lane]
+count = 28
+movement = "travel"
+spawn = [-444, 1085, -431, 1097]
+destinations = [
+  [-360, 1188, -341, 1210], [-281, 1302, -256, 1322],
+  [-124, 1482, -96, 1502], [-181, 1571, -151, 1594], [-236, 1630, -208, 1659]
+]
 placement_search_radius = 3
 
 # 02. Retain all 16 supply tags, the specific truck and all survivors.

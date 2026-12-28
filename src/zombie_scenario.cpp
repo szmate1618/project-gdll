@@ -175,7 +175,7 @@ bool finite(glm::vec3 value) {
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,
-                                               std::size_t survivors) {
+                                               std::size_t survivors, ZombieSpawnExclusion exclusion) {
     const auto count = config.count(survivors);
     if (!finite(scene.boundsMin) || !finite(scene.boundsMax) ||
         glm::any(glm::greaterThan(scene.boundsMin, scene.boundsMax)) || !world.stats().triangles)
@@ -251,6 +251,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                 spawn = nearbyPosition(target, horde.placementSearchRadius, random, attempts, spawnAttempts,
                     [&](glm::vec2 p) -> std::optional<glm::vec3> {
                         if (!spawnCoordinates.contains(p) || (spawnDensity && !spawnDensity->allows(p)) ||
+                            (exclusion.radius > 0 && glm::distance(p, exclusion.center) < exclusion.radius) ||
                             !occupancy.clear(p) || (returning && !goals->clear(p))) return std::nullopt;
                         if (travel && mesh->locate({p.x, p.y}) == navmesh_path::noPolygon) return std::nullopt;
                         return safeFeet(p, world, scene);
@@ -261,7 +262,8 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                 throw std::runtime_error("Cannot place zombie " + std::to_string(id + 1) + " of " +
                     std::to_string(members) + " in horde '" + horde.name +
                     "': sampling/nearby search exhausted; spawn region has insufficient safe nonoverlapping " +
-                    (travel ? "navmesh ground" : "ground") + densityDescription(horde.spawnDensity));
+                    (travel ? "navmesh ground" : "ground") +
+                    (exclusion.radius > 0 ? " outside the spawn exclusion" : "") + densityDescription(horde.spawnDensity));
             result.destinations.emplace_back();
             if (travel) {
                 const glm::vec2 origin(spawn->x, spawn->z);
@@ -287,8 +289,9 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
 
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh& mesh,
-                                               const ZombieScenarioConfig& config, std::size_t survivors) {
-    return generateZombieScenario(world, scene, &mesh, config, survivors);
+                                               const ZombieScenarioConfig& config, std::size_t survivors,
+                                               ZombieSpawnExclusion exclusion) {
+    return generateZombieScenario(world, scene, &mesh, config, survivors, exclusion);
 }
 
 void deployZombieScenario(ZombieLayer& layer, const ZombieScenarioPopulation& population, std::size_t first) {

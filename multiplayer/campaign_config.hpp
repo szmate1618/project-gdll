@@ -24,6 +24,9 @@ struct CampaignConfig {
     std::size_t perHouse, searchThreshold;
     std::size_t garrisonSolo;
     viewer::ZombieGroupScaling garrison;
+
+    // Unique files in mission/group order, independent of the installation path.
+    std::vector<std::filesystem::path> densityImages() const;
 };
 std::filesystem::path campaignConfigPath();
 CampaignConfig loadCampaignConfig(const std::filesystem::path& path);

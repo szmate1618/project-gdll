@@ -143,6 +143,9 @@ void configureCampaign(Options& options) {
     auto navigation=viewer::logicalMapPath(options.map);
     if (!std::filesystem::is_regular_file(navigation.replace_extension(".navmesh")))
         throw std::runtime_error("Máriabesnyő needs prepared navigation beside the campaign map.");
+    for (const auto& image : campaignConfig().densityImages())
+        if (!std::filesystem::is_regular_file(image))
+            throw std::runtime_error("Missing campaign density image: " + image.u8string());
     options.cars=true; options.birds=false; options.dogCount=0;
     options.zombieCount=campaignConfig().slots; options.replicaZombieCount.reset(); options.spawn.reset();
 }

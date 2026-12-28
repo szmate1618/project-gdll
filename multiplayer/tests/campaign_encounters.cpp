@@ -1,6 +1,7 @@
 #include "server/campaign_session.hpp"
 #include "house_navigation.hpp"
 #include "physics_scene.hpp"
+#include "scenario_density.hpp"
 #include "vehicle_player.hpp"
 #include "simulation_clock.hpp"
 #include "sleep_threat.hpp"
@@ -105,7 +106,29 @@ void walkEntrances(Scene& scene,const MissionStatus& status) {
 
 void definitionChecks(const std::filesystem::path& directory) {
     std::ifstream input(campaignConfigPath());
-    const std::string original{std::istreambuf_iterator<char>(input),{}};
+    std::string original{std::istreambuf_iterator<char>(input),{}};
+    // Keep a small version 4 fixture for scaling and migration, independent
+    // of the current level's counts, density files and repeating routes.
+    const auto groups=original.find("[mission.zombies.");
+    const auto next=original.find("[[mission]]",groups);
+    original.replace(groups,next-groups,R"([mission.zombies.gardens]
+count = 6
+extra_per_survivor = 2
+cap = 16
+movement = "idle"
+spawn = [-69, -531, -38, -497]
+
+[mission.zombies.bend]
+count = 10
+extra_per_survivor = 2
+cap = 20
+movement = "travel"
+spawn = [-40, -457, -21, -433]
+destination = [37, -437, 57, -412]
+
+)");
+    const std::string currentVersion="version = 5";
+    original.replace(original.find(currentVersion),currentVersion.size(),"version = 4");
     const auto path=directory/"invalid-scenario.toml";
     const auto reject=[&](const std::string& old,const std::string& replacement) {
         auto source=original;
@@ -126,6 +149,10 @@ void definitionChecks(const std::filesystem::path& directory) {
     reject("extra_per_survivor = 2","extra_per_survivor = -1");
     reject("movement = \"idle\"","movement = \"travel\"");
     reject("movement = \"travel\"","movement = \"idle\"");
+    reject("spawn = [-40, -457, -21, -433]","");
+    reject("destination = [37, -437, 57, -412]","");
+    reject("movement = \"idle\"","movement = \"idle\"\ndestination_density = 'goal.png'");
+    reject("movement = \"idle\"","movement = \"idle\"\nspawn_density = '/absolute.png'");
     reject("extra_per_survivor = 2","[mission.scaling.gardens]\nextra_per_survivor = 2");
     reject("extra_per_survivor = 2\ncap = 16","extra_per_survivor = 2");
     reject("cap = 16","cap = 16\nunknown = 1");
@@ -147,6 +174,51 @@ void definitionChecks(const std::filesystem::path& directory) {
     const auto& group = routes.missions[0].zombies.hordes.front();
     check(group.name == "bend" && group.destinations.size() == 2 && group.routeMode == viewer::ZombieRouteMode::patrol,
         "Campaign lost the ordered bend patrol");
+
+    auto weighted=original;
+    const std::string spawn="spawn = [-40, -457, -21, -433]";
+    weighted.replace(weighted.find(spawn),spawn.size(),"spawn_density = 'woods.png'");
+    weighted.replace(weighted.find(bend),bend.size(),"destination_density = 'area/road.png'");
+    weighted+="\nspawn_density = 'area/road.png'\ndestination_density = 'later.png'\n";
+    { std::ofstream out(path); out<<weighted; check(bool(out),"Cannot write density campaign fixture"); }
+    const auto maps=loadCampaignConfig(path);
+    const auto& walker=maps.missions[0].zombies.hordes.front();
+    check(!walker.spawn && !walker.destination && walker.spawnDensity==directory/"woods.png" &&
+        walker.destinationDensity==directory/"area/road.png","Unbounded campaign densities lost their relative paths");
+    check(maps.densityImages()==std::vector<std::filesystem::path>{
+        directory/"woods.png",directory/"area/road.png",directory/"later.png"},
+        "Campaign fingerprint inputs must cover all missions and both endpoints once");
+}
+
+// Compare both placements and first destinations on retry. The slots
+// reserved for all starting houses precede the outdoor population.
+using EscapeLayout = std::vector<std::pair<glm::mat4,std::optional<glm::vec3>>>;
+EscapeLayout escapeLayout(const Scene& scene,bool actualMap) {
+    const auto& config=campaignConfig();
+    const auto& zombies=scene.zombies;
+    const CampaignBounds level{scene.model.boundsMin.x,scene.model.boundsMin.z,
+                               scene.model.boundsMax.x,scene.model.boundsMax.z};
+    std::size_t id=maxPlayers*config.perHouse;
+    EscapeLayout layout;
+    for (const auto& group : config.missions[0].zombies.hordes) {
+        std::optional<viewer::ScenarioDensity> starts,goals;
+        if (!group.spawnDensity.empty()) starts.emplace(group.spawnDensity,group.spawn.value_or(level));
+        if (!group.destinationDensity.empty()) goals.emplace(group.destinationDensity,group.destination.value_or(level));
+        for (std::size_t i=0;i<group.count;++i,++id) {
+            const auto& actor=zombies.instances.at(id);
+            const auto feet=glm::vec3(actor.restRoot[3]);
+            check(!actor.removed && glm::distance(xz(feet),config.checkpoint)>=config.safeDistance,
+                "Outdoor actor missing or inside checkpoint clearance");
+            check(!starts || starts->allows(xz(feet)),"Campaign spawn escaped its density map");
+            const auto* goal=zombies.scenarioDestination(id);
+            check(bool(goal)==(group.movement==viewer::ZombieScenarioMovement::travel),"Unexpected campaign movement");
+            check(!goals || (goal && goals->allows(xz(*goal))),"Campaign goal escaped its density map");
+            if (actualMap && group.name=="submerged")
+                check(scene.collision->water().immersion(feet)>1.7f,"Lakebed zombie's eyes are above water");
+            layout.emplace_back(actor.restRoot,goal ? std::optional(*goal) : std::nullopt);
+        }
+    }
+    return layout;
 }
 
 void checkTeamExtraction(CampaignSession& session,CampaignParticipant player) {
@@ -218,7 +290,10 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     };
     session.prepare(0,1);
     auto first=session.spawn(0);
-    check(living(scene)==20 && traveling(scene)==10,"Solo escape must start with the column on the move");
+    const auto layout=escapeLayout(scene,actualMap);
+    constexpr std::size_t outdoors=208, walkers=114;
+    check(layout.size()==outdoors && living(scene)==outdoors+4 && traveling(scene)==walkers,
+        "Solo escape lost outdoor groups, house residents or traveling columns");
     const auto* graph=scene.floorplans->navigationGraph(session.buildings().front());
     check(graph && graph->roomAt(first),"Escape did not start in a room");
     for (std::size_t i=0;i<4;++i) {
@@ -226,11 +301,12 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         check(glm::distance(feet,first)>=4 && graph->roomAt(feet)!=graph->roomAt(first),"Unsafe starting room");
     }
     session.spawn(1); session.spawn(1);
-    check(living(scene)==24 && traveling(scene)==10 && scene.groundItems->count()==2,
+    check(living(scene)==outdoors+8 && traveling(scene)==walkers && scene.groundItems->count()==2,
         "Joining a running attempt replayed an encounter");
     checkTeamExtraction(session,survivor);
     session.prepare(0,1);
-    check(session.spawn(0)==first && traveling(scene)==10,"Retry changed the starting house or lost the column");
+    check(session.spawn(0)==first && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
+        "Retry changed the starting house, weighted layout or moving columns");
     session.prepare(0,8);
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
         const auto start=session.spawn(slot);
@@ -238,7 +314,8 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         check(controller.startFalling(start+glm::vec3(0,controller.eyeHeight(),0),*scene.collision) &&
             !scene.groundItems->nearby(start).empty(),"Late arrival lacks a safe capsule or reachable knife");
     }
-    check(living(scene)==68 && traveling(scene)==20,"Full team house or outdoor cap changed");
+    check(living(scene)==outdoors+32 && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
+        "House slots or team-independent outdoor population changed");
     session.prepare(1,8);
     check(living(scene)==52 && traveling(scene)==44,"Supply encounter caps changed");
     session.prepare(1,1);
