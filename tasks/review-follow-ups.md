@@ -69,3 +69,31 @@ Numbers are stable identifiers for review follow-ups.
   Acceptance: GPU captures immediately before and after a shot, without a physics
   step, show no pose jump for mixed skinned/unskinned and fully unskinned assets;
   cover idle and locomotion clips while keeping skinned ragdolls working.
+
+- [ ] **9. [P1] High priority — Fix Z-fighting on shared building walls.**
+  In the Máriabesnyő mission 1 starting house (OSM way `295246189`), turn
+  slightly toward the kitchen window beside the clock. A 0.1° turn can make
+  the window disappear behind plaster. The neighboring building (way
+  `549427713`) shares two exact footprint edges with the house. Both buildings
+  render a wall in the same plane.
+
+  For both maps, detect the shared length and height of each wall pair during
+  [building generation](../src/buildings.py). Keep generated [doors and
+  windows](../src/building_details.py) off the shared area, preserve openings
+  on exposed sections and keep each building's collision shell closed.
+
+  - **Offset the two rendered faces.** Try moving each shared face 0.5 mm
+    perpendicular to the wall toward its own interior, creating 1 mm of
+    separation. This small change preserves independent meshes, materials
+    and visibility. Both faces still render, depth precision can erase the
+    separation at a distance, and gaps can appear where the offset ends.
+  - **Render one double-sided wall.** Split both facades at the overlap
+    boundaries and emit the shared area once. This removes the competing
+    surfaces at any distance without tuning an offset. It requires precise
+    joins and a way to keep the correct material visible from each side
+    when either building is culled or changes level of detail.
+
+  Verify both sides of the kitchen wall during small camera turns and across
+  detail transitions. Check partial overlaps, unequal heights, corner contacts
+  and narrow alleys for flicker, gaps or missing openings. Confirm collision
+  geometry stays unchanged and entrances remain usable.
