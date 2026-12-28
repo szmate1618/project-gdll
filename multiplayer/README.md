@@ -1161,6 +1161,7 @@ while audio keeps its 40 m hearing range. No extra camera transform is transmitt
 At level load both peers validate the optional `abandoned_cars.instances.json`
 beside the map and include its exact bytes in the content fingerprint. The server
 spawns every parked car and chooses its type with fixed pseudorandom seed 42.
+It fits each car to the terrain at its tire contacts before the first snapshot.
 The same placement order and config catalog repeat those choices across sessions
 and standalone loads; the fallback car uses the same seed. Clients
 receive those types and poses from the server, including on late join; they never
@@ -1213,7 +1214,7 @@ with a procedural fallback when the local cache is unavailable. See [vehicle def
 for names, masses, seat entry/exit points, wheels and headlights. Definitions are
 loaded once per scene, fingerprinted, and shipped with client and asset packages.
 Parked server cars and client replicas use the same fitted body and fixed tire
-contacts. Driver entry and impacts activate suspension on the server. After
+contacts. Starting to drive or receiving an impact activates suspension on the server. After
 the driver leaves or disconnects, the car brakes and returns to static contacts
 once settled. Passengers do not activate it. Walking players can ride on roofs
 and cargo decks and [climb through the Ural's rear opening](../docs/VIEWER.md#prototype-vehicles).

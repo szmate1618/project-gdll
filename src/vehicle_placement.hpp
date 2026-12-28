@@ -4,6 +4,7 @@
 #include <optional>
 
 namespace viewer {
+class CollisionWorld;
 // Prepared chassis-local -Z-forward poses, in world meters. IDs preserve file
 // order; that dense order is also the multiplayer vehicle ID order.
 struct VehiclePlacement {
@@ -21,4 +22,11 @@ inline constexpr std::uint32_t vehiclePlacementSeed = 42;
 // callers that need a different reproducible layout.
 void placeVehicles(VehicleLayer& cars, const std::vector<VehiclePlacement>& placements,
                    std::uint32_t seed = vehiclePlacementSeed);
+// Map loads fit the chosen types to the collision surface once, before the
+// first frame or snapshot. The overload above preserves raw authored poses.
+void placeVehicles(VehicleLayer& cars, const std::vector<VehiclePlacement>& placements,
+                   const CollisionWorld& ground, std::uint32_t seed = vehiclePlacementSeed);
+// Only for newly placed or reset static vehicles. Missing support leaves the
+// entire start pose intact, including its original tilt and wheel positions.
+void groundParkedVehicle(VehicleLayer& cars, std::size_t car, const CollisionWorld& ground);
 }

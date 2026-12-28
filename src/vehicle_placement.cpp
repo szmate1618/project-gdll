@@ -68,4 +68,10 @@ void placeVehicles(VehicleLayer& cars, const std::vector<VehiclePlacement>& plac
     std::uniform_int_distribution<std::size_t> type(0,cars.typeCount()-1);
     for (const auto& placement : placements) cars.add(placement.center, placement.rotation, type(random));
 }
+void placeVehicles(VehicleLayer& cars, const std::vector<VehiclePlacement>& placements,
+                   const CollisionWorld& ground, std::uint32_t seed) {
+    const auto first = cars.count();
+    placeVehicles(cars, placements, seed);
+    for (auto i = first; i < cars.count(); ++i) groundParkedVehicle(cars, i, ground);
+}
 }

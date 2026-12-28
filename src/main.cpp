@@ -2481,7 +2481,7 @@ int run(const Options& options) {
     const auto placements = options.noCars ? std::optional<std::vector<viewer::VehiclePlacement>>{} :
         viewer::loadVehiclePlacements(mapSource);
     if (placements) {
-        viewer::placeVehicles(cars, *placements);
+        viewer::placeVehicles(cars, *placements, collision);
         std::cout << "Loaded " << cars.count() << " parked cars with repeatable vehicle types (seed "
                   << viewer::vehiclePlacementSeed << ")\n";
     } else if (!options.noCars) {

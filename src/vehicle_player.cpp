@@ -1,5 +1,6 @@
 #include "vehicle_player.hpp"
 #include "vehicle_escape.hpp"
+#include "vehicle_placement.hpp"
 #include "context_action.hpp"
 #include "physics_scene.hpp"
 #include <glm/gtc/constants.hpp>
@@ -212,7 +213,11 @@ bool placeVehicleNear(VehicleLayer& cars, const CollisionWorld& world,
             for (const auto& c : world.contacts(sample, .42f, definition.dimensions.y))
                 if (c.depth > .02f && c.normal.y < .7f) clear = false;
         }
-        if (clear) { cars.add(p + glm::vec3(0, vehiclePivotHeight, 0),0,type); return true; }
+        if (clear) {
+            const auto car = cars.add(p + glm::vec3(0, vehiclePivotHeight, 0), 0, type);
+            groundParkedVehicle(cars, car, world);
+            return true;
+        }
     }
     return false;
 }

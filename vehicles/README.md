@@ -247,15 +247,25 @@ A selected map may have a sibling `abandoned_cars.instances.json` publication
 (`godollo.abandoned-car-placements`, version 1). `vehicle_placement.*` validates
 its map fingerprint, unique IDs, population, finite positions, and unit
 `rotation_xyzw` quaternions before creating any cars. It converts the source +Z
-heading to runtime -Z and lifts the chassis origin 0.68 m along the stored local
-up axis; heights are already in the map's runtime datum. The quaternion is
-authoritative, including ground tilt, so `yaw_rad` is not applied again.
+heading to runtime -Z and lifts the initial chassis origin 0.68 m along the
+stored local up axis. Heights are already in the map's runtime datum. The
+quaternion supplies the orientation, so `yaw_rad` is not applied again.
 
 Each level/server session assigns a pseudorandom type from the complete config
 catalog to each position using the shared fixed seed 42. The same placement order
 and catalog reproduce the same car types across runs, in standalone and server
 loads. The nearby-car fallback uses that seed too. Multiplayer clients use the
-server's choices.
+server's choices and fitted poses.
+
+Before play, [vehicle_ground.cpp](../src/vehicle_ground.cpp) samples the current
+terrain and road triangles at the selected type's tire contacts. It fits the
+chassis height, pitch and roll while keeping the ground pivot's X/Z and the
+horizontal heading. Individual wheel travel accounts for uneven support.
+The Ural's two rear tires on each side share a carrier, so the higher contact
+supports that pair. Missing, steep or out-of-travel support leaves the original
+pose intact. Fitting runs once on placement without stepping physics. Both
+the static colliders and the first active suspension use the fitted wheel poses.
+
 Cars retain their per-type dimensions at the published positions; long cars such
 as the S 500 exceed the publication's nominal 2×4.7 m footprint. Existing positions
 are not repacked, so crowded placements may overlap. Cars remain drivable rigid bodies.

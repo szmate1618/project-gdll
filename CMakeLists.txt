@@ -577,7 +577,7 @@ viewer_warnings(viewer_objects)
 include(cmake/Doodads.cmake)
 
 add_library(viewer_vehicles STATIC src/vehicle_player.cpp src/vehicle_access.cpp src/vehicle_escape.cpp src/context_action.cpp
-    src/vehicle_placement.cpp src/vehicle_zombie_collision.cpp)
+    src/vehicle_placement.cpp src/vehicle_ground.cpp src/vehicle_zombie_collision.cpp)
 target_link_libraries(viewer_vehicles PUBLIC viewer_objects viewer_fps viewer_zombies)
 target_include_directories(viewer_vehicles SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_vehicles)
@@ -1621,6 +1621,12 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_include_directories(test_vehicle_placement SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
     viewer_warnings(test_vehicle_placement)
     add_test(NAME viewer_vehicle_placement COMMAND test_vehicle_placement "${CMAKE_CURRENT_BINARY_DIR}/vehicle-placement-fixture")
+
+    add_executable(test_vehicle_ground tests/test_vehicle_ground.cpp)
+    target_link_libraries(test_vehicle_ground PRIVATE viewer_vehicles)
+    target_compile_definitions(test_vehicle_ground PRIVATE TEST_VEHICLE_CONFIGS="${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
+    viewer_warnings(test_vehicle_ground)
+    add_test(NAME viewer_vehicle_ground COMMAND test_vehicle_ground)
 
     add_executable(test_vehicle_config tests/test_vehicle_config.cpp)
     target_link_libraries(test_vehicle_config PRIVATE viewer_vehicles)

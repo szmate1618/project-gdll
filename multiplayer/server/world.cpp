@@ -211,7 +211,7 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
     if (scene.arenaMode) arena_ = std::make_unique<ArenaSession>(scene);
     else if (!scene.campaignMode && !scene.vehicles->count()) {
         if (scene.vehiclePlacements) {
-            viewer::placeVehicles(*scene.vehicles, *scene.vehiclePlacements);
+            viewer::placeVehicles(*scene.vehicles, *scene.vehiclePlacements, *scene.collision);
             std::cout << "Loaded " << scene.vehicles->count() << " parked cars with repeatable server-selected types (seed "
                       << viewer::vehiclePlacementSeed << ")\n";
         } else {

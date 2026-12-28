@@ -3,6 +3,7 @@
 #include "collision_box.hpp"
 #include "doorway_guidance.hpp"
 #include "house_navigation.hpp"
+#include "vehicle_placement.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -322,5 +323,6 @@ void CampaignSession::prepareTruck() {
     pose.chassis.center = center;
     pose.chassis.rotation = rotation;
     scene_.vehicles->resetParked(*truck_,pose);
+    viewer::groundParkedVehicle(*scene_.vehicles, *truck_, *scene_.collision);
 }
 } // namespace multiplayer

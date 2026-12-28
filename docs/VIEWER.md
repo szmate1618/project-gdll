@@ -3219,10 +3219,10 @@ idle cycles at a chosen elapsed time:
 
 The viewer loads `abandoned_cars.instances.json` beside the selected map at level
 startup, when present. Every placement receives a pseudorandom configured car
-type using fixed seed 42; the same placement order and catalog repeat the choices
-across runs, including authoritative servers. The loader verifies the map SHA-256 and preserves
-the stored ground tilt and heading; the underside support-plane pivot is converted
-to the runtime chassis origin. An empty file intentionally places no cars.
+type using fixed seed 42. The same placement order and catalog repeat the choices
+across runs, including authoritative servers. The loader verifies the map SHA-256
+and converts the stored ground pivot and orientation to a starting chassis pose.
+An empty file intentionally places no cars.
 If the file is absent, the viewer tries one random car near the initial FPS spawn,
 or near the map center in free-fly, on a supported clear footprint within 25 m.
 This fallback type uses the same fixed seed. For six nearby parked cars and a
@@ -3357,6 +3357,12 @@ close range while the truck is stopped. Hold Ctrl until crouched, hold W and
 press Space. The player pulls through the narrow opening prone and lands in
 a crouch. A blocked crossing cannot start. There is room to crouch or crawl
 inside, and loose objects can rest on the deck or on the cover.
+
+At spawn the game samples the road or terrain under the selected vehicle's
+tires. It keeps the parking spot and heading, adjusts the chassis height and
+tilt, then fits each wheel within its suspension travel. This also applies to
+the nearby fallback car and campaign truck. [Parking details](../vehicles/README.md#parked-positions)
+cover uneven surfaces and unsupported spots.
 
 Parked cars use one static body with fixed tire contacts. They need no wheel
 joints, traction sampling or surrounding terrain-mesh preparation. Starting
@@ -3609,12 +3615,15 @@ per-wheel brake slip control (`vehicle_braking.*`),
 sprung-mass suspension tuning and preload (`vehicle_suspension.*`),
 driven-axle torque sharing and open-differential speed (`vehicle_drivetrain.*`),
 engine torque/RPM, automatic clutch/gears and road resistance (`vehicle_powertrain.*`),
-placement loading (`vehicle_placement.*`), climbing, seating and driving controls
+placement loading (`vehicle_placement.*`), parked wheel fitting (`vehicle_ground.cpp`),
+climbing, seating and driving controls
 (`vehicle_access.*` and `vehicle_player.*`),
 swept living-zombie contacts (`vehicle_zombie_collision.*`), and rendering
 (`vehicle_renderer.cpp`). `viewer_vehicle_parking` checks the 1,000-car collider budget, parked contacts,
 forward/reverse/lateral and angular activation, pileups, settling, re-entry and
-replica poses. `viewer_vehicles` checks driving, suspension, collision,
+replica poses. `viewer_vehicle_ground` checks slopes, uneven tire support,
+the Ural's rear pairs and the first frames after activation.
+`viewer_vehicles` checks driving, suspension, collision,
 entry/exit and zombie reactions without a GPU. `viewer_vehicle_traction` checks
 rolling, continuous slip curves, load sensitivity, measured support force,
 moving support bodies, shared solver grip limits and airborne transitions.

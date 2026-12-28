@@ -121,9 +121,16 @@ void parkedPopulation(const Options& o, const std::filesystem::path& directory) 
     require(server.vehiclePlacements && server.vehiclePlacements->size()==1000 && server.vehicles->count()==0,
             "Scene did not load placement data without assigning client-side car types");
     require(client.fingerprint==server.fingerprint,"Identical placement publications changed session identity");
+    // The tiny GLB has no terrain at these parking spots. Give the authority
+    // a road while the replica must rely on the transmitted wheel poses.
+    openGround(server);
     World world(server);
     require(server.vehicles->count()==1000,"Server did not instantiate every parked car");
+    const auto parked = server.vehicles->pose(0);
+    require(std::abs(parked.chassis.center.y - viewer::vehiclePivotHeight) < .0005f,
+            "Server left a parked car above its road");
     Scene repeated(selected);
+    openGround(repeated);
     World repeatedWorld(repeated);
     for (std::size_t i=0;i<1000;++i)
         require(repeated.vehicles->type(i)==server.vehicles->type(i),"Reloading the level changed parked car types");
@@ -159,6 +166,9 @@ void parkedPopulation(const Options& o, const std::filesystem::path& directory) 
     playback.push(quiet, double(quiet.tick) / 60); playback.apply(client, double(quiet.tick) / 60);
     require(client.vehicles->count()==1000,"Late join lost parked cars");
     require(client.vehicles->simulatedCars().empty(),"Client allocated physics for replicated cars");
+    for (const auto& wheel : client.vehicles->pose(0).wheels)
+        require(std::abs(wheel[3].y - client.vehicles->config(0).tireRadius) < .0005f,
+                "Client did not retain grounded wheel positions");
     std::set<std::size_t> types;
     for(std::size_t i=0;i<1000;++i) {
         types.insert(server.vehicles->type(i));
