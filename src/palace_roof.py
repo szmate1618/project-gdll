@@ -14,13 +14,11 @@ import numpy as np
 from shapely import constrained_delaunay_triangles, make_valid, points, distance
 from shapely.geometry import Polygon
 import trimesh
-from trimesh.visual.material import PBRMaterial
+
+from .architectural_solids import loft, roof_materials
 
 ROOF_PATH = Path(__file__).resolve().parents[1] / "assets/buildings/godollo-palace/roof.json"
-TILES = PBRMaterial(name="palace_terracotta_roof", baseColorFactor=[153, 77, 51, 255], roughnessFactor=.9)
-METAL = PBRMaterial(name="palace_roof_metal", baseColorFactor=[69, 76, 72, 255], metallicFactor=.35, roughnessFactor=.7)
-PLASTER = PBRMaterial(name="palace_roof_plaster", baseColorFactor=[224, 213, 193, 255], roughnessFactor=.92)
-GLASS = PBRMaterial(name="palace_dormer_glass", baseColorFactor=[53, 76, 89, 255], roughnessFactor=.3)
+MATERIALS = roof_materials("palace")
 
 
 @lru_cache(maxsize=1)
@@ -103,37 +101,8 @@ def roof_surface(polygon, eaves, frame):
     roof.update_faces(roof.unique_faces())
     roof.update_faces(roof.nondegenerate_faces(height=1e-8))
     roof.remove_unreferenced_vertices()
-    roof.visual = trimesh.visual.TextureVisuals(material=TILES)
+    roof.visual = trimesh.visual.TextureVisuals(material=MATERIALS["tiles"])
     return roof
-
-
-def _loft(center, radius, profile, segments=32, exponent=1):
-    """Closed elliptical rings with explicit end caps and one apex vertex."""
-    angles = np.arange(segments) * 2 * np.pi / segments
-    circle = np.column_stack([np.cos(angles), np.sin(angles)])
-    circle = np.sign(circle) * np.abs(circle) ** exponent
-    vertices, faces, rings = [], [], []
-    for height, scale in profile:
-        ring = list(range(len(vertices), len(vertices) + segments)) if scale else [len(vertices)]
-        if scale:
-            vertices.extend([*p, height] for p in circle * np.array(radius) * scale + center)
-        else:
-            vertices.append([*center, height])
-        rings.append(ring)
-    # Counterclockwise rings are seen from above. The lower cap faces down.
-    for i in range(1, len(rings[0]) - 1):
-        faces.append([rings[0][0], rings[0][i + 1], rings[0][i]])
-    for lower, upper in zip(rings[:-1], rings[1:]):
-        for i, a in enumerate(lower):
-            b = lower[(i + 1) % len(lower)]
-            if len(upper) == 1:
-                faces.append([a, b, upper[0]])
-            else:
-                c, d = upper[(i + 1) % len(upper)], upper[i]
-                faces.extend([[a, b, c], [a, c, d]])
-    for i in range(1, len(rings[-1]) - 1):
-        faces.append([rings[-1][0], rings[-1][i], rings[-1][i + 1]])
-    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
 
 
 def roof_details(eaves, frame):
@@ -146,16 +115,16 @@ def roof_details(eaves, frame):
         shoulder = bottom + cupola["drum_height_m"]
         height = cupola["dome_height_m"]
         exponent = 1 if cupola["metal"] else .6
-        batches["plaster"].append(_loft(center, radius, [(bottom, 1), (shoulder, 1)], exponent=exponent))
+        batches["plaster"].append(loft(center, radius, [(bottom, 1), (shoulder, 1)], exponent=exponent))
         profile = [(shoulder + t * height, scale) for t, scale in
                    [(0, 1), (.18, 1.025), (.42, .96), (.68, .80), (.86, .58), (.96, .34), (1, .16)]]
-        batches["metal" if cupola["metal"] else "tiles"].append(_loft(center, radius, profile, exponent=exponent))
+        batches["metal" if cupola["metal"] else "tiles"].append(loft(center, radius, profile, exponent=exponent))
         top = shoulder + height
         lantern = cupola["lantern_height_m"]
-        batches["metal"].append(_loft(center, radius * .14,
+        batches["metal"].append(loft(center, radius * .14,
             [(top, 1.2), (top + lantern * .15, 1), (top + lantern * .75, .8), (top + lantern, .5)], 12))
         finial = cupola["finial_height_m"]
-        batches["metal"].append(_loft(center, [.18, .18],
+        batches["metal"].append(loft(center, [.18, .18],
             [(top + lantern, 1), (top + lantern + finial * .25, 1.4),
              (top + lantern + finial * .45, .4), (top + lantern + finial, 0)], 12))
         # Raised meridian seams identify the tile-covered Baroque cupolas.
@@ -192,7 +161,6 @@ def roof_details(eaves, frame):
     transform = np.eye(4)
     transform[:2, 0] = u; transform[:2, 1] = v; transform[:2, 3] = origin
     transform[2, 3] = eaves
-    materials = {"tiles": TILES, "metal": METAL, "plaster": PLASTER, "glass": GLASS}
     result = {}
     for name, meshes in batches.items():
         if not meshes:
@@ -200,6 +168,6 @@ def roof_details(eaves, frame):
         mesh = trimesh.util.concatenate(meshes)
         mesh.apply_transform(transform)
         mesh.vertices = mesh.vertices.astype(np.float32).astype(float)
-        mesh.visual = trimesh.visual.TextureVisuals(material=materials[name])
+        mesh.visual = trimesh.visual.TextureVisuals(material=MATERIALS[name])
         result[name] = mesh
     return result

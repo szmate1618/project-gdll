@@ -117,11 +117,14 @@ def _rectangle(facade, center, width, bottom, height):
                      [*right, bottom + height], [*left, bottom + height]])
 
 
-def facade_details(polygon: Polygon, wall, roof, elevation, options, road=None, basement_floor=None):
+def facade_details(polygon: Polygon, wall, roof, elevation, options, road=None, basement_floor=None,
+                   *, window_centers=None):
     """Return masonry, door/glass infills, entrance surfaces, and counts.
 
     The lowest roof vertex is the conservative eave height. Rectangles fit below
     it, so gables and hip slopes keep the same closed roof/wall geometry.
+    Authored bays can supply distances along each facade in metres while
+    keeping the usual storey datums, door clearances and opening cuts.
     """
     facades = _facades(polygon)
     eaves = float(roof.vertices[:, 2].min())
@@ -169,10 +172,13 @@ def facade_details(polygon: Polygon, wall, roof, elevation, options, road=None, 
     for index, facade in enumerate(facades):
         if facade.length < 1.8:
             continue
-        columns = max(1, int(facade.length / 3.0))
+        if window_centers is None:
+            columns = max(1, int(facade.length / 3.0))
+            centers = [facade.length * (column + 0.5) / columns for column in range(columns)]
+        else:
+            centers = window_centers(facade)
         for bottom in np.arange(first_head - 1.2, eaves - 1.5, floor_height):
-            for column in range(columns):
-                center = facade.length * (column + 0.5) / columns
+            for center in centers:
                 span = door_spans.get(index)
                 if span and center + 0.6 > span[0] and center - 0.6 < span[1] and bottom < span[3] and bottom + 1.2 > span[2]:
                     continue

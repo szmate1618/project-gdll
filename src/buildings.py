@@ -14,6 +14,7 @@ from shapely.ops import split
 import trimesh
 from trimesh.visual.material import PBRMaterial
 
+from .basilica import basilica_exterior
 from .building_details import CRAWL_OPENING_MATERIAL, DOOR_MATERIAL, WINDOW_MATERIAL, RoadIndex, facade_details
 from .building_use import building_use_metadata
 from .palace_floorplan import palace_frame, palace_tags, palace_facade_details
@@ -219,14 +220,19 @@ def add_buildings(scene: trimesh.Scene, features: list, elevation, config: dict,
         for index, polygon in enumerate(polygons):
             if not isinstance(polygon, Polygon) or polygon.area < options.get("minimum_area_m2", 2.0):
                 continue
+            basilica = basilica_exterior(feature, polygon, config)
             try:
                 palace = palace_frame(feature, polygon, config)
                 station = station_frame(feature, polygon, config)
                 tags = feature.get("tags", {})
                 tags = palace_tags(tags) if palace else station_tags(tags) if station else tags
+                if basilica:
+                    tags = basilica.shell_tags(tags)
                 builder = (lambda outline, eaves: palace_roof_surface(outline, eaves, palace)) if palace else None
                 wall, roof, shape = _mesh_for_polygon(polygon, tags, elevation, options, roof_builder=builder)
             except (ValueError, IndexError, TypeError, ShapelyError) as error:
+                if basilica:
+                    raise ValueError(f"Basilica shell preparation failed: {error}") from error
                 LOG.warning("Skipping building %s component %d: %s", feature["id"], index, error)
                 continue
             try:
@@ -235,12 +241,15 @@ def add_buildings(scene: trimesh.Scene, features: list, elevation, config: dict,
                 elif station:
                     details = station_facade_details(polygon, wall, roof, elevation, station)
                 else:
-                    details = facade_details(polygon, wall, roof, elevation, options, road_index.nearest(polygon))
-                detailed_wall, doors, windows, entrances, crawl_openings, railings, basement_floor, detail_counts = details
-                if basement_floor is not None:
-                    wall, roof, shape = _mesh_for_polygon(polygon, feature.get("tags", {}), elevation, options, basement_floor)
-                    detailed_wall, doors, windows, entrances, crawl_openings, railings, _, detail_counts = facade_details(
-                        polygon, wall, roof, elevation, options, road_index.nearest(polygon), basement_floor)
+                    road = basilica.front if basilica else road_index.nearest(polygon)
+                    centers = basilica.window_centers if basilica else None
+                    details = facade_details(polygon, wall, roof, elevation, options, road, window_centers=centers)
+                    basement_floor = details[-2]
+                    if basement_floor is not None:
+                        wall, roof, shape = _mesh_for_polygon(polygon, tags, elevation, options, basement_floor)
+                        details = facade_details(polygon, wall, roof, elevation, options, road, basement_floor,
+                                                 window_centers=centers)
+                detailed_wall, doors, windows, entrances, crawl_openings, railings, _, detail_counts = details
             except (ValueError, IndexError, TypeError, ShapelyError) as error:
                 raise ValueError(f"Building {feature['id']} component {index}: {error}") from error
             name = f"building_{feature['id'].replace('/', '_')}_{index}"
@@ -257,6 +266,12 @@ def add_buildings(scene: trimesh.Scene, features: list, elevation, config: dict,
                         mesh.visual = trimesh.visual.TextureVisuals(material=material)
                         mesh.metadata["building_detail"] = {"version": 2, "distance_m": distance,
                                                              "group": name, "level": "near"}
+            if basilica:
+                basilica.finish_shell(wall, detailed_wall, roof)
+                for suffix, mesh in basilica.ornaments(polygon, roof, elevation).items():
+                    part = f"{name}_basilica_{suffix}"
+                    scene.add_geometry(mesh, node_name=part, geom_name=part)
+                    stats["building_detail_meshes"] += 1
             scene.add_geometry(wall, node_name=f"{name}_walls", geom_name=f"{name}_walls")
             scene.add_geometry(roof, node_name=f"{name}_roof", geom_name=f"{name}_roof")
             if station:

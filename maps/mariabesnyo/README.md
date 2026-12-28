@@ -33,6 +33,9 @@ files tied to their previous map fingerprint.
 
 ## What gets placed
 
+- The [basilica and monastery](../../assets/buildings/mariabesnyo-basilica/README.md)
+  have an authored exterior. The campaign keeps both street-level entrances
+  and the generated interior. The model notes include the historical floor plan.
 - The road and rail meshes divide overlapping pavement and ballast. Marked
   pedestrian crossings use the shared zebra paint. Water preparation cuts
   beds for lakes and streams and fits decks, paving and handrails to crossings.
@@ -70,6 +73,7 @@ in the standalone viewer with `--crops`.
 | Place | Nearby X Z in metres |
 | --- | --- |
 | Besnyői-patak bridge | `-300 385` |
+| Basilica street façade | `-346 56` |
 | Zebra crossing near the basilica | `-354 -31` |
 | Northern zebra crossing | `-242 -1716` |
 | Reedbed | `-448 -1898` |
