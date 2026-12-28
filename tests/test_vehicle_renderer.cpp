@@ -37,14 +37,14 @@ void daylightBeams() {
     viewer::Camera camera;
     camera.setPosition({0, 1.7f, 0});
     camera.setOrientation(-90, 0);
-    const glm::vec3 target(0, 1.7f, -10), side(7, 1.7f, -10);
+    const glm::vec3 target(0, 1.7f, -10), edge(3.6f, 1.7f, -10), side(7, 1.7f, -10);
     viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
     renderer.resize(width, height);
     renderer.setDayNightLighting(viewer::dayNightLighting(12));
     renderer.setGroundFog(false); // Isolate surface illumination from the low-altitude fog layer.
     renderer.setFlashlight(false);
     renderer.render(camera);
-    const auto dark = pixel(camera, target), outside = pixel(camera, side);
+    const auto dark = pixel(camera, target), darkEdge = pixel(camera, edge), outside = pixel(camera, side);
     renderer.writeScreenshot("vehicle-noon-shade.ppm");
     renderer.setFlashlight(true);
     renderer.render(camera);
@@ -61,7 +61,21 @@ void daylightBeams() {
     renderer.setSurfaceBuffer(true);
     renderer.render(camera);
     require(renderer.sceneStats().surfaces.active && glm::length(pixel(camera, target) - lit) < 3,
-            "Daylight surface resolve must retain the headlight beams");
+            "Daylight surface resolve must retain the headlight beam");
+
+    // At this wall the near-field widening is over. Moving the lamps apart
+    // without moving their midpoint must leave even the soft edge unchanged.
+    const auto normalEdge = pixel(camera, edge);
+    require(normalEdge.r > darkEdge.r + 10, "The far edge sample must be inside the lit part of the wall");
+    viewer::VehicleConfig wide;
+    wide.headlights[0].x = -1.5f;
+    wide.headlights[1].x = 1.5f;
+    viewer::VehicleLayer wideCar(physics, {wide});
+    wideCar.add({0, .8f, 2.5f});
+    renderer.updateVehicles(wideCar, 0);
+    renderer.render(camera);
+    require(glm::length(pixel(camera, edge) - normalEdge) < 2 && glm::length(pixel(camera, target) - lit) < 3,
+            "Lamp spacing must not change the beam beyond the first eight metres");
 
     // Both cars are behind the observer. Their lamps are about 52 m
     // and 62 m from the wall, which stays only 10 m from the camera.
@@ -84,7 +98,7 @@ void daylightBeams() {
     viewer::Renderer::checkErrors("daylight beams");
 }
 
-void lampSpill(const viewer::Model& model) {
+void vehicleLighting(const viewer::Model& model) {
     viewer::VehicleConfig config;
     config.id="volkswagen_golf_mk1_1983";
     auto physics = std::make_shared<viewer::PhysicsWorld>();
@@ -95,13 +109,13 @@ void lampSpill(const viewer::Model& model) {
     renderer.setNight(true); renderer.setFlashlight(false); renderer.setShadows(false);
     viewer::Camera camera;
     camera.setPosition({4,6,0}); camera.setOrientation(180,-56);
-    const glm::vec3 front(1.25f,0,-2.15f), rear(1.25f,0,2.25f);
+    const glm::vec3 front(0,0,-2.55f), rear(1.25f,0,2.25f);
     renderer.updateVehicles(cars,cars.count());
     renderer.render(camera);
     const auto dark=pixel(camera,front);
     renderer.updateVehicles(cars);
     renderer.render(camera);
-    require(pixel(camera,front).b>dark.b+15,"Headlight must spill directly below the lens outside the cone");
+    require(pixel(camera,front).b>dark.b+15,"The short beam must fill the road between the lamps");
     const auto off=pixel(camera,rear);
     auto pose=cars.pose(0);
     pose.brakeLights=true;
@@ -118,14 +132,14 @@ void lampSpill(const viewer::Model& model) {
     require(both.r>white.r+10 && both.b>red.b+10,"Brake and reverse lamps must illuminate the same surface together");
     renderer.setVehicleLighting(false); renderer.render(camera);
     require(glm::length(pixel(camera,front)-dark)<2 && glm::length(pixel(camera,rear)-off)<2,
-            "Disabling vehicle lighting must clear front, brake and reverse spill immediately");
+            "Disabling vehicle lighting must clear the beam, brake and reverse light immediately");
     renderer.setVehicleLighting(true); renderer.render(camera);
     require(glm::length(pixel(camera,rear)-both)<2,"Re-enabling vehicle lighting must restore active lamps");
     pose.brakeLights=false;
     pose.damage.bits = 3u << (2*viewer::VehicleDamage::RearRight);
     cars.setPose(0,pose,{}); renderer.render(camera);
     require(pixel(camera,rear).b+15<white.b,"Broken rear lamp still illuminates the road at full strength");
-    viewer::Renderer::checkErrors("vehicle point lighting");
+    viewer::Renderer::checkErrors("vehicle lighting");
 }
 
 int lightCount(const char* uniform) {
@@ -175,20 +189,28 @@ void vehicleLampFrustum(const viewer::Model& model) {
     require(lightCount("uHeadlightVehicleCount") == 0 && lit.r > dark.r + 20 && lit.b > dark.b + 15,
             "Off-screen rear lamps must keep lighting visible ground inside their radius");
 
-    // The front cones point away but the right lamp's spill reaches the road.
+    // A front point light used to produce an isolated patch by the wheel.
     camera.setPosition(box.center + box.rotation * glm::vec3(1.5f, .9f, -1.5f));
     camera = camera.aimed(box.rotation * glm::vec3(0, -1.2f, 1));
     const auto side = box.center + box.rotation * glm::vec3(1.36f, -.8f, -.9f);
     renderer.setVehicleLighting(false); renderer.render(camera);
     const auto unlit = pixel(camera, side);
     renderer.setVehicleLighting(true); renderer.render(camera);
-    require(pixel(camera, side).b > unlit.b + 15, "Culling a cone also culled its visible spill");
+    require(glm::length(pixel(camera, side) - unlit) < 2, "Headlights left a light pool behind the bumper");
 
-    // Both headlights are over 7 m from this chase camera. The nearer
-    // pavement beside the right wheel is behind the lamp but inside its spill.
+    // Look down at the wide edge with both lenses outside the frame.
+    camera.setPosition(box.center + box.rotation * glm::vec3(1.55f, .9f, -3.15f));
+    camera = camera.aimed(box.rotation * glm::vec3(0, -1, -.02f));
+    const auto edge = box.center + box.rotation * glm::vec3(1.35f, -.8f, -3.f);
+    renderer.setVehicleLighting(false); renderer.render(camera);
+    const auto darkEdge = pixel(camera, edge);
+    renderer.setVehicleLighting(true); renderer.render(camera);
+    require(pixel(camera, edge).b > darkEdge.b + 15, "Off-screen headlights lost the widened near edge");
+
+    // The chase camera can skip the pavement behind the beam's starting plane.
     camera.setPosition(box.center + box.rotation * glm::vec3(1.6f, 2.4f, 5.2f));
     camera = camera.aimed(box.rotation * glm::vec3(0, -.55f, -1));
-    const auto front = box.center + box.rotation * glm::vec3(1.4f, -.8f, -1.05f);
+    const auto front = box.center + box.rotation * glm::vec3(1.4f, -.8f, -2.55f);
     renderer.updateVehicles(cars, 0, {}, true);
     renderer.setVehicleLighting(false); renderer.render(camera);
     const auto darkFront = pixel(camera, front);
@@ -199,8 +221,8 @@ void vehicleLampFrustum(const viewer::Model& model) {
     glGetIntegerv(GL_CURRENT_PROGRAM, &program);
     std::array<float,3> ranges{};
     glGetUniformfv(program, glGetUniformLocation(program, "uBeamRanges"), ranges.data());
-    require(ranges[1] > 5.f && ranges[1] < 6.f && pixel(camera, front).b > darkFront.b + 15,
-            "The chase view must skip near pixels while preserving headlight spill");
+    require(ranges[1] > 6.5f && ranges[1] < 7.f && pixel(camera, front).b > darkFront.b + 15,
+            "The chase view must skip near pixels while preserving the road just ahead");
     const auto brakesOff = pixel(camera, road);
     pose.brakeLights = true;
     cars.setPose(0, pose, {});
@@ -229,22 +251,47 @@ void lampRanges(const viewer::Model& model) {
         cars.setPose(car, pose, {});
         renderer.render(camera);
     };
-    // Sample the floor to the right of each lens, outside the forward cones.
-    // Each pair straddles the specified reach, accounting for the lens height.
-    const glm::vec3 nearFront(2.15f, 0, -1.83f), farFront(2.55f, 0, -1.83f);
+    // The short beam's 2 m reach is measured from the centre of the pair.
+    const glm::vec3 nearFront(0, 0, -3.03f), farFront(0, 0, -3.88f);
     const glm::vec3 nearRear(2.05f, 0, 1.86f), farRear(2.55f, 0, 1.86f);
+    const glm::vec3 aheadOfRear(1.25f, 0, .76f), behindRear(1.25f, 0, 2.96f);
     renderer.updateVehicles(cars, cars.count());
     renderer.render(camera);
     const auto dark = pixel(camera, farFront);
+    const auto beside = pixel(camera, aheadOfRear);
+    renderer.updateVehicles(cars);
+    renderer.render(camera);
+    require(pixel(camera, nearFront).b > dark.b + 15 && glm::length(pixel(camera, farFront) - dark) < 2,
+            "Parked cars must cast a short forward beam");
     renderer.updateVehicles(cars, 0);
     signals(0, true, false);
-    require(pixel(camera, nearFront).b > dark.b + 5 && glm::length(pixel(camera, farFront) - dark) < 2,
-            "Headlight spill must stop at 2 m even with long beams");
+    // Follow the centre line through the old gap between spill and cones.
+    for (float z = -2.1f; z > -5.5f; z -= .1f)
+        require(pixel(camera, {0, 0, z}).b > dark.b + 20, "Gap in the beam ahead of the bumper");
+    require(pixel(camera, behindRear).r > dark.r + 20 && glm::length(pixel(camera, aheadOfRear) - beside) < 2,
+            "Brake light must favour the road behind the car over the same distance ahead");
     require(pixel(camera, nearRear).r > dark.r + 10 && glm::length(pixel(camera, farRear) - dark) < 2,
             "Brake light spill must stop at 2 m");
     signals(0, false, true);
+    require(pixel(camera, behindRear).b > dark.b + 15 && glm::length(pixel(camera, aheadOfRear) - beside) < 2,
+            "Reverse light must point rearward");
     require(pixel(camera, nearRear).b > dark.b + 5 && glm::length(pixel(camera, farRear) - dark) < 2,
             "Reverse light spill must stop at 2 m");
+
+    // At the two edges of the near beam, each surviving lamp can reach
+    // its own side only. Swapping the broken corner should mirror the light.
+    const auto intact = cars.pose(0);
+    for (const int side : {-1, 1}) {
+        auto damaged = intact;
+        const auto corner = side < 0 ? viewer::VehicleDamage::FrontRight : viewer::VehicleDamage::FrontLeft;
+        damaged.damage.bits = 3u << (2 * corner);
+        cars.setPose(0, damaged, {});
+        renderer.render(camera);
+        const glm::vec3 working(1.35f * side, 0, -2.95f), broken(-1.35f * side, 0, -2.95f);
+        require(pixel(camera, working).b > dark.b + 20 && glm::length(pixel(camera, broken) - dark) < 2,
+                "The beam must move to the surviving lamp when a front corner breaks");
+    }
+    cars.setPose(0, intact, {});
 
     // Both rear groups can reach the same patch. The second car has no
     // working headlights and must keep its own rear lights at a distance.
@@ -585,7 +632,7 @@ void run() {
     viewer::Renderer::checkErrors("vehicle box, tires, lights and shadow passes");
     daylightBeams();
     carOcclusion();
-    lampSpill(model);
+    vehicleLighting(model);
     vehicleLampFrustum(model);
     lampRanges(model);
     remoteHeadlights(model);

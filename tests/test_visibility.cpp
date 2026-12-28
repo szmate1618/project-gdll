@@ -354,6 +354,10 @@ void testLightVolumes() {
             "An off-screen cone with a rim touching a side plane must survive");
     require(!unit.intersectsCone({3,0,1}, {0,0,-1}, 2, 1.97f),
             "A cone entirely beyond a side plane must be rejected");
+    require(unit.intersectsCone({3,0,1}, {0,0,-1}, 2, 1, 2),
+            "A widened beam touching the view only at its near rim must survive");
+    require(!unit.intersectsCone({0,0,2}, {0,0,1}, 60, 28, 3),
+            "The near rim must not extend behind the beam's starting plane");
     const viewer::Frustum view(perspective(60, 16.f/9, .1f, 100));
     require(view.intersectsCone({0,0,5}, {0,0,-1}, 60, 28),
             "A beam behind the camera can illuminate the scene ahead");

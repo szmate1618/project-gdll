@@ -15,13 +15,14 @@
 namespace viewer {
 struct VisibilityBounds;
 
-// Shared by streaks, ground impacts and tire spray. Each car contributes a pair of
-// beams. The local flashlight has its own slot outside the remote limit.
+// Shared by streaks, ground impacts and tire spray. Each car contributes one
+// beam. The local flashlight has its own slot outside the remote limit.
 struct RainBeams {
     static constexpr int nearbyCars = 2, nearbyFlashlights = 2;
-    static constexpr int capacity = 2 * nearbyCars + nearbyFlashlights + 1;
-    std::array<glm::vec4, capacity> positions;  // xyz in world meters, w exposure times distance fade
+    static constexpr int capacity = nearbyCars + nearbyFlashlights + 1;
+    std::array<glm::vec4, capacity> positions;  // xyz in world meters, w faded exposure times lamp count
     std::array<glm::vec4, capacity> directions; // xyz unit direction, w headlight range or 0 for flashlights
+    std::array<glm::vec4, capacity> shapes{};   // Same down axis and spread as the surface shader
     int count = 0;
 };
 
@@ -78,7 +79,7 @@ private:
     struct Pass {
         GLuint program = 0;
         GLint view, projection, eye, time, shelter, map;
-        GLint nightBlend, beamCount, positions, directions, color, cone;
+        GLint nightBlend, beamCount, positions, directions, shapes, color, cone;
         void init(const std::filesystem::path& directory, const char* vertex, std::string definitions = {});
     };
     Pass streaks_{}, splashes_{}, spray_{}, runoff_{};

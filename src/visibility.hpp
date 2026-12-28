@@ -33,8 +33,10 @@ public:
     Relation classify(const glm::vec3& minimum, const glm::vec3& maximum) const;
     bool intersects(const glm::vec3& minimum, const glm::vec3& maximum) const;
     bool intersectsSphere(glm::vec3 center, float radius) const;
-    // Conservative intersection with a finite cone. Axis must be a unit vector.
-    bool intersectsCone(glm::vec3 apex, glm::vec3 axis, float length, float baseRadius) const;
+    // Conservative intersection with a finite cone, optionally truncated at
+    // the near end. Axis is a unit vector from the near disk to the base.
+    bool intersectsCone(glm::vec3 start, glm::vec3 axis, float length, float baseRadius,
+                        float startRadius = 0.f) const;
 
 private:
     friend class VisibilityIndex;

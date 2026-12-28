@@ -8,12 +8,31 @@
 
 namespace viewer {
 namespace {
-GLuint compileShader(GLenum type, const std::filesystem::path& path, std::string_view definitions) {
+std::string readShader(const std::filesystem::path& path) {
     std::ifstream stream(path);
     if (!stream) throw std::runtime_error("Cannot open shader: " + path.string());
     std::ostringstream contents;
     contents << stream.rdbuf();
-    std::string text = contents.str();
+    return contents.str();
+}
+
+GLuint compileShader(GLenum type, const std::filesystem::path& path, std::string_view definitions) {
+    std::string text = readShader(path);
+    // GLSL 330 has no native includes. Expand top-level, sibling snippets
+    // once so surface and particle passes can use the same light profile.
+    constexpr std::string_view prefix = "\n#include \"";
+    for (auto pos = text.find(prefix); pos != std::string::npos; ) {
+        const auto start = pos + prefix.size();
+        const auto end = text.find_first_of("\"\r\n", start);
+        if (end == std::string::npos || text[end] != '"')
+            throw std::runtime_error("Invalid shader include in " + path.string());
+        const std::filesystem::path name = text.substr(start, end - start);
+        if (name.has_parent_path() || name.extension() != ".glsl")
+            throw std::runtime_error("Expected sibling .glsl file in " + path.string());
+        const auto snippet = readShader(path.parent_path() / name);
+        text.replace(pos + 1, end - pos, snippet);
+        pos = text.find(prefix, pos + 1 + snippet.size());
+    }
     if (!definitions.empty()) {
         const auto lineEnd = text.find('\n');
         if (text.compare(0, 8, "#version") != 0 || lineEnd == std::string::npos)

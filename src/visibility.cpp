@@ -91,14 +91,17 @@ bool Frustum::intersectsSphere(glm::vec3 center, float radius) const {
     return true;
 }
 
-bool Frustum::intersectsCone(glm::vec3 apex, glm::vec3 axis, float length, float baseRadius) const {
-    // A plane must exclude both the tip and the entire base disk to reject.
+bool Frustum::intersectsCone(glm::vec3 start, glm::vec3 axis, float length, float baseRadius,
+                             float startRadius) const {
+    // A plane must exclude both end disks to reject the whole volume.
     for (const auto& plane : planes_) {
-        const float tip = glm::dot(plane, glm::vec4(apex, 1.f)) + planeTolerance;
+        const float tip = glm::dot(plane, glm::vec4(start, 1.f)) + planeTolerance;
         if (tip >= 0.f) continue;
         const float cosine = glm::dot(glm::vec3(plane), axis);
+        const float radial2 = std::max(0.f, 1.f - cosine * cosine);
+        if (tip * tip <= startRadius * startRadius * radial2) continue;
         const float base = tip + length * cosine;
-        if (base < 0.f && base * base > baseRadius * baseRadius * (1.f - cosine * cosine)) return false;
+        if (base < 0.f && base * base > baseRadius * baseRadius * radial2) return false;
     }
     return true;
 }

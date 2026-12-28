@@ -146,7 +146,7 @@ struct SceneRenderStats {
     bool deferredTerrain = false;
     bool halfResolutionTerrain = false;
     bool earlyTreeDepth = false; // Nearby leaf masks before direct terrain shading.
-    bool clearDayTrees = false; // Indexed tree colour with local flashlight and up to one headlight pair.
+    bool clearDayTrees = false; // Indexed tree colour with local flashlight and up to one car beam.
     float terrainCoverage = -1.f; // Last usable fraction of camera samples, or unknown.
     int terrainQueryLag = 0;      // Frames for a newly received result, zero otherwise.
     bool terrainQueryIssued = false;
@@ -759,17 +759,17 @@ private:
         bool handheld = false;
         // The surface shader gets compact lists of visible front and rear groups.
         // Rain samples particle centres that can lie outside the camera frustum.
-        struct RainHeadlights {
-            std::array<glm::vec4, 2> lamps;
-            glm::vec3 direction;
+        struct HeadlightBeam {
+            glm::vec4 origin{0};    // World position and range in metres.
+            glm::vec4 direction{0}; // Unit forward axis and number of working lamps.
+            glm::vec4 shape{0};     // Unit down axis and extra near-field spread in m².
         };
-        std::array<RainHeadlights, maxHeadlightVehicles> rainHeadlights{};
-        std::array<glm::vec4, 2 * maxHeadlightVehicles> headlights{};
-        std::array<glm::vec3, maxHeadlightVehicles> directions{};
-        std::array<glm::vec4, maxHeadlightVehicles> headlightBounds{}, rearLampBounds{};
+        std::array<HeadlightBeam, maxHeadlightVehicles> headlights{}, rainHeadlights{};
+        std::array<glm::vec4, 2 * maxHeadlightVehicles> headlightLenses{};
+        std::array<glm::vec4, maxHeadlightVehicles> rearLampBounds{};
         std::array<glm::vec4, 4 * maxHeadlightVehicles> rearLamps{};
         int headlightCount = 0, rearLampGroupCount = 0;
-        bool driverHeadlights = false; // The first pair belongs to the occupied car.
+        bool driverHeadlights = false; // The first beam belongs to the occupied car.
         float flashlightFar = 0.f;
         float muzzleFlashFar = 0.f;
         float headlightNear = std::numeric_limits<float>::max();

@@ -40,8 +40,9 @@ Each car uses a common radius and width based on its modeled tires. Tires
 wider than their radius, such as the Corolla's,
 use beveled shoulders so the full sidewall can hit a curb while the narrower
 tread contacts the road. The physics server only needs the TOML data.
-Passenger car headlight beam origins share the fitted lens centres in X and Y.
-Beams follow chassis rotation and point forward with the existing downward tilt.
+Passenger car headlight positions share the fitted lens centres in X and Y.
+The beam starts midway between the working lamps or at the surviving lamp
+after damage. It follows chassis rotation with a slight downward tilt.
 
 Seat order is fixed: **0 front-left driver, 1 front-right, 2 rear-left, 3 rear-right**.
 For fewer seats, omit seats from the end and update `seat_count`. Only seat 0

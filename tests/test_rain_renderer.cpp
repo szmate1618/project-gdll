@@ -131,13 +131,25 @@ void checkRainBeams() {
     const auto lit = frame();
     require(changed(lit, dark) > 300 && addedBrightness(lit, dark, 240, 400, 150, 300) > .2,
             "The occupied car must illuminate rain beyond two metres");
+    auto car = cars.pose(1);
+    car.damage.bits = 3u << (2 * viewer::VehicleDamage::FrontLeft);
+    cars.setPose(1, car, {});
+    const auto single = frame();
+    require(addedBrightness(lit, single, 0, width, 0, height) > 0 &&
+            addedBrightness(single, dark, 0, width, 0, height) > 0,
+            "Losing one headlight must dim the rain while leaving the surviving lamp active");
+    car.damage.bits |= 3u << (2 * viewer::VehicleDamage::FrontRight);
+    cars.setPose(1, car, {});
+    require(frame() == dark, "Broken headlights must leave rain dark");
+    car.damage.bits = 0;
+    cars.setPose(1, car, {});
     renderer.setVehicleLighting(false);
     require(frame() == dark, "Disabling vehicle lighting must also remove headlight illumination from rain");
     renderer.setVehicleLighting(true);
-    // Two closer cars facing away must leave the driver's beams active.
+    // Two closer cars facing away must leave the driver's beam active.
     renderer.updateVehicles(cars, 1, {1, 3, 4});
     renderer.setFlashlight(true);
-    require(frame() == lit, "Drivers must see the same headlight pair without a duplicate or a held flashlight");
+    require(frame() == lit, "Drivers must see the same beam without a duplicate or a held flashlight");
     renderer.setNight(false);
     const auto litDay = frame();
     require(changed(litDay, daylight) > 30 && addedBrightness(litDay, daylight, 240, 400, 150, 300) > 0,

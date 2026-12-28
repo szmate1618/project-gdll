@@ -37,6 +37,7 @@ void RainRenderer::Pass::init(const std::filesystem::path& directory, const char
     beamCount = glGetUniformLocation(program, "uBeamCount");
     positions = glGetUniformLocation(program, "uBeamPositions[0]");
     directions = glGetUniformLocation(program, "uBeamDirections[0]");
+    shapes = glGetUniformLocation(program, "uBeamShapes[0]");
     color = glGetUniformLocation(program, "uFlashlightColor");
     cone = glGetUniformLocation(program, "uFlashlightCone");
 }
@@ -208,6 +209,7 @@ void RainRenderer::draw(const Camera& camera, float aspect, double seconds, floa
         if (beams.count) {
             glUniform4fv(pass.positions, beams.count, glm::value_ptr(beams.positions[0]));
             glUniform4fv(pass.directions, beams.count, glm::value_ptr(beams.directions[0]));
+            glUniform4fv(pass.shapes, beams.count, glm::value_ptr(beams.shapes[0]));
             glUniform3fv(pass.color, 1, glm::value_ptr(lighting.flashlightColor));
             glUniform3f(pass.cone, lighting.flashlightRange,
                         std::cos(glm::radians(lighting.innerAngle)), std::cos(glm::radians(lighting.outerAngle)));

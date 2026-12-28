@@ -90,9 +90,8 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     rearLampBounds_ = glGetUniformLocation(program, "uRearLampBounds[0]");
     rearLamps_ = glGetUniformLocation(program, "uRearLamps[0]");
     headlightCountLocation_ = glGetUniformLocation(program, "uHeadlightVehicleCount");
-    headlightBounds_ = glGetUniformLocation(program, "uHeadlightBounds[0]");
-    headlightDirections_ = glGetUniformLocation(program, "uHeadlightDirections[0]");
-    headlightPositions_ = glGetUniformLocation(program, "uHeadlightPositions[0]");
+    headlightBeams_ = glGetUniformLocation(program, "uHeadlightBeams[0]");
+    headlightLenses_ = glGetUniformLocation(program, "uHeadlightLenses[0]");
     flashlightPositionLocation_ = glGetUniformLocation(program, "uFlashlightPosition");
     flashlightShadowsLocation_ = glGetUniformLocation(program, "uFlashlightShadows");
     flashlightShadowMapLocation_ = glGetUniformLocation(program, "uFlashlightShadowMap");

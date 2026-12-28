@@ -10,8 +10,8 @@ def check_vehicle_package(package):
     if not definitions or installed != definitions.keys():
         raise RuntimeError(f"Packaged vehicle definitions differ: {sorted(installed ^ definitions.keys())}")
 
-    # The vertex and fragment shaders share the packed per-car finish.
-    for name in ("shaders/basic.vert", "shaders/basic.frag"):
+    # Check the per-car finish and the beam shared by surfaces and rain.
+    for name in ("shaders/basic.vert", "shaders/basic.frag", "shaders/rain.frag", "shaders/headlight.glsl"):
         if (package / name).read_text(encoding="utf-8") != (root / name).read_text(encoding="utf-8"):
             raise RuntimeError(f"Packaged vehicle shader differs at {name}")
 

@@ -7,6 +7,7 @@
 #include "vehicle_patch_renderer.hpp"
 #include "ambient_occlusion.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <type_traits>
 #include <glm/gtc/type_ptr.hpp>
@@ -298,22 +299,19 @@ void Renderer::drawCockpit(const SceneBeams* lighting) {
     glDisable(GL_BLEND);
     glDepthMask(GL_TRUE);
 
-    // The car body blocks its own headlight spill. Usually this removes all
-    // vehicle lighting here. In traffic mute just the driver's pair so that
+    // The car body blocks its own headlight beam. Usually this removes all
+    // vehicle lighting here. In traffic mute just the driver's beam so that
     // other cars, rear lamps and handheld lights still reach the interior.
     const bool omit = lighting && vehicleLighting_ && lighting->driverHeadlights;
-    const bool onlyPair = omit && lighting->headlightCount == 1 && !lighting->rearLampGroupCount;
-    if (onlyPair) glUniform3f(beamRangesLocation_, lighting->flashlightFar, 0.f, 0.f);
-    else if (omit) {
-        constexpr GLfloat off[8]{};
-        glUniform4fv(headlightPositions_, 2, off);
-    }
+    const bool onlyBeam = omit && lighting->headlightCount == 1 && !lighting->rearLampGroupCount;
+    if (onlyBeam) glUniform3f(beamRangesLocation_, lighting->flashlightFar, 0.f, 0.f);
+    else if (omit) glUniform4f(headlightBeams_, 0.f, 0.f, 0.f, 0.f);
     drawVehicleMesh(lod.model,trim,car.chassis,false);
     drawVehicleMesh(lod.model,wheel,steeringWheelTransform(*vehicleDriver_),false);
-    if (onlyPair)
+    if (onlyBeam)
         glUniform3f(beamRangesLocation_, lighting->flashlightFar, lighting->headlightNear, lighting->headlightFar);
     else if (omit)
-        glUniform4fv(headlightPositions_, 2, glm::value_ptr(lighting->headlights[0]));
+        glUniform4fv(headlightBeams_, 1, glm::value_ptr(lighting->headlights[0].origin));
     if (!lighting) vehicleStats_.cockpitDepthTriangles = (trim.count + wheel.count) / 3;
 }
 
@@ -535,58 +533,67 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
     const auto pose = vehicleSource_->pose(car);
     const auto& box = pose.chassis;
     const auto& config = vehicleSource_->config(car);
-    constexpr float localRange = 2.f; // Matches vehicleLightRange in basic.frag.
+    constexpr float localRange = 2.f, longRange = 60.f;
+    constexpr float behind = .5f; // Near edge of the soft ramp in headlight.glsl.
     const auto direction = box.rotation * glm::normalize(glm::vec3(0, -.055f, -1));
     const auto include = [&](glm::vec3 position, float range) {
         const auto offset = position - eye;
         const float distance = glm::length(offset);
         float nearest = distance - range;
         if (range > localRange) {
-            // The cone lies entirely ahead of the plane through the lamp.
-            // A chase camera can reject everything closer than that plane
-            // or the 2 m spill, whichever comes first. Keep a 1 cm margin.
-            const float plane = glm::dot(offset, direction);
-            nearest = std::max(nearest, std::min(plane, distance - localRange) - .01f);
+            // A chase camera can skip everything before the ramp. Allow 1 cm
+            // for rounding, just as at the frustum planes.
+            nearest = std::max(nearest, glm::dot(offset, direction) - behind - .01f);
         }
         beams.headlightNear = std::min(beams.headlightNear, nearest);
         beams.headlightFar = std::max(beams.headlightFar, distance + range);
     };
 
-    constexpr float longRange = 60.f;
-    // Enclose the shader's 25 degree cone, rounding tan(25 degrees) upwards.
-    constexpr float baseRadius = longRange * .467f;
     const bool driving = vehicleDriver_ == car;
     const bool wrecked = pose.damage.wrecked();
-    const int front = beams.headlightCount;
-    auto* pair = &beams.headlights[2 * front];
-    auto* rain = vehicleLighting_ && weather_.rain > 0.f ? &beams.rainHeadlights[index] : nullptr;
-    if (rain) rain->direction = direction;
+    // Determine the source from damage before culling. Looking past one
+    // lens must never shift or dim the beam cast by two working lamps.
+    auto* lenses = &beams.headlightLenses[2 * beams.headlightCount];
+    glm::vec3 origin(0);
+    int working = 0;
     for (std::size_t side = 0; side < config.headlights.size(); ++side) {
-        const auto local = config.headlights[side];
-        const auto position = box.center + box.rotation * local;
-        const auto corner = local.x < 0 ? VehicleDamage::FrontLeft : VehicleDamage::FrontRight;
+        const auto position = box.center + box.rotation * config.headlights[side];
+        const auto corner = side == 0 ? VehicleDamage::FrontLeft : VehicleDamage::FrontRight;
         const bool enabled = !wrecked && pose.damage.level(corner) < 3;
-        if (rain) rain->lamps[side] = glm::vec4(position, enabled ? (driving ? longRange : localRange) : 0.f);
-        float range = 0.f;
+        lenses[side] = glm::vec4(position, enabled ? 1.f : 0.f);
         if (enabled) {
-            // A visible cone includes the spill in its distance bound. When
-            // it misses, the 2 m sphere still covers the spill and glowing lens.
-            if (vehicleLighting_ && driving && frustum.intersectsCone(position, direction, longRange, baseRadius))
-                range = longRange;
-            else if (frustum.intersectsSphere(position, localRange))
-                range = localRange;
-            if (vehicleLighting_ && range > 0.f) include(position, range);
+            origin += position;
+            ++working;
         }
-        pair[side] = glm::vec4(position, range);
     }
-    if (pair[0].w > 0.f || pair[1].w > 0.f) {
-        if (driving) beams.driverHeadlights = true;
-        beams.directions[front] = direction;
-        ++beams.headlightCount;
-        if (front > 0 && vehicleLighting_) {
-            const glm::vec3 left(pair[0]), right(pair[1]);
-            const float radius = localRange + .5f * glm::distance(left, right);
-            beams.headlightBounds[front] = glm::vec4(.5f * (left + right), radius * radius);
+    if (working) {
+        origin /= float(working);
+        const auto gap = config.headlights[1] - config.headlights[0];
+        const float spread = working == 2 ? 5.5f * glm::dot(gap, gap) : 0.f;
+        const auto down = box.rotation * glm::normalize(glm::vec3(0, -1, .055f));
+        const float range = driving ? longRange : localRange;
+        SceneBeams::HeadlightBeam beam{{origin, range}, {direction, float(working)}, {down, spread}};
+        if (vehicleLighting_ && weather_.rain > 0.f) beams.rainHeadlights[index] = beam;
+
+        // Enclose both the widened first 8 m and the ordinary 25 degree
+        // cone. At the near end allow the larger of the downward and lateral
+        // scales in headlight.glsl, rounding tan(25 degrees) upwards.
+        constexpr float slope = .467f;
+        const float nearRadius = slope * std::max(6.1f, std::sqrt(10.2f + spread));
+        const bool visible = vehicleLighting_ && (driving
+            ? frustum.intersectsCone(origin - behind * direction, direction, range + behind,
+                                     range * slope, nearRadius)
+            : frustum.intersectsSphere(origin, range));
+        if (visible) include(origin, range);
+        else beam.origin.w = 0.f;
+        // The emissive lens can extend .55 m behind the lamp plus a .36 m
+        // radius. Keep it even if projected vehicle lighting is disabled.
+        const auto visibleLens = [&](glm::vec4 lens) {
+            return lens.w > 0.f && frustum.intersectsSphere(glm::vec3(lens), .91f);
+        };
+        if (visible || visibleLens(lenses[0]) || visibleLens(lenses[1])) {
+            if (driving) beams.driverHeadlights = true;
+            beams.headlights[beams.headlightCount++] = beam;
         }
     }
 
@@ -598,6 +605,7 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
     const auto center = box.center + box.rotation * glm::vec3(fit->centerX, y, z);
     float radius = 0.f;
     const int first = 4 * beams.rearLampGroupCount;
+    int mask = 0;
     for (int side = 0; side < 2; ++side) {
         if (pose.damage.level(side == 0 ? VehicleDamage::RearLeft : VehicleDamage::RearRight) == 3) continue;
         const auto add = [&](int pair, glm::vec4 lens) {
@@ -605,15 +613,23 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
             const auto position = box.center + box.rotation * local;
             // An off-screen lamp can still light the road at the edge of the view.
             if (!frustum.intersectsSphere(position, localRange)) return;
-            beams.rearLamps[first + 2 * pair + side] = glm::vec4(position, 1.f);
+            const int lamp = 2 * pair + side;
+            beams.rearLamps[first + lamp] = glm::vec4(position, 0.f);
+            mask |= 1 << lamp;
             radius = std::max(radius, glm::distance(center, position) + localRange);
             include(position, localRange);
         };
         if (pose.brakeLights) add(0, fit->brake);
         if (pose.reverseLights) add(1, fit->reverse);
     }
-    if (radius > 0.f)
+    if (mask) {
+        // The four spare W components carry the common rear direction and
+        // enabled bits in brake L/R, reverse L/R order, even with no front beam.
+        const auto rear = box.rotation * glm::normalize(glm::vec3(0, -.055f, 1));
+        for (int i = 0; i < 3; ++i) beams.rearLamps[first + i].w = rear[i];
+        beams.rearLamps[first + 3].w = float(mask);
         beams.rearLampBounds[beams.rearLampGroupCount++] = glm::vec4(center, radius * radius);
+    }
 }
 
 void Renderer::applyVehicleLights(const SceneBeams& beams) {
@@ -622,11 +638,11 @@ void Renderer::applyVehicleLights(const SceneBeams& beams) {
     glUniform1i(headlightCountLocation_, count);
     glUniform1i(rearLampGroupCount_, beams.rearLampGroupCount);
     if (count > 0) {
-        glUniform4fv(headlightPositions_, 2 * count, glm::value_ptr(beams.headlights[0]));
-        glUniform3fv(headlightDirections_, count, glm::value_ptr(beams.directions[0]));
+        static_assert(sizeof(SceneBeams::HeadlightBeam) == 3 * sizeof(glm::vec4));
+        glUniform4fv(headlightBeams_, 3 * count, glm::value_ptr(beams.headlights[0].origin));
+        if (headlightLenses_ >= 0)
+            glUniform4fv(headlightLenses_, 2 * count, glm::value_ptr(beams.headlightLenses[0]));
     }
-    if (count > 1 && vehicleLighting_)
-        glUniform4fv(headlightBounds_, count, glm::value_ptr(beams.headlightBounds[0]));
     if (beams.rearLampGroupCount) {
         glUniform4fv(rearLampBounds_, beams.rearLampGroupCount, glm::value_ptr(beams.rearLampBounds[0]));
         glUniform4fv(rearLamps_, 4 * beams.rearLampGroupCount, glm::value_ptr(beams.rearLamps[0]));

@@ -14,11 +14,14 @@ flat in vec2 vSpray;
 #endif
 uniform float uNightBlend;
 uniform int uBeamCount;
-uniform vec4 uBeamPositions[MAX_RAIN_BEAMS];  // World position and exposure times distance fade.
+uniform vec4 uBeamPositions[MAX_RAIN_BEAMS];  // World position and faded exposure times lamp count.
 uniform vec4 uBeamDirections[MAX_RAIN_BEAMS]; // Direction and headlight range (zero for flashlights).
+uniform vec4 uBeamShapes[MAX_RAIN_BEAMS];     // Headlight down axis and lateral spread.
 uniform vec3 uFlashlightColor;
 uniform vec3 uFlashlightCone;
 out vec4 fragColor;
+
+#include "headlight.glsl"
 
 void main() {
 #ifdef RAIN_SPLASH
@@ -46,19 +49,19 @@ void main() {
     vec3 color = mix(vec3(0.24, 0.30, 0.38), vec3(0.003, 0.005, 0.008), uNightBlend);
     for (int i = 0; i < uBeamCount; ++i) {
         vec3 fromLight = vWorldPosition - uBeamPositions[i].xyz;
-        float distanceFromLight = length(fromLight);
-        float alignment = dot(fromLight, uBeamDirections[i].xyz) / max(distanceFromLight, 0.001);
         // Match the scene's beam profiles. Drops scatter a fraction of
         // the incident light without a surface normal or a shadow lookup.
-        float headlightRange = uBeamDirections[i].w;
-        bool car = headlightRange > 0.0;
-        vec3 profile = car ? vec3(headlightRange, 0.9781, 0.9063) : uFlashlightCone;
-        float cone = smoothstep(profile.z, profile.y, alignment);
-        float fade = 1.0 - smoothstep(profile.x * 0.75, profile.x, distanceFromLight);
-        float falloff = car ? 0.012 : 0.025;
-        vec3 tint = car ? vec3(7.0, 6.7, 5.8) : uFlashlightColor;
-        float strength = uBeamPositions[i].w * (car ? 0.065 : 0.12);
-        color += tint * (strength * cone * fade / (1.0 + falloff * distanceFromLight * distanceFromLight));
+        vec4 direction = uBeamDirections[i];
+        if (direction.w > 0.0) {
+            color += 0.065 * uBeamPositions[i].w *
+                headlightBeam(fromLight, direction.xyz, uBeamShapes[i], direction.w, vec3(0.0), true);
+        } else {
+            float d = length(fromLight);
+            float alignment = dot(fromLight, direction.xyz) / max(d, 0.001);
+            float cone = smoothstep(uFlashlightCone.z, uFlashlightCone.y, alignment);
+            float fade = 1.0 - smoothstep(uFlashlightCone.x * 0.75, uFlashlightCone.x, d);
+            color += uFlashlightColor * (0.12 * uBeamPositions[i].w * cone * fade / (1.0 + 0.025 * d * d));
+        }
     }
     vec3 srgb = mix(12.92 * color, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055,
                     step(vec3(0.0031308), color));
