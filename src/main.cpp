@@ -2275,6 +2275,7 @@ int run(const Options& options) {
     viewer::Grenades grenades(physics);
     viewer::FireEffects fireEffects;
     if (trees && options.treeCollisions) viewer::installTreeTrunks(collision, *trees);
+    collision.encloseMap();
     collision.enableWindows(model);
 #ifdef GD_VULKAN
     if (options.vulkan) {

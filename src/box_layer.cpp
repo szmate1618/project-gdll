@@ -266,6 +266,9 @@ std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollide
         !std::isfinite(motion.linearDamping) || motion.linearDamping<0 ||
         !std::isfinite(motion.angularDamping) || motion.angularDamping<0)
         throw std::invalid_argument("Invalid prop dimensions, position or motion");
+    // Drops and assembled items can start ahead of a player facing the edge.
+    if (const auto* limits = impl_->world->mapLimits())
+        center = limits->constrain(center, limits->projectedHalfExtents(half, motion.rotation));
     const auto index=count();
     if (index==impl_->entries.capacity()) impl_->entries.reserve(std::max(std::size_t(8),index*2));
     auto entry=std::make_unique<Impl::Entry>();

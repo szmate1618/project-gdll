@@ -6,6 +6,19 @@
 
 namespace viewer::boid {
 namespace {
+void stopAtWall(std::int32_t& position, std::int32_t& velocity, std::int32_t& remainder,
+                std::int32_t low, std::int32_t high) {
+    if (position < low) {
+        position = low;
+        velocity = std::max(velocity, 0);
+        remainder = 0;
+    } else if (position > high) {
+        position = high;
+        velocity = std::min(velocity, 0);
+        remainder = 0;
+    }
+}
+
 Vec3 wander(std::uint32_t seed, std::size_t index, std::uint64_t tick) {
     // Smooth acceleration changes over two seconds, with a separate phase per
     // bird. It depends only on checkpoint fields, never client clocks or RNG.
@@ -45,6 +58,9 @@ void validate(const Control& c) {
 void validate(const Checkpoint& c) {
     if (c.version!=simulationVersion || c.birds.size()>maxBirds || c.flocks.size()>maxFlocks || c.tick>UINT64_MAX-36000)
         throw std::invalid_argument("Invalid boid checkpoint");
+    if (c.minX < -coordinateLimit || c.maxX > coordinateLimit || c.minX >= c.maxX ||
+        c.minZ < -coordinateLimit || c.maxZ > coordinateLimit || c.minZ >= c.maxZ)
+        throw std::invalid_argument("Invalid bird flight limits");
     std::size_t first=0;
     for (const auto& f:c.flocks) {
         validate(f.control);
@@ -55,7 +71,8 @@ void validate(const Checkpoint& c) {
     }
     if (first!=c.birds.size()) throw std::invalid_argument("Unassigned boid checkpoint birds");
     for (const auto& b:c.birds)
-        if (!bounded(b.position,coordinateLimit) || !bounded(b.velocity,100000) ||
+        if (b.position.x < c.minX || b.position.x > c.maxX || b.position.z < c.minZ || b.position.z > c.maxZ ||
+            !bounded(b.position,coordinateLimit) || !bounded(b.velocity,100000) ||
             !bounded(b.positionRemainder,59) || !bounded(b.velocityRemainder,59))
             throw std::invalid_argument("Invalid boid checkpoint bird");
 }
@@ -116,17 +133,16 @@ void Simulation::step(const std::vector<Command>& commands) {
         // Every bird reacts to the same pre-tick positions and velocities.
         for (std::size_t i=flock.firstBird;i<end;++i) {
             auto& bird=state_.birds[i];
-            if (attack) {
-                const auto lane=divers.lane(i-flock.firstBird);
-                if (lane<divers.count) {
-                    flyDive(bird,c,lane);
-                    if (!bounded(bird.position,coordinateLimit)) throw std::overflow_error("Boid left supported local frame");
-                    continue;
-                }
+            const auto lane = attack ? divers.lane(i-flock.firstBird) : divers.count;
+            if (lane < divers.count) {
+                flyDive(bird,c,lane);
+            } else {
+                bird.velocity+=integrate(accelerations_[i],bird.velocityRemainder);
+                bird.velocity=limited(bird.velocity,c.mode==Mode::recovering?16500:9600);
+                bird.position+=integrate(bird.velocity,bird.positionRemainder);
             }
-            bird.velocity+=integrate(accelerations_[i],bird.velocityRemainder);
-            bird.velocity=limited(bird.velocity,c.mode==Mode::recovering?16500:9600);
-            bird.position+=integrate(bird.velocity,bird.positionRemainder);
+            stopAtWall(bird.position.x, bird.velocity.x, bird.positionRemainder.x, state_.minX, state_.maxX);
+            stopAtWall(bird.position.z, bird.velocity.z, bird.positionRemainder.z, state_.minZ, state_.maxZ);
             if (!bounded(bird.position,coordinateLimit)) throw std::overflow_error("Boid left supported local frame");
         }
     }
@@ -138,6 +154,7 @@ std::uint64_t Simulation::checksum() const {
     const auto add=[&](std::uint64_t v) { for (int i=0;i<8;++i) { result^=(v>>(i*8))&255; result*=1099511628211ull; } };
     const auto vec=[&](Vec3 v) { add(static_cast<std::uint32_t>(v.x)); add(static_cast<std::uint32_t>(v.y)); add(static_cast<std::uint32_t>(v.z)); };
     add(state_.version); add(state_.seed); add(state_.tick); add(state_.birds.size()); add(state_.flocks.size());
+    add(state_.minX); add(state_.maxX); add(state_.minZ); add(state_.maxZ);
     for (const auto& f:state_.flocks) {
         add(f.firstBird); add(f.birdCount); vec(f.center); vec(f.velocity);
         vec(f.control.target); vec(f.control.aim); vec(f.control.exit); vec(f.control.attackDirection);

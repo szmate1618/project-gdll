@@ -43,6 +43,22 @@ struct Bounds {
     }
 };
 
+// A capsule or oriented box projects to an interval on each wall normal.
+// Half-spaces also resolve deep overlaps, including both sides of a corner.
+bool visitMapWalls(const MapLimits& limits, glm::vec3 center, glm::vec2 half, ContactVisitor visitor) {
+    const auto p = limits.project(center);
+    const auto wall = [&](int axis, float sign, float depth) {
+        if (depth <= 0) return true;
+        const auto n = limits.basis[axis] * sign;
+        const glm::vec3 normal(n.x, 0, n.y);
+        return visitor({normal, center + normal * (depth - half[axis]), depth});
+    };
+    return wall(0, 1, limits.minimum.x - (p.x - half.x)) &&
+           wall(0, -1, (p.x + half.x) - limits.maximum.x) &&
+           wall(1, 1, limits.minimum.y - (p.y - half.y)) &&
+           wall(1, -1, (p.y + half.y) - limits.maximum.y);
+}
+
 struct Triangle {
     glm::vec3 a, b, c, normal;
     int group = -1;
@@ -58,6 +74,28 @@ struct Triangle {
         return {glm::min(glm::min(a, b), c), glm::max(glm::max(a, b), c)};
     }
 };
+
+// Read accepted collision triangles so unused vertices and inactive detail
+// meshes cannot expand the playable floor. Keep the yaw of the first tile.
+void includeGroundDraw(std::optional<MapLimits>& bounds, const glm::mat4& transform,
+                       const std::vector<Triangle>& triangles, std::size_t first) {
+    if (first == triangles.size()) return;
+    if (!bounds) {
+        glm::vec2 x(transform[0].x, transform[0].z);
+        x = glm::dot(x, x) > 1e-10f ? glm::normalize(x) : glm::vec2(1, 0);
+        if (x.x < 0) x = -x;
+        const glm::vec2 empty(std::numeric_limits<float>::max());
+        bounds = MapLimits{empty, -empty, glm::mat2(x, glm::vec2(-x.y, x.x))};
+    }
+    for (auto i = first; i < triangles.size(); ++i) {
+        const auto& t = triangles[i];
+        for (const auto point : {t.a, t.b, t.c}) {
+            const auto p = bounds->project(point);
+            bounds->minimum = glm::min(bounds->minimum, p);
+            bounds->maximum = glm::max(bounds->maximum, p);
+        }
+    }
+}
 
 Bounds trunkBounds(const TrunkCollider& trunk) {
     return {trunk.base - glm::vec3(trunk.radius, 0, trunk.radius),
@@ -378,6 +416,8 @@ struct CollisionWorld::Impl {
     std::vector<std::uint32_t> trunkOrder;
     std::vector<Node> trunkNodes;
     Bounds bounds;
+    std::optional<MapLimits> limits;
+    bool enclosed = false;
     CollisionStats stats;
     bool hasTerrain = false;
     const DoorLayer* doors = nullptr;
@@ -588,6 +628,7 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
     data.doors = doors;
     const auto openings = doors ? collisionDoorOpenings(model, *doors) : std::vector<std::vector<DoorOpening>>(model.draws.size());
     std::unordered_map<std::string, int> buildingGroups;
+    std::optional<MapLimits> importedGround;
     for (std::size_t drawIndex = 0; drawIndex < model.draws.size(); ++drawIndex) {
         const auto& draw = model.draws[drawIndex];
         if (draw.name.rfind("water_surface_", 0) == 0) continue;
@@ -638,6 +679,7 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
                     data.crawlOpenings.push_back({drawIndex,center});
             }
         }
+        const auto firstTriangle = data.triangles.size();
         const BuildingMeshView mesh(primitive);
         for (std::size_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
             const auto ia = mesh.index(i), ib = mesh.index(i + 1), ic = mesh.index(i + 2);
@@ -649,7 +691,15 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
             else for (const auto& face : cutCollisionDoorways(original, openings[drawIndex]))
                 data.addTriangle(face, winding, group, terrain, roof, wallBase, road, hardSurface);
         }
+        // Roads and scenery may overhang the terrain. Imported scenes can
+        // instead have a named floor, such as the checker ground.
+        if (road || draw.terrainOverlay) continue;
+        if (terrain)
+            includeGroundDraw(data.limits, draw.transform, data.triangles, firstTriangle);
+        else if (draw.name == "ground" || draw.name == "Ground" || draw.name.find(" ground") != std::string::npos)
+            includeGroundDraw(importedGround, draw.transform, data.triangles, firstTriangle);
     }
+    if (!data.limits) data.limits = importedGround;
     data.stats.triangles = data.triangles.size();
     data.stats.buildings = buildingGroups.size();
     data.hasTerrain = data.stats.terrainTriangles > 0;
@@ -668,6 +718,25 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
         data.faceIds.capacity()*sizeof(std::uint32_t) + data.nodes.capacity()*sizeof(Impl::Node) +
         data.groups.capacity()*sizeof(Impl::Group) + data.crawlOpenings.capacity()*sizeof(CrawlOpening);
     if (!trunks.empty()) installTrunks(trunks);
+}
+
+void CollisionWorld::encloseMap() {
+    if (impl_->enclosed) return;
+    if (!impl_->limits) {
+        const auto& b = impl_->bounds;
+        impl_->limits = MapLimits{{b.low.x,b.low.z}, {b.high.x,b.high.z}};
+    }
+    auto& limits = *impl_->limits;
+    if (glm::any(glm::greaterThanEqual(limits.minimum, limits.maximum))) return;
+    // Leave solid ground under small objects through solver penetration/slop.
+    const auto inset = glm::min(glm::vec2(.05f), (limits.maximum - limits.minimum) * .01f);
+    limits.minimum += inset;
+    limits.maximum -= inset;
+    impl_->enclosed = true;
+}
+
+const MapLimits* CollisionWorld::mapLimits() const {
+    return impl_->enclosed ? &*impl_->limits : nullptr;
 }
 
 void CollisionWorld::installTrunks(std::vector<TrunkCollider> trunks) {
@@ -906,6 +975,13 @@ std::vector<Contact> CollisionWorld::boxContacts(const CollisionBox& box, float 
     if (!validCollisionBox(box) || !std::isfinite(skin) || skin < 0) return result;
     const auto bounds = collisionBoxBounds(box, skin);
     Bounds region; region.include(bounds.first); region.include(bounds.second);
+    if (const auto* limits = mapLimits()) {
+        const auto half = limits->projectedHalfExtents(box.halfExtents + skin, box.rotation);
+        visitMapWalls(*limits, box.center, half, {&result, [](void* target, const Contact& contact) {
+            static_cast<std::vector<Contact>*>(target)->push_back(contact);
+            return true;
+        }});
+    }
     const auto contactTriangle=[&](const Triangle& triangle) {
         // A latched pane still belongs to the solid wall. Ignore just its
         // mounting plane when probing the first few degrees of travel.
@@ -1039,6 +1115,9 @@ bool CollisionWorld::simpleTravelerClear(glm::vec3 start,glm::vec3 end,float rad
     Bounds region;
     region.include(glm::min(start,end)-glm::vec3(reach+wallClearance,skin+wallClearance,reach+wallClearance));
     region.include(glm::max(start,end)+glm::vec3(reach+wallClearance,height+skin+wallClearance,reach+wallClearance));
+    if (const auto* limits = mapLimits(); limits &&
+        (!limits->contains(start, reach+wallClearance) || !limits->contains(end, reach+wallClearance)))
+        return reject(Reject::wall);
     prepareContactCandidates(region.low,region.high,cache);
     // Geometry close to live interactions keeps the existing full solver.
     if (!cache.doorFree_ || !impl_->visitSashes(region,[](const CollisionBox&){return false;},
@@ -1115,6 +1194,8 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     auto wallRegion = region;
     wallRegion.low -= glm::vec3(wallClearance);
     wallRegion.high += glm::vec3(wallClearance);
+    if (const auto* limits = mapLimits(); limits &&
+        !visitMapWalls(*limits, (p+q)*.5f, glm::vec2(reach+wallClearance), visitor)) return;
     if (cache) prepareContactCandidates(wallRegion.low,wallRegion.high,*cache);
     // The static triangles already have doorways. A standing zombie cannot
     // traverse standard windows, but can touch a leaf swung into the room.
@@ -1436,7 +1517,7 @@ std::vector<DoorwayAperture> CollisionWorld::nearbyDoorways(glm::vec3 feet, floa
 bool CollisionWorld::empty() const {
     for (const auto* boxes : impl_->boxLayers())
         if (boxes && boxes->count()) return false;
-    return (!impl_->runtime || impl_->runtime->empty()) && impl_->triangles.empty() && impl_->trunks.empty() &&
+    return !impl_->enclosed && (!impl_->runtime || impl_->runtime->empty()) && impl_->triangles.empty() && impl_->trunks.empty() &&
            (!impl_->doors || impl_->doors->count() == 0) &&
            (!impl_->vehicles || impl_->vehicles->count() == 0) && !impl_->characters.context;
 }

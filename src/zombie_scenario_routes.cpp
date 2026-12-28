@@ -76,11 +76,13 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
             const auto step = navigation_->advanceSleep(id, start, elapsed*zombieWaterSpeed(start,world), sleepers, sleepWakeDistanceMeters);
             if (step.nearSleeper) { sleepTravelThreat_ = true; continue; }
             glm::vec3 feet{step.position.x, start.y, step.position.y};
+            // Accelerated sleep follows coarse path segments without contact queries.
+            if (const auto* limits = world.mapLimits()) feet = limits->constrain(feet, ZombieCrowd::bodyRadius);
             if (world.water().surface(feet.x,feet.z)) {
                 if (const auto ground = world.groundAt(feet.x,feet.z,std::numeric_limits<float>::lowest(),start.y+.4f,true))
                     feet.y = ground->height;
             }
-            applyZombieLocomotion(instance, (step.position - glm::vec2(start.x,start.z)) / elapsed,
+            applyZombieLocomotion(instance, glm::vec2(feet.x - start.x, feet.z - start.z) / elapsed,
                 {feet,step.travel}, walkSpeed, elapsed);
             if (step.arrived) { route.finished = true; navigation_->reset(id); stopZombieLocomotion(instance); }
             publishMovement(id, true);

@@ -2,6 +2,7 @@
 
 #include "model.hpp"
 #include "doorway.hpp"
+#include "map_limits.hpp"
 #include "water_world.hpp"
 
 #include <array>
@@ -156,6 +157,11 @@ public:
     CollisionWorld(const CollisionWorld&) = delete;
     CollisionWorld& operator=(const CollisionWorld&) = delete;
 
+    // Enable once on the top-level playable map, before spawning or creating
+    // PhysicsScene. Partial meshes and streamed interiors have open edges.
+    void encloseMap();
+    const MapLimits* mapLimits() const;
+
     // Install once during scene construction, after forest placement has used
     // the town BVH. Trunk IDs are the indices in the final placement list.
     void installTrunks(std::vector<TrunkCollider> trunks);
@@ -226,7 +232,7 @@ public:
     std::vector<glm::vec3> debugLines(glm::vec3 near, float distance = 15.0f) const;
     const CollisionStats& stats() const;
     std::uint64_t identity() const; // Geometry revision identity; survives moves.
-    bool empty() const; // No static geometry, trunks, doors or boxes.
+    bool empty() const; // No static geometry, map walls, trunks, doors or boxes.
     // Spatially selected aperture geometry and current opening hints.
     // Includes streamed geometry, without activating doors or casting sight rays.
     std::vector<DoorwayAperture> nearbyDoorways(glm::vec3 feet, float range) const;

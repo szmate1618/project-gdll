@@ -18,6 +18,28 @@
 
 namespace viewer {
 namespace {
+// Normal impacts use Box3D contacts. Recover an escaped dynamic body even
+// after a discontinuous move or a flight above the physical wall tops.
+void recoverOutsideMap(b3BodyId body, const MapLimits& limits) {
+    if (b3Body_GetType(body) != b3_dynamicBody) return;
+    const auto box = b3Body_ComputeAABB(body);
+    const auto delta = limits.correction({box.lowerBound.x, box.lowerBound.z},
+                                         {box.upperBound.x, box.upperBound.z});
+    if (delta == glm::vec3(0)) return;
+    auto pose = b3Body_GetTransform(body);
+    pose.p.x += delta.x;
+    pose.p.z += delta.z;
+    b3Body_SetTransform(body, pose.p, pose.q);
+    const auto v = b3Body_GetLinearVelocity(body);
+    auto velocity = limits.project({v.x, v.y, v.z});
+    const auto correction = limits.project(delta);
+    for (int i=0; i<2; ++i)
+        if (std::abs(correction[i]) > 1e-5f && velocity[i] * correction[i] < 0) velocity[i] = 0;
+    const auto result = limits.world(velocity, v.y);
+    b3Body_SetLinearVelocity(body, {result.x, result.y, result.z});
+    b3Body_SetAwake(body, true);
+}
+
 bool allowShapeContact(b3ShapeId shapeA, b3ShapeId shapeB, void* context) {
     const auto& world = *static_cast<const PhysicsWorld*>(context);
     if (world.isCraftingHeld(b3Shape_GetBody(shapeA)) || world.isCraftingHeld(b3Shape_GetBody(shapeB))) return false;
@@ -87,8 +109,12 @@ void PhysicsWorld::step(float seconds, const std::function<void(float)>& before,
         corpseSettling_->finish();
         const auto events = b3World_GetBodyEvents(world_);
         for (int i = 0; i < events.moveCount; ++i) {
-            if (events.moveEvents[i].fellAsleep) impacts_->endSettling(events.moveEvents[i].bodyId);
-            const auto found = motionOwners_.find(b3StoreBodyId(events.moveEvents[i].bodyId));
+            const auto& move = events.moveEvents[i];
+            const auto p = move.transform.p;
+            if (mapLimits_ && !mapLimits_->contains({p.x, p.y, p.z}))
+                recoverOutsideMap(move.bodyId, *mapLimits_);
+            if (move.fellAsleep) impacts_->endSettling(move.bodyId);
+            const auto found = motionOwners_.find(b3StoreBodyId(move.bodyId));
             if (found != motionOwners_.end()) ++*found->second;
         }
         impacts_->capture();

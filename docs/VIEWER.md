@@ -4739,6 +4739,20 @@ the Inventory ground grid. The flashlight toggle is **L**.
 
 ## First-person walking
 
+Each playable map has four invisible walls just inside its rectangular terrain
+boundary. You can move along the walls and jump against them. They also stop
+animals, zombies, vehicles, loose items, grenades and ragdolls. Free-flight
+cameras can still inspect the scene from outside. Ledges, holes and roofs
+inside the map keep their usual collision behavior.
+
+The viewer, server and predicting client call `CollisionWorld::encloseMap()`
+on the full level before spawning. The walls follow the transformed terrain
+axes, with a 5 cm inset for physics contact tolerance (at most 1% of each
+dimension). Roads, trees and buildings beyond the ground do not enlarge the
+play area. For imported levels the fallback is a named ground mesh, then the
+static collision bounds. Four permanent physics boxes overlap at the corners
+and stay active when nearby terrain sections unload. No map rebuild is needed.
+
 The separate [third-person player locomotion demo](../tasks/player-locomotion.md#run-the-prototype)
 uses this controller with a grid, stairs, ramps and a wall. It runs without a
 town map and leaves the normal viewer and multiplayer client unchanged.

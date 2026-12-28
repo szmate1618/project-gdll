@@ -117,8 +117,8 @@ campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
 live under `output/mariabesnyo/`. Use the [level builder](../maps/mariabesnyo/README.md)
 to regenerate the map and its companions. Both clients and hosts include the raw LF
-campaign file in their resource fingerprints. Protocol 123 requires matching
-client and server builds.
+campaign file in their resource fingerprints. The [multiplayer protocol](../multiplayer/README.md)
+requires matching client and server builds.
 
 The definition orders three compiled mission IDs, `escape`, `supply` and
 `basilica`. Coordinates are runtime metres, X east and Z south. The authority

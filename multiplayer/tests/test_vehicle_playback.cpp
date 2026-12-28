@@ -1,4 +1,5 @@
 #include "client/vehicle_playback.hpp"
+#include "playback_floor.hpp"
 #include "client/snapshots.hpp"
 #include "vehicle_player.hpp"
 #include <glm/gtc/constants.hpp>
@@ -278,6 +279,7 @@ void batchValidationIsAtomic() {
 
 void sparseSnapshotsAndOccupancy(const Options& options) {
     Scene scene(options);
+    test_replication::usePlaybackFloor(scene);
     Snapshots playback;
     Snapshot first; first.tick = 60; first.vehicles = {car(0, 0)};
     Snapshot moved; moved.tick = 72; moved.vehicles = {car(0, 12)};
@@ -317,6 +319,7 @@ void sparseSnapshotsAndOccupancy(const Options& options) {
 }
 void vehicleRetry(const Options& options) {
     Scene scene(options);
+    test_replication::usePlaybackFloor(scene);
     Snapshots playback;
     Snapshot driving;
     driving.tick = 60; driving.missionAttempt = 2; driving.missionRevision = 4;
@@ -362,6 +365,7 @@ void vehicleRetry(const Options& options) {
 
 void rejectedRetry(const Options& options) {
     Scene scene(options);
+    test_replication::usePlaybackFloor(scene);
     Snapshots playback;
     Snapshot first;
     first.tick = 60; first.missionAttempt = 1; first.vehicles = {car(0, 2)};
@@ -383,6 +387,7 @@ void rejectedRetry(const Options& options) {
 
 void occupantSnapshots(const Options& options) {
     Scene scene(options);
+    test_replication::usePlaybackFloor(scene);
     Snapshots playback;
     Snapshot first; first.tick = 60;
     first.vehicles = {car(0, 0), car(1, 10)};

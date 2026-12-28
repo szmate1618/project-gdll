@@ -136,7 +136,7 @@ void deterministicMotion() {
         require(first.checksum()==restored.checksum(),"Checkpoint must preserve velocity and integration remainders");
     }
     std::cout<<"Boid deterministic checksum after 3720 ticks: "<<first.checksum()<<'\n';
-    require(first.checksum()==1732740448544916489ull,"Cross-platform boid golden state changed after checkpoint continuation");
+    require(first.checksum()==17201102554538597430ull,"Cross-platform boid golden state changed after checkpoint continuation");
     const auto before=first.checksum(); Command wrong; wrong.tick=first.state().tick+2;
     rejects([&] { first.step({wrong}); },"Wrong-tick controls must be rejected");
     require(before==first.checksum(),"Rejected command must not mutate simulation");

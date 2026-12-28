@@ -397,6 +397,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         viewer::installTreeTrunks(*collision, *trees);
         undergrowth = viewer::UndergrowthIndex(*trees);
     }
+    collision->encloseMap();
     collision->enableWindows(model);
     if (trees && role == SceneRole::Authority) collision->setShrubCover(*trees);
     collision->setBoxes(boxes.get());

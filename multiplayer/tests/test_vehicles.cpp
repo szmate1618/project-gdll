@@ -897,6 +897,8 @@ void passengers(const Options& o) {
 
 void extrapolation(const Options& o) {
     Scene scene(o);
+    openGround(scene);
+    scene.collision->encloseMap();
     Snapshot a; a.tick = 10; a.vehicles.push_back({});
     a.vehicles[0].chassis.center = {0, 1, 0};
     for (auto& wheel : a.vehicles[0].wheels) wheel.center = {0, .5f, 0};

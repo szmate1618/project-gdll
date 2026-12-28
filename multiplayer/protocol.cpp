@@ -642,6 +642,7 @@ void payload(Wire& w, BirdFrame& frame) {
     if (frame.hasCheckpoint) {
         auto& c=frame.checkpoint;
         w.integer(c.version); w.integer(c.seed); w.integer(c.tick);
+        fixed(w,c.minX); fixed(w,c.maxX); fixed(w,c.minZ); fixed(w,c.maxZ);
         w.list(c.birds,maxNetworkBirds,[&](viewer::boid::Bird& b) {
             fixed(w,b.position); fixed(w,b.velocity); fixed(w,b.positionRemainder); fixed(w,b.velocityRemainder);
         });

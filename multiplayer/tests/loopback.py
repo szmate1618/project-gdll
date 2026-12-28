@@ -1,6 +1,7 @@
 """Real GameNetworkingSockets: two clients, packet loss, late join and content rejection."""
 import pathlib
 import json
+import math
 import re
 import socket
 import subprocess
@@ -51,9 +52,17 @@ with tempfile.TemporaryDirectory(prefix="gdll-multiplayer-") as tmp:
                 text, _ = child.communicate(timeout=15)
                 if child.returncode:
                     raise RuntimeError(text + "\n" + log.read_text())
-                match = re.search(r"CLIENT player=(\d+) snapshots=(\d+) max_players=(\d+) resolved=(\d+).*feet=([^,]+)", text)
+                match = re.search(r"CLIENT player=(\d+) snapshots=(\d+) max_players=(\d+) resolved=(\d+).*feet=([^,]+),([^,]+),(\S+)", text)
                 if not match or int(match[2]) < 10 or int(match[3]) != 2 or int(match[4]) < 30 or float(match[5]) < 3:
                     raise RuntimeError("Clients did not share moving state:\n" + text)
+                # Both packaged and development clients walk east across the
+                # translated, yawed checker floor in create_test_asset.py.
+                x, y, z = map(float, match.groups()[4:])
+                c, s = math.cos(math.radians(15)), math.sin(math.radians(15))
+                local_x = c * (x - 120) - s * (z + 75)
+                local_z = s * (x - 120) + c * (z + 75)
+                if not (abs(local_x) < 6.8 and abs(local_z) < 5.8 and y >= -.01):
+                    raise RuntimeError("Client crossed the checker floor boundary:\n" + text)
                 remote = re.search(r"remote_travel=([\d.]+)", text)
                 if not remote or float(remote[1]) < 3:
                     raise RuntimeError("Other player's replicated position did not move:\n" + text)

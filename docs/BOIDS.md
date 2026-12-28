@@ -38,7 +38,7 @@ down, and checked narrowing rejects overflow instead of relying on signed wrap.
 
 Every movement tick is exactly 1/60 second. Signed per-axis velocity and position
 remainders preserve fractions between ticks, so slow movement is not discarded.
-Movement rules and neighbor sampling are part of simulation version 3. Cruising
+Movement rules and neighbor sampling are part of simulation version 4. Cruising
 birds have no assigned formation slots. They align with nearby birds within 1.5 m,
 separate within 1 m, and receive cohesion only outside a loose 3 m radius
 (1.2 m during gathering and the dive). Smooth individual acceleration changes every two
@@ -115,8 +115,12 @@ return latency. There is no client-side hit decision or rewind.
 
 A checkpoint records the **replica movement state** at one tick. It includes
 the schema version, seed, integer bird positions, velocities, integration
-remainders, flock ranges, means and controls. Route selection, contact tracking
-and world geometry stay on the authority.
+remainders, flock ranges, means, controls and four horizontal flight limits in
+millimetres. The authority fits the flight area inside the terrain and leaves
+one bird radius at each edge. Even during a dive, each bird stops at the limit
+on the affected axis. Replicas use the same integer limits in movement and
+checksums. Route selection, contact tracking and world geometry stay on the
+authority.
 
 The server sends a current checkpoint on join, explicit checksum recovery, or
 when a peer exceeds the ten-second retained-command window or the 1,024-command
@@ -128,7 +132,7 @@ never struct padding or floating-point render data.
 Server history holds only commands for the last 600 ticks. The client's current
 integer simulation is the base state for replay; historical rollback states are
 not stored. At the default population, one live checkpoint has 55,872 bytes of
-state payload and encodes into a 55,908-byte protocol message. Authority working
+bird and flock arrays and encodes into a 55,924-byte protocol message. Authority working
 data, neighbor-index/acceleration scratch, vector/deque bookkeeping and float
 presentation caches are extra.
 Each retained command is 80 bytes in the measured Linux build. Six flocks can

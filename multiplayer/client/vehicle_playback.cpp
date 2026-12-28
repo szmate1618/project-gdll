@@ -1,5 +1,6 @@
 #include "vehicle_playback.hpp"
 #include "vehicle_layer.hpp"
+#include "map_limits.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <array>
@@ -71,7 +72,7 @@ void VehiclePlayback::push(std::uint64_t tick, const std::vector<VehicleState>& 
     latestTick_ = tick;
 }
 
-void VehiclePlayback::apply(viewer::VehicleLayer& vehicles, double serverTick) {
+void VehiclePlayback::apply(viewer::VehicleLayer& vehicles, double serverTick, const viewer::MapLimits* limits) {
     if (!std::isfinite(serverTick) || serverTick < 0) throw std::invalid_argument("Invalid vehicle prediction time");
     if (vehicles.count() > cars_.size()) throw std::runtime_error("Client vehicle population exceeds server state");
     // Check every type before creating or moving any car in the layer.
@@ -104,6 +105,12 @@ void VehiclePlayback::apply(viewer::VehicleLayer& vehicles, double serverTick) {
         pose.water = {state.cabinFill, state.stalled};
         pose.chassis.center = state.chassis.center + state.velocity * static_cast<float>(age);
         pose.chassis.rotation = glm::normalize(turn * state.chassis.rotation);
+        if (limits && age > 0) {
+            // Stop unconfirmed travel at the wall before rebuilding wheels and seats.
+            auto& chassis = pose.chassis;
+            const auto half = limits->projectedHalfExtents(chassis.halfExtents, chassis.rotation);
+            chassis.center = limits->constrain(chassis.center, half);
+        }
         for (std::size_t wheel = 0; wheel < pose.wheels.size(); ++wheel)
             pose.wheels[wheel] = glm::translate(glm::mat4(1), pose.chassis.center +
                 turn * (state.wheels[wheel].center - state.chassis.center)) *

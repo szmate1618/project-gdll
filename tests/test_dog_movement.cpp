@@ -109,6 +109,11 @@ void missingSupport() {
     const viewer::CollisionWorld world(model);
     require(walk(world,{-1,0,0},{4,.002f,0},60).x <= .001f,
             "Dog continued into empty space without walking support");
+    viewer::CollisionWorld enclosed(model);
+    enclosed.encloseMap();
+    const auto feet = walk(enclosed,{-1,0,0},{4,.002f,2},60);
+    require(feet.x > -.5f && feet.x <= -viewer::dogRadius && feet.z > .5f,
+            "Dog must slide along the map wall with full body clearance");
 }
 void clearance() {
     auto lowCeiling = ledge(.25f,2);

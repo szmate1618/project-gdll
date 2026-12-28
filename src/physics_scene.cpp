@@ -120,6 +120,39 @@ struct PhysicsScene::Impl {
     std::set<Cell> cells, groundSections;
     std::set<std::size_t> triangles, groundTriangles, trunks;
     std::vector<std::unique_ptr<StaticBody>> bodies;
+    bool enclosed = false;
+    void addMapWalls(const MapLimits& limits) {
+        // Permanent solid hulls extend outwards and overlap at the corners.
+        // They are independent of ground/geometry streaming and never render.
+        constexpr float depth = 8.f;
+        const auto center = (limits.minimum + limits.maximum) * .5f;
+        const auto half = (limits.maximum - limits.minimum) * .5f;
+        const float y = (minimum.y + maximum.y) * .5f;
+        const float height = (maximum.y - minimum.y) * .5f + 512.f;
+        const auto axis = limits.basis[0];
+        const float halfYaw = -.5f * std::atan2(axis.y,axis.x);
+        const auto wall = [&](float x, float z, float hx, float hz) {
+            auto owner = std::make_unique<StaticBody>();
+            auto definition = b3DefaultBodyDef();
+            const auto p = limits.world({x,z}, y);
+            definition.position = {p.x, p.y, p.z};
+            definition.rotation = {{0, std::sin(halfYaw), 0}, std::cos(halfYaw)};
+            owner->body = b3CreateBody(simulation->id(), &definition);
+            if (!b3Body_IsValid(owner->body)) throw std::runtime_error("Cannot create map wall");
+            auto shape = b3DefaultShapeDef();
+            shape.filter.categoryBits = ordinaryBodyCategory | hardImpactCategory;
+            shape.filter.maskBits = sceneMask | ordinaryBodyCategory;
+            shape.baseMaterial.friction = .25f;
+            const auto hull = b3MakeBoxHull(hx, height, hz);
+            if (!b3Shape_IsValid(b3CreateHullShape(owner->body, &shape, &hull.base)))
+                throw std::runtime_error("Cannot create map wall shape");
+            bodies.push_back(std::move(owner));
+        };
+        wall(limits.minimum.x - depth, center.y, depth, half.y + depth);
+        wall(limits.maximum.x + depth, center.y, depth, half.y + depth);
+        wall(center.x, limits.minimum.y - depth, half.x + depth, depth);
+        wall(center.x, limits.maximum.y + depth, half.x + depth, depth);
+    }
     std::map<Cell, RuntimeChunk> runtimeChunks;
     std::uint64_t runtimeRevision = 0;
     // Keep ownership of wall triangles by draw. Recut only the affected
@@ -278,6 +311,10 @@ PhysicsScene::PhysicsScene(std::shared_ptr<PhysicsWorld> simulation, const Colli
     impl_->simulation = std::move(simulation);
     impl_->collision = &collision;
     impl_->minimum = minimum; impl_->maximum = maximum;
+    if (const auto* limits = collision.mapLimits()) {
+        if (impl_->simulation->mapLimits()) throw std::logic_error("Physics map already enclosed");
+        impl_->addMapWalls(*limits);
+    }
     if (collision.windows() || !collision.water().empty())
         impl_->simulation->registerStepCallbacks(impl_.get(), [p=impl_.get()] {
             if (p->collision->windows()) p->syncWindows();
@@ -286,8 +323,13 @@ PhysicsScene::PhysicsScene(std::shared_ptr<PhysicsWorld> simulation, const Colli
         }, [p=impl_.get()] {
             if (p->collision->windows()) p->windowImpacts();
         });
+    if (const auto* limits = collision.mapLimits()) {
+        impl_->simulation->mapLimits_ = *limits;
+        impl_->enclosed = true;
+    }
 }
 PhysicsScene::~PhysicsScene() {
+    if (impl_->enclosed) impl_->simulation->mapLimits_.reset();
     impl_->simulation->unregisterStepCallbacks(impl_.get());
 }
 const WaterWorld& PhysicsScene::water() const { return impl_->collision->water(); }

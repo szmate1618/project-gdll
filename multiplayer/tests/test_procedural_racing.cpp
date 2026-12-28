@@ -71,6 +71,11 @@ void sceneChecks(const std::filesystem::path& missingMap, const ProceduralRaceDe
         require(glm::length(configured.raceCheckpoints[i]-(authority.race->checkpoints[i].a+authority.race->checkpoints[i].b)*.5f)<.001f,
             "Generated race map marker is not centered on its gate");
     Scene replica(configured,{},std::nullopt,SceneRole::Replica);
+    const auto* limits=authority.collision->mapLimits();
+    const auto* remote=replica.collision->mapLimits();
+    require(limits && remote && limits->minimum==remote->minimum && limits->maximum==remote->maximum &&
+            limits->contains(authority.spawnEye) && !limits->contains(authority.model.boundsMax+glm::vec3(1,0,1)),
+            "Generated race must have matching map walls on the authority and replica");
     require(authority.fingerprint==replica.fingerprint && authority.model.boundsMin==replica.model.boundsMin &&
         authority.model.boundsMax==replica.model.boundsMax,"Clients reconstructed a different terrain world");
     require(replica.vehicles->count()==0 && replica.mapSource.path().empty(),"Replica tried to load a procedural map file or author cars");

@@ -218,7 +218,8 @@ void Snapshots::apply(Scene& scene, double now) {
     const double latestTick = static_cast<double>(frames_.back().tick);
     // RTT/2 estimates incoming transit for unbuffered presentation.
     const double estimatedServerTick = latestTick + (std::max(0.0, now - received_) + transitSeconds_) * 60;
-    dogs_.apply(scene.dogs,estimatedServerTick,now);
+    const auto* limits = scene.collision->mapLimits();
+    dogs_.apply(scene.dogs,estimatedServerTick,now,limits);
     // Render six ticks behind incoming state; freeze at the latest state on starvation.
     renderTick_ = std::max(renderTick_, std::clamp(latestTick + (now - received_) * 60 - 6,
         static_cast<double>(frames_.front().tick), latestTick));
@@ -262,7 +263,7 @@ void Snapshots::apply(Scene& scene, double now) {
                 [&](const auto& impact) { return impact.id==grenade.id; });
     }), grenades_.end());
     // All chassis, wheels and seat cameras share unbuffered predicted poses.
-    vehicles_.apply(*scene.vehicles, estimatedServerTick);
+    vehicles_.apply(*scene.vehicles, estimatedServerTick, limits);
     for (const auto& player : frames_.back().players) if (player.vehicle != noVehicle)
         (void)viewer::vehicleSeat(*scene.vehicles, player.vehicle, player.seat);
     std::unordered_map<std::uint32_t, float> oldAngles;
@@ -298,6 +299,7 @@ void Snapshots::apply(Scene& scene, double now) {
         {*scene.collision,scene.physics,&scene.zombies,&scene.dogs,scene.doors.get(),animationSeconds()});
 }
 void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTick) {
+    const auto* limits = scene.collision->mapLimits();
     auto kept = trackedZombieIds_.begin();
     for (const auto id : trackedZombieIds_) {
         if (now - zombies_[id]->received >= zombieTimeoutSeconds) forgetZombie(id);
@@ -363,6 +365,8 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
         if (!z.dead) {
             const auto predicted = replica.motion.sample(estimatedServerTick, now);
             instance.restRoot = predicted.root;
+            if (limits) instance.restRoot[3] = glm::vec4(limits->constrain(
+                glm::vec3(predicted.root[3]), viewer::ZombieCrowd::bodyRadius), 1);
             instance.walkSeconds = predicted.walkSeconds;
             instance.idleSeconds = predicted.idleSeconds;
         }

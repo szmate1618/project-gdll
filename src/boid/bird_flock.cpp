@@ -114,11 +114,24 @@ BirdFlocks::BirdFlocks(const CollisionWorld& world, const TreeLayer* trees,
         (settings.flockCount && settings.birdsPerFlock>boid::maxBirds/settings.flockCount))
         throw std::invalid_argument("Bird flocks are limited to 64 flocks and 65536 birds");
     if (!settings.flockCount || !settings.birdsPerFlock) return;
+    if (const auto* limits = world.mapLimits()) {
+        // The integer replay uses world axes. Inscribe its flight rectangle
+        // in a rotated imported floor. Generated levels use the full extent.
+        const auto center = limits->basis * ((limits->minimum + limits->maximum) * .5f);
+        const auto half = (limits->maximum - limits->minimum) * .5f;
+        const auto projected = glm::abs(limits->basis[0])*half.x + glm::abs(limits->basis[1])*half.y;
+        const auto safe = half * std::min(half.x/projected.x, half.y/projected.y);
+        boundsMin.x = center.x - safe.x; boundsMin.z = center.y - safe.y;
+        boundsMax.x = center.x + safe.x; boundsMax.z = center.y + safe.y;
+    }
     minimum_=boid::fromMeters(boundsMin); maximum_=boid::fromMeters(boundsMax+glm::vec3(0,45,0));
     const auto extent=maximum_-minimum_;
     if (extent.x<=14000 || extent.y<=14000 || extent.z<=14000) return;
     preferred_=clamp(boid::fromMeters(preferredCenter),minimum_,maximum_,0);
     boid::Checkpoint initial; initial.seed=random_;
+    constexpr auto radius = static_cast<std::int32_t>(birdRadius * boid::unitsPerMeter);
+    initial.minX = minimum_.x + radius; initial.maxX = maximum_.x - radius;
+    initial.minZ = minimum_.z + radius; initial.maxZ = maximum_.z - radius;
     initial.birds.reserve(settings.flockCount*settings.birdsPerFlock);
     for (std::size_t index=0;index<settings.flockCount;++index) {
         boid::Vec3 center{}; bool found=false;

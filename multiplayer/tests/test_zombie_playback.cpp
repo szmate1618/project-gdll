@@ -1,4 +1,5 @@
 #include "client/snapshots.hpp"
+#include "playback_floor.hpp"
 #include "ragdoll_pose_codec.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -640,6 +641,7 @@ int main(int argc, char** argv) {
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         Scene scene(options);
+        test_replication::usePlaybackFloor(scene);
         woundContents(scene);
         persistenceAndExpiry(scene);
         incrementalPublication(scene);

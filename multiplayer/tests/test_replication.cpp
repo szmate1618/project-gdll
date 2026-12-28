@@ -4,6 +4,7 @@
 #include "server/snapshot_schedule.hpp"
 #include "server/world.hpp"
 #include "client/snapshots.hpp"
+#include "playback_floor.hpp"
 #include "zombie_replication_fixture.hpp"
 #include "../../tests/window_fixture.hpp"
 #include "window_layer.hpp"
@@ -225,7 +226,7 @@ void retryWithPendingCorpse(const Options& options) {
     auto& source = host.zombies.instances[0];
     auto& actor = client.zombies.instances[0];
     actor.removed = true;
-    const glm::vec3 feet{5, 10, 0};
+    const glm::vec3 feet{client.spawnEye.x, 10, client.spawnEye.z};
     const auto blocked = [&] {
         return !client.collision->contacts(feet, .3f, 1.8f, 0, 0, viewer::ContactPolicy::player).empty();
     };
@@ -544,6 +545,7 @@ void windows(const Options& options) {
             "late join did not combine multiple batches");
 }
 void turning(Scene& scene) {
+    test_replication::usePlaybackFloor(scene);
     scene.zombies = viewer::ZombieLayer{};
     scene.zombies.assets.emplace_back(); scene.zombies.instances.emplace_back();
     // Normalization deliberately contains a reflection, nonuniform scale and

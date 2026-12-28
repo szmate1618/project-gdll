@@ -1,4 +1,5 @@
 #include "dog_playback.hpp"
+#include "map_limits.hpp"
 #include "ragdoll_interpolation.hpp"
 #include "dog_ragdoll.hpp"
 #include <algorithm>
@@ -27,7 +28,7 @@ void DogPlayback::push(std::uint64_t tick, const std::vector<DogState>& states, 
         replica.latest = Sample{tick,state}; replica.received = receivedSeconds;
     }
 }
-void DogPlayback::apply(viewer::DogLayer& dogs, double serverTick, double now) const {
+void DogPlayback::apply(viewer::DogLayer& dogs, double serverTick, double now, const viewer::MapLimits* limits) const {
     for (std::size_t id = 0; id < dogs.instances.size(); ++id) {
         auto& dog = dogs.instances[id];
         const auto previousTransform = dog.transform;
@@ -48,7 +49,10 @@ void DogPlayback::apply(viewer::DogLayer& dogs, double serverTick, double now) c
             const float speed = glm::length(velocity);
             if (speed > 6) velocity *= 6/speed;
             if (fraction <= 1) feet = glm::mix(previous.state.feet,state.feet,fraction);
-            else if (state.walking) feet += velocity*static_cast<float>(std::min(.25,(renderTick-double(latest.tick))/60));
+            else if (state.walking) {
+                feet += velocity*static_cast<float>(std::min(.25,(renderTick-double(latest.tick))/60));
+                if (limits) feet = limits->constrain(feet, viewer::dogRadius);
+            }
             yaw = previous.state.yaw + std::remainder(state.yaw-previous.state.yaw,6.28318530718f)*std::min(fraction,1.f);
             if (state.walking && state.walkSeconds >= previous.state.walkSeconds)
                 walk = previous.state.walkSeconds+(state.walkSeconds-previous.state.walkSeconds)*fraction;

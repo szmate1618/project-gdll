@@ -175,6 +175,10 @@ std::size_t VehicleLayer::add(glm::vec3 center, glm::quat orientation, std::size
     if (!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z) ||
         !std::isfinite(glm::length(orientation)) || std::abs(glm::length(orientation)-1) > .001f)
         throw std::invalid_argument("Vehicle pose must be finite with a unit rotation");
+    // Parked cars are static until activated, so the solver cannot move them
+    // out of a wall if a placement straddles the terrain boundary.
+    if (const auto* limits = impl_->world->mapLimits())
+        center = limits->constrain(center, limits->projectedHalfExtents(config.dimensions * .5f, orientation));
     auto car = std::make_unique<VehiclePhysics>(*impl_->world,config,impl_->collisions[type],center,orientation);
     car->type=type;
     const auto id=impl_->cars.size();

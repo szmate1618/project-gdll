@@ -28,6 +28,7 @@ void openScene(multiplayer::Scene& scene) {
 }
 void protocol() {
     viewer::boid::Checkpoint c; c.seed=123;
+    c.minX=-6000001; c.maxX=-5000000; c.minZ=5000000; c.maxZ=6000001;
     viewer::boid::Flock flock; flock.birdCount=1; flock.center={-6000000,20000,6000000};
     flock.control.target=flock.center; c.flocks.push_back(flock);
     viewer::boid::Bird bird; bird.position=flock.center;
@@ -36,6 +37,16 @@ void protocol() {
     multiplayer::BirdFrame frame; frame.hasCheckpoint=true; frame.checkpoint=c; frame.checksum=simulation.checksum();
     viewer::boid::Replica replica;
     require(replica.receive(roundTrip(frame)),"Wire checkpoint must preserve negative coordinates and integration remainders");
+    simulation.step();
+    const auto& stopped = simulation.state().birds.front();
+    require(stopped.position.x==c.minX && stopped.position.z==c.maxZ &&
+            stopped.velocity.x==0 && stopped.velocity.z==0,"Bird flew past a corner");
+    multiplayer::BirdFrame tick; tick.tick=1; tick.checksum=simulation.checksum();
+    require(replica.receive(roundTrip(tick)), "Replica diverged at a map wall");
+    auto invalid=frame; invalid.checkpoint.maxX=c.minX;
+    rejects([&] { multiplayer::encode(invalid); },"Empty flight area accepted");
+    invalid=frame; invalid.checkpoint.maxZ=c.maxZ-2;
+    rejects([&] { multiplayer::encode(invalid); },"Bird beyond the checkpoint flight area accepted");
     auto bytes=multiplayer::encode(frame);
     for (std::size_t i=0;i<bytes.size();++i)
         rejects([&] { multiplayer::decode(bytes.data(),i); },"Truncated bird checkpoint accepted");

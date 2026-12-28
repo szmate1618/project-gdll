@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace viewer::boid {
-constexpr std::uint32_t simulationVersion = 3;
+constexpr std::uint32_t simulationVersion = 4;
 constexpr std::size_t maxFlocks = 64, maxBirds = 65536;
 enum class Mode : std::uint8_t { wandering, gathering, swooping, recovering };
 struct Control {
@@ -26,6 +26,9 @@ struct Bird {
 struct Checkpoint {
     std::uint32_t version = simulationVersion, seed = 0;
     std::uint64_t tick = 0;
+    // World-space flight limits in millimetres. Replay needs no map queries.
+    std::int32_t minX = -coordinateLimit, maxX = coordinateLimit;
+    std::int32_t minZ = -coordinateLimit, maxZ = coordinateLimit;
     std::vector<Bird> birds;
     std::vector<Flock> flocks;
 };

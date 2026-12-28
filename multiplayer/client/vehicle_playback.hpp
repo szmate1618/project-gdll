@@ -4,7 +4,7 @@
 #include <optional>
 #include <vector>
 
-namespace viewer { class VehicleLayer; }
+namespace viewer { class VehicleLayer; struct MapLimits; }
 
 namespace multiplayer {
 // Sparse authoritative poses in runtime meters (X east, Y up, Z south).
@@ -17,7 +17,7 @@ public:
     void push(std::uint64_t tick, const std::vector<VehicleState>& updates, bool newAttempt = false);
     // Owns client vehicle poses; clients do not advance vehicle physics.
     // New cars are available immediately, including for newest-state occupancy.
-    void apply(viewer::VehicleLayer& vehicles, double serverTick);
+    void apply(viewer::VehicleLayer& vehicles, double serverTick, const viewer::MapLimits* limits = nullptr);
 
 private:
     struct Replica {

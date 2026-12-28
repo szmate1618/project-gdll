@@ -1,11 +1,13 @@
 #pragma once
 
+#include "map_limits.hpp"
 #include <box3d/id.h>
 #include <box3d/types.h>
 #include <cstdint>
 #include <functional>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -63,6 +65,7 @@ public:
     // Fraction of the next fixed step accrued since the last solved pose.
     float interpolationAlpha() const;
     b3WorldId id() const { return world_; }
+    const MapLimits* mapLimits() const { return mapLimits_ ? &*mapLimits_ : nullptr; }
     WaterForces& waterForces() { return *waterForces_; }
     PhysicsImpacts& impacts() { return *impacts_; }
     CorpseSettling& corpseSettling() { return *corpseSettling_; }
@@ -91,6 +94,8 @@ public:
     void parkCraftingProp(b3BodyId body);
     void resumeCraftingProp(b3BodyId body);
 private:
+    friend class PhysicsScene;
+    std::optional<MapLimits> mapLimits_; // Installed for the lifetime of the enclosing PhysicsScene.
     friend class PhysicsGrab;
     friend class PhysicsAttachment;
     void beginGrab(b3BodyId body, bool crafting = false);

@@ -293,8 +293,9 @@ bird presentation using the existing remote-render clock. Movement prediction
 for players and the numerical behavior of other systems are unchanged.
 
 Full movement checkpoints are sent on join, checksum mismatch, or when retained
-command history cannot cover a client. Normal updates contain commands and a
-tick/checksum, with no per-bird poses. Each attack command identifies its
+command history cannot cover a client. Four signed millimetre coordinates
+carry the flock's flight limits, adding 16 bytes to each checkpoint. Normal
+updates contain commands and a tick/checksum, with no per-bird poses. Each attack command identifies its
 target. The targeted player gets the directional warning and sound cues as
 soon as the command arrives. Use **C** when **DIVE** appears to duck below
 the locked flight path. Only the server resolves hits, capped at 5% of base
@@ -843,7 +844,10 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 123. Rebuild both client and server together.
+The current wire protocol is version 124. Rebuild both client and server together.
+The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
+from the loaded terrain, including on generated courses. Player prediction
+and vehicle, dog and zombie extrapolation respect those limits between snapshots.
 Hotbar confirmations identify the selected item. Inventory snapshots carry
 each gun's loaded rounds and cooldown so copies of the same model remain distinct.
 Vehicle updates include the position of each opening panel and the broken panes.

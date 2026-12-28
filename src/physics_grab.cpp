@@ -132,11 +132,14 @@ void PhysicsGrab::setTarget(glm::vec3 point) {
     if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
         throw std::invalid_argument("Invalid grab target");
     if (!valid()) return;
+    const auto* limits = world_->mapLimits();
+    if (limits) point = limits->constrain(point);
     if (crafting_) {
         refreshCraftingBodies();
         const auto center = point - rotation_ * localPoint_;
         const auto old = b3Body_GetPosition(prop_);
         const auto delta = rotation_ * glm::conjugate(rotation());
+        glm::vec2 low(point.x, point.z), high = low;
         for (const auto body : craftingBodies_) {
             const auto p = b3Body_GetPosition(body);
             const auto q = b3Body_GetRotation(body);
@@ -145,6 +148,23 @@ void PhysicsGrab::setTarget(glm::vec3 point) {
             b3Body_SetTransform(body, {position.x,position.y,position.z}, {{orientation.x,orientation.y,orientation.z},orientation.w});
             b3Body_SetLinearVelocity(body, b3Vec3_zero);
             b3Body_SetAngularVelocity(body, b3Vec3_zero);
+            if (limits) {
+                const auto box = b3Body_ComputeAABB(body);
+                low = glm::min(low, glm::vec2(box.lowerBound.x, box.lowerBound.z));
+                high = glm::max(high, glm::vec2(box.upperBound.x, box.upperBound.z));
+            }
+        }
+        // Crafting poses bypass contact response. Move the entire connected
+        // assembly by one translation so joints keep their relative poses.
+        if (limits) {
+            const auto shift = limits->correction(low, high);
+            if (shift == glm::vec3(0)) return;
+            for (const auto body : craftingBodies_) {
+                auto pose = b3Body_GetTransform(body);
+                pose.p.x += shift.x;
+                pose.p.z += shift.z;
+                b3Body_SetTransform(body, pose.p, pose.q);
+            }
         }
         return;
     }
