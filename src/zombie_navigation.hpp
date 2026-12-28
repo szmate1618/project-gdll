@@ -2,6 +2,7 @@
 
 #include "zombie_navmesh_search.hpp"
 #include "zombie_path_follow.hpp"
+#include "zombie_route.hpp"
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <filesystem>
@@ -42,6 +43,11 @@ public:
     bool plan(std::size_t id, glm::vec3 feet, glm::vec3 goal);
     // A speculative change of destination preserves the active route on failure.
     bool tryPlan(std::size_t id, glm::vec3 feet, glm::vec3 goal);
+    // Cold scenario setup. Stops include spawn and any circular return.
+    // Throws with the actor and leg on failure. Select the first leg on success.
+    void planRoute(std::size_t id, ZombieRouteStop* stops, std::size_t count);
+    // Select adjacent stops of this ID's preplanned route in either direction.
+    void selectLeg(std::size_t id, const ZombieRouteStop& from, const ZombieRouteStop& to);
     // Follow only the stored route and goal; never start or retry a search.
     // Invalidated routes and overflowing local trunk queries stop safely.
     glm::vec2 follow(std::size_t id, glm::vec3 feet,

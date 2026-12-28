@@ -115,7 +115,7 @@ void World::prepareScenario() {
         for (std::size_t id=0;id<startingZombies_.size();++id)
             if (!startingZombies_[id].second) zombies.respawnZombie(id,startingZombies_[id].first);
         zombies.rebuildSpatialIndex();
-        zombies.setScenarioRoutes(startingRoutes_);
+        zombies.restartScenarioRoutes();
         if (arena_) arena_=std::make_unique<ArenaSession>(scene_);
     }
 }

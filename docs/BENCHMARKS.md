@@ -1592,6 +1592,14 @@ control runs, reloading the seeded population each time. Each run warms up for
 runtime path requests. Rendering, audio, networking and physics advancement
 are excluded; this is a static-scene zombie update measurement.
 
+For repeating routes, use [walker-patrol](../scenarios/walker-patrol/scenario.toml)
+with a distant observer (for example `-526 296 optimized --steps 11999 --rounds 1`)
+to keep player perception from interrupting the patrols. `metadata.txt` reports
+`preplanned_legs` and `waypoint_bytes` before movement. `routes.csv` lists each
+walker's first target. The benchmark checks the search count against all legs
+planned at startup, including circular returns. The [patrol checks](benchmarks/zombie-walker-patrol-2026-12-28.md)
+cover the sample and compare the existing one-way horde before and after the change.
+
 For long-session diagnosis, append `--steps 72000 --rounds 1` to measure twenty
 simulation minutes after the one-second warmup. A single round is detailed;
 multiple rounds retain alternating control/detailed runs and final-pose checks.

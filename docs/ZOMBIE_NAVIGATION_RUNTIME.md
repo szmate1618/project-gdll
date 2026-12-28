@@ -36,8 +36,8 @@ clients also require no mesh.
 ./build/multiplayer/godollo_server output/godollo.glb --scenario scenarios/test-horde/scenario.toml
 ```
 
-Zombie groups request paths once when placed, either at load or at deployment
-for team-scaled sessions. Per-frame following
+Zombie groups plan every leg when placed, either at load or at deployment
+for team-scaled sessions. Per-frame following, patrol turns
 and ordinary zombie chasing/investigation never request or retry searches.
 [Dog scent hunting](DOGS.md#blood-scent-and-hunting) additionally makes bounded
 runtime path requests for scent destinations, short local searches and returns
@@ -102,8 +102,9 @@ settings with exactly 20,000 initially idle zombies. To run it fullscreen:
 Each `[zombies.NAME]` table requires its own `count`. The optional `movement`
 setting accepts `"idle"` (the default) or `"travel"`. `spawn` is an optional flat
 rectangle; omitting it allows random safe positions across the map. Travelling
-groups also accept an optional `destination` rectangle; omitting it selects
-random reachable destinations. A destination on an idle group is an error.
+groups accept a `destination` rectangle or, in version 9, an ordered list of
+`destinations`. Omitting both selects one random reachable destination per
+walker. A destination on an idle group is an error.
 There is no `"random"` specifier. Counts must be positive integers, with at most
 100,000 zombies across all hordes; the separate multiplayer capacity limit
 still applies.
@@ -132,7 +133,8 @@ The C++ viewer/server do not require PROJ or geographic metadata to load them.
 The optional unsigned 32-bit `seed` makes layouts repeatable. Omitting it
 chooses a fresh seed for the viewer load or server session.
 
-Use `version = 8` for [independent zombie groups](#independent-zombie-groups-version-8).
+Version 8 adds [independent zombie groups](#independent-zombie-groups-version-8).
+Version 9 adds [ordered destinations and patrols](#ordered-destinations-and-patrols-version-9).
 Omitting `version` still selects version 6. Versions 4 through 7 draw from
 one random sequence in horde-name order and allow overlapping destinations.
 Version 7 adds [racing](RACING.md). Version 6 adds dog packs.
@@ -193,6 +195,52 @@ share paths and ordinary perception can interrupt travel. Allow space for the
 largest team in every destination area. If sampling runs out of attempts,
 placement fails with the group and endpoint that could not be placed.
 
+### Ordered destinations and patrols (version 9)
+
+In the [walker patrol example](../scenarios/walker-patrol/scenario.toml), six
+walkers retrace their steps and six walk a circuit. Run it with
+`./build/godollo_viewer output/godollo.glb --scenario scenarios/walker-patrol/scenario.toml`.
+
+```toml
+version = 9
+seed = 42
+
+[zombies.shuttle]
+count = 6
+movement = "travel"
+spawn = [-630, 2, -624, 8]
+destinations = [
+    [-612, 4, -606, 10],
+    [-597, 0, -591, 6],
+]
+route_mode = "patrol"
+```
+
+Each walker starts at its own sampled spawn **A**. It visits one fixed point
+in each rectangle, **B** and **C** here, in the order listed. Each rectangle
+uses `[min_x, min_z, max_x, max_z]` in world meters. The next leg starts as
+soon as the walker reaches a stop. A return to A uses the original position.
+
+| `route_mode` | Visit order | Paths planned per walker for N destinations |
+| --- | --- | --- |
+| `"once"` (default) | A → B → C, then stop | N |
+| `"patrol"` | A → B → C → B → A → B → … | N, reusing the same corners in reverse |
+| `"circular"` | A → B → C → A → B → … | N + 1, including the path from C to A |
+
+Use a nonempty `destinations` list **or** the existing single-goal settings
+(`destination`, `destination_density`, or neither). Both forms accept
+`route_mode` on travel groups. A single destination is enough for a shuttle.
+`spawn_density`, placement search and team scaling work with either form.
+
+Allow space for every walker at every stop. The 0.602 m destination spacing
+also applies to the starting positions of walkers that will return. All
+stops share the scenario's 1,000,000 destination probes. More stops increase
+setup time and waypoint storage. Long detours can exhaust the shared
+10,000,000-byte budget (625,000 X/Z points). In that case setup reports the
+walker and leg that could not be planned. Further laps use the same storage
+and never trigger a path search. Patrolling walkers continue to consume
+movement time after a one-way group would have stopped.
+
 ### Density maps and nearby placement (version 5 and later)
 
 Each group optionally accepts `spawn_density`, `destination_density`, and
@@ -242,7 +290,7 @@ Every nearby probe repeats the terrain, slope, building, and obstacle checks.
 It must stay inside the endpoint bounds and positive-density pixels. Spawns
 must also avoid bodies across all groups; travelling spawns require navmesh
 ground. Destinations must lie on the final spawn's connected navmesh component
-and differ from the spawn. Version 8 also checks the distance to earlier goals.
+and differ from the spawn. Versions 8 and later also check the distance to earlier goals.
 `destination_density`, like `destination`, requires `movement = "travel"`.
 
 If repair finds no valid point, another weighted or uniform target is sampled.
@@ -412,9 +460,10 @@ investigation or chasing.
 That handoff releases the scenario path. Original behavior uses direct movement
 with the existing physical collision and crowd guards, without navmesh queries
 or Detour avoidance. It cannot reactivate scenario travel, even after the
-behavior becomes idle, expires or observes another player. Zombies that reach their
-initial destination stop and remain able to react to players. Death ends the
-route; arrival does not select another random destination. Movement retains
+behavior becomes idle, expires or observes another player. A looking reaction
+pauses the route until the walker finishes turning. One-way walkers stop at
+their last destination and remain able to react to players. Death ends the
+route. Movement retains
 ordinary terrain, door, tree and crowd constraints. Global connectivity does not guarantee physical
 passage through dense trees or steep terrain, which remain outside the mesh.
 
@@ -440,8 +489,13 @@ the navmesh. Nearby actors use the existing full scene/terrain/door/crowd guard;
 distant scenario travelers use the swept approximation described below. Accepted
 movement feeds the next steering update.
 
-`setScenarioRoutes()` performs cold path requests only for IDs with destinations.
-It stores the travelers and their movement caches in a contiguous array in ID
+`setScenarioRoutes()` plans one contiguous path per traveler, appending each
+leg without duplicating its starting point. A separate stop array records
+the sampled feet, polygon and waypoint index at each leg boundary. Steering,
+shortcut checks and accelerated sleep see only the current leg, in the
+direction of travel. Sleep can spend its remaining distance on subsequent
+legs and checks each traversed segment for wake threats.
+The travelers and their movement caches occupy a contiguous array in ID
 order. A tick walks that array in order, and individual lookups use binary search.
 The existing all-traveller `setScenarioDestinations()` interface delegates to it.
 `ZombieNavigation::follow()` follows the stored goal and path; it cannot start a
@@ -463,7 +517,7 @@ A full local trunk buffer stops the NPC and increments an overflow counter.
 Death releases the path. Teleports, uncovered positions and population changes
 invalidate stale routes and stop travel rather than silently searching again.
 
-The fixed destination polygon and generation-checked path handle are retained
+The current leg's destination polygon and generation-checked path handle are retained
 from planning. The follower reuses the current polygon before locating a new
 one, and calculates final-goal distance only when the final leg needs it.
 Coverage first tests
@@ -639,9 +693,10 @@ standalone modes, quality limits and selected combined version.
 ## Server and client boundary
 
 The scenario loader initializes navigation on its `ZombieLayer` in either the
-standalone viewer or authoritative server. `World` does not load a mesh or
-create routes: it advances the already prepared scenario population alongside
-original behavior actors. `World::step()` calls the shared update, including
+standalone viewer or authoritative server. On a fixed-population retry,
+`World` restores the starting positions and restarts the complete sampled
+routes. Team-scaled scenarios and campaign encounters generate and plan
+their routes at deployment. `World::step()` calls the shared update, including
 scenario following when no players are connected. Default shared multiplayer
 scene loading does not initialize navigation. For scenarios, the server injects
 its authoritative population loader while the scene assembles collision and

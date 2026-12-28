@@ -1,6 +1,7 @@
 #pragma once
 
 #include "race_scenario_config.hpp"
+#include "zombie_route.hpp"
 
 #include <array>
 #include <cstddef>
@@ -15,6 +16,7 @@ namespace viewer {
 inline constexpr std::size_t zombieScenarioMaximumCount = 100000;
 inline constexpr std::size_t dogScenarioMaximumCount = 1500;
 inline constexpr std::int64_t namedZombieGroupsVersion = 8;
+inline constexpr std::int64_t zombieRoutesVersion = 9;
 
 enum class ZombieScenarioMovement { idle, travel };
 
@@ -40,6 +42,8 @@ struct ZombieHordeConfig {
     // Maximum horizontal adjustment in meters, for uniform and weighted targets.
     float placementSearchRadius = 100.0f;
     std::optional<ZombieGroupScaling> scaling{};
+    std::vector<Rectangle> destinations{}; // Ordered alternative to destination, excluding spawn.
+    ZombieRouteMode routeMode = ZombieRouteMode::once;
     std::size_t countFor(std::size_t survivors) const;
 };
 
@@ -68,6 +72,7 @@ struct ZombieScenarioConfig {
     bool needsNavigation() const;
 };
 
+// Version 9 adds ordered destinations and repeating routes.
 // Version 8 adds named random streams, distinct goals and optional scaling.
 // Version 7 adds an optional racing mission. Version 6 remains the default.
 // Named dog packs require version 6 or later.

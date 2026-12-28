@@ -112,7 +112,7 @@ home to finish the campaign.
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
 uses `godollo.campaign` version 4. Launch it through the Campaign menu.
-Standalone `--scenario` files keep their own versions 4 through 8. The
+Standalone `--scenario` files keep their own versions 4 through 9. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
 live under `output/mariabesnyo/`. Use the [level builder](../maps/mariabesnyo/README.md)
@@ -129,7 +129,10 @@ has stacked door pairs on a hillside. Its high floor opens onto balconies.
 The server traces standing clearance from the two lower doors to place the
 garrison on connected ground beneath the slab.
 
-Each `[mission.zombies.NAME]` table uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8).
+Campaign version 4 uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
+for each `[mission.zombies.NAME]` table. Set the campaign's top-level
+`version = 5` to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
+with the same `destinations` and `route_mode` settings as standalone version 9.
 For example, the bend patrol starts with 10 walkers solo and adds two for
 each additional survivor up to 20.
 
@@ -147,8 +150,8 @@ placement_search_radius = 3
 To migrate a version 3 definition, move both fields from each
 `[mission.scaling.NAME]` into its zombie table, remove the scaling tables
 and set the campaign version to 4. Omit both fields for a fixed group.
-Campaign groups require a spawn rectangle and travel groups also require a
-destination rectangle. The campaign accepts no density images. The server
+Campaign groups require a spawn rectangle and travel groups also require
+at least one destination rectangle. The campaign accepts no density images. The server
 freezes counts at deployment. Late joiners receive their own equipment
 without respawning groups.
 
@@ -158,7 +161,7 @@ routes, including during sleep. The campaign derives a base seed from the run
 and mission IDs. The shared generator combines it with each group name.
 This changes outdoor layouts from version 3 while preserving saved progress.
 The server picks a reachable point for each
-traveler in its destination rectangle, leaving at least one body width
+traveler in each destination rectangle, leaving at least one body width
 between endpoints. Ordinary perception can interrupt travel.
 
 | Encounter | Solo | Extra per survivor | Cap |

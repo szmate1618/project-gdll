@@ -49,11 +49,9 @@ std::array<float, 2> playerPair(const toml::table& table, const char* key, const
     return result;
 }
 
-std::optional<ZombieHordeConfig::Rectangle> rectangle(const toml::table& table, const char* key,
-    const std::filesystem::path& path, const std::string& prefix) {
-    if (!table.contains(key)) return std::nullopt;
-    const auto setting = prefix + key;
-    const auto* values = table[key].as_array();
+ZombieHordeConfig::Rectangle readRectangle(const toml::node& rectangleNode, const std::filesystem::path& path,
+                                          const std::string& setting) {
+    const auto* values = rectangleNode.as_array();
     ZombieHordeConfig::Rectangle bounds;
     if (!values || values->size() != bounds.size())
         invalid(path, setting + " must contain four rectangle coordinates");
@@ -68,6 +66,34 @@ std::optional<ZombieHordeConfig::Rectangle> rectangle(const toml::table& table, 
     if (bounds[0] >= bounds[2] || bounds[1] >= bounds[3])
         invalid(path, setting + " requires minimum bounds smaller than maximum bounds");
     return bounds;
+}
+
+std::optional<ZombieHordeConfig::Rectangle> rectangle(const toml::table& table, const char* key,
+    const std::filesystem::path& path, const std::string& prefix) {
+    if (const auto* node = table.get(key)) return readRectangle(*node, path, prefix + key);
+    return std::nullopt;
+}
+
+void parseRoute(const toml::table& table, ZombieHordeConfig& horde, std::int64_t version,
+                const std::filesystem::path& path, const std::string& prefix) {
+    if (!table.contains("destinations") && !table.contains("route_mode")) return;
+    if (version < zombieRoutesVersion)
+        invalid(path, prefix + "destinations and route_mode require version = 9");
+    if (horde.movement != ZombieScenarioMovement::travel)
+        invalid(path, prefix + "destinations and route_mode require movement = 'travel'");
+    if (table.contains("destinations")) {
+        const auto* stops = table["destinations"].as_array();
+        if (!stops || stops->empty()) invalid(path, prefix + "destinations requires a nonempty array of rectangles");
+        for (const auto& stop : *stops)
+            horde.destinations.push_back(readRectangle(stop, path,
+                prefix + "destinations[" + std::to_string(horde.destinations.size()) + "]"));
+    }
+    if (const auto* node = table.get("route_mode")) {
+        const auto mode = node->value_exact<std::string>();
+        if (mode == "patrol") horde.routeMode = ZombieRouteMode::patrol;
+        else if (mode == "circular") horde.routeMode = ZombieRouteMode::circular;
+        else if (mode != "once") invalid(path, prefix + "route_mode must be 'once', 'patrol' or 'circular'");
+    }
 }
 
 std::filesystem::path densityPath(const toml::table& table, const char* key,
@@ -114,7 +140,16 @@ std::size_t ZombieScenarioConfig::count(std::size_t survivors) const {
     for (const auto& horde : hordes) {
         if (horde.movement != ZombieScenarioMovement::idle && horde.movement != ZombieScenarioMovement::travel)
             throw std::invalid_argument("Zombie horde '" + horde.name + "' movement must be 'idle' or 'travel'");
-        if (horde.movement == ZombieScenarioMovement::idle && (horde.destination || !horde.destinationDensity.empty()))
+        const bool route = !horde.destinations.empty() || horde.routeMode != ZombieRouteMode::once;
+        if (route && version < zombieRoutesVersion)
+            throw std::invalid_argument("Zombie horde '" + horde.name + "' destinations and route_mode require version = 9");
+        if (horde.routeMode != ZombieRouteMode::once && horde.routeMode != ZombieRouteMode::patrol &&
+            horde.routeMode != ZombieRouteMode::circular)
+            throw std::invalid_argument("Invalid route_mode for zombie horde '" + horde.name + "'");
+        if (!horde.destinations.empty() && (horde.destination || !horde.destinationDensity.empty()))
+            throw std::invalid_argument("Zombie horde '" + horde.name +
+                "' cannot combine destinations with destination or destination_density");
+        if (horde.movement == ZombieScenarioMovement::idle && (route || horde.destination || !horde.destinationDensity.empty()))
             throw std::invalid_argument("Zombie horde '" + horde.name +
                 "' cannot define destination with movement = 'idle'; use movement = 'travel' for a route");
         if (!std::isfinite(horde.placementSearchRadius) || horde.placementSearchRadius < 0)
@@ -168,7 +203,7 @@ std::vector<ZombieHordeConfig> parseZombieHordes(const toml::table& zombies,
         const auto prefix = "zombies." + std::string(name.str()) + ".";
         if (table->contains("coordinates"))
             invalid(path, prefix + "coordinates is no longer supported; scenarios use world X/Z meters only (X east, Z south)");
-        checkKeys(*table, {"count", "spawn", "destination", "movement", "spawn_density",
+        checkKeys(*table, {"count", "spawn", "destination", "destinations", "route_mode", "movement", "spawn_density",
                           "destination_density", "placement_search_radius", "extra_per_survivor", "cap"}, path, prefix);
         if (version == 4 && (table->contains("spawn_density") || table->contains("destination_density") ||
                              table->contains("placement_search_radius")))
@@ -198,6 +233,7 @@ std::vector<ZombieHordeConfig> parseZombieHordes(const toml::table& zombies,
         horde.destination = rectangle(*table, "destination", path, prefix);
         horde.spawnDensity = densityPath(*table, "spawn_density", path, prefix);
         horde.destinationDensity = densityPath(*table, "destination_density", path, prefix);
+        parseRoute(*table, horde, version, path, prefix);
         horde.placementSearchRadius = placementRadius(*table,path,prefix,version == 4 ? 0.f : 100.f);
         hordes.push_back(std::move(horde));
     }
@@ -219,8 +255,8 @@ ZombieScenarioConfig loadZombieScenarioConfig(const std::filesystem::path& path)
         if (version == 3)
             invalid(path, "scenario version 3 requires migration: set version = 4 and add movement = 'travel' "
                 "to each zombie group to preserve its existing routes");
-        if (version < 4 || version > namedZombieGroupsVersion)
-            invalid(path, "unsupported scenario version; expected version = 4, 5, 6, 7 or 8 with world X/Z meters only");
+        if (version < 4 || version > zombieRoutesVersion)
+            invalid(path, "unsupported scenario version; expected version = 4 through 9 with world X/Z meters only");
     }
     if (version < 7 && (document.contains("race") || document.contains("level")))
         invalid(path, "race and level require version = 7");

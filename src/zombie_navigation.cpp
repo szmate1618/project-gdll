@@ -56,7 +56,7 @@ glm::vec2 roundedConnection(const navmesh_path::Mesh& mesh,navmesh_path::Point a
     return velocity;
 }
 
-glm::vec2 recoverPathVelocity(const navmesh_path::Mesh& mesh,navmesh_path::PathView path,
+glm::vec2 recoverPathVelocity(const navmesh_path::Mesh& mesh,steering::PathSection path,
                               std::size_t segment,glm::vec2 position,float speed,float dt) {
     const auto corner=segment+1;
     if(corner>=path.size) return {0,0};
@@ -99,6 +99,7 @@ struct ZombieNavigation::Impl {
     struct State {
         steering::FollowState follow;
         navmesh_path::PathId path=navmesh_path::invalidPath;
+        std::uint32_t firstWaypoint=0, lastWaypoint=0;
         TrunkCandidates trunkCandidates;
         glm::vec2 velocity{0}, plannedGoal{0}, lastPosition{0};
         std::uint32_t goalPolygon=navmesh_path::noPolygon, currentPolygon=navmesh_path::noPolygon;
@@ -165,6 +166,13 @@ struct ZombieNavigation::Impl {
         }
         return true;
     }
+    steering::PathSection activeLeg(const State& state) const {
+        const auto path = paths.view(state.path);
+        const auto first = std::min(state.firstWaypoint, state.lastWaypoint);
+        const auto last = std::max(state.firstWaypoint, state.lastWaypoint);
+        if (last >= path.size) return {};
+        return {path.points + first, last - first + 1, state.firstWaypoint > state.lastWaypoint};
+    }
     void release(std::size_t id) {
         paths.releaseZombie(id);
         states[id].hasPlan=false;
@@ -220,16 +228,61 @@ bool ZombieNavigation::tryPlan(std::size_t id,glm::vec3 feet,glm::vec3 target) {
 
     // The path manager replaces an existing path only on success. Keep the
     // follower and its cached movement checks in sync with that same decision.
-    auto& s=p.states[id];
-    s.follow={};
-    p.recovery[id].valid=false;
-    s.checkedMovement=false;
-    s.coverage.valid=false;
-    s.plannedGoal=goal;s.lastPosition=position;s.recorded=true;
-    s.goalPolygon=goalPolygon;s.currentPolygon=startPolygon;
-    s.path=path;s.hasPlan=true;
+    p.states[id].path=path;
+    p.states[id].hasPlan=true;
+    selectLeg(id, {feet, 0, startPolygon}, {target, static_cast<std::uint32_t>(p.paths.view(path).size - 1), goalPolygon});
     ++p.stats.foundPaths;
     return true;
+}
+
+void ZombieNavigation::selectLeg(std::size_t id, const ZombieRouteStop& from, const ZombieRouteStop& to) {
+    auto& state = impl_->states.at(id);
+    state.follow = {};
+    impl_->recovery[id].valid = false;
+    state.checkedMovement = false;
+    state.coverage.valid = false;
+    state.plannedGoal = horizontal(to.feet);
+    state.lastPosition = horizontal(from.feet);
+    state.recorded = true;
+    state.goalPolygon = to.polygon;
+    state.currentPolygon = from.polygon;
+    state.firstWaypoint = from.waypoint;
+    state.lastWaypoint = to.waypoint;
+}
+
+void ZombieNavigation::planRoute(std::size_t id, ZombieRouteStop* stops, std::size_t count) {
+    if (!stops || count < 2) throw std::invalid_argument("Scenario route requires a spawn and destination");
+    auto& p = *impl_;
+    const auto fail = [&](std::size_t leg) {
+        reset(id);
+        const auto reason = p.status == navmesh_path::Status::bufferFull
+            ? "10 MB waypoint buffer full" : navmesh_path::statusName(p.status);
+        throw std::runtime_error("Cannot preplan scenario route for zombie " + std::to_string(id) +
+            ", leg " + std::to_string(leg) + ": " + reason);
+    };
+    if (!plan(id, stops[0].feet, stops[1].feet)) fail(1);
+    const auto& state = p.states[id];
+    stops[0].waypoint = 0;
+    stops[0].polygon = state.currentPolygon;
+    stops[1].waypoint = state.lastWaypoint;
+    stops[1].polygon = state.goalPolygon;
+    for (std::size_t i = 2; i < count; ++i) {
+        auto& stop = stops[i];
+        if (!finite(stop.feet)) {
+            p.status = navmesh_path::Status::invalidInput;
+            fail(i);
+        }
+        ++p.stats.requests;
+        const auto goal = point(horizontal(stop.feet));
+        if (!p.paths.append(state.path, goal)) {
+            p.status = p.paths.lastStatus();
+            ++p.stats.failedPaths;
+            fail(i);
+        }
+        ++p.stats.foundPaths;
+        stop.waypoint = static_cast<std::uint32_t>(p.paths.view(state.path).size - 1);
+        stop.polygon = p.mesh.locate(goal);
+    }
 }
 
 glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,
@@ -260,7 +313,7 @@ glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,
         return {0,0};
     }
     s.currentPolygon=startPolygon;
-    const auto path=p.paths.view(s.path);
+    const auto path=p.activeLeg(s);
     const auto reconnect=[&] {
         auto& cache=p.recovery[id];
         if(!cache.valid || cache.position!=position || cache.segment!=s.follow.segment || cache.speed!=speed || cache.seconds!=dt) {
@@ -268,7 +321,7 @@ glm::vec2 ZombieNavigation::follow(std::size_t id,glm::vec3 feet,
         }
         return cache.velocity;
     };
-    auto desired=steering::followPath(path.points,path.size,position,speed,dt,s.follow,&p.mesh);
+    auto desired=steering::followPath(path,position,speed,dt,s.follow,&p.mesh);
     // A final step toward a double portal corner can round a float body outside
     // the mesh, or stop a few ulps short while physical motion ignores sub-10um
     // steps. Extend that step slightly along its approach only when both the
@@ -367,7 +420,7 @@ glm::vec2 ZombieNavigation::waypointOffset(std::size_t id,glm::vec3 feet) const 
     const auto& p=*impl_;
     if (id>=p.states.size() || !p.states[id].hasPlan || !finite(feet)) return {0,0};
     const auto& state=p.states[id];
-    const auto path=p.paths.view(state.path);
+    const auto path=p.activeLeg(state);
     const auto next=state.follow.segment+1;
     if (next>=path.size) return {0,0};
     return {float(path[next].x-feet.x),float(path[next].z-feet.z)};
@@ -447,8 +500,12 @@ steering::ApproximatePathStep ZombieNavigation::advanceSleep(std::size_t id, glm
     steering::ApproximatePathStep step{horizontal(feet)};
     if (id >= impl_->states.size() || !impl_->states[id].hasPlan) return step;
     auto& state = impl_->states[id];
-    const auto path = impl_->paths.view(state.path);
-    step = steering::advancePathApproximate(path.points, path.size, horizontal(feet), 1.2f * seconds,
+    const auto path = impl_->activeLeg(state);
+    // Normal steering enters its final approach within 15 cm. Sleep still
+    // has to traverse the rest of that approach before switching legs.
+    if (state.follow.arrived && path.size >= 2 && horizontal(feet) != state.plannedGoal)
+        state.follow.segment = path.size - 2;
+    step = steering::advancePathApproximate(path, horizontal(feet), 1.2f * seconds,
         state.follow, sleepers, wakeRadius);
     if (!step.nearSleeper) {
         // The explicit sleep path owns this movement. Normal navigation must

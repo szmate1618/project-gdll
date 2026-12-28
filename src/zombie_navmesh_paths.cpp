@@ -193,6 +193,36 @@ PathId PathManager::request(ZombieId zombie, Point start, Point goal) {
     return id;
 }
 
+bool PathManager::append(PathId path, Point goal) {
+    auto& state = *impl_;
+    const auto index = state.pathSlot(path);
+    state.stats = {};
+    if (index == missing) {
+        state.status = Status::invalidInput;
+        return false;
+    }
+    auto& slot = state.slots[index];
+    const auto end = slot.offset + slot.count;
+    const auto result = state.search.find(state.arena[end - 1], goal);
+    state.status = result.status;
+    state.stats = result.stats;
+    if (result.status != Status::found) return false;
+    if (result.size < 2) {
+        state.status = Status::invalidInput;
+        return false;
+    }
+    for (std::uint32_t i = 0; i < state.spanCount; ++i) {
+        if (state.spans[i].offset != end || state.spans[i].count < result.size - 1) continue;
+        const auto count = static_cast<std::uint32_t>(result.size - 1);
+        const auto offset = state.allocate(i, count);
+        std::copy_n(result.points + 1, count, state.arena.get() + offset);
+        slot.count += count;
+        return true;
+    }
+    state.status = Status::bufferFull;
+    return false;
+}
+
 PathId PathManager::pathFor(ZombieId zombie) const {
     const auto entry = impl_->lookup(zombie);
     return entry == missing ? invalidPath : impl_->slots[impl_->mapping[entry].slot].id;

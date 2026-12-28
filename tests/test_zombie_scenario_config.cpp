@@ -129,9 +129,9 @@ void strictConfigParsing() {
     for (const auto& root : {"version = 4.0\n", "version = '4'\n", "typo = 1\n",
                              "seed = -1\n", "seed = 4294967296\n", "seed = 42.0\n", "seed = true\n"})
         fixture.invalid(std::string(root) + zombieSettings);
-    for (const auto* version : {"1", "2", "9"})
+    for (const auto* version : {"1", "2", "10"})
         fixture.invalid(std::string("version = ") + version + "\n" + zombieSettings,
-                        "expected version = 4, 5, 6, 7 or 8 with world X/Z meters only");
+                        "expected version = 4 through 9 with world X/Z meters only");
     fixture.invalid("version = 3\n" + zombieSettings, "movement = 'travel'");
     fixture.invalid("version = 3\n" + zombieSettings, "set version = 4");
     for (const auto* version : {"", "version = 4\n"})
@@ -161,6 +161,39 @@ void strictConfigParsing() {
     fixture.invalid("[[zombies.horde]]\ncount = 1\n");
     fixture.invalid("seed = 1\n");
     fixture.invalid("this is not TOML");
+}
+
+void routeSettings() {
+    const ConfigFixture fixture;
+    const std::string group = "version = 9\n" + zombieSettings;
+    const std::string stops = "destinations = [[4,2,7,5],[-8,-2,-5,9]]\n";
+    const auto once = fixture.parse(group + stops);
+    require(once.hordes[0].routeMode == viewer::ZombieRouteMode::once && once.needsNavigation() &&
+        once.hordes[0].destinations == std::vector<viewer::ZombieHordeConfig::Rectangle>{{4,2,7,5},{-8,-2,-5,9}},
+        "A destination list must retain its authored order and stop by default");
+    const auto patrol = fixture.parse(group + "destination = [4,2,7,5]\nroute_mode = 'patrol'\n");
+    require(patrol.hordes[0].routeMode == viewer::ZombieRouteMode::patrol && patrol.hordes[0].destination,
+        "A single destination can be patrolled");
+    require(fixture.parse(group + stops + "route_mode = 'circular'\n").hordes[0].routeMode ==
+        viewer::ZombieRouteMode::circular, "Circular mode was lost");
+    require(fixture.parse(group + "route_mode = 'once'\n").hordes[0].routeMode == viewer::ZombieRouteMode::once,
+        "A mapwide single trip must remain valid");
+    for (const auto* legacy : {"", "version = 8\n"}) {
+        fixture.invalid(legacy + zombieSettings + stops, "version = 9");
+        fixture.invalid(legacy + zombieSettings + "route_mode = 'once'\n", "version = 9");
+    }
+    for (const auto* value : {"[]", "[1,2,3,4]", "[[1,2,3,4],[2,1,2,3]]", "[[0,0,1,nan]]", "true"})
+        fixture.invalid(group + "destinations = " + value, "destinations");
+    for (const auto* value : {"true", "'loop'", "'Patrol'", "1"})
+        fixture.invalid(group + "route_mode = " + value, "route_mode");
+    fixture.invalid(group + stops + "destination = [1,2,3,4]", "cannot combine");
+    fixture.invalid(group + stops + "destination_density = 'density.png'", "cannot combine");
+    const std::string idle = "version = 9\n[zombies.idle]\ncount = 1\n";
+    fixture.invalid(idle + stops, "movement = 'travel'");
+    fixture.invalid(idle + "route_mode = 'once'", "movement = 'travel'");
+    auto invalid = once;
+    invalid.version = 8;
+    rejects<std::invalid_argument>([&] { (void)invalid.count(); }, "Direct C++ callers bypassed the route version");
 }
 
 void teamScaling() {
@@ -334,6 +367,7 @@ int main(int argc, char** argv) {
         strictConfigParsing();
         teamScaling();
         movementModes();
+        routeSettings();
         dogPacks();
         densityAndNearbySettings();
         worldCoordinateFrames();

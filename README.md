@@ -177,8 +177,11 @@ search nearby valid positions within `placement_search_radius` (default 100 m).
 Explicit version 4 scenarios retain their original sampling without adjustment.
 The [Gray–Scott scenario](scenarios/gray-scott-corridors/scenario.toml) combines
 2,000 uniform idle zombies, 50,000 density-weighted idle zombies, and 1,000 travellers.
-Travelling zombies follow their preloaded paths independently of player proximity,
-then stop. They do not search again when blocked. Player perception can hand an
+In scenario version 9, travel groups can visit an ordered list of `destinations`.
+Set `route_mode` to `"once"` (default), `"patrol"` to retrace the route, or
+`"circular"` to loop back to spawn. Try the [walker patrol example](scenarios/walker-patrol/scenario.toml).
+Walkers follow preplanned paths at any distance from the player.
+They do not search again when blocked. Player perception can hand an
 actor to original behavior movement permanently, releasing its scenario path.
 See [runtime navigation](docs/ZOMBIE_NAVIGATION_RUNTIME.md) for the configuration,
 server usage, and limits.

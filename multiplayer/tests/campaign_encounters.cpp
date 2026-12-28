@@ -116,6 +116,8 @@ void definitionChecks(const std::filesystem::path& directory) {
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
     reject("version = 4","version = 3");
+    reject("version = 4","version = 6");
+    reject("movement = \"travel\"","movement = \"travel\"\nroute_mode = \"patrol\"");
     reject("actor_slots = 256","actor_slots = 42");
     reject("garrison_cap = 40","garrison_cap = 4");
     reject("cap = 16","cap = 5");
@@ -135,6 +137,16 @@ void definitionChecks(const std::filesystem::path& directory) {
     { std::ofstream out(path); out<<fixed; check(bool(out),"Cannot write fixed campaign fixture"); }
     const auto config=loadCampaignConfig(path);
     check(config.missions[0].zombies.count(8)==26,"A fixed campaign group must retain its authored population");
+    auto patrol = original;
+    const std::string version = "version = 4", bend = "destination = [37, -437, 57, -412]";
+    patrol.replace(patrol.find(version), version.size(), "version = 5");
+    patrol.replace(patrol.find(bend), bend.size(),
+        "destinations = [[37,-437,57,-412],[60,-435,70,-412]]\nroute_mode = 'patrol'");
+    { std::ofstream out(path); out<<patrol; check(bool(out),"Cannot write patrol campaign fixture"); }
+    const auto routes = loadCampaignConfig(path);
+    const auto& group = routes.missions[0].zombies.hordes.front();
+    check(group.name == "bend" && group.destinations.size() == 2 && group.routeMode == viewer::ZombieRouteMode::patrol,
+        "Campaign lost the ordered bend patrol");
 }
 
 void checkTeamExtraction(CampaignSession& session,CampaignParticipant player) {

@@ -87,6 +87,77 @@ void sleepApproximation() {
     ordinary.setSleepTravel(true,world); ordinary.setSleepTravel(false,world);
     require(ordinary.instances[0].restRoot[3].y == 5, "Waking moved an actor already owned by ordinary behaviour onto terrain");
 }
+void sleepPatrol() {
+    const viewer::CollisionWorld world(terrain());
+    const glm::vec3 a(0,0,0), b(1,0,0), c(1,0,1);
+    auto patrol = traveler(a,b);
+    patrol.setScenarioRoutes({b}, {{0, viewer::ZombieRouteMode::patrol, {c}}});
+    const auto* nav = patrol.navigation();
+    const auto requests = nav->stats().requests;
+    const auto handle = nav->pathFor(0);
+    patrol.setSleepTravel(true,world);
+    const auto advanceSleep = [&](float seconds) { patrol.updateBehavior(seconds, far, world); };
+    const auto feet = [&] { return glm::vec3(patrol.instances[0].restRoot[3]); };
+    advanceSleep(1);
+    require(glm::distance(feet(),glm::vec3(1,0,.2f)) < .001f && *patrol.scenarioDestination(0) == c,
+            "Sleep discarded unused travel at an intermediate stop");
+    advanceSleep(1);
+    require(glm::distance(feet(),glm::vec3(1,0,.6f)) < .001f && *patrol.scenarioDestination(0) == b,
+            "Sleep missed the reversal at the last stop");
+    advanceSleep(1.5f);
+    require(glm::distance(feet(),glm::vec3(.2f,0,0)) < .001f && *patrol.scenarioDestination(0) == b &&
+            nav->stats().steeringCalls == 0 && nav->stats().requests == requests,
+            "Sleep did not reverse at the original spawn on the same path");
+    patrol.setSleepTravel(false,world);
+    advance(patrol,world);
+    require(nav->pathFor(0) == handle && feet().x > .2f && feet().z == 0, "Wake lost the active patrol leg");
+
+    // Normal steering marks the final approach within 15 cm of B. Sleep
+    // still has to cover the last few centimetres before turning toward C.
+    patrol.setDistantScenarioTravelEnabled(false);
+    for (int i = 0; i < 40 && feet().x < .90f; ++i) advance(patrol,world);
+    const float gap = b.x - feet().x;
+    require(gap > 0 && gap < .15f, "Expected to be approaching the first turn");
+    patrol.setSleepTravel(true,world);
+    advanceSleep(.5f);
+    require(glm::distance(feet(),glm::vec3(1,0,.6f-gap)) < .001f && *patrol.scenarioDestination(0) == c,
+            "Entering sleep on the final approach skipped the end of a leg");
+
+    auto loop = traveler({-90,0,-80},{90,0,-80});
+    loop.setScenarioRoutes({glm::vec3(90,0,-80)}, {{0,viewer::ZombieRouteMode::circular,{{90,0,80}}}});
+    loop.setSleepTravel(true,world);
+    loop.updateBehavior(500,viewer::ZombiePlayer{{0,0,0}},world);
+    require(loop.takeSleepTravelThreat() && *loop.scenarioDestination(0) == glm::vec3(-90,0,-80) &&
+            glm::vec3(loop.instances[0].restRoot[3]) == glm::vec3(90,0,80),
+            "A circular closing leg swept through a sleeper");
+    loop.updateBehavior(210,far,world);
+    require(*loop.scenarioDestination(0) == glm::vec3(90,0,-80) && loop.instances[0].restRoot[3].x > -90 &&
+            !loop.scenarioFinished(0), "Circular patrol did not resume from spawn during sleep");
+}
+
+void reverseAroundObstacle() {
+    const viewer::CollisionWorld world(terrain());
+    const glm::vec3 a(1,0,4.5f), b(7,0,4.5f);
+    auto patrol = traveler(a,b);
+    patrol.enableNavigation(std::make_unique<viewer::ZombieNavigation>(
+        test_navmesh::convexSquares(8,8,{{3,3},{3,4},{3,5}}),1));
+    patrol.setScenarioRoutes({b}, {{0,viewer::ZombieRouteMode::patrol,{}}});
+    const auto* nav = patrol.navigation();
+    const auto path = nav->pathFor(0);
+    require(!nav->segmentClear(a,b), "Patrol obstacle fixture has a direct path");
+    for (const auto goal : {b,a,b}) {
+        require(*patrol.scenarioDestination(0) == goal, "Single-goal patrol did not turn around");
+        for (int i = 0; i < 650 && *patrol.scenarioDestination(0) == goal; ++i) {
+            const auto before = glm::vec3(patrol.instances[0].restRoot[3]);
+            advance(patrol,world);
+            require(nav->segmentClear(before,glm::vec3(patrol.instances[0].restRoot[3])),
+                    "Reverse navigation cut through an obstacle");
+        }
+        require(glm::distance(goal,glm::vec3(patrol.instances[0].restRoot[3])) < .001f &&
+                nav->pathFor(0) == path && nav->stats().requests == 1, "Patrol lost the original detour");
+    }
+}
+
 void sleepHordeMembership() {
     const viewer::CollisionWorld world(terrain());
     viewer::ZombieLayer layer; layer.assets.emplace_back(); layer.instances.resize(2);
@@ -607,7 +678,7 @@ void crowdSlideAtNavmeshEdge() {
 int main() {
     try {
         viewer::SimulationClock::instance().reset();
-        sleepApproximation(); sleepHordeMembership();
+        sleepApproximation(); sleepPatrol(); reverseAroundObstacle(); sleepHordeMembership();
         modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();pinnedTrunk();raisedRailing();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
         terrainSeam();distantCrowdQueue();crowdSlideAndLiveObstacle();crowdSlideAtNavmeshEdge();
         std::cout<<"Scenario traveler tests passed\n";return 0;

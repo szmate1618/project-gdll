@@ -44,9 +44,14 @@ int main(int argc, char** argv) {
         const std::string modeName=argc==7?argv[6]:"optimized";
         if (modeName!="full" && modeName!="optimized") throw std::runtime_error("Unknown scenario travel mode");
         const auto config=viewer::loadZombieScenarioConfig(argv[2]);
-        std::size_t travelers=0;
-        for (const auto& horde : config.hordes)
-            if (horde.movement == viewer::ZombieScenarioMovement::travel) travelers+=horde.count;
+        std::size_t travelers=0, expectedSearches=0;
+        for (const auto& horde : config.hordes) {
+            if (horde.movement != viewer::ZombieScenarioMovement::travel) continue;
+            travelers+=horde.count;
+            const auto legs=std::max<std::size_t>(1,horde.destinations.size()) +
+                (horde.routeMode == viewer::ZombieRouteMode::circular);
+            expectedSearches+=horde.count*legs;
+        }
         if (!travelers) throw std::runtime_error("Movement profiling requires at least one travel group");
         if (!config.seed) throw std::runtime_error("Repeatable profiling requires a scenario seed");
         options.zombieCount=config.count();
@@ -62,6 +67,7 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(output);
         std::ofstream metadata(output/"metadata.txt");
         metadata<<"map="<<options.map<<"\nscenario="<<argv[2]<<"\npopulation="<<scene.zombies.instances.size()
+                <<"\npreplanned_legs="<<expectedSearches<<"\nwaypoint_bytes="<<scene.zombies.navigation()->pathUsedBytes()
                 <<"\ntravelers="<<travelers<<"\nbehavior_bytes="<<sizeof(viewer::ZombieBehavior)
                 <<"\ntraveler_plan_bytes="<<sizeof(viewer::TravelerPlan)
                 <<"\nactivate_nearest="<<activateNearest
@@ -201,7 +207,7 @@ int main(int argc, char** argv) {
                 aggregate.seconds+=sample.seconds;
                 aggregate.steps+=sample.steps;
             }
-            if (scene.zombies.navigation()->stats().requests!=travelers)
+            if (scene.zombies.navigation()->stats().requests!=expectedSearches)
                 throw std::runtime_error("Unexpected runtime path searches");
             if (run==0) {
                 reference=scene.zombies.instances;

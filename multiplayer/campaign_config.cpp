@@ -104,12 +104,12 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
         c.searchDelay = positive(s,"last_seen_delay_seconds");
         required = c.garrison.cap;
     }
-    m.zombies.version = viewer::namedZombieGroupsVersion;
     m.zombies.hordes = viewer::parseZombieHordes(table(t,"zombies"),path,m.zombies.version);
+    (void)m.zombies.count();
     for (const auto& horde : m.zombies.hordes) {
         require(horde.spawn && horde.spawnDensity.empty() && horde.destinationDensity.empty(), horde.name);
         const bool travel = horde.movement == viewer::ZombieScenarioMovement::travel;
-        require(horde.destination.has_value() == travel, "movement for " + horde.name);
+        require((horde.destination.has_value() || !horde.destinations.empty()) == travel, "movement for " + horde.name);
         required += horde.scaling ? horde.scaling->cap : horde.count;
     }
     require(required <= c.slots,"actor budget for " + m.id);
@@ -128,7 +128,8 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     const auto root = toml::parse_file(path.string());
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
-    require(count(root,"version") == 4, "version");
+    const auto version = count(root,"version");
+    require(version == 4 || version == 5, "version");
     expect(root,"id","mariabesnyo");
     c.title = text(root,"title",48);
     c.level = text(root,"level");
@@ -172,6 +173,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     require(missions && missions->size() == c.missions.size(), "mission count");
     for (std::size_t i=0; i<c.missions.size(); ++i) {
         require((*missions)[i].is_table(),"mission table");
+        c.missions[i].zombies.version = version == 5 ? viewer::zombieRoutesVersion : viewer::namedZombieGroupsVersion;
         mission(c,*(*missions)[i].as_table(),i,path);
     }
     return c;

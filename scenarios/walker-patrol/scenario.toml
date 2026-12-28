@@ -1,0 +1,30 @@
+version = 9
+seed = 42
+
+# Watch the walkers south of the Szabadság út car park.
+[player]
+spawn = [-620, -22]
+orientation = [54, 0]
+
+# Each walker retraces its own route, including the original spawn.
+[zombies.shuttle]
+count = 6
+movement = "travel"
+spawn = [-630, 2, -624, 8]
+destinations = [
+    [-612, 4, -606, 10],
+    [-597, 0, -591, 6],
+]
+route_mode = "patrol"
+
+# The fourth leg leads straight back to the original spawn area.
+[zombies.circuit]
+count = 6
+movement = "travel"
+spawn = [-596, 16, -590, 22]
+destinations = [
+    [-573, 14, -567, 20],
+    [-573, 35, -567, 41],
+    [-596, 35, -590, 41],
+]
+route_mode = "circular"

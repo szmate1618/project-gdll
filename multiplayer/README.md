@@ -75,6 +75,10 @@ use independent random sequences and distinct travel goals. For groups with
 The server selects the active count at deployment and keeps it until the next
 attempt, even if players join or leave. Single Player uses the solo count.
 
+[Version 9 routes](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
+let travel groups visit multiple destinations, retrace their steps or loop
+back to spawn. The server plans the whole route before play starts.
+
 Version 6 and later scenarios may include named dog packs, optionally using density PNGs.
 Their authored dog count is displayed in the Dogs selector, which becomes
 read-only for that scenario. Dog-only scenarios need no zombie groups; scenarios

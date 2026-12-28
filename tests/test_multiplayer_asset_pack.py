@@ -743,14 +743,16 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         scenario = self.write("scenarios/example/scenario.toml", b"version = 4\n")
         scaled = self.write("scenarios/training-missions/team.toml",
                             (Path(__file__).resolve().parents[1] / "multiplayer/tests/scaled_scenario.toml").read_bytes())
+        patrol_name = "scenarios/walker-patrol/scenario.toml"
+        patrol = self.write(patrol_name, (Path(__file__).resolve().parents[1] / patrol_name).read_bytes())
         self.write("scenarios/example/preview.png", b"not needed at runtime")
         self.package()
         with zipfile.ZipFile(self.output) as archive:
             manifest = json.loads(archive.read("asset-pack.json"))
             self.assertEqual(manifest["navigation"], "output/town.navmesh")
             self.assertEqual(manifest["scenarios"], ["scenarios/example/scenario.toml",
-                                                     "scenarios/training-missions/team.toml"])
-            for path in [*paths, scenario, scaled]:
+                                                     "scenarios/training-missions/team.toml", patrol_name])
+            for path in [*paths, scenario, scaled, patrol]:
                 name = path.relative_to(self.root).as_posix()
                 self.assertEqual(archive.read(name), path.read_bytes())
             self.assertNotIn("scenarios/example/preview.png", archive.namelist())

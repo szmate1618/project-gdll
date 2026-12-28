@@ -63,37 +63,9 @@ void ZombieLayer::setScenarioDestinations(const std::vector<glm::vec3>& destinat
 }
 
 void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations) {
-    if (destinations.size() != instances.size() || (!navigation_ &&
-            std::any_of(destinations.begin(), destinations.end(), [](const auto& goal) { return goal.has_value(); })))
-        throw std::invalid_argument("Scenario routes require one optional destination per zombie and navigation for travel");
-    ensureSpatialIndex();
-    // A retry can assign travel to different slots. Release the old paths
-    // before planning so two attempts never compete for the same path arena.
-    const auto clearRoutes = [&] {
-        for (const auto& route : scenarioRoutes_) navigation_->reset(route.first);
-        scenarioRoutes_.clear();
-    };
-    clearRoutes();
-    scenarioRoutes_.reserve(std::count_if(destinations.begin(), destinations.end(),
-        [](const auto& goal) { return goal.has_value(); }));
-    for (std::size_t id = 0; id < destinations.size(); ++id) {
-        if (!destinations[id]) continue;
-        auto& instance = instances[id];
-        if (instance.removed || instance.ragdoll || instance.asset >= assets.size() ||
-            !navigation_->plan(id, glm::vec3(instance.restRoot[3]), *destinations[id])) {
-            clearRoutes();
-            navigation_->reset(id);
-            throw std::runtime_error("Cannot preplan scenario route for zombie " + std::to_string(id));
-        }
-        scenarioRoutes_.emplace_back(id, ScenarioRoute{*destinations[id], false, false, {}, {}, {}});
-    }
-    for (const auto& route : scenarioRoutes_) {
-        const auto id = route.first;
-        auto& instance = instances[id];
-        instance.chaseNormalization = glm::inverse(instance.restRoot) * instance.restTransform;
-        behaviors.remove(id);
-    }
-    scenarioPopulation_ = instances.size();
+    if (destinations.size() != instances.size())
+        throw std::invalid_argument("Scenario routes require one optional destination per zombie");
+    setScenarioRoutes(destinations, {});
 }
 
 void ZombieLayer::setDistantScenarioTravelEnabled(bool enabled) {
@@ -107,7 +79,7 @@ void ZombieLayer::setDistantScenarioTravelEnabled(bool enabled) {
 const glm::vec3* ZombieLayer::scenarioDestination(std::size_t id) const {
     if (scenarioPopulation_ != instances.size()) return nullptr;
     const auto found = findRoute(scenarioRoutes_, id);
-    return found != scenarioRoutes_.end() && !found->second.overridden ? &found->second.destination : nullptr;
+    return found != scenarioRoutes_.end() && !found->second.overridden ? &scenarioStops_[found->second.target].feet : nullptr;
 }
 
 bool ZombieLayer::scenarioFinished(std::size_t id) const {

@@ -252,6 +252,33 @@ void scenarioPopulation(const std::filesystem::path& asset, const std::filesyste
         "Authoritative behavior takeover requested another path or retained scenario ownership");
 }
 
+void fixedPatrolRetry(const std::filesystem::path& asset, const std::filesystem::path& cache) {
+    using namespace multiplayer;
+    auto scene = sceneFixture(asset, {});
+    auto& zombies = scene->zombies;
+    zombies.enableNavigation(cache);
+    const glm::vec3 a(3,0,8), b(4,0,8), c(4,0,10);
+    zombies.setScenarioRoutes({b}, {{0, viewer::ZombieRouteMode::circular, {c}}});
+    zombies.setPerceptionEnabled(false);
+    MissionOptions mission;
+    mission.enabled = true;
+    World world(*scene,mission);
+    const auto player = world.join();
+    for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+        const auto revision = world.missionStatus(player).revision;
+        world.missionControl(player, {MissionAction::Ready, revision, true});
+        world.missionControl(player, {MissionAction::Start, revision, false});
+        require(world.missionStatus(player).running && glm::vec3(zombies.instances[0].restRoot[3]) == a &&
+                zombies.scenarioDestination(0) && *zombies.scenarioDestination(0) == b,
+                "A fixed retry did not restart from the original first leg");
+        for (int i = 0; i < 80; ++i) world.step();
+        require(zombies.scenarioDestination(0) && *zombies.scenarioDestination(0) == c &&
+                zombies.navigation()->stats().requests == attempt * 3 && zombies.instances[0].restRoot[3].z > 8,
+                "A fixed retry lost the later stops or searched during walking");
+        world.missionControl(player, {MissionAction::Abandon, world.missionStatus(player).revision, false});
+    }
+}
+
 void idleScenarioPopulation(const std::filesystem::path& asset, const std::filesystem::path& directory) {
     auto scene = sceneFixture(asset, {});
     scene->zombies.behaviors.remove(0);
@@ -337,6 +364,7 @@ int main(int argc, char** argv) try {
     writeMesh(cache, test_navmesh::convexSquares(16, 16));
     failures(argv[1], directory, cache);
     scenarioPopulation(argv[1], cache);
+    fixedPatrolRetry(argv[1], cache);
     idleScenarioPopulation(argv[1], directory);
     const auto fixture = directory / "map.glb";
     std::filesystem::copy_file(argv[1], fixture);

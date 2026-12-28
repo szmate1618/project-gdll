@@ -475,6 +475,54 @@ void distinctTravelEndpoints() {
                     "Travel goals overlap within or between groups");
 }
 
+void orderedPlacement() {
+    const Files files;
+    const auto scene = terrain();
+    const viewer::CollisionWorld world(scene);
+    const auto path = files.directory / "patrol.toml";
+    std::ofstream(path) << R"(version = 9
+seed = 42
+[zombies.guards]
+count = 2
+spawn = [-80, -80, -60, -60]
+[zombies.walkers]
+count = 4
+extra_per_survivor = 2
+cap = 8
+movement = "travel"
+spawn = [0,0,6,6]
+destinations = [[10,10,16,16], [20,10,26,16], [0,0,6,6]]
+route_mode = "circular"
+)";
+    const auto settings = viewer::loadZombieScenarioConfig(path);
+    const auto solo = viewer::generateZombieScenario(world, scene, mesh(), settings);
+    const auto team = viewer::generateZombieScenario(world, scene, mesh(), settings, 3);
+    require(solo.continuations.size() == 4 && team.continuations.size() == 8,
+            "Only travelers at the deployed team size need extended routes");
+    std::vector<glm::vec3> reserved;
+    for (std::size_t i = 0; i < team.continuations.size(); ++i) {
+        const auto& route = team.continuations[i];
+        const auto id = i + 2;
+        require(route.id == id && route.mode == viewer::ZombieRouteMode::circular && route.remaining.size() == 2,
+                "Mixed placement lost travel IDs or sampled a new point for spawn");
+        const auto first = team.destinations[id].value();
+        require(first.x >= 10 && first.x <= 16 && route.remaining[0].x >= 20 && route.remaining[0].x <= 26 &&
+                route.remaining[1].x >= 0 && route.remaining[1].x <= 6, "Stops left their ordered rectangles");
+        for (auto feet : {glm::vec3(team.placements[id][3]), first, route.remaining[0], route.remaining[1]}) {
+            require(feet.y == 5, "A stop left rendered ground");
+            for (auto other : reserved) require(glm::distance(feet,other) >= .602f, "Return stops overlap");
+            reserved.push_back(feet);
+        }
+        if (i < solo.continuations.size())
+            require(solo.placements[id] == team.placements[id] && solo.destinations[id] == first &&
+                    solo.continuations[i].remaining == route.remaining, "Retry changed a seeded route");
+    }
+    const auto layer = viewer::loadZombieScenario(files.asset(), world, scene, files.navmesh(), settings, 3);
+    require(layer.navigation()->stats().requests == 16 && !layer.scenarioDestination(0) &&
+            !layer.scenarioDestination(6) && *layer.scenarioDestination(2) == *solo.destinations[2],
+            "Cold load did not preplan all circular legs exclusively for active travelers");
+}
+
 void disconnectedDestinationsAndBoundedFailure() {
     using namespace viewer::navmesh_path;
     const auto scene = terrain();
@@ -543,6 +591,10 @@ void disconnectedDestinationsAndBoundedFailure() {
     destinationFails(blockedTarget); // Connected ground entirely blocked by a trunk.
     settings.hordes.front().destination = {{200,200,300,300}};
     destinationFails(world); // Entirely outside the map.
+    settings.version = 9;
+    settings.hordes.front().destination.reset();
+    settings.hordes.front().destinations = {{-50,-5,-40,5},{20,-60,60,60}};
+    destinationFails(world); // The second stop is on a disconnected island.
     settings = config(60000);
     settings.hordes.push_back(settings.hordes.front());
     try { (void)viewer::generateZombieScenario(world, scene, islands, settings); }
@@ -587,6 +639,65 @@ void redeployTravelers() {
     require(layer.behaviors.find(0) && !layer.scenarioDestination(0) &&
             layer.scenarioDestination(1) && layer.navigation()->pathFor(1) && layer.instances[2].removed,
             "Retry did not separate the guard, walker and inactive slot");
+    retire();
+    retry.destinations[0] = glm::vec3(20,5,0);
+    retry.continuations = {{1, viewer::ZombieRouteMode::patrol, {{200,5,5}}}};
+    failed = false;
+    try { viewer::deployZombieScenario(layer, retry, 1); }
+    catch (const std::runtime_error& error) {
+        failed = std::string(error.what()).find("zombie 2, leg 2") != std::string::npos;
+    }
+    require(failed && !layer.navigation()->pathUsedBytes() && !layer.scenarioDestination(1) &&
+            !layer.scenarioDestination(2), "A failed later leg retained partial routes or lost the campaign offset");
+    retire();
+    retry.continuations[0].remaining = {{20,5,10}};
+    viewer::deployZombieScenario(layer, retry, 1);
+    require(!layer.scenarioDestination(0) && layer.scenarioDestination(1) &&
+            *layer.scenarioDestination(2) == *retry.destinations[1], "Offset deployment lost a patrol");
+}
+
+void routeCycles() {
+    using Mode = viewer::ZombieRouteMode;
+    const viewer::CollisionWorld world(terrain());
+    const glm::vec3 a(0,5,0), b(2,5,0), c(2,5,2), d(0,5,2);
+    for (bool distant : {false,true}) for (auto mode : {Mode::once, Mode::patrol, Mode::circular}) {
+        auto layer = scripted({a}, {b});
+        layer.setDistantScenarioTravelEnabled(distant);
+        const auto* nav = layer.navigation();
+        const auto before = nav->stats().requests;
+        layer.setScenarioRoutes({b}, {{0, mode, {c,d}}});
+        const auto handle = nav->pathFor(0);
+        const auto searches = before + (mode == Mode::circular ? 4 : 3);
+        require(handle && nav->stats().requests == searches &&
+                nav->pathUsedBytes() == (mode == Mode::circular ? 5 : 4) * sizeof(viewer::navmesh_path::Point),
+                "Patrol duplicated the return path or missed a cold search");
+        std::vector<glm::vec3> expected{b,c,d};
+        if (mode == Mode::patrol) expected.insert(expected.end(), {c,b,a,b,c,d,c,b,a});
+        if (mode == Mode::circular) expected.insert(expected.end(), {a,b,c,d,a,b});
+        const auto feet = [&] { return glm::vec3(layer.instances[0].restRoot[3]); };
+        for (const auto goal : expected) {
+            require(layer.scenarioDestination(0) && *layer.scenarioDestination(0) == goal,
+                    "Wrong next goal at a route transition");
+            for (int step = 0; step < 135 && !layer.scenarioFinished(0) && *layer.scenarioDestination(0) == goal; ++step) {
+                const auto previous = feet();
+                layer.updateBehaviorForPlayers(1.f/60, {}, world, 0);
+                require(glm::distance(previous,feet()) <= .0201f, "An arrival spent the movement budget twice");
+            }
+            require(glm::distance(feet(), goal) <= 1e-4f && nav->stats().requests == searches,
+                    "Walker skipped a stop, stalled or searched during travel");
+            if (!layer.scenarioFinished(0))
+                require(nav->pathFor(0) == handle && layer.instances[0].walking, "Intermediate arrival stopped the walker");
+        }
+        require(layer.scenarioFinished(0) == (mode == Mode::once) &&
+                (nav->pathUsedBytes() == 0) == (mode == Mode::once), "Incorrect final route lifetime");
+        if (mode == Mode::once) continue;
+        auto& behavior = layer.behaviors.create(0, 0, feet());
+        behavior.state = viewer::ZombieState::investigating;
+        behavior.target = feet() + glm::vec3(0, 0, 10);
+        layer.updateBehavior(.1f, viewer::ZombiePlayer{feet() - glm::vec3(0, 0, 10)}, world);
+        require(!layer.scenarioDestination(0) && !nav->pathUsedBytes() && nav->stats().requests == searches,
+                "A gameplay takeover left a patrol or its waypoints active");
+    }
 }
 
 void autonomousMovementAndStop() {
@@ -764,8 +875,10 @@ int main() {
         worldRegionsIgnoreGeographicMetadata();
         namedGroupLayouts();
         distinctTravelEndpoints();
+        orderedPlacement();
         disconnectedDestinationsAndBoundedFailure();
         redeployTravelers();
+        routeCycles();
         autonomousMovementAndStop();
         perceptionDisabledKeepsRoutes();
         gameplayOverridesInitialTravel();

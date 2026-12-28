@@ -28,6 +28,10 @@ public:
     PathManager(const PathManager&) = delete;
     PathManager& operator=(const PathManager&) = delete;
     PathId request(ZombieId zombie, Point start, Point goal);
+    // Cold scenario planning only. Append immediately after request(), before
+    // allocating the next actor. The shared endpoint occupies just one point.
+    // Fails without changing the existing path if the adjacent span is full.
+    bool append(PathId path, Point goal);
     PathId pathFor(ZombieId zombie) const;
     PathView view(PathId id) const;
     bool release(PathId id);

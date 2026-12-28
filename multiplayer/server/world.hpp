@@ -144,7 +144,6 @@ private:
     std::optional<CampaignRun> campaignRun_;
     std::unique_ptr<CampaignSession> campaign_;
     std::vector<std::pair<glm::mat4,bool>> startingZombies_;
-    std::vector<std::optional<glm::vec3>> startingRoutes_;
     std::vector<viewer::DogInstance> startingDogs_;
     std::vector<viewer::GroundItemPose> startingItems_;
     std::vector<viewer::VehiclePose> startingVehicles_;

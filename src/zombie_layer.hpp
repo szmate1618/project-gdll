@@ -7,6 +7,7 @@
 #include "zombie_spatial_index.hpp"
 #include "zombie_crowd.hpp"
 #include "zombie_travel.hpp"
+#include "zombie_route.hpp"
 #include "zombie_ragdoll.hpp"
 #include "zombie_hit.hpp"
 #include "zombie_damage.hpp"
@@ -227,13 +228,18 @@ struct ZombieLayer {
     void enableNavigation(const std::filesystem::path& navmeshPath);
     void enableNavigation(std::unique_ptr<ZombieNavigation> navigation);
     const ZombieNavigation* navigation() const { return navigation_.get(); }
-    // Cold scenario setup: preplan one initial destination per living instance.
+    // Cold scenario setup. Preplan every leg for each traveler.
     // Travel runs without nearby players. Perception can permanently hand an
     // actor to original behavior movement, releasing its route without a search.
     void setScenarioDestinations(const std::vector<glm::vec3>& destinations);
     // Optional destinations retain global IDs while only travel members own
     // route/cache state. All-null input requires no navigation mesh.
     void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations);
+    // Population-local IDs are offset by first for reserved campaign slots.
+    void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations,
+                           const std::vector<ZombieRouteContinuation>& continuations, std::size_t first = 0);
+    // Fixed-roster retry after restoring original spawns, including interrupted routes.
+    void restartScenarioRoutes();
     // Comparison/diagnostic control. Nearby and ordinary behavior actors always
     // retain full movement; switching modes discards pending traveler segments.
     void setDistantScenarioTravelEnabled(bool enabled);
@@ -358,7 +364,9 @@ private:
     std::optional<float> ragdollCleanupY_;
     std::unique_ptr<ZombieNavigation> navigation_;
     struct ScenarioRoute {
-        glm::vec3 destination{0};
+        std::size_t first = 0, target = 0, last = 0; // Inclusive indices into scenarioStops_.
+        ZombieRouteMode mode = ZombieRouteMode::once;
+        bool reverse = false;
         bool finished = false, overridden = false;
         WalkingGroundCache groundCache;
         ContactCandidates contactCache;
@@ -367,6 +375,9 @@ private:
     // Installed in ID order as a batch. Keep the per-tick scan contiguous and
     // allocate movement caches only for travelers, including in sparse scenarios.
     std::vector<std::pair<std::size_t, ScenarioRoute>> scenarioRoutes_;
+    std::vector<ZombieRouteStop> scenarioStops_;
+    void clearScenarioRoutes();
+    void arriveAtScenarioStop(std::size_t id, ScenarioRoute& route);
     std::size_t scenarioPopulation_ = 0;
     bool distantScenarioTravel_ = true;
     bool sleepTravel_ = false, sleepTravelThreat_ = false;

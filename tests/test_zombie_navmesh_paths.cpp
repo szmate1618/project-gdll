@@ -57,6 +57,25 @@ int main() try {
     require(!manager.usedBytes() && !manager.pathFor(0) && !manager.view(replacement).size, "clear ownership and arena");
     const auto after=manager.request(0,{1,1},{2,1});
     require(after && after!=replacement && manager.usedBytes()==manager.view(after).size*sizeof(Point), "clear never aliases handles");
+    // The triangular mesh can insert additional (collinear) portal corners.
+    // Compare each extension with the independently planned leg.
+    for (const Point goal : {Point{6,1},Point{6,6}}) {
+        const auto prefix = manager.view(after);
+        const auto leg = one.view(one.request(0, prefix[prefix.size - 1], goal));
+        require(leg.size >= 2 && manager.append(after, goal), "could not extend a contiguous route");
+        const auto path = manager.view(after);
+        require(path.size == prefix.size + leg.size - 1, "lost or duplicated an authored stop");
+        for (std::size_t i = 0; i < leg.size; ++i)
+            require(path[prefix.size - 1 + i] == leg[i], "extension lost a corner or changed the endpoint");
+    }
+    const auto combined = manager.view(after);
+    require(!manager.append(after, {3.5,4.5}) && manager.lastStatus() == Status::blockedEndpoint &&
+            manager.view(after).size == combined.size, "failed extension damaged a path");
+    const auto adjacent = manager.request(1, {1,1}, {2,1});
+    require(adjacent && !manager.append(after, {6,7}) && manager.lastStatus() == Status::bufferFull &&
+            manager.view(adjacent)[0] == Point{1,1}, "extension overwrote an adjacent allocation");
+    require(manager.release(after) && !manager.append(after, {1,1}) && manager.release(adjacent) &&
+            !manager.usedBytes(), "releasing a route leaked waypoints or left a usable handle");
     const auto greedyPath=greedy.request(42,{1,4.5},{7,4.5});
     require(greedyPath && greedy.pathFor(42)==greedyPath, "greedy manager zombie mapping");
     const auto greedyView=greedy.view(greedyPath);
@@ -92,6 +111,18 @@ int main() try {
             components.pathFor(7)==recovered, "component manager failed to recover after rejection");
     components.clear();
     require(!components.usedBytes() && !components.pathFor(7), "component manager clear");
+    // Alternate endpoints inside one convex polygon so each leg adds one
+    // point, including the last usable slot in the waypoint buffer.
+    const Point a{.2,.2}, b{.8,.8};
+    const auto full = components.request(7, a, b);
+    const auto capacity = components.capacityBytes() / sizeof(Point);
+    for (std::size_t i = 2; i < capacity; ++i)
+        require(components.append(full, i % 2 ? b : a), "route exhausted the buffer too early");
+    require(components.usedBytes() == components.capacityBytes() &&
+            !components.append(full, a) && components.lastStatus() == Status::bufferFull &&
+            components.view(full).size == capacity && components.view(full)[capacity - 1] == b,
+            "a full waypoint buffer truncated or overwrote the last leg");
+    require(components.release(full) && !components.usedBytes(), "full route leaked waypoints");
     require(allocations.load()==before, "manager requests, releases and clears must not allocate");
     std::cout<<"Navmesh path-manager ownership, arena and allocation tests passed\n";
     return 0;

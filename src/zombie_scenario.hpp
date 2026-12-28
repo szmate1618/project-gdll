@@ -9,7 +9,8 @@ namespace navmesh_path { class Mesh; }
 
 struct ZombieScenarioPopulation {
     std::vector<glm::mat4> placements;
-    std::vector<std::optional<glm::vec3>> destinations; // Null for initially idle members; IDs match placements.
+    std::vector<std::optional<glm::vec3>> destinations; // First goal, null for idle members. IDs match placements.
+    std::vector<ZombieRouteContinuation> continuations; // Sparse, in increasing placement ID order.
 };
 
 // Idle hordes sample safe rendered ground in their spawn rectangle or scene X/Z

@@ -7,10 +7,11 @@
 #include <glm/geometric.hpp>
 
 namespace viewer::steering {
-ApproximatePathStep advancePathApproximate(const navmesh_path::Point* points, std::size_t count,
+ApproximatePathStep advancePathApproximate(PathSection points,
     glm::vec2 position, float distanceBudget, FollowState& state, const std::vector<glm::vec3>& sleepers, float wakeRadius) {
     ApproximatePathStep result{position};
-    if (!points || !count || !std::isfinite(distanceBudget) || distanceBudget < 0) return result;
+    const auto count = points.size;
+    if (!points.data || !count || !std::isfinite(distanceBudget) || distanceBudget < 0) return result;
     auto progress = state;
     progress.segment = std::min(progress.segment, count - 1);
     auto cursor = glm::dvec2(position);
@@ -57,13 +58,14 @@ bool withinRadius(navmesh_path::Point a,navmesh_path::Point b,double radius) {
 }
 }
 
-glm::vec2 followPath(const navmesh_path::Point* points, std::size_t count,
+glm::vec2 followPath(PathSection points,
                      glm::vec2 position, float speed, float dt, FollowState& state,
                      const navmesh_path::Mesh* mesh) {
     zombie_profile::Timer timer(zombie_profile::Stage::pathFollowing);
     const navmesh_path::Point current{position.x, position.y};
     state.arrived = false;
-    if (!points || count == 0) {
+    const auto count = points.size;
+    if (!points.data || count == 0) {
         state.segment = 0;
         return glm::vec2(0);
     }
