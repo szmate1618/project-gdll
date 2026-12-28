@@ -1096,11 +1096,16 @@ layer exceeds the device's texture buffer limit, the renderer streams the
 full records as it does for twilight, night and blast motion. Direct
 rendering and distant captures use the same selection.
 
-With Cosmetic detail Off, the renderer also compiles a simpler indexed
-colour shader at load time if every tree material has a texture and a
-fixed alpha cutoff. It runs above water with a clear daylight sky and
-ground fog starting at the eye. Scattered clouds and wind are supported.
-It keeps canopy shade, haze, colour grading, the player's flashlight
+When every tree material has a texture and a fixed alpha cutoff, the
+renderer compiles separate indexed colour shaders for Off, Cached and
+Full cosmetic detail during loading. Each program fixes the detail level
+so the compiler can remove unused lighting calculations. Cached and
+Full retain their [distinct crown lighting](benchmarks/daylight-tree-detail-2026-12-28.md).
+Low uses the general shader.
+
+These programs run above water with a clear daylight sky and ground
+fog starting at the eye. Scattered clouds and wind are supported.
+They keep canopy shade, haze, colour grading, the player's flashlight
 and its shadows, and one pair of headlights. A second headlight pair,
 brake or reverse lights, another player's flashlight, muzzle flashes,
 overcast, mist or rain select the usual lighting path for that frame.

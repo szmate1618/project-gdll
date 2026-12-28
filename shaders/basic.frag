@@ -122,6 +122,8 @@ const int DETAIL_FULL = 3;
 #ifdef COSMETICS_OFF
 // Fold the finish branches away while retaining paint, damage, lamps and water.
 const int uCosmeticDetail = DETAIL_OFF;
+#elif defined(TREE_CANOPY_DETAIL)
+const int uCosmeticDetail = TREE_CANOPY_DETAIL;
 #else
 uniform int uCosmeticDetail;
 #endif

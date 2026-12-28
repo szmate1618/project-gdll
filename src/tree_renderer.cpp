@@ -131,8 +131,16 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
             return batch.model.baseTexture(mat) && mat.minifiedAlphaCutoff == 0.f;
         });
     };
-    if (std::all_of(treeBatches_.begin(), treeBatches_.end(), fixedMasks))
-        compile(clearDayTreeColor_, defines + "\n#define COSMETICS_OFF\n#define CLEAR_DAY_TREES");
+    if (std::all_of(treeBatches_.begin(), treeBatches_.end(), fixedMasks)) {
+        // Keep the original canopy math, but let the compiler drop unused
+        // lighting and detail branches. Low still uses the general program.
+        for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Cached, CosmeticDetail::Full}) {
+            const auto index = static_cast<std::size_t>(detail);
+            const std::string finish = detail == CosmeticDetail::Off
+                ? "#define COSMETICS_OFF" : "#define TREE_CANOPY_DETAIL " + std::to_string(index);
+            compile(clearDayTreeColors_[index], defines + "\n" + finish + "\n#define CLEAR_DAY_TREES");
+        }
+    }
     // Only unrestricted camera views can omit the per-fragment forest cutoff.
     compile(indexedTreeDepth_, defines + "\n#define TREE_DEPTH 1\n#define TREE_CAMERA_DEPTH 1");
     compile(indexedTreeClippedDepth_, defines + "\n#define TREE_DEPTH 1");
@@ -167,7 +175,7 @@ bool Renderer::canUseClearDayTrees(const DayNightLighting& lighting, const Atmos
     // The indexed path already requires full daylight and no explosion lights.
     // Keep the first headlight pair. Even on foot a parked car can cast
     // light, and rejecting it here would often disable this path across town.
-    return clearDayTreeColor_.program && cosmeticDetail_ == CosmeticDetail::Off &&
+    return clearDayTreeShader().program &&
            dayNight_ && sky_ && waterImmersion_ == 0.f && weather_.rain == 0.f &&
            lighting.clearSkyWeight(weather_.overcast, weather_.mist) == 1.f &&
            atmosphere.groundFog.startDistance == 0.f && atmosphere.groundFog.density > 0.f &&

@@ -45,7 +45,7 @@ const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const M
     };
     const auto saved = dayNight_;
     dayNight_ = dayNightLighting(12);
-    // Off has its own program. The other three detail levels share one.
+    // Interior draws share a program across Low, Cached and Full. Off has its own.
     const auto interiors = [this] { warmInteriorDraws(); };
     draw(camera, CosmeticDetail::Off, interiors, [birds](const glm::mat4&) {
         if (birds) birds->warmDiveShadows();

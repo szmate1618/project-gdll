@@ -947,9 +947,13 @@ private:
         BasicShaderUniforms uniforms;
         GLint records = -1, wind = -1;
     };
-    IndexedTreeShader indexedTreeColor_, clearDayTreeColor_, indexedTreeDepth_, indexedTreeClippedDepth_;
+    IndexedTreeShader indexedTreeColor_, indexedTreeDepth_, indexedTreeClippedDepth_;
+    std::array<IndexedTreeShader, cosmeticDetailNames.size()> clearDayTreeColors_{};
+    const IndexedTreeShader& clearDayTreeShader() const {
+        return clearDayTreeColors_.at(static_cast<std::size_t>(cosmeticDetail_));
+    }
     const IndexedTreeShader& cameraTreeColorShader() const {
-        return sceneStats_.clearDayTrees ? clearDayTreeColor_ : indexedTreeColor_;
+        return sceneStats_.clearDayTrees ? clearDayTreeShader() : indexedTreeColor_;
     }
     const IndexedTreeShader& cameraTreeDepthShader() const {
         return forestViewRange_ ? indexedTreeClippedDepth_ : indexedTreeDepth_;

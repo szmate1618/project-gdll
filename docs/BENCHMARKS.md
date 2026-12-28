@@ -43,6 +43,9 @@ same walk with ambient occlusion off and on.
 The [daylight tree shader comparison](benchmarks/daylight-trees-2026-12-27.md)
 measures Cosmetic detail Off at 1080p with 1024 and 3072 sun shadows
 and ambient occlusion off and on.
+The [Cached and Full comparison](benchmarks/daylight-tree-detail-2026-12-28.md)
+repeats those settings with canopy shading and checks the rendered colours
+and depth against the general tree shader.
 
 The [Clang, ThinLTO and profile-guided optimization measurements](benchmarks/clang-thinlto-2026-12-19.md)
 cover the street walks, first frame, open crowd, CPU visibility, multiplayer

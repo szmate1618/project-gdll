@@ -381,7 +381,7 @@ void Renderer::release() noexcept {
     glDeleteProgram(indexedTreeDepth_.program);
     glDeleteProgram(indexedTreeClippedDepth_.program);
     glDeleteProgram(indexedTreeColor_.program);
-    glDeleteProgram(clearDayTreeColor_.program);
+    for (const auto& shader : clearDayTreeColors_) glDeleteProgram(shader.program);
     glDeleteFramebuffers(1, &framebuffer_);
     glDeleteTextures(1, &colorBuffer_);
     glDeleteRenderbuffers(1, &depthBuffer_);

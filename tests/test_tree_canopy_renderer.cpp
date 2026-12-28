@@ -173,7 +173,6 @@ void checkClearDayTrees(const viewer::TreeLayer& source, viewer::Camera camera) 
     renderer.resize(width, height);
     renderer.setSky(true, true);
     renderer.setDayNightLighting(viewer::dayNightLighting(12));
-    renderer.setCosmeticDetail(CosmeticDetail::Off, town);
     renderer.setFlashlightDust(false);
     renderer.setFlashlightShadows(true);
     renderer.setShadows(true);
@@ -188,13 +187,10 @@ void checkClearDayTrees(const viewer::TreeLayer& source, viewer::Camera camera) 
     const auto away = viewer::flashlightView(camera.aimed({0,0,1}));
     std::vector<unsigned char> rgb(width * height * 3), reference(rgb.size());
     std::vector<float> depth(width * height), referenceDepth(depth.size());
-    float ambient = 0;
-    for (bool enabled : {false, true}) {
+    const auto compare = [&](bool enabled) {
         renderer.setFlashlight(enabled);
         draw(true);
         const float leaf = brightness(camera, {1,6,-24});
-        if (enabled) require(leaf > ambient + 2, "Daylight trees lost the local flashlight");
-        else ambient = leaf;
         glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
         glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
         renderer.setRemoteFlashlights({away});
@@ -205,13 +201,23 @@ void checkClearDayTrees(const viewer::TreeLayer& source, viewer::Camera camera) 
         for (std::size_t i = 0; i < rgb.size(); ++i)
             require(std::abs(rgb[i] - reference[i]) <= 1, "Daylight trees changed the colour");
         renderer.setRemoteFlashlights({});
-    }
-
-    for (auto detail : {CosmeticDetail::Low, CosmeticDetail::Cached, CosmeticDetail::Full}) {
+        return leaf;
+    };
+    renderer.setCosmeticDetail(CosmeticDetail::Low, town);
+    draw(false);
+    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Cached, CosmeticDetail::Full}) {
         renderer.setCosmeticDetail(detail, town);
-        draw(false);
+        const float ambient = compare(false);
+        require(compare(true) > ambient + 2, "Daylight trees lost the local flashlight");
     }
+    // Check an immediate change back from Full and the canopy toggle.
+    renderer.setCosmeticDetail(CosmeticDetail::Cached, town);
+    renderer.setTreeCanopyShading(false);
+    compare(false);
+    renderer.setTreeCanopyShading(true);
     renderer.setCosmeticDetail(CosmeticDetail::Off, town);
+    const float ambient = compare(false);
+    renderer.setFlashlight(true);
     draw(true);
     renderer.setMuzzleFlash({{1,6,-23}, glm::vec3(2), 5});
     draw(false);
@@ -270,9 +276,11 @@ void checkTreeMaterialFallback(const viewer::TreeLayer& source, const viewer::Ca
         other.resize(width, height);
         other.setSky(true);
         other.setDayNightLighting(viewer::dayNightLighting(12));
-        other.setCosmeticDetail(viewer::CosmeticDetail::Off, town);
-        other.render(camera);
-        require(!other.sceneStats().clearDayTrees, "Unsupported tree material used a fixed texture mask");
+        for (auto detail : {viewer::CosmeticDetail::Off, viewer::CosmeticDetail::Cached, viewer::CosmeticDetail::Full}) {
+            other.setCosmeticDetail(detail, town);
+            other.render(camera);
+            require(!other.sceneStats().clearDayTrees, "Unsupported tree material used a fixed texture mask");
+        }
     };
     check(source); // Untextured.
     auto varyingMask = texturedTree(source);
