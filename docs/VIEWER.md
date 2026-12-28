@@ -620,13 +620,17 @@ Use `--no-predictive-scenery` or `--predictive-scenery` at startup.
 Ordinary captures can briefly expose gaps at the edges. **Use texture atlas** updates distant groups
 independently as you move. Edges can shift or soften. Changing the checkbox
 preserves the distance. Disabled renders distant scenery live in either mode.
-F7 toggles distant scenery caching and re-enables it at 1000 m with the selected mode.
+During gameplay, **F7** toggles distant scenery caching. Turning it back on
+selects 1000 m and keeps the selected cache mode. F7 has no effect while
+Settings is open.
 `--distant-scene-cache` overrides the saved distance with 1000 m on startup.
 
 Shadow casters uses cumulative stops: None, Buildings, +Trees, +NPCs, +Objects.
 Trees includes vegetation; NPCs includes zombies and dogs; Objects includes cars,
-boxes, forest props and grenades. Choosing a level applies the same policy to
-sunlight and flashlight shadows. Pigeons remain non-casters.
+boxes, forest props and grenades. Changing the level applies the same policy
+to sunlight and flashlight shadows. Other live settings, including F7 and sun
+shadow resolution, preserve individual viewer shadow overrides for the session.
+Pigeons remain non-casters.
 
 **Sun shadow resolution** switches immediately between 1024, 2048 and 3072
 pixels per side. The default of 3072 gives the finest shadow edges. Lower

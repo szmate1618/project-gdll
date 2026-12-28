@@ -255,6 +255,19 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     }
     renderer.setShadowCasters(viewer::ShadowCasters::Objects); renderer.render(view);
     require(clear - brightness(view, {0, 0, 0}) > 40, "Objects preset must include prop shadows");
+    // --no-tree-shadows leaves the box casting. No menu preset describes
+    // that combination, so an unrelated edit must not reapply the slider.
+    renderer.setTreeShadows(false);
+    viewer::RuntimeGraphicsSettings overrides(window, renderer, model, false);
+    auto edit = overrides.settings();
+    edit.sunShadowResolution = 2048;
+    overrides.apply(edit);
+    renderer.render(view);
+    require(clear - brightness(view, {0, 0, 0}) > 40, "Changing sun resolution disabled object shadows");
+    edit.shadowCasters = viewer::ShadowCasters::Trees;
+    overrides.apply(edit);
+    renderer.render(view);
+    require(std::abs(clear - brightness(view, {0, 0, 0})) < 3, "Changing the caster preset must replace individual overrides");
     viewer::GraphicsSettings startup;
     startup.distantScenery = viewer::distantSceneryDisabledIndex;
     startup.shadowCasters = viewer::ShadowCasters::Trees;
@@ -736,6 +749,19 @@ void checkFlashlight(FlashlightCaster kind, bool unlit = false, const std::strin
     renderer.render(camera);
     const auto clear = brightness(camera, opaque), clearHole = brightness(camera, hole);
     if (!capture.empty()) renderer.writeScreenshot(capture + ".off.ppm");
+    if (kind == FlashlightCaster::Opaque && !unlit) {
+        viewer::RuntimeGraphicsSettings graphics(glfwGetCurrentContext(), renderer, model, false);
+        graphics.syncDistantScenery(true);
+        renderer.render(camera);
+        if (!capture.empty()) renderer.writeScreenshot(capture + ".scenery.ppm");
+        require(std::abs(clear - brightness(camera, opaque)) < 3, "F7 enabled flashlight shadows");
+        graphics.syncDistantScenery(false);
+        auto edit = graphics.settings();
+        edit.shadowCasters = viewer::ShadowCasters::Buildings;
+        graphics.apply(edit);
+        renderer.render(camera);
+        require(clear - brightness(camera, opaque) > 45, "Selecting a caster preset must enable flashlight shadows");
+    }
     renderer.setFlashlightShadows(true);
     renderer.render(camera);
     const auto shadow = brightness(camera, opaque);

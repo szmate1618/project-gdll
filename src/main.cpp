@@ -1946,9 +1946,18 @@ void inputSelfTest(GLFWwindow* window) {
     key(window, GLFW_KEY_F12, 0, GLFW_REPEAT, 0);
     if (app.hudScreen != viewer::HudScreen::Settings || !app.capture)
         throw std::runtime_error("F12 must open Settings without changing the capture preference");
+    const bool cached = app.distantSceneCache;
+    key(window, GLFW_KEY_F7, 0, GLFW_PRESS, 0);
+    key(window, GLFW_KEY_F7, 0, GLFW_RELEASE, 0);
+    if (app.distantSceneCache != cached) throw std::runtime_error("F7 changed scenery while editing Settings");
     key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
     if (app.hudScreen != viewer::HudScreen::Gameplay || !app.capture)
         throw std::runtime_error("F12 must close Settings and retain mouse capture");
+    key(window, GLFW_KEY_F7, 0, GLFW_PRESS, 0);
+    key(window, GLFW_KEY_F7, 0, GLFW_REPEAT, 0);
+    key(window, GLFW_KEY_F7, 0, GLFW_RELEASE, 0);
+    if (app.distantSceneCache == cached) throw std::runtime_error("F7 must toggle scenery once per press");
+    app.distantSceneCache = cached; // Keep the self-test out of the user's saved preferences.
     resize(window, 800, 600);
     if (app.width != 800 || app.height != 600) throw std::runtime_error("Resize callback self-test failed");
     glfwSetWindowSize(window, originalWidth, originalHeight);

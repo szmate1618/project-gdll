@@ -35,7 +35,9 @@ void RuntimeGraphicsSettings::setFullscreen(bool enabled) {
     if (enabled) maximizeApplicationWindow(window_);
     else glfwRestoreWindow(window_);
 }
-void applyRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& next) {
+namespace {
+void updateRenderer(Renderer& renderer, const Model& model, const GraphicsSettings& next,
+                    const GraphicsSettings* previous) {
     validateGraphicsSettings(next);
     renderer.setSunShadowResolution(next.sunShadowResolution);
     renderer.setSceneryAtlas(next.sceneryAtlas);
@@ -45,11 +47,18 @@ void applyRendererSettings(Renderer& renderer, const Model& model, const Graphic
     // Reapplying unrelated settings must not invalidate the current image.
     if (renderer.distantSceneCacheEnabled() != distant) renderer.setDistantSceneCache(distant);
     renderer.setDistantSceneDistance(distantSceneryDistances[next.distantScenery]);
-    renderer.setShadowCasters(next.shadowCasters);
+    // The viewer can override individual casters and flashlight shadows.
+    // The cumulative slider cannot represent all those combinations.
+    if (!previous || previous->shadowCasters != next.shadowCasters)
+        renderer.setShadowCasters(next.shadowCasters);
     renderer.setSkipHighestDetail(next.skipHighestDetail);
     renderer.setAmbientOcclusion(next.ambientOcclusion);
     renderer.setVehicleLighting(next.vehicleLighting);
     renderer.setCosmeticDetail(next.cosmeticDetail, model);
+}
+} // namespace
+void applyRendererSettings(Renderer& renderer, const Model& model, const GraphicsSettings& next) {
+    updateRenderer(renderer, model, next, nullptr);
 }
 const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const Model& model,
     const GraphicsSettings& settings, const Camera& camera, const VehicleLayer& vehicles) {
@@ -63,7 +72,7 @@ const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const 
 }
 
 void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
-    applyRendererSettings(renderer_, model_, next);
+    updateRenderer(renderer_, model_, next, &settings_);
     if (next.fullscreen != settings_.fullscreen) setFullscreen(next.fullscreen);
     settings_ = next;
 }

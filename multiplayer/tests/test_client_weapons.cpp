@@ -32,6 +32,14 @@ double sessionSeconds() {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+void checkSavedSettings(const Input& in, int meters, int queueLimit) {
+    const auto saved = viewer::loadSettings(fixture / "live-settings.toml");
+    require(saved && viewer::distantSceneryDistances.at(saved->graphics.distantScenery) == meters &&
+            in.distantSceneCache == (meters != 0),
+            "The live scenery shortcut and saved distance disagree");
+    require(saved->graphics.gpuQueueLimit == queueLimit && saved->audio.volume == .35f,
+            "Changing scenery lost the frame queue or audio setting");
+}
 void selectionAcknowledgements(GLFWwindow* window) {
     auto& in = input(window);
     multiplayer::PlayerState state;
@@ -191,7 +199,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
     glReadPixels(0, 0, frameWidth, frameHeight, GL_RGB, GL_UNSIGNED_BYTE, frames.back().data());
     auto* window = glfwGetCurrentContext();
     auto& in = input(window);
-    const auto clickTab = [&](float designX) {
+    const auto clickHud = [&](float designX, float designY) {
         int width, height, windowWidth, windowHeight;
         glfwGetFramebufferSize(window, &width, &height);
         glfwGetWindowSize(window, &windowWidth, &windowHeight);
@@ -199,10 +207,11 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
         // Hidden windows cannot warp the OS cursor. Use the real move callback
         // and enqueue button transitions at the HUD boundary instead.
         mouse(window, ((width - 1280 * scale) / 2 + designX * scale) * windowWidth / width,
-                      ((height - 720 * scale) / 2 + 53 * scale) * windowHeight / height);
+                      ((height - 720 * scale) / 2 + designY * scale) * windowHeight / height);
         in.hud->pointerButton(0, true);
         in.hud->pointerButton(0, false);
     };
+    const auto clickTab = [&](float designX) { clickHud(designX, 53); };
     switch (frame) {
         case 2:
             require(differences(0, 1) > 500, "Confirmed pistol did not appear after spawn");
@@ -696,15 +705,21 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(differences(30,32)<100,"Confirmed punches created firearm recoil or muzzle lighting");
             authoritative.slot=viewer::handlingSlot;
             break;
-        case 34:
+        case 34: {
             require(differences(31,33,0,frameWidth/2)>500 && differences(31,33,frameWidth/2)>500 &&
                     differences(30,33)>500,
                     "Object handling must replace the physical fists with open hands");
             authoritative.slot=viewer::punchSlot; key(window,GLFW_KEY_2,0,GLFW_PRESS,0);
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
+            // A render frame can be shorter than a command tick. Consume the
+            // hand cancellation before the server confirms the pistol.
+            const auto draw = command(in, window, false, 0);
+            require(draw.cancelInteraction && !draw.left && !draw.preserveEquippedSlot && draw.slot == 0,
+                    "Selecting the pistol must cancel handling without firing");
             authoritative.slot=0; authoritative.melee={};
             break;
+        }
         case 35:
             capture("pistol-after-fists");
             require(differences(31,34)>500,"Equipping a firearm after fists lost its model");
@@ -977,10 +992,35 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(differences(current-1,current,0,frameWidth/2)>500 &&
                     differences(current-1,current,frameWidth/2)>500,
                     "Equipping Punch must show both fists before the first strike");
+            key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
+            break;
+        }
+        case 63: clickHud(420, 328); break; // Select 250 m.
+        case 64:
+            checkSavedSettings(in, 250, 0);
+            key(window, GLFW_KEY_F7, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_F7, 0, GLFW_RELEASE, 0);
+            require(in.distantSceneCache, "F7 escaped the Settings screen");
+            key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_F7, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_F7, 0, GLFW_REPEAT, 0);
+            key(window, GLFW_KEY_F7, 0, GLFW_RELEASE, 0);
+            break;
+        case 65:
+            checkSavedSettings(in, 0, 0);
+            key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
+            break;
+        case 66: clickHud(1082, 187); break; // The reopened menu must retain F7's change.
+        case 67:
+            checkSavedSettings(in, 0, 3);
+            key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_F7, 0, GLFW_PRESS, 0);
+            break;
+        case 68:
+            checkSavedSettings(in, 1000, 3);
             selectionAcknowledgements(window);
             glfwSetWindowShouldClose(window, true);
             break;
-        }
     }
     // These scripted changes can arrive before the next prediction tick.
     // Let the real selector reconcile them, including the carried instance.
@@ -1062,6 +1102,9 @@ int main(int argc, char** argv) {
         char* args[] = {program, argv[1], noTrees, count, zero, hidden, seconds, duration, dayLength, zero, noAudio};
         auto clientOptions = multiplayer::parseOptions(scaledDisplay ? 11 : 10, args, false);
         require(clientOptions.audio != scaledDisplay, "Client audio option did not match its test variant");
+        clientOptions.settingsFile = fixture / "live-settings.toml";
+        clientOptions.audioSettings.volume = .35f;
+        viewer::saveSettings(clientOptions.settingsFile, {clientOptions.graphics, clientOptions.audioSettings});
         clientOptions.display.fullscreen = false; // Unscaled captures assume a fixed 1280x720 window.
         const auto releaseWindow = [](GLFWwindow* window) { if (window) { glfwDestroyWindow(window); glfwTerminate(); } };
         std::unique_ptr<GLFWwindow, decltype(releaseWindow)> sharedWindow(nullptr, releaseWindow);
@@ -1074,8 +1117,8 @@ int main(int argc, char** argv) {
             glfwPollEvents();
             clientOptions.screenshot = fixture / "scaled-window.ppm";
         }
-        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 63 && stakeClickSent,
-                "Graphical client did not finish all weapon, command wheel, page-tab and stake-click states");
+        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 69 && stakeClickSent,
+                "Graphical client did not finish all weapon, command wheel, page-tab and live settings checks");
         if (scaledDisplay) {
             std::ifstream screenshot(clientOptions.screenshot);
             std::string magic; int width = 0, height = 0;
