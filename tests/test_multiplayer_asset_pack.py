@@ -781,6 +781,10 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             installed = tomllib.loads(archive.read(name).decode())
             escape, supply, basilica = installed["mission"]
             self.assertEqual(installed["version"], 6)
+            for field in ("briefing", "debriefing", "failure_debriefing"):
+                passages = [mission[field].strip() for mission in installed["mission"]]
+                self.assertTrue(all(passages))
+                self.assertEqual(len(set(passages)), 3, f"Each mission needs its own {field}")
             self.assertEqual(escape["houses"]["pool_size"], 50)
             self.assertEqual({mission["finish"] for mission in installed["mission"]}, {"checkpoint"})
             self.assertEqual(supply["start"], escape["finish"])

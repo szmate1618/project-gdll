@@ -757,6 +757,19 @@ int main(int argc, char** argv) {
             }
             briefing.pointer(120.f/960,505.f/600); briefing.button(true); briefing.button(false);
             require(briefing.takeLeave(),"Briefing leave button is not clickable");
+            status.title="Máriabesnyő / Friday friends / 02 / Supply run";
+            status.description=multiplayer::campaignMissionBriefing(1);
+            status.hint=multiplayer::campaignConfig().missions[1].failureDebriefing;
+            briefing.draw(status,1,960,600);
+            auto* doc=Rml::GetContext("mission-briefing")->GetDocument(0);
+            auto* debrief=doc->GetElementById("failure-debriefing");
+            require(debrief && debrief->IsVisible(true) && !status.hint.empty() &&
+                    debrief->GetInnerRML()==Rml::StringUtilities::EncodeRml(status.hint) &&
+                    debrief->GetScrollHeight()<=debrief->GetClientHeight(),
+                "The supply debriefing must be readable in full on the retry screen");
+            status.hint.clear();
+            briefing.draw(status,1,960,600);
+            require(!debrief->IsVisible(true),"The failure debriefing leaked into the next mission");
         }
         menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(true); capture("-single-player-modern", multiplayer::MenuScreen::SinglePlayer);

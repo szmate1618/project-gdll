@@ -144,6 +144,13 @@ The definition orders three compiled mission IDs, `escape`, `supply` and
 | Agents' truck | −455, −471.5 | East-facing on the ridge track, 45 m inside the western boundary |
 | Basilica approach | −314.7, 95.7 | Main road south of the front door, serving the original Basilica building |
 
+Colonel Barta gives the orders in each mission's `briefing`. After victory,
+the team sees the completed mission's `debriefing` with the save notice.
+When a survivor dies, the whole team sees the `failure_debriefing` above
+the original orders on the retry screen. Abandoning a mission skips that advice.
+Use one line of plain text per field, up to 480 UTF-8 bytes for the briefing
+and 240 for each optional debriefing.
+
 Version 6 requires `mission.houses.pool_size` eligible houses inside the
 bounds. The server checks supported rooms, clear capsules and street access,
 including side ramps to raised landings. Two of the mapped houses use

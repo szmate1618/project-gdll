@@ -4,6 +4,7 @@
     <div id="briefing-panel">
         <div id="briefing-kicker">MISSION BRIEFING</div>
         <div id="briefing-title">Preparing your mission...</div>
+        <div id="failure-debriefing"></div>
         <div id="briefing-description"></div>
         <div id="briefing-objective"></div>
         <div id="briefing-team">

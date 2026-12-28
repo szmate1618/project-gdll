@@ -19,6 +19,9 @@ def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
     if not (package / "assets/terrain/Grass004_1K-JPG_Color.jpg").is_file():
         raise RuntimeError("Package is missing terrain grass detail")
+    briefing = (package / "ui/briefing.rml").read_text(encoding="utf-8")
+    if 'id="failure-debriefing"' not in briefing:
+        raise RuntimeError("Missing packaged campaign failure debriefing")
     map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
     for layer in ("satellite", "forest", "vegetation", "water", "fences"):
         if f'id="layer-{layer}"' not in map_ui:

@@ -432,6 +432,9 @@ void passengerLoss(Scene& scene,World& world,std::uint32_t driver) {
     require(failed.briefing && !failed.running && failed.completed==2 && !failed.finished &&
         failed.notice.find("survivor")!=std::string::npos && world.missionStatus(guest).notice==failed.notice,
         "Passenger death did not explain the failed attempt to both players");
+    require(!failed.hint.empty() && failed.hint==campaignConfig().missions[2].failureDebriefing &&
+            world.missionStatus(guest).hint==failed.hint,
+        "The driver and fallen passenger must get the same Basilica debriefing");
     require(failed.members.size()==2 && std::none_of(failed.members.begin(),failed.members.end(),
         [](const auto& member){return member.ready || member.deployed;}),
         "A survivor stayed deployed or ready after the team failed");
@@ -458,6 +461,7 @@ void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
     world.missionControl(id,{MissionAction::Abandon,moving.missionRevision,false});
     const auto briefing=world.missionStatus(id);
     require(briefing.briefing && briefing.completed==2,"Abandoning the moving truck advanced the campaign");
+    require(briefing.hint.empty(),"A retreat repeated the previous failure debriefing");
     world.missionControl(id,{MissionAction::Ready,briefing.revision,true});
     world.missionControl(id,{MissionAction::Start,briefing.revision,false});
     world.step();
@@ -486,6 +490,8 @@ void bleedOutAtExtraction(World& world,ServerPlayer& leader,ServerPlayer& friend
             "The survivor should bleed out without another direct hit");
     require(failed.briefing && !failed.running && failed.completed==0 && failed.notice.find("survivor")!=std::string::npos,
             "Extraction won over a death during the same tick");
+    require(!failed.hint.empty() && failed.hint==campaignConfig().missions[0].failureDebriefing &&
+            failed.description==campaignMissionBriefing(0),"Escape failure lost the advice or the original orders");
 }
 
 void retryAfterInputLoss(World& world, std::uint32_t id, Prediction& client, const viewer::CollisionWorld& collision) {
@@ -687,6 +693,9 @@ int main(int argc,char** argv) {
             require(world.missionStatus(a).running,"Mission completed with only one survivor extracted");
             players.at(b).controller.teleport(extract+glm::vec3(1,0,0)); world.step();
             require(!world.missionStatus(a).running && saves.read(run.id).completed==1,"Extraction did not persist campaign progress");
+            const auto& debriefing=campaignConfig().missions[0].debriefing;
+            require(!debriefing.empty() && world.missionStatus(a).notice.find(debriefing)!=std::string::npos,
+                "The next briefing lost the completed mission's debriefing");
             start();
             require(scene.vehicles->count()==1 && scene.vehicles->config(0).id=="japanese_kei_truck_1990s","Supply mission did not create kei truck");
             require(scene.groundItems->count()==16,"Supply mission has wrong cache contents");

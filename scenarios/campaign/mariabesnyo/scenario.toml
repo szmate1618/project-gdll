@@ -76,7 +76,9 @@ via = [
 [[mission]]
 id = "escape"
 title = "Escape the houses"
-briefing = "Take the knife and get out of the house. Head north past the railway to the clearing at the western edge. Gather everyone in the extraction circle. This will be our field HQ."
+briefing = "Colonel Barta, Hungarian Defence Forces. Four infected want your house. Let them have it. Take the hunting knife. When the column passes down the lane towards the farm, slip out behind it. Head north across the railway. I want everyone in the extraction circle in the western clearing. Indulás!"
+debriefing = "All present. Good. Budapest wants to know when our field HQ will be operational. Give me a hand unfolding this table. There. Tell them ten minutes ago."
+failure_debriefing = "Az istenit! There's no medal for liberating somebody's kitchen. Shut doors behind you. Watch the railway in both directions. When a gap opens, cross the tracks and keep moving north."
 finish = "checkpoint"
 
 [mission.houses]
@@ -190,7 +192,9 @@ placement_search_radius = 1
 [[mission]]
 id = "supply"
 title = "Supply run"
-briefing = "Two agents went missing on the wooded ridge north of field HQ. Find their truck by the western boundary. Watch the road crossing and the forest trail. Collect all 16 supplies from the three racks and bring everyone and the truck back to HQ."
+briefing = "Two of my agents went silent on the ridge north of HQ. Their truck's on the western track. Six guns beside it. Give me those six guns and I'll take the Basilica. Cross Szabadság út behind the patrol. Watch the forest trail. Strip all three racks, 16 items in all. Bring everyone and the truck back to HQ. The cab seats two. Send the runners ahead."
+debriefing = "Truck's in. All sixteen accounted for. Good work. Give me the heavy end. Those two agents are still missing. I sent them up there. When their families call, put them through to me."
+failure_debriefing = "Two agents missing and now I've got a death to report. Damn it. Check the tally. What you collected still counts. At 16, forget the racks. Find the truck on F4 and take the marked route round the bank."
 start = "checkpoint"
 target = "cache"
 finish = "checkpoint"
@@ -246,7 +250,9 @@ placement_search_radius = 3
 [[mission]]
 id = "basilica"
 title = "Clear the Basilica"
-briefing = "Leave field HQ and follow the road east to the Basilica. Use the recovered truck or go on foot. Eliminate the garrison and bring everyone back to HQ. The road patrol is optional."
+briefing = "Truck or boots, your choice. Follow Szabadság út east to the Basilica. Bypass the patrol. A battalion could fit in the lower church. How many can come through one door at once? There, I've saved you a two-hour staff meeting. Wipe out the garrison, inside or out. Bring everyone back to HQ."
+debriefing = "Basilica clear. Everyone home. Budapest wants a photograph of the field HQ that pulled this off. Stand here with me. No, get the bloody table out of the picture. I want them to see my soldiers."
+failure_debriefing = "When I said one at a time through that door, I meant THEM. For God's sake, stand back. Give yourself room to reload. Down to the last three? After twenty seconds without a kill, check F4. Look outside too."
 start = "checkpoint"
 target = "basilica"
 finish = "checkpoint"

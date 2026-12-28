@@ -140,7 +140,7 @@ private:
     bool campaignCompletionPending_ = false;
     std::uint32_t missionRevision_ = 1;
     std::uint32_t missionAttempt_ = 0;
-    std::string missionNotice_;
+    std::string missionNotice_, retryHint_;
     std::optional<CampaignRun> campaignRun_;
     std::unique_ptr<CampaignSession> campaign_;
     std::vector<std::pair<glm::mat4,bool>> startingZombies_;

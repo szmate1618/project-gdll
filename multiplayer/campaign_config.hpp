@@ -7,7 +7,7 @@ inline constexpr std::uint32_t campaignMissionCount = 3;
 using CampaignBounds = viewer::ZombieHordeConfig::Rectangle;
 
 struct CampaignMission {
-    std::string id, title, briefing;
+    std::string id, title, briefing, debriefing, failureDebriefing;
     viewer::ZombieScenarioConfig zombies;
 };
 // Absolute runtime X/Z metres. The authority resolves height and validates the

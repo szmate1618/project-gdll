@@ -24,6 +24,7 @@ MissionStatus World::missionStatus(std::uint32_t observer) const {
             const auto& player=players_.at(observer);
             campaign_->describe(result, player.controller.feet(), vehicleSeats_.car(observer)==noVehicle);
         } else {
+            result.hint=retryHint_;
             result.objective="Progress: "+std::to_string(campaignRun_->completed)+" / "+
                 std::to_string(campaignMissionCount)+" missions completed";
         }
@@ -182,11 +183,13 @@ void World::missionControl(std::uint32_t id,const MissionControl& control) {
             campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
             campaignCompletionPending_=false;
             returnToBriefing("Mission completion saved. Ready up for the next mission.");
+            const auto& debriefing=campaignConfig().missions.at(campaignRun_->completed-1).debriefing;
+            if (!debriefing.empty()) missionNotice_+=" "+debriefing;
             return;
         }
         prepareMission();
         for (auto& [memberId,member]:players_) deployPlayer(memberId,member);
-        missionRunning_=true; missionNotice_.clear(); ++missionRevision_;
+        missionRunning_=true; missionNotice_.clear(); retryHint_.clear(); ++missionRevision_;
     } catch (const std::exception& error) {
         returnToBriefing(std::string("Cannot start mission: ")+error.what());
     }
@@ -199,12 +202,18 @@ void World::updateMission() {
         participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons});
     }
     if (participants.empty()) { returnToBriefing("The mission team left. Ready up to start again."); return; }
-    if (campaign_ && !allAlive) { returnToBriefing("A survivor was lost. Mission failed; campaign progress is unchanged."); return; }
+    if (campaign_ && !allAlive) {
+        retryHint_=campaignConfig().missions.at(campaignRun_->completed).failureDebriefing;
+        returnToBriefing("A survivor was lost. Mission failed; campaign progress is unchanged.");
+        return;
+    }
     if (campaign_ && campaign_->update(participants)) {
         try {
             // Persist before advertising the next briefing.
             campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
             returnToBriefing(campaignRun_->completed==campaignMissionCount ? "Máriabesnyő campaign complete. Progress saved." : "Mission complete. Progress saved. Prepare for the next mission.");
+            const auto& debriefing=campaignConfig().missions.at(campaignRun_->completed-1).debriefing;
+            if (!debriefing.empty()) missionNotice_+=" "+debriefing;
         } catch (const std::exception& error) {
             campaignCompletionPending_=true;
             returnToBriefing(std::string("Mission complete; cannot save progress. Ready/start to retry saving: ")+error.what());

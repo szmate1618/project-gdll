@@ -138,6 +138,14 @@ destination = [37, -437, 57, -412]
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
     reject("version = 6","version = 7");
+    for (const std::string key:{"debriefing","failure_debriefing"}) {
+        const auto position=original.find("\n"+key+" = ");
+        check(position!=std::string::npos,"Campaign fixture missing "+key);
+        const auto start=position+1;
+        const auto line=original.substr(start,original.find('\n',start)-start);
+        reject(line,key+" = 123");
+        reject(line,key+" = \""+std::string(241,'x')+"\"");
+    }
     reject("pool_size = 50","pool_size = 7");
     reject("reverse_until = [-314.7, 95.7]","reverse_until = [0, 0]");
     const auto checkpoint=original.find("xz = ");
@@ -148,6 +156,8 @@ destination = [37, -437, 57, -412]
     };
     removeLine("pool_size = ");
     removeLine("reverse_until = ");
+    removeLine("failure_debriefing = ");
+    removeLine("debriefing = ");
     const auto supply=original.find("[mission.zombies.crossing]");
     original.replace(supply,original.find("[[mission]]",supply)-supply,
         "[mission.zombies.lookouts]\ncount = 4\nmovement = 'idle'\nspawn = [-450,-490,-425,-465]\n");
@@ -178,6 +188,9 @@ destination = [37, -437, 57, -412]
     fixed.erase(fixed.find(scaling),scaling.size());
     { std::ofstream out(path); out<<fixed; check(bool(out),"Cannot write fixed campaign fixture"); }
     const auto config=loadCampaignConfig(path);
+    check(config.missions[0].debriefing.empty() && config.missions[0].failureDebriefing.empty() &&
+          !config.missions[1].debriefing.empty() && !config.missions[1].failureDebriefing.empty(),
+        "A missing legacy debriefing affected the following mission");
     check(!config.housePoolSize && config.basilicaRoad==std::vector<glm::vec2>(config.road.rbegin(),config.road.rend()),
         "Legacy definitions must retain the full reverse route and unbounded house pool");
     check(config.missions[0].zombies.count(8)==26,"A fixed campaign group must retain its authored population");

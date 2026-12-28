@@ -51,12 +51,17 @@ void BriefingView::draw(const MissionStatus& status,std::uint32_t self,int width
     auto& in=*impl_; in.status=status; in.self=self; in.width=width; in.height=height;
     in.context->SetDimensions({width,height});
     in.context->SetDensityIndependentPixelRatio(std::min(float(width)/960,float(height)/600));
+    const bool debrief=status.campaign && !status.running && !status.hint.empty();
+    in.document->SetClass("debriefing",debrief);
+    in.document->GetElementById("failure-debriefing")->SetProperty("display",debrief?"block":"none");
+    if (debrief) in.text("failure-debriefing",status.hint);
     in.text("briefing-title",status.title);
     in.text("briefing-description",status.description);
     in.text("briefing-objective",status.objective);
     in.text("briefing-notice",status.notice);
     in.text("briefing-count",std::to_string(status.members.size())+" / 8 SURVIVORS");
-    in.text("briefing-kicker",status.finished?"CAMPAIGN COMPLETE":status.running?"MISSION IN PROGRESS":"MISSION BRIEFING");
+    in.text("briefing-kicker",status.finished?"CAMPAIGN COMPLETE":debrief?"MISSION FAILED   /   DEBRIEFING":
+        status.running?"MISSION IN PROGRESS":"MISSION BRIEFING");
     std::string rows;
     for (const auto& member:status.members) rows+="<div class=\"briefing-member\"><span class=\"member-name\">"+
         Rml::StringUtilities::EncodeRml(member.name)+(member.id==self?" (you)":"")+

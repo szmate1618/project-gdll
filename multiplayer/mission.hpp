@@ -28,7 +28,7 @@ struct MissionStatus {
     std::uint32_t completed = 0;
     std::vector<viewer::MapObjective> locations;
     std::optional<MissionAction> interaction; // One server-authorized action at the observer’s position.
-    std::string hint;
+    std::string hint; // Field guidance during play, shared failure debriefing while on hold.
     glm::vec3 extraction{0}, target{0};
 };
 } // namespace multiplayer
