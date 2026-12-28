@@ -14,7 +14,8 @@ https://sketchfab.com/licenses
 When installed, the runtime files contain ten male/female zombie characters,
 idle/walk/run animations and their palette textures. Local preparation embeds
 the textures, combines animation clips, converts centimeters to meters, and
-generates simplified levels of detail.
+generates simplified levels of detail. The game adds region-specific colour
+grades derived from the original palette and a procedurally generated wear map.
 
 All original rights remain with the creator. No permission to redistribute
 these as a standalone model collection or reusable asset library is granted

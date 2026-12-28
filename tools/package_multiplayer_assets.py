@@ -209,6 +209,31 @@ def collect_level_assets(assets, map_path, *, trees, forests, vegetation, write_
         assets.add(adjacent / "ATTRIBUTION.md")
 
 
+def collect_zombie_paint(assets, models):
+    """Only stock GLBs use the hand-tuned palette layout."""
+    root = assets.root / "assets/zombies"
+    if not (root / "sources.json").is_file():
+        return
+    outputs = assets.document(root / "sources.json")["outputs"]
+    directory = root / "paint"
+    paint = None
+    for model, kind in models.items():
+        if kind != "base" or model.parent.resolve() != root / "models":
+            continue
+        stock = outputs.get(f"models/{model.name}")
+        if stock is None or stock["sha256"] != assets.files[model.resolve()]:
+            continue
+        if paint is None:
+            paint = assets.document(directory / "manifest.json")
+            if paint.get("version") != 1:
+                raise ValueError("Unsupported zombie paint version")
+            assets.add(directory / "wear.png", paint["wear_sha256"])
+        entry = paint["models"].get(model.name)
+        if not entry or entry["source_sha256"] != stock["sha256"]:
+            raise ValueError(f"Stale zombie paint for {model.name}")
+        assets.add(directory / model.with_suffix(".png").name, entry["palette_sha256"])
+
+
 def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=True, vegetation="osm-tuned2"):
     assets = RuntimeAssets(root)
     # The baked descriptor embeds every mesh, animation frame and atlas texel.
@@ -217,7 +242,9 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
         assets.add(root / "assets/pigeon" / name)
     collect_level_assets(assets, map_path, trees=trees, forests=forests, vegetation=vegetation, write_credits=True)
     if zombies is not None:
-        for model, kind in zombie_sources(assets, zombies).items():
+        models = zombie_sources(assets, zombies)
+        collect_zombie_paint(assets, models)
+        for model, kind in models.items():
             cache = animation_path(model)
             if cache.is_file():
                 verify_animation(cache, kind, assets.files[model.resolve()])

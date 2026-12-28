@@ -2,6 +2,7 @@
 #include "affine_transform.hpp"
 #include "zombie_animation_cache.hpp"
 #include "zombie_lod.hpp"
+#include "zombie_paint.hpp"
 #include "zombie_placement.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -82,6 +83,7 @@ ZombieModelLoad::ZombieModelLoad(std::vector<std::filesystem::path> files, std::
                 v.lods = loadZombieLods(path, v.base, [](const std::filesystem::path& lod) {
                     return loadRuntimeZombieModel(lod, ZombieMeshKind::lod);
                 });
+                applyZombiePaint(path, v.base, v.lods, v.parts.meshes);
             }
             return variants;
         }));

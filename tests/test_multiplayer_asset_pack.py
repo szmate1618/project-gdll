@@ -494,6 +494,33 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 with zipfile.ZipFile(self.output) as archive:
                     self.assertEqual(json.loads(archive.read("asset-pack.json"))["dogs"], expected)
 
+    def test_stock_zombie_paint_is_required_and_only_ships_matching_textures(self):
+        digest = self.digest(self.zombie)
+        self.json("assets/zombies/sources.json", {"outputs": {"models/Zombie.glb": {"sha256": digest}}})
+        palette = self.write("assets/zombies/paint/Zombie.png", b"character palette")
+        wear = self.write("assets/zombies/paint/wear.png", b"shared wear")
+        self.write("assets/zombies/paint/Unused.png", b"unused")
+        manifest = {"version": 1, "wear_sha256": self.digest(wear), "models": {
+            "Zombie.glb": {"source_sha256": digest, "palette_sha256": self.digest(palette)}}}
+        self.json("assets/zombies/paint/manifest.json", manifest)
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertEqual(archive.read("assets/zombies/paint/Zombie.png"), palette.read_bytes())
+            self.assertEqual(archive.read("assets/zombies/paint/wear.png"), wear.read_bytes())
+            self.assertEqual(json.loads(archive.read("assets/zombies/paint/manifest.json")), manifest)
+            self.assertNotIn("assets/zombies/paint/Unused.png", archive.namelist())
+        original = self.digest(self.output)
+        palette.write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "Stale fingerprint"):
+            self.package()
+        wear.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing runtime asset"):
+            self.package()
+        self.assertEqual(self.digest(self.output), original)
+        package_assets(self.root, self.map, self.output, None)
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertFalse(any(name.startswith("assets/zombies/paint/") for name in archive.namelist()))
+
     def test_joint_hit_resources_and_fingerprints(self):
         mesh = self.write("assets/zombies/models/severed/elbow.glb", glb({"extras": {"severed": True}}))
         hits = {"schema": "godollo.zombie_joint_hits", "version": 1,

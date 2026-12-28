@@ -34,6 +34,28 @@ all five clips and an embedded palette. Both directories
 are ignored by Git. Run the downloader once online to add missing animation
 sources to an older cache; subsequent rebuilds can use `--offline`.
 
+## Baked colours and wear
+
+The viewer and packaged game use the checked-in PNGs in `paint/` for the ten
+stock models. The multiplayer data pack includes the matching palettes, shared
+wear map and manifest. Custom models and older packs without a paint manifest
+keep their embedded colours. The original GLBs, animation caches, hit data
+and gameplay fingerprints are unchanged.
+
+To retune the colours manually with the original palette and prepared models
+present, run `.venv/bin/python tools/paint_zombies.py` from the repository root.
+The build and packager never invoke this script. Keep the resulting PNGs and
+`paint/manifest.json` together. The manifest binds each palette to its source
+GLB and records the texture hashes.
+
+Each palette row is a body region. Its first 256 columns map the original
+16×16 swatches to sRGB colours. The final column holds a regional average
+for the distant untextured mesh. At load time `src/zombie_paint.cpp` assigns
+the colours to vertices and maps the wear texture in the bind pose, including
+on detached limbs. This leaves the separate cut surfaces alone.
+
+## Model preparation
+
 The source models use centimeters and Y-up. Preparation adds a parent scale of
 0.01 to the whole original scene, preserving mesh transforms, bone hierarchy,
 inverse bind matrices, and animation values. The resulting GLBs use meters.

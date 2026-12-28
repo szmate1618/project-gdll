@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "wear_sha256": "ac2591c3645120c97188b6f8aa674bd9d22f92acb06e7ab4f013abb0e4f8e7b4",
+  "models": {
+    "ZombieFemale_A.glb": {
+      "source_sha256": "712aa0e94cbab0e624f88f289df09da8b236593c48fb7c5ff73e395fdf75063c",
+      "palette_sha256": "067bf5634497b29094ecbb14786cd20af6cbfbb447a3b815e081f3cfdb89636b"
+    },
+    "ZombieFemale_B.glb": {
+      "source_sha256": "6c86e50043df95364608f8175a55b4b89293823c268ffc0ef4bb987c45791e4e",
+      "palette_sha256": "2a47a05be5029ecb01b5602e648ebfc24a34b097836310d53b7587bb2bc40dc1"
+    },
+    "ZombieFemale_C.glb": {
+      "source_sha256": "bd6c66d2948d493c47fe5749ad15d419e4bf3c606c64e39db0fc11f5f0a4d249",
+      "palette_sha256": "55cf23cb69dd339dc121084f785dfe8e915a5205d9cda8cec6c3655730fbfeb3"
+    },
+    "ZombieFemale_D.glb": {
+      "source_sha256": "d6313d3effa96ae224c7190ebb4f6d5094da7151db862a904216c3649632e2f6",
+      "palette_sha256": "9715ac379ed7a0fef476019b0b57ccd4de2e4168f5a2a26d101577b1f5293942"
+    },
+    "ZombieFemale_E.glb": {
+      "source_sha256": "49ae0a788b00b54ecb35e82cf43d4cec445c9cc97bfb5898144a492de3bbb7dc",
+      "palette_sha256": "be6f5da5f5619c144987b7bdf6a1c5cc84821937386e303d21c2ba501d6ee097"
+    },
+    "ZombieMale_A.glb": {
+      "source_sha256": "ce15b7f91ea7a0f4fb3e332264ef9eead273564fff909b5566985836d2418bd1",
+      "palette_sha256": "f205595dc1d8de8ecb2cab46284d7f27f6de63e5199efae0b0c8e2b885f9c4e9"
+    },
+    "ZombieMale_B.glb": {
+      "source_sha256": "1aed7270e58cb6293937cc209ca562223e4a47bb35d381f79297204bc74d6392",
+      "palette_sha256": "74252d2aef6e8e503a756370bc98cc67887ad95908a1c2c30c447ec946da5d09"
+    },
+    "ZombieMale_C.glb": {
+      "source_sha256": "7a7abeb8cfefdad5c862942fd60e990ee457d366fb0216d8c2e73f202ac31f90",
+      "palette_sha256": "f647d167eba9d633dcf0750a304b7f63c7a2c1ee36e02244dc2e3302b727268c"
+    },
+    "ZombieMale_D.glb": {
+      "source_sha256": "7705f3ae0c1a8c66b15bd03463ba3056753e03e0c3b79a929c0bb45ae11f2f20",
+      "palette_sha256": "3c457a019b4235212393851f497e9b19f4f79523f36ed86e0ae8443b5ece0605"
+    },
+    "ZombieMale_E.glb": {
+      "source_sha256": "dbe4acf1ff786ca657471789d4c2fee02f5916d83798cf35da215b4e31927615",
+      "palette_sha256": "b50ba015e90aab37204742ce482ef1a4c170239ed9a189910a03b449c80e12aa"
+    }
+  }
+}

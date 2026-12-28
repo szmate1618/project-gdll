@@ -1832,6 +1832,36 @@ void renderAnimationFloatFallbackAndLivePalette() {
     viewer::Renderer::checkErrors("float32 animation fallback and live palettes");
 }
 
+void checkPreparedPaint(const viewer::AnimatedModel& original, const viewer::ZombieLayer& runtime) {
+    const auto& base = runtime.assets.at(0).model;
+    const auto& wear = base.images.at(0).rgba;
+    if (wear == original.model.images.at(0).rgba)
+        throw std::runtime_error("Prepared zombie still uses its embedded colour grid");
+    const auto checkExterior = [&](const viewer::Model& model) {
+        const auto& body = model.primitives.at(0);
+        const auto texture = model.materials.at(body.material).baseColorTexture;
+        if (texture < 0 || model.images.at(model.textures.at(texture).image).rgba != wear)
+            throw std::runtime_error("Zombie exterior lost its shared wear texture");
+        for (const auto& vertex : body.vertices)
+            if (vertex.color.a != 1 || glm::vec3(vertex.color) == glm::vec3(1))
+                throw std::runtime_error("Missing or transparent zombie colour");
+    };
+    checkExterior(base);
+    for (const auto& lod : runtime.lodAssets.at(0)) {
+        const auto& body = lod.model.primitives.at(0);
+        if (lod.model.materials.at(body.material).baseColorTexture >= 0) checkExterior(lod.model);
+        else for (const auto& vertex : body.vertices)
+            if (vertex.color.a != 1 || glm::length(glm::vec3(vertex.color)) == 0)
+                throw std::runtime_error("Invalid distant zombie colour");
+    }
+    for (const auto& part : runtime.dismembermentAssets.at(0).meshes) {
+        checkExterior(part.model);
+        const auto& cut = part.model.primitives.at(1);
+        if (part.model.materials.at(cut.material).baseColorTexture >= 0)
+            throw std::runtime_error("Exterior paint replaced the severed cap material");
+    }
+}
+
 void renderAuthoredAssets(const std::filesystem::path& directory, const std::filesystem::path& screenshot,
                           bool prepared) {
     viewer::ZombieLayer layer;
@@ -1892,6 +1922,8 @@ void renderAuthoredAssets(const std::filesystem::path& directory, const std::fil
             check(runtime.assets.front());
             for (const auto& lod : runtime.lodAssets.front()) check(lod);
             for (const auto& part : runtime.dismembermentAssets.front().meshes) check(part);
+            if (std::filesystem::is_regular_file(directory.parent_path() / "paint" / (path.stem().string() + ".png")))
+                checkPreparedPaint(asset, runtime);
             if (runtime.instances.front().removed || runtime.assets.front().boneFrames != asset.boneFrames ||
                 runtime.assets.front().model.boundsMin != low || runtime.assets.front().model.boundsMax != high)
                 throw std::runtime_error("Prepared model changed the local simulation for " + path.string());
