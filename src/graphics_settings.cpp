@@ -15,7 +15,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
     settings_.shadowCasters = renderer.shadowCasters();
     settings_.sunShadowResolution = renderer.sunShadowResolution();
     settings_.skipHighestDetail = renderer.skipHighestDetail();
-    settings_.ambientOcclusion = renderer.ambientOcclusionEnabled();
+    settings_.ambientOcclusion = renderer.ambientOcclusionQuality();
     settings_.vehicleLighting = renderer.vehicleLightingEnabled();
     settings_.sceneryAtlas = renderer.sceneryAtlasEnabled();
     settings_.predictiveScenery = renderer.predictiveSceneryEnabled();

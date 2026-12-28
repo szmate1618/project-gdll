@@ -1268,9 +1268,41 @@ frames from one, while the walk numbers them from zero.
 
 The [ambient occlusion study](benchmarks/temporal-ao-2026-12-14.md) compared
 spatial sampling and temporal reprojection in two 1080p gameplay walks,
-the standard map views and the open crowd. Both applications now use four
-spatial samples whenever AO is enabled. For walk comparisons, set
-`graphics.ambient_occlusion` in the benchmark executable's saved settings.
+the standard map views and the open crowd. Both applications use four spatial
+samples per live estimate. For walk comparisons, specify
+`--ambient-occlusion baked-only|baked-cars|balanced|full` or set
+`graphics.ambient_occlusion_quality` in the benchmark executable's saved
+settings. Record the [quality level](VIEWER.md#settings) and include a nearby
+vehicle when measuring Baked + Cars. With no nearby cars it skips both passes.
+
+#### Balanced depth and filtering
+
+On a Radeon 660M with Mesa 24.2.8, the previous and updated Balanced
+settings both used four taps at 480 × 270 for a 1920 × 1080 frame.
+Across 12 map cameras with Cached detail and 3072 shadows, GPU timestamps
+around the AO draws averaged 1.590 ms before, 1.476 ms with just the
+fixed-offset filter, 1.225 ms with just half-size depth preparation and
+1.115 ms with both changes. Each variant ran four rounds of 12 warmup and
+16 timed frames per camera in alternating order. The extra depth image
+uses 1.98 MiB. In the aerial view beyond the 35 m cutoff, preparing it
+increased AO time from 0.654 to 0.717 ms.
+
+Separate launches in both orders gave the following completed frame times.
+The open crowd results went in opposite directions between runs.
+
+| Workload | Previous Balanced | Updated Balanced | Faster blocks |
+| --- | ---: | ---: | ---: |
+| 12 map views at 1080p | 10.697 ms | 10.275 ms | 44 of 48 |
+| Fixed-step walk at 1080p, no zombies | 8.612 ms | 7.656 ms | 8 of 8 |
+| Open area with 100,000 idle zombies at 720p | 5.246 ms | 5.421 ms | 5 of 12 |
+
+For motion checks, compare identical 60 Hz camera moves past a parked car,
+chain-link fence, building and dense trees. Over 120 frames each, the
+updated filter softened thin edges. Reprojecting matching surfaces showed
+less frame-to-frame variation at the fence and slightly more around the
+car. The car view retained 99.3% of its total AO darkening. No tagged
+foliage pixels received AO. All 36 map captures at the other three slider
+settings matched their previous versions byte for byte.
 
 ### Crowded street rendering trials
 

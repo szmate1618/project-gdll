@@ -8,6 +8,7 @@
 
 namespace {
 using namespace viewer;
+using AO = AmbientOcclusionQuality;
 constexpr int width = 641, height = 361;
 
 void require(bool condition, const char* message) {
@@ -60,6 +61,45 @@ Frame draw(Renderer& renderer, const Camera& camera) {
     return frame;
 }
 
+void checkFoliage() {
+    // The same corner as the solid control, with only the vertical wall
+    // submitted as a cutout. Neither the wall nor the floor should darken.
+    auto ground = corner();
+    ground.primitives[0].indices.resize(6);
+    auto wall = corner();
+    wall.materials[0].alphaMode = "MASK";
+    wall.primitives[0].indices = {4, 5, 6, 4, 6, 7};
+    TreeLayer trees;
+    trees.assets.push_back({"card", {}, std::move(wall)});
+    TreeInstance instance;
+    instance.transform = glm::mat4(1);
+    instance.boundsMin = {-8, 0, -3.01f};
+    instance.boundsMax = {8, 3, -2.99f};
+    instance.dimensions = {16, 3, .02f};
+    trees.instances.push_back(instance);
+    Renderer renderer(ground, VIEWER_SHADER_DIR, &trees);
+    renderer.resize(width, height);
+    renderer.setShadowCasters(ShadowCasters::None);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    Camera camera;
+    camera.setPosition({0, 1.6f, 3});
+    camera.setOrientation(-90, -15);
+    for (auto mode : {SceneDepthMode::Conventional24, SceneDepthMode::Conventional32, SceneDepthMode::Reversed32}) {
+        if (mode == SceneDepthMode::Reversed32 && !renderer.reversedDepthSupported()) continue;
+        renderer.setSceneDepthMode(mode);
+        renderer.setAmbientOcclusion(AO::BakedOnly);
+        const auto plain = draw(renderer, camera);
+        require(renderer.treeStats().visible == 1, "The cutout must be in view");
+        for (auto level : {AO::Balanced, AO::Full}) {
+            renderer.setAmbientOcclusion(level);
+            const auto shaded = draw(renderer, camera);
+            require(plain.depth == shaded.depth, "Foliage exclusion must preserve ordinary depth");
+            require(plain.color == shaded.color, "A foliage card must neither cast nor receive contact shading");
+        }
+    }
+}
+
 void check(GLFWwindow* window) {
     const auto model = corner();
     Renderer renderer(model, VIEWER_SHADER_DIR);
@@ -72,7 +112,7 @@ void check(GLFWwindow* window) {
     require(!renderer.ambientOcclusionEnabled(), "Ambient occlusion must default off");
     renderer.setAmbientOcclusion(true);
     RuntimeGraphicsSettings graphics(window, renderer, model, false);
-    require(graphics.settings().ambientOcclusion, "Graphics must reflect a saved startup preference");
+    require(graphics.settings().ambientOcclusion == AO::Full, "Graphics must reflect a saved startup preference");
     renderer.resize(640, 360);
     renderer.render(camera);
     renderer.resize(width, height);
@@ -89,31 +129,58 @@ void check(GLFWwindow* window) {
         GLint texture;
         glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
             GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &texture);
-        settings.ambientOcclusion = false;
+        settings.ambientOcclusion = AO::Balanced;
+        graphics.apply(settings);
+        const auto balanced = draw(renderer, camera);
+        require(balanced.color != shaded.color && balanced.depth == shaded.depth,
+                "Balanced must change the estimate without changing scene depth");
+        require(draw(renderer, moved).color != balanced.color && draw(renderer, camera).color == balanced.color,
+                "Balanced must track the camera and be stable on returning to a view");
+        // Change just the half-size grid, leaving the estimate dimensions unchanged.
+        renderer.resize(width + 2, height + 2);
+        renderer.render(camera);
+        renderer.resize(width, height);
+        require(draw(renderer, camera).color == balanced.color, "Balanced retained stale depths after a resize");
+        settings.ambientOcclusion = AO::Full;
+        graphics.apply(settings);
+        require(draw(renderer, camera).color == shaded.color, "Switching from Balanced changed Full");
+        settings.ambientOcclusion = AO::BakedCars;
+        graphics.apply(settings);
+        const auto cars = draw(renderer, camera);
+        require(renderer.ambientOcclusionQuality() == AO::BakedCars, "The renderer must apply the live slider");
+        settings.ambientOcclusion = AO::BakedOnly;
         graphics.apply(settings);
         require(!glIsTexture(texture), "Disabling must release the sampleable depth texture");
         const auto plain = draw(renderer, camera);
+        require(cars.color == plain.color && cars.primitives == plain.primitives,
+                "Baked + Cars must skip both passes without cars");
+        require(balanced.color != plain.color && balanced.primitives == shaded.primitives + 1,
+                "Only Balanced must prepare a reduced depth image before shading");
         require(plain.depthType == GL_RENDERBUFFER && shaded.depthType == GL_TEXTURE,
                 "Disabling must restore ordinary scene depth storage");
         require(shaded.primitives == plain.primitives + 2, "Only enabled frames should draw both fullscreen triangles");
         require(plain.depth == shaded.depth, "Ambient occlusion must preserve opaque scene depth");
-        int contacts = 0;
-        for (int i = 0; i < width * height; ++i) {
-            const int y = i / width;
-            const int change = int(plain.color[4*i]) - shaded.color[4*i];
-            require(plain.color[4*i + 3] == shaded.color[4*i + 3], "Ambient occlusion must preserve alpha");
-            require(change >= 0, "Occlusion must never brighten a surface");
-            if (std::abs(y - height / 2) < 12 && change > 8) ++contacts;
-            if (y < 60 || y > height - 90) require(change <= 1, "Flat surfaces and sky must remain clear");
+        for (const auto* frame : {&shaded, &balanced}) {
+            int contacts = 0;
+            for (int i = 0; i < width * height; ++i) {
+                const int y = i / width;
+                const int change = int(plain.color[4*i]) - frame->color[4*i];
+                require(plain.color[4*i + 3] == frame->color[4*i + 3], "Ambient occlusion must preserve alpha");
+                require(change >= 0, "Occlusion must never brighten a surface");
+                if (std::abs(y - height / 2) < 12 && change > 8) ++contacts;
+                if (y < 60 || y > height - 90) require(change <= 1, "Flat surfaces and sky must remain clear");
+            }
+            require(contacts > width, "The wall and floor junction must receive contact shading");
         }
-        require(contacts > width, "The wall and floor junction must receive contact shading");
-        settings.ambientOcclusion = true;
+        settings.ambientOcclusion = AO::Full;
         graphics.apply(settings);
         require(draw(renderer, camera).color == shaded.color, "Enabling again must reproduce the same shading");
     }
     camera.setPosition({0, 1.6f, 41});
     camera.setOrientation(-90, -2);
     const auto distant = draw(renderer, camera);
+    renderer.setAmbientOcclusion(AO::Balanced);
+    require(draw(renderer, camera).color == distant.color, "Balanced must preserve the distance cutoff");
     renderer.setAmbientOcclusion(false);
     require(draw(renderer, camera).color == distant.color, "Surfaces beyond 35 m must be unchanged");
 }
@@ -132,6 +199,7 @@ int main() {
     try {
         viewer::initializeOpenGL();
         check(window);
+        checkFoliage();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         status = 1;

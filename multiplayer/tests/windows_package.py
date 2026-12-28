@@ -19,6 +19,8 @@ def check_contents(package):
     settings = (package / "ui/settings.rml").read_text(encoding="utf-8")
     if 'id="graphics-cosmetic" type="range"' not in settings:
         raise RuntimeError("Missing packaged cosmetic detail slider")
+    if 'id="graphics-ao" type="range"' not in settings:
+        raise RuntimeError("Missing packaged ambient occlusion slider")
     for size in (1024, 2048, 3072):
         if f'id="graphics-sun-{size}"' not in settings:
             raise RuntimeError(f"Missing packaged sun shadow resolution control for {size}")
@@ -35,7 +37,9 @@ def check_contents(package):
         "shaders/sky_fog.glsl", "shaders/clouds.vert", "shaders/clouds.frag",
         "shaders/grip.vert", "shaders/grip.frag", "shaders/window.vert",
         "shaders/crop.vert", "shaders/scrub_depth.frag",
-        "shaders/ambient_occlusion.vert", "shaders/ground_field.vert", "shaders/ground_field.frag",
+        "shaders/ambient_occlusion.vert", "shaders/ambient_occlusion.frag", "shaders/ambient_occlusion_apply.frag",
+        "shaders/ambient_occlusion_depth.frag",
+        "shaders/ground_field.vert", "shaders/ground_field.frag",
         "shaders/grass_tuft.vert", "shaders/surface_patterns.frag", "shaders/ground_edges.frag",
         "shaders/verge_roots.frag", "shaders/sun_depth.vert", "shaders/sun_depth.frag",
         "REPLAY.md", "shaders/replay_nv12.frag", "shaders/replay_hud.frag",

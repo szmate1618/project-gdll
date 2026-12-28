@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
         changed.graphics.shadowCasters = viewer::ShadowCasters::Trees;
         changed.graphics.sunShadowResolution = 1024;
         changed.graphics.distantScenery = 1; changed.graphics.skipHighestDetail = true;
-        changed.graphics.ambientOcclusion = true;
+        changed.graphics.ambientOcclusion = viewer::AmbientOcclusionQuality::BakedCars;
         changed.graphics.vehicleLighting = false;
         changed.graphics.cosmeticDetail = viewer::CosmeticDetail::Off;
         changed.graphics.predictiveScenery = false;

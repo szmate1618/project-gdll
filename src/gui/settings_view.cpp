@@ -113,7 +113,6 @@ void SettingsView::refresh() {
         else control.RemoveAttribute("checked");
     };
     checkbox("graphics-lod", settings_.graphics.skipHighestDetail);
-    checkbox("graphics-ao", settings_.graphics.ambientOcclusion);
     checkbox("graphics-vehicle-lighting", settings_.graphics.vehicleLighting);
     checkbox("graphics-atlas", settings_.graphics.sceneryAtlas);
     checkbox("graphics-predictive", settings_.graphics.predictiveScenery);
@@ -127,6 +126,16 @@ void SettingsView::refresh() {
     slider("graphics-cosmetic", detail);
     text("graphics-cosmetic-value", finishes.at(detail));
     text("graphics-cosmetic-help", finishHelp.at(detail));
+    constexpr std::array<const char*, 4> aoLevels{"Baked Only", "Baked + Cars", "Balanced", "Full"};
+    constexpr std::array<const char*, 4> aoHelp{
+        "Keep built-in surface shading and contact shadows. No live ambient occlusion.",
+        "Shade nearby cars and the surfaces around them. Skip foliage.",
+        "Add soft contact shadows across the scene at lower resolution. Skip foliage.",
+        "Keep finer contact shadows on nearby surfaces. Skip foliage."};
+    const auto ao = static_cast<int>(settings_.graphics.ambientOcclusion);
+    slider("graphics-ao", ao);
+    text("graphics-ao-value", aoLevels.at(ao));
+    text("graphics-ao-help", aoHelp.at(ao));
     text("graphics-distant-help", settings_.graphics.distantScenery == distantSceneryDisabledIndex ?
         "Choose a distance to enable scenery caching." : settings_.graphics.sceneryAtlas ?
         "Distant groups update separately. Turn prediction only applies to the single image." :
@@ -173,7 +182,6 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
         if (id == "graphics-lod") settings_.graphics.skipHighestDetail = target->HasAttribute("checked");
         else if (id == "graphics-atlas") settings_.graphics.sceneryAtlas = target->HasAttribute("checked");
         else if (id == "graphics-predictive") settings_.graphics.predictiveScenery = target->HasAttribute("checked");
-        else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = target->HasAttribute("checked");
         else if (id == "graphics-vehicle-lighting") settings_.graphics.vehicleLighting = target->HasAttribute("checked");
         else {
             const auto* input = dynamic_cast<Rml::ElementFormControlInput*>(target);
@@ -188,6 +196,7 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
             else if (id == "graphics-distant") settings_.graphics.distantScenery = std::clamp(value, 0, distantSceneryDisabledIndex);
             else if (id == "graphics-shadows") settings_.graphics.shadowCasters = static_cast<ShadowCasters>(std::clamp(value, 0, 4));
             else if (id == "graphics-cosmetic") settings_.graphics.cosmeticDetail = static_cast<CosmeticDetail>(std::clamp(value, 0, 3));
+            else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = static_cast<AmbientOcclusionQuality>(std::clamp(value, 0, 3));
             else return;
         }
     } else return;

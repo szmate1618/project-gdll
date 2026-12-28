@@ -64,17 +64,19 @@
                         <div class="settings-help" id="graphics-cosmetic-help"></div>
                     </div>
                 </div>
-                <div class="settings-row" id="graphics-lod-row">
-                    <div class="settings-label">Mesh detail</div>
+                <div class="settings-row" id="graphics-ao-row">
+                    <label class="settings-label" for="graphics-ao">Ambient occlusion</label>
                     <div class="settings-control">
-                        <label class="graphics-checkbox"><input id="graphics-lod" type="checkbox" />Never use highest detail</label>
-                        <div class="settings-help">Use lower detail for nearby NPCs and cars when available. Wounds keep their required geometry.</div>
+                        <div class="settings-value" id="graphics-ao-value">Baked Only</div>
+                        <input id="graphics-ao" type="range" min="0" max="3" step="1" value="0" />
+                        <div class="settings-stops"><span>Baked Only</span><span>Baked + Cars</span><span>Balanced</span><span>Full</span></div>
+                        <div class="settings-help" id="graphics-ao-help"></div>
                     </div>
                 </div>
-                <div class="settings-row" id="graphics-lighting-row">
-                    <div class="settings-label">Lighting</div>
+                <div class="settings-row" id="graphics-lod-row">
+                    <div class="settings-label">Meshes and lighting</div>
                     <div class="settings-control graphics-mode">
-                        <label class="graphics-checkbox"><input id="graphics-ao" type="checkbox" />Ambient occlusion</label>
+                        <label class="graphics-checkbox"><input id="graphics-lod" type="checkbox" />Lower detail for NPCs and cars</label>
                         <label class="graphics-checkbox"><input id="graphics-vehicle-lighting" type="checkbox" />Vehicle lights illuminate surroundings</label>
                     </div>
                 </div>

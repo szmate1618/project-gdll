@@ -1,4 +1,5 @@
 #include "vegetation_cache.hpp"
+#include "ambient_occlusion.hpp"
 #include "renderer.hpp"
 #include "frame_stage_profile.hpp"
 #include <stdexcept>
@@ -7,13 +8,14 @@ namespace viewer {
 VegetationCache::~VegetationCache() {
     glDeleteRenderbuffers(1,&color_);
     glDeleteRenderbuffers(1,&depth_);
+    glDeleteRenderbuffers(1,&foliage_);
     glDeleteFramebuffers(1,&framebuffer_);
 }
 
 void Renderer::setVegetationCacheDistance(int metres) {
     if (metres!=0 && metres!=10 && metres!=15 && metres!=20)
         throw std::invalid_argument("Vegetation cache distance must be 0, 10, 15 or 20 metres");
-    if (metres) vegetationCache_ = std::make_unique<VegetationCache>(metres);
+    if (metres) vegetationCache_ = std::make_unique<VegetationCache>(metres,ambientOcclusionEnabled());
     else vegetationCache_.reset();
 }
 
@@ -32,8 +34,11 @@ void Renderer::drawCachedVegetation(const glm::mat4& projectionView, bool reuseS
     if (vegetationStats_.refreshed) {
         capturingVegetation_ = true;
         const auto before = cropStats_.drawCalls;
-        if (cropsEnabled_) drawCropColumns(projectionView,nullptr);
-        drawTrees(projectionView,TreePass::Camera,nullptr,reuseSelection);
+        {
+            AmbientOcclusion::FoliagePass cards(ambientOcclusion_.get());
+            if (cropsEnabled_) drawCropColumns(projectionView,nullptr);
+            drawTrees(projectionView,TreePass::Camera,nullptr,reuseSelection);
+        }
         drawForests(projectionView,false,cameraVisibility_.forests);
         vegetationStats_.drawCalls = cropStats_.drawCalls-before + treeStats_.drawCalls + forestStats_.drawCalls;
         forestStats_.volumes = forestStats_.drawCalls = 0;
@@ -71,6 +76,7 @@ VegetationCache::Action VegetationCache::update(const glm::mat4& projectionView,
             glGenFramebuffers(1,&framebuffer_);
             glGenRenderbuffers(1,&color_);
             glGenRenderbuffers(1,&depth_);
+            if (foliageDepth_) glGenRenderbuffers(1,&foliage_);
         }
         glBindFramebuffer(GL_FRAMEBUFFER,framebuffer_);
         glBindRenderbuffer(GL_RENDERBUFFER,color_);
@@ -80,6 +86,11 @@ VegetationCache::Action VegetationCache::update(const glm::mat4& projectionView,
         const auto format = mode==SceneDepthMode::Conventional24 ? GL_DEPTH_COMPONENT24 : GL_DEPTH_COMPONENT32F;
         glRenderbufferStorage(GL_RENDERBUFFER,format,width,height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth_);
+        if (foliage_) {
+            glBindRenderbuffer(GL_RENDERBUFFER,foliage_);
+            glRenderbufferStorage(GL_RENDERBUFFER,GL_R32F,width,height);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_RENDERBUFFER,foliage_);
+        }
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
             throw std::runtime_error("Incomplete vegetation framebuffer");
         glBindRenderbuffer(GL_RENDERBUFFER,0);
@@ -94,6 +105,14 @@ void VegetationCache::transfer(GLuint scene, bool capture) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER,capture ? scene : framebuffer_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,capture ? framebuffer_ : scene);
     glBlitFramebuffer(0,0,width_,height_,0,0,width_,height_,GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+    // Restore the foliage tag with the exact depths it identifies.
+    if (foliage_) {
+        glReadBuffer(GL_COLOR_ATTACHMENT1);
+        glDrawBuffer(GL_COLOR_ATTACHMENT1);
+        glBlitFramebuffer(0,0,width_,height_,0,0,width_,height_,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER,scene);
 }
 } // namespace viewer

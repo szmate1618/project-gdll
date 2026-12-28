@@ -633,7 +633,7 @@ pixels per side. The default of 3072 gives the finest shadow edges. Lower
 sizes reduce GPU work and memory use. The setting preserves the caster
 selection, shadow distance and flashlight resolution.
 
-Never use highest detail defaults off. When enabled, NPC and car meshes with
+**Lower detail for NPCs and cars** defaults off. When enabled, NPC and car meshes with
 prepared LoDs start at LOD1 even up close, while farther levels keep their normal
 selection. Wounded/severed zombie surfaces retain their required original
 vertex topology, and assets without a prepared lower mesh retain their fallback.
@@ -684,19 +684,39 @@ times with both AO settings and the cost of the first frame after a switch.
 The [foliage measurements](benchmarks/foliage-detail-2026-12-27.md) compare
 the four stops against the original crown lighting.
 
-**Ambient occlusion** adds soft contact shading where visible surfaces meet,
-such as along walls and under furniture. It defaults off, including for older
-saves without `graphics.ambient_occlusion`. When enabled, it takes four nearby
-depth samples per pixel at half width and half height each frame, then uses
-scene depth to smooth the result while preserving edges. Shading fades from
-20 to 35 m of camera depth.
-Only visible geometry contributes, so shading can change near the screen edges.
-The effect runs before glass, rain and the HUD. Switching it off releases the
-extra render targets and skips both passes.
+**Ambient occlusion** controls extra shading where nearby surfaces meet.
+The slider applies immediately in both applications.
+
+| Stop | Live shading |
+| --- | --- |
+| Baked Only (default) | Keep existing surface shading and contact shadows. Skip live AO and release its render targets. |
+| Baked + Cars | Use Full sampling around visible cars, including the ground beneath them. Fade out within 65 cm of the body. Skip both passes when no cars are close enough. |
+| Balanced | Prepare depth at half width and height, then estimate shading at quarter width and height. Shadows on thin edges can soften or disappear. |
+| Full | Shade the scene at half the render width and height, retaining finer detail. |
+
+“Baked” refers to the shading already in the assets and materials. Cosmetic
+detail still controls finishes such as soil around tree roots. The slider
+requires no new map bake. Tree and crop cards and grass tufts neither cast
+nor receive live ambient occlusion. Their depth, canopy lighting and ordinary
+shadows are unchanged.
+
+Each live estimate uses four occlusion samples plus nearby depths for the
+surface normal. A depth-aware filter smooths the result at render resolution.
+Balanced skips foliage while preparing a separate depth image, then uses
+four fixed filter offsets. It fades unreliable samples along thin silhouettes
+to limit flicker in motion. The final depth and foliage checks still use the
+original render resolution.
+Shading fades between 20 and 35 m of camera depth. Only visible geometry
+contributes, so shading can change near the screen edges.
+
+The viewer accepts `--ambient-occlusion baked-only|baked-cars|balanced|full`.
+Both applications save the same names in `graphics.ambient_occlusion_quality`.
+Older `graphics.ambient_occlusion` values of false and true select Baked Only
+and Full respectively. A missing setting selects Baked Only.
 
 **Vehicle lights illuminate surroundings** is on by default, including for
 older settings files without `graphics.vehicle_lighting`. Turn it off under
-**F12 → Graphics → Lighting** to stop headlights, brake lights and reverse
+**F12 → Graphics → Meshes and lighting** to stop headlights, brake lights and reverse
 lights from lighting nearby surfaces and rain. Working lenses still glow.
 The change takes effect immediately and applies only to your view.
 
@@ -734,7 +754,7 @@ a temporary file and replace the previous save atomically.
 **Reset Graphics** applies and saves Maximized, 1280x720, driver-managed GPU queue,
 single-image caching at 1000 m with turn prediction,
 +Objects shadow casters, 3072 sun shadow resolution, highest mesh detail allowed,
-Cached cosmetic detail, vehicle lighting on and ambient occlusion off.
+Cached cosmetic detail, vehicle lighting on and Baked Only ambient occlusion.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
 For reproducible in-game captures, use `--hud-screen inventory`,

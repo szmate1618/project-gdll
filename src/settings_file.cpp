@@ -31,6 +31,7 @@ void validateGraphicsSettings(const GraphicsSettings& settings) {
     if (settings.resolution < 0 || settings.resolution >= static_cast<int>(renderResolutions.size()) ||
         !validSunShadowResolution(settings.sunShadowResolution) ||
         settings.cosmeticDetail < CosmeticDetail::Off || settings.cosmeticDetail > CosmeticDetail::Full ||
+        settings.ambientOcclusion < AmbientOcclusionQuality::BakedOnly || settings.ambientOcclusion > AmbientOcclusionQuality::Full ||
         settings.gpuQueueLimit < 0 || settings.gpuQueueLimit > maxGpuQueueLimit ||
         settings.distantScenery < 0 || settings.distantScenery >= static_cast<int>(distantSceneryDistances.size()) ||
         settings.shadowCasters < ShadowCasters::None || settings.shadowCasters > ShadowCasters::Objects)
@@ -57,7 +58,10 @@ GraphicsSettings parseGraphics(const toml::table& table) {
         result.cosmeticDetail = parseCosmeticDetail(required<std::string>(table, "cosmetic_detail"));
     else if (table.contains("world_shading_cache"))
         result.cosmeticDetail = required<bool>(table, "world_shading_cache") ? CosmeticDetail::Cached : CosmeticDetail::Full;
-    if (table.contains("ambient_occlusion")) result.ambientOcclusion = required<bool>(table, "ambient_occlusion");
+    if (table.contains("ambient_occlusion_quality"))
+        result.ambientOcclusion = parseAmbientOcclusion(required<std::string>(table, "ambient_occlusion_quality"));
+    else if (table.contains("ambient_occlusion"))
+        result.ambientOcclusion = required<bool>(table, "ambient_occlusion") ? AmbientOcclusionQuality::Full : AmbientOcclusionQuality::BakedOnly;
     if (table.contains("vehicle_lighting")) result.vehicleLighting = required<bool>(table, "vehicle_lighting");
     const auto resolution = required<std::string>(table, "render_resolution");
     const auto distance = required<std::int64_t>(table, "distant_scenery_meters");
@@ -152,7 +156,7 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                    << "\npredictive_scenery = " << (settings.predictiveScenery ? "true" : "false")
                    << "\ngpu_queue_limit = " << settings.gpuQueueLimit
                    << "\ncosmetic_detail = \"" << cosmeticDetailNames.at(static_cast<int>(settings.cosmeticDetail)) << '"'
-                   << "\nambient_occlusion = " << (settings.ambientOcclusion ? "true" : "false")
+                   << "\nambient_occlusion_quality = \"" << ambientOcclusionNames.at(static_cast<int>(settings.ambientOcclusion)) << '"'
                    << "\nvehicle_lighting = " << (settings.vehicleLighting ? "true" : "false")
                    << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';
             const auto& voice = preferences.audio.voice;

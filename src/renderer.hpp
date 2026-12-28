@@ -187,7 +187,11 @@ public:
     Renderer& operator=(const Renderer&) = delete;
     void resize(int width, int height);
     void setSceneDepthMode(SceneDepthMode mode);
-    void setAmbientOcclusion(bool enabled);
+    void setAmbientOcclusion(AmbientOcclusionQuality quality);
+    void setAmbientOcclusion(bool enabled) {
+        setAmbientOcclusion(enabled ? AmbientOcclusionQuality::Full : AmbientOcclusionQuality::BakedOnly);
+    }
+    AmbientOcclusionQuality ambientOcclusionQuality() const;
     bool ambientOcclusionEnabled() const { return bool(ambientOcclusion_); }
     SceneDepthMode sceneDepthMode() const { return sceneDepthMode_; }
     bool reversedDepthSupported() const { return clipControl_ != nullptr; }

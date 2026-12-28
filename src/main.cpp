@@ -261,6 +261,8 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         }
         else if (argument == "--frame-profile") options.frameProfile = value();
         else if (argument == "--surface-buffer") options.surfaceBuffer = true;
+        else if (argument == "--ambient-occlusion")
+            options.graphics.ambientOcclusion = viewer::parseAmbientOcclusion(value());
         else if (argument == "--cosmetic-detail") {
             explicitWorldShading = true;
             options.graphics.cosmeticDetail = viewer::parseCosmeticDetail(value());
@@ -715,6 +717,7 @@ void printHelp() {
               << "  --[no-]opaque-crowd  Specialize opaque daylight zombie shading (default on)\n"
               << "  --surface-buffer     Try shared daylight shading for town, vehicles and actors\n"
               << "  --cosmetic-detail off|low|cached|full  Wall, ground and vehicle finishes (default cached)\n"
+              << "  --ambient-occlusion baked-only|baked-cars|balanced|full  Nearby contact shading\n"
               << "  --world-shading-cache / --no-world-shading-cache  Aliases for cached / full\n"
               << "  --benchmark-street-order 0..5  Rotate street trials by gameplay walk block\n"
               << "  --general-occlusion Test nearby opaque map surfaces for camera culling\n"

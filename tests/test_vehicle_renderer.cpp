@@ -447,6 +447,68 @@ void floodedCabin() {
     viewer::Renderer::checkErrors("vehicle cabin water");
 }
 
+void carOcclusion() {
+    using AO = viewer::AmbientOcclusionQuality;
+    viewer::Model model;
+    model.materials.push_back({});
+    interior_fixture::quad(model, {-20,0,-12}, {-20,0,20}, {20,0,20}, {20,0,-12}, "terrain");
+    interior_fixture::quad(model, {-20,0,-12}, {20,0,-12}, {20,8,-12}, {-20,8,-12}, "wall");
+    interior_fixture::bounds(model);
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::VehicleLayer cars(physics);
+    cars.add({-1.6f, .8f, 0});
+    cars.add({1.6f, .8f, 0});
+    viewer::Camera camera;
+    camera.setPosition({0, 4, 10});
+    camera.setOrientation(-90, -15);
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR);
+    renderer.resize(width, height);
+    renderer.setShadowCasters(viewer::ShadowCasters::None);
+    renderer.setFlashlight(false);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.updateVehicles(cars);
+    const auto draw = [&](AO quality) {
+        renderer.setAmbientOcclusion(quality);
+        renderer.render(camera);
+        std::vector<unsigned char> pixels(width*height*4);
+        glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+        require(!glIsEnabled(GL_SCISSOR_TEST), "Car AO leaked its scissor into later draws");
+        return pixels;
+    };
+    const auto plain = draw(AO::BakedOnly), full = draw(AO::Full), local = draw(AO::BakedCars);
+    int contacts = 0, skipped = 0;
+    for (int i = 0; i < width*height; ++i) {
+        const int change = int(plain[4*i]) - local[4*i];
+        require(change >= 0 && local[4*i] + 1 >= full[4*i], "Overlapping car regions must not multiply occlusion");
+        if (change > 4) ++contacts;
+        if (local[4*i] == plain[4*i] && plain[4*i] > full[4*i] + 4) ++skipped;
+    }
+    require(contacts > 100 && skipped > 100, "Local AO must shade vehicles and skip the distant wall junction");
+    camera.setPosition({0, 4, -4});
+    const auto away = draw(AO::BakedCars);
+    require(away == draw(AO::BakedOnly), "Moving past both vehicles must clear their old AO regions");
+    camera.setPosition({0, 4, 55});
+    camera.setOrientation(-90, -4);
+    // Let the camera-dependent caches settle before comparing draw counts.
+    renderer.render(camera);
+    const auto primitives = [&](AO quality) {
+        renderer.setAmbientOcclusion(quality);
+        GLuint query, count;
+        glGenQueries(1, &query);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        renderer.render(camera);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        glDeleteQueries(1, &query);
+        require(renderer.vehicleStats().drawCalls > 0, "Distant vehicles must still be visible");
+        return count;
+    };
+    const auto distant = primitives(AO::BakedOnly);
+    require(primitives(AO::BakedCars) == distant, "Distant traffic must skip both live AO passes");
+    viewer::Renderer::checkErrors("vehicle occlusion");
+}
+
 void run() {
     viewer::Model model; model.materials.push_back({});
     interior_fixture::quad(model, {-50, 0, -50}, {-50, 0, 50}, {50, 0, 50}, {50, 0, -50}, "terrain");
@@ -522,6 +584,7 @@ void run() {
     require(depth == GL_TRUE, "Vehicle rendering must restore opaque depth writes");
     viewer::Renderer::checkErrors("vehicle box, tires, lights and shadow passes");
     daylightBeams();
+    carOcclusion();
     lampSpill(model);
     vehicleLampFrustum(model);
     lampRanges(model);

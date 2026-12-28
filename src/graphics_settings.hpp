@@ -17,6 +17,13 @@ struct Model;
 
 // Cumulative shadow-caster groups, shared by sunlight and flashlight.
 enum class ShadowCasters { None, Buildings, Trees, Npcs, Objects };
+enum class AmbientOcclusionQuality { BakedOnly, BakedCars, Balanced, Full };
+inline constexpr std::array<std::string_view, 4> ambientOcclusionNames{"baked-only", "baked-cars", "balanced", "full"};
+inline AmbientOcclusionQuality parseAmbientOcclusion(std::string_view value) {
+    for (std::size_t i = 0; i < ambientOcclusionNames.size(); ++i)
+        if (ambientOcclusionNames[i] == value) return static_cast<AmbientOcclusionQuality>(i);
+    throw std::invalid_argument("Ambient occlusion must be baked-only, baked-cars, balanced or full");
+}
 // In slider order. The first two levels also select the inexpensive material
 // paths in basic.frag. Cached and Full share the same close-up finishes.
 enum class CosmeticDetail { Off, Low, Cached, Full };
@@ -46,7 +53,7 @@ struct GraphicsSettings {
     int resolution = 1, distantScenery = distantSceneryShortcutIndex;
     ShadowCasters shadowCasters = ShadowCasters::Objects;
     bool skipHighestDetail = false;
-    bool ambientOcclusion = false;
+    AmbientOcclusionQuality ambientOcclusion = AmbientOcclusionQuality::BakedOnly;
     bool vehicleLighting = true;
     bool sceneryAtlas = false;
     CosmeticDetail cosmeticDetail = CosmeticDetail::Cached;

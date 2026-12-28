@@ -5,6 +5,7 @@
 #include "vehicle_interior.hpp"
 #include "vehicle_paint.hpp"
 #include "vehicle_patch_renderer.hpp"
+#include "ambient_occlusion.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <type_traits>
@@ -219,6 +220,8 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
         const auto level = prepared ? std::min(std::max(detail.level, minimumLevel), instance.lods->size()-1) : 0;
         if (!shadowPass) ++vehicleStats_.levels[level];
         const float distance = glm::distance(instance.center,vehicleEye_);
+        if (!shadowPass && ambientOcclusion_ && ambientOcclusion_->quality() == AmbientOcclusionQuality::BakedCars)
+            ambientOcclusion_->addVehicle(instance.chassis, vehicleSource_->config(id).dimensions, vehiclePivotHeight);
         if (!shadowPass && vehiclePatches_ && prepared && distance < VehiclePatchRenderer::range) {
             const auto* close = instance.lods->front().wheels.get();
             vehiclePatches_->add(id,instance.revision,distance,vehicleSource_->config(id),

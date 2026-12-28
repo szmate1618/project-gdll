@@ -293,6 +293,19 @@ void checkVegetationCache() {
         require(draw(.02)==live && renderer.vegetationCacheStats().active && !renderer.vegetationCacheStats().refreshed &&
                 renderer.treeStats().visible==1,"Vegetation reuse lost depth or redrew distant cards");
         require(draw(.22)==live && renderer.vegetationCacheStats().refreshed,"Vegetation refresh stalled");
+        renderer.setAmbientOcclusion(viewer::AmbientOcclusionQuality::Balanced);
+        require(draw(.23)==live && !renderer.vegetationCacheStats().active,"Enabling AO reused untagged vegetation");
+        require(draw(.24)==live && renderer.vegetationCacheStats().refreshed,"AO changed captured foliage");
+        require(draw(.25)==live && renderer.vegetationCacheStats().active && !renderer.vegetationCacheStats().refreshed,
+                "AO changed cached foliage");
+        float foliageDepth = 0;
+        glReadBuffer(GL_COLOR_ATTACHMENT1);
+        glReadPixels(320,240,1,1,GL_RED,GL_FLOAT,&foliageDepth);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+        require(std::abs(foliageDepth-live.second)<1e-6f,"Cached card lost its AO exclusion depth");
+        renderer.setAmbientOcclusion(viewer::AmbientOcclusionQuality::BakedOnly);
+        require(draw(.26)==live && !renderer.vegetationCacheStats().active,"Disabling AO left a stale cache");
+        require(draw(.27)==live && renderer.vegetationCacheStats().refreshed,"Cache did not resume without AO");
     }
     camera.setPosition({0,5,-1});
     draw(.23);

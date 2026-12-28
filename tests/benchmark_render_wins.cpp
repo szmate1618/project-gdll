@@ -426,6 +426,7 @@ int main(int argc, char** argv) {
                  << "\nshadow_casters=" << int(renderer.shadowCasters())
                  << "\nskip_highest_detail=" << renderer.skipHighestDetail()
                  << "\nambient_occlusion=" << renderer.ambientOcclusionEnabled()
+                 << "\nambient_occlusion_quality=" << viewer::ambientOcclusionNames.at(static_cast<int>(renderer.ambientOcclusionQuality()))
                  << "\ntiming=" << (throughput ? "completed block wall time including final GPU fence" :
                                     "asynchronous GPU timestamps; max four frames in flight; waits outside CPU timers")
                  << "\ndriving=prototype vehicle below camera; occupancy suppresses held flashlight; headlights retained"

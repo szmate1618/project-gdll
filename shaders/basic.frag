@@ -267,7 +267,10 @@ void storeSurface(vec3 albedo, vec3 normal, bool grass, bool prelit) {
     packedSurface = uvec2(color,info);
 }
 #else
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+#if defined(TREE_CARDS) || defined(GRASS_TUFTS)
+layout(location = 1) out float foliageDepth;
+#endif
 #endif
 
 float groundFogDepth(float distanceFromEye) {
@@ -1527,6 +1530,11 @@ void main() {
                     1.055 * pow(linearColor, vec3(1.0 / 2.4)) - 0.055,
                     step(vec3(0.0031308), linearColor));
     fragColor = vec4(srgb, uAlphaMode == 2 ? color.a : 1.0);
+#if defined(TREE_CARDS) || defined(GRASS_TUFTS)
+    // AO only enables this output on live cutouts. A later opaque draw
+    // can still cover this fragment and replace the scene depth.
+    foliageDepth = gl_FragCoord.z;
+#endif
 #if defined(SURFACE_WRITE) && defined(WATER_SURFACE)
     // Water needs the original interpolated flow phases and their derivatives.
     storeSurface(srgb, normal, false, true);

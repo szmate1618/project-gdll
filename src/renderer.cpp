@@ -419,10 +419,19 @@ void Renderer::setSceneDepthMode(SceneDepthMode mode) {
     configureSceneDepth();
 }
 
-void Renderer::setAmbientOcclusion(bool enabled) {
-    if (enabled == ambientOcclusionEnabled()) return;
-    if (enabled) ambientOcclusion_ = std::make_unique<AmbientOcclusion>(shaderDirectory_);
-    else ambientOcclusion_.reset();
+AmbientOcclusionQuality Renderer::ambientOcclusionQuality() const {
+    return ambientOcclusion_ ? ambientOcclusion_->quality() : AmbientOcclusionQuality::BakedOnly;
+}
+
+void Renderer::setAmbientOcclusion(AmbientOcclusionQuality quality) {
+    if (quality == ambientOcclusionQuality()) return;
+    if (quality == AmbientOcclusionQuality::BakedOnly) ambientOcclusion_.reset();
+    else if (ambientOcclusion_) {
+        ambientOcclusion_->setQuality(quality);
+        return;
+    } else ambientOcclusion_ = std::make_unique<AmbientOcclusion>(shaderDirectory_, quality);
+    // A cached depth image and its foliage attachment must change together.
+    if (vegetationCache_) setVegetationCacheDistance(int(vegetationCache_->distance));
     configureSceneDepth();
 }
 
@@ -469,6 +478,8 @@ void Renderer::configureSceneDepth() {
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depthBuffer_);
     }
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D,
+                           ambientOcclusion_ ? ambientOcclusion_->foliageTexture() : 0, 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         throw std::runtime_error("Cannot create the render framebuffer at " + std::to_string(width_) + "x" + std::to_string(height_));
     checkErrors("scene depth setup");
@@ -1053,6 +1064,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     glDepthMask(GL_TRUE);
     if (!vegetationStats_.active || vegetationStats_.refreshed)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (ambientOcclusion_) ambientOcclusion_->beginFrame(view);
     selectBasicShader();
     // Filter indoor occlusion after the near/far split to preserve far captures.
     const auto* cachedVisibility=cache && occlusion && (occlusion->hiddenItems || occlusion->portalVisibility)
@@ -1151,6 +1163,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const auto* vegetationOcclusion = treeCulling_ && occlusion && occlusion->coneCount ? occlusion : nullptr;
     if (cropsEnabled_ && !surfaces) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::vegetation);
+        AmbientOcclusion::FoliagePass cards(ambientOcclusion_.get());
         drawCropRows();
         drawCropColumns(nearQuery, vegetationOcclusion);
     }
@@ -1159,6 +1172,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     const bool reuseTrees = reuseCaptureSelection && !restrictedView;
     const auto drawVegetation = [&](bool trees, bool volumes) {
         if (trees) {
+            AmbientOcclusion::FoliagePass cards(ambientOcclusion_.get());
             if (treesPrepared) drawPreparedTrees(TreePass::Camera, TreeDepth::None);
             else drawTrees(nearQuery, TreePass::Camera, vegetationOcclusion, reuseTrees);
         }
@@ -1336,6 +1350,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             bindBasicProgram(groundDetail_->tufts, groundDetail_->tuftUniforms);
             prepareCameraProgram();
             glDisable(GL_CULL_FACE);
+            AmbientOcclusion::FoliagePass tufts(ambientOcclusion_.get());
             groundDetail_->drawTufts();
             ++sceneStats_.drawCalls;
         }
@@ -1346,6 +1361,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         // A refresh used this same camera. Portal and indoor queries can have
         // a different frustum and must still select their own foreground.
         if (cropsEnabled_ && surfaces) {
+            AmbientOcclusion::FoliagePass cards(ambientOcclusion_.get());
             drawCropRows();
             drawCropColumns(nearQuery, vegetationOcclusion);
         }

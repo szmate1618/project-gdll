@@ -9,7 +9,7 @@ namespace viewer {
 // even a small camera translation would expose holes in a reprojected card.
 class VegetationCache {
 public:
-    explicit VegetationCache(int radius) : distance(float(radius)) {}
+    VegetationCache(int radius, bool foliageDepth) : distance(float(radius)), foliageDepth_(foliageDepth) {}
     ~VegetationCache();
     VegetationCache(const VegetationCache&) = delete;
     VegetationCache& operator=(const VegetationCache&) = delete;
@@ -20,7 +20,8 @@ public:
     void invalidate() { ready_ = stable_ = false; }
     const float distance;
 private:
-    GLuint framebuffer_ = 0, color_ = 0, depth_ = 0;
+    const bool foliageDepth_;
+    GLuint framebuffer_ = 0, color_ = 0, depth_ = 0, foliage_ = 0;
     int width_ = 0, height_ = 0;
     SceneDepthMode mode_{};
     glm::mat4 projectionView_{};

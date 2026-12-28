@@ -482,9 +482,11 @@ is independent of distant scenery and does not affect the session fingerprint.
 detail. Lower sizes reduce GPU work. Changes apply immediately on your
 client and leave flashlight shadows and the caster selection unchanged.
 
-**F12 → Graphics → Ambient occlusion** adds soft shading where nearby surfaces
-meet. It defaults off and applies immediately on your client. Other players
-can choose their own setting without affecting the session fingerprint.
+**F12 → Graphics → Ambient occlusion** defaults to **Baked Only**, which keeps
+existing surface shading. **Baked + Cars** adds live contact shading around
+nearby cars. **Balanced** and **Full** shade the whole scene, with finer
+detail on Full. All live levels exclude foliage cards. The [slider](../docs/VIEWER.md#settings)
+applies immediately on your client and leaves the session fingerprint unchanged.
 
 Graphics and audio changes save automatically to `userdata/settings.toml` beside the client
 executable and load on the next launch. Explicit CLI display options override the
@@ -1407,7 +1409,7 @@ retained/resubmitted normally but never replayed as walking movement. Lighting
 uses the shared server tick and matching day/night settings. Headlights work at
 any hour, including while parked. Your occupied car's forward beams reach
 60 m. Other cars' headlights and all nearby light from brake and reverse
-lamps reach 2 m. **F12 → Graphics → Lighting** lets you disable this
+lamps reach 2 m. **F12 → Graphics → Meshes and lighting** lets you disable this
 illumination locally while keeping the lenses lit. Beams follow each car's
 displayed chassis pose and configured lamp positions, independently of players'
 held-flashlight toggles. Driver-seat occupancy selects the additional remote
