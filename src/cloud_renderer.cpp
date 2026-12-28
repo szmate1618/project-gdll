@@ -1,5 +1,6 @@
 #include "cloud_renderer.hpp"
 #include "shader_program.hpp"
+#include "weather.hpp"
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/noise.hpp>
@@ -112,21 +113,22 @@ CloudRenderer::~CloudRenderer() {
     glDeleteProgram(program_);
 }
 
-void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& fog, float night,
-                         float clear, float overcast, float opacity, double seconds) const {
-    // Display RGB. Cloud banks cool independently of the direct sunlight.
-    // Storms retain the horizon's diffuse lightning pulse.
-    const float day = glm::smoothstep(.49f, .68f, fog.horizon.b);
-    const glm::vec3 sunlight(1.13f, 1.03f, .86f);
-    const auto base = glm::mix(glm::vec3(.207f, .248f, .378f), glm::vec3(.59f, .69f, .81f) * sunlight, day);
-    const auto rim = glm::mix(glm::vec3(.295f, .302f, .388f), glm::vec3(1.f, 1.f, .99f) * sunlight, day);
-    const auto shade = glm::mix(glm::mix(base, glm::vec3(.018f, .030f, .061f), night * (1.f - clear)),
-                                fog.horizon * glm::vec3(.37f, .40f, .46f), overcast);
-    const auto highlight = glm::mix(glm::mix(rim, glm::vec3(.11f, .155f, .25f), night * (1.f - clear)),
-                                    fog.horizon * glm::vec3(.94f, .95f, .98f), overcast);
+void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& fog, const SkyBlend& sky,
+                         const WeatherState& weather, double seconds) const {
+    // Display RGB. Keep cooler bases under the sunlit edges. Storms
+    // inherit the local horizon, including the diffuse lightning pulse.
+    const auto tint = glm::mix(glm::vec3(1.13f, 1.03f, .86f), glm::vec3(1.075f, 1.05f, 1.04f), sky.highSun);
+    const auto base = sky.color({.207f, .248f, .378f}, glm::vec3(.59f, .69f, .81f) * tint, {.34f, .29f, .43f});
+    const auto rim = sky.color({.295f, .302f, .388f}, glm::vec3(1.f, 1.f, .99f) * tint, {1.04f, .66f, .43f});
+    const auto weatherTint = [&](glm::vec3 lit, glm::vec3 night, glm::vec3 storm) {
+        const auto fair = glm::mix(lit, night, sky.night * (1.f - sky.thinAir));
+        return glm::mix(fair, fog.horizon * storm, weather.overcast);
+    };
+    const auto shade = weatherTint(base, {.018f, .030f, .061f}, {.37f, .40f, .46f});
+    const auto highlight = weatherTint(rim, {.11f, .155f, .25f}, {.94f, .95f, .98f});
     auto cloudFog = fog;
-    const auto horizon = glm::mix(glm::vec3(.21f, .21f, .33f), glm::vec3(.68f, .735f, .798f), day);
-    cloudFog.horizon = glm::mix(fog.horizon, horizon, clear);
+    const auto horizon = sky.color({.21f, .21f, .33f}, {.68f, .735f, .798f}, {.49f, .376f, .405f});
+    cloudFog.horizon = glm::mix(fog.horizon, horizon, sky.thinAir);
     const auto offset = [seconds](double speed) { return float(std::fmod(seconds * speed, 1.)); };
     CloudTextureBinding binding(texture_);
     glEnable(GL_BLEND);
@@ -138,7 +140,8 @@ void CloudRenderer::draw(const glm::mat3& rays, glm::vec3 light, const SkyFog& f
     glUniform3fv(light_, 1, glm::value_ptr(light));
     glUniform3fv(shade_, 1, glm::value_ptr(shade));
     glUniform3fv(highlight_, 1, glm::value_ptr(highlight));
-    glUniform4f(cover_, glm::mix(.48f, .14f, overcast), glm::mix(.66f, .48f, overcast), overcast, opacity);
+    glUniform4f(cover_, glm::mix(.48f, .14f, weather.overcast), glm::mix(.66f, .48f, weather.overcast),
+                weather.overcast, weather.clouds);
     drawCloudRows(rays);
 }
 } // namespace viewer

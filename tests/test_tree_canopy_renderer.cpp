@@ -90,6 +90,9 @@ void checkExposedCrown(const viewer::TreeLayer& source, const viewer::Camera& ca
                     "Lower branches must stay cool beneath the warm crown");
         } else {
             require(top == plain && base == plain, "Overhead daylight must fade out at night");
+            const auto horizon = sample(camera, {6, 6, -24});
+            require(base.g + 4 < horizon.g && base.b + 4 < horizon.b,
+                    "An unlit crown should silhouette against the night horizon");
         }
     }
     viewer::Renderer::checkErrors("exposed crown");

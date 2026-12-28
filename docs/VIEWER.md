@@ -5329,21 +5329,25 @@ wakes [upstairs interior zombies](FLOORPLANS.md#interior-zombie-encounters) at m
 
 ### Sky
 
-The viewer and multiplayer client draw a warm band above the horizon in
-clear daylight. The sun follows the light direction, with a warmer glow near dawn
-and dusk. The moon follows the opposite path. It wanes from full to new and
-waxes back to full over eight game nights. The phase advances at noon, keeping
-the same shape and glow across midnight. Fixed night keeps a full moon.
-Stars fade in as the sun drops below the horizon. Low sunlight warms the
-lower sky and cloud edges. As the sun sets, the cloud edges cool and the sky
-and mist turn indigo. In the viewer, `--no-sky` restores the flat fog
-background and disables the sky-dependent palette and haze adjustments.
-The clock and directional light still run.
+In the viewer and multiplayer client, white cloud highlights stand out against
+a deeper blue sky at midday. Low sunlight warms the horizon and lights the cloud
+edges peach and amber. At sunset this light lingers above the cool ground haze,
+then fades to indigo as the sun drops below the horizon. At night, unlit tree
+crowns darken enough to stand out against the haze.
 
-The clear sky gradient already includes fair-weather scattering. Overcast
-skies and thick mist blend into the local fog color. Clouds, the sun, the
-moon and stars use the optical depth along each sightline. Looking toward
-the horizon sends the view through more mist than looking straight up.
+The sun follows the light direction. The moon follows the opposite path.
+It wanes from full to new and waxes back to full over eight game nights.
+The phase advances at noon, keeping the same shape and glow across midnight.
+Fixed night keeps a full moon. Stars fade in as the sun drops below the
+horizon. In the viewer, `--no-sky` restores the flat fog background and
+disables the sky-dependent palette and haze adjustments. The clock and
+directional light still run.
+
+The clear sky gradient already includes fair-weather scattering. Each disc
+uses the same fog attenuation as its glow, keeping a low sun bright in clear
+air. At night or in dense mist the full optical depth applies. Clouds and
+stars also fade along each sightline. Looking toward the horizon sends the
+view through more mist than looking straight up.
 Use `--no-ground-fog --no-haze` for the same cloud cover without attenuation.
 
 During a sunshower, look opposite the low sun for a rainbow. The arc

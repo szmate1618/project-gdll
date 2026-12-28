@@ -96,15 +96,18 @@ void checkClouds(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     require(!glIsEnabled(GL_SCISSOR_TEST) && box[0] == 7 && box[1] == 9 &&
             box[2] == width - 14 && box[3] == height - 18, "Clouds must restore the disabled scissor box");
     const auto clouds = pixels();
-    int gaps = 0, bright = 0;
+    int gaps = 0, bright = 0, white = 0;
     for (int y = height / 2; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
-            const float change = sample(clouds, x, y).r - sample(day, x, y).r;
+            const auto bank = sample(clouds, x, y);
+            const float change = bank.r - sample(day, x, y).r;
             if (change > 30) ++bright;
+            if (change > 30 && bank.r > 225 && std::abs(bank.r - bank.b) < 14) ++white;
             if (change == 0) ++gaps;
         }
     }
     require(gaps > 5000 && bright > 5000, "Daylight clouds must leave visible blue sky between banks");
+    require(white > 1000, "Sunlit noon clouds need neutral highlights");
     require(std::equal(day.begin(), day.begin() + width * (height / 2) * 3, clouds.begin()),
             "Clouds must not change the sky below the horizon");
     // On the same stationary frame, a driver shader specialization can
@@ -285,7 +288,33 @@ void checkSkyFog(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     renderer.setGroundFog(false);
 }
 
-void checkBlueHour() {
+void checkLowDiscs(viewer::Renderer& renderer, const viewer::Camera& camera) {
+    // Keep distance haze and use the same fair-weather ground layer as play.
+    const viewer::WeatherState clear;
+    renderer.setWeather(clear);
+    renderer.setAtmosphere(clear.atmosphere({}));
+    for (bool fog : {false, true}) {
+        renderer.setGroundFog(fog);
+        for (double hour : {6.25, 17.3, 17.75, 18.6}) {
+            const auto lighting = viewer::dayNightLighting(hour);
+            const bool moon = hour > 18;
+            renderer.setDayNightLighting(lighting);
+            renderer.render(camera.aimed(moon ? -lighting.sun.direction : lighting.sun.direction));
+            const auto image = pixels();
+            const auto disc = sample(image);
+            const auto halo = .5f * (sample(image, width/2 - 12) + sample(image, width/2 + 12));
+            require(glm::dot(disc - halo, glm::vec3(.21f, .72f, .07f)) > 20,
+                    "The low sun and rising full moon must be brighter than their halos");
+            if (moon)
+                require(disc.b > disc.r, "Moonrise must keep its cool tint");
+            else
+                require(disc.r > 240 && disc.r > disc.g && disc.g > disc.b + 20,
+                        "A low sun must stay warm in clear weather");
+        }
+    }
+}
+
+void checkSkyPalette() {
     viewer::Renderer renderer(viewer::Model{}, VIEWER_SHADER_DIR);
     renderer.resize(width, height);
     renderer.setShadows(false);
@@ -319,7 +348,22 @@ void checkBlueHour() {
         }
     }
     require(banks > 1000 && gaps > 1000, "Blue-hour clouds must remain distinct from the open sky");
-    viewer::Renderer::checkErrors("blue hour");
+    for (double hour : {6.25, 17.75}) {
+        camera.setOrientation(hour < 12 ? 0.f : 180.f, 0);
+        const auto open = sky(hour, 0);
+        const auto lit = sky(hour, 1);
+        int peach = 0;
+        for (int y = height * 2 / 3; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const auto edge = sample(lit, x, y);
+                if (edge.r > edge.g + 25 && edge.g > edge.b + 8 &&
+                    edge.r > sample(open, x, y).r + 20) ++peach;
+            }
+        }
+        require(peach > 1000, "Clouds should catch warm light at both sunrise and sunset");
+    }
+    checkLowDiscs(renderer, camera);
+    viewer::Renderer::checkErrors("sky palette and low discs");
 }
 
 void checkSky(viewer::SceneDepthMode mode) {
@@ -341,7 +385,7 @@ void checkSky(viewer::SceneDepthMode mode) {
     const auto high = sample(day, width/2, height-1);
     require(sample(day, 0, 0) == sample(clear) && glm::length(sample(day) - sample(clear)) < 2,
             "Sky must meet the existing fog color at and below the horizon");
-    require(high.b > high.r + 50 && high.r < sample(day).r - 40,
+    require(high.b > high.r + 80 && high.r < sample(day).r - 40,
             "The daylight sky must deepen to blue above the horizon");
 
     checkClouds(renderer, camera, day);
@@ -416,7 +460,7 @@ int main() {
     int result = 0;
     try {
         viewer::initializeOpenGL();
-        checkBlueHour();
+        checkSkyPalette();
         checkSky(viewer::SceneDepthMode::Conventional24);
         if (viewer::sceneClipControl()) checkSky(viewer::SceneDepthMode::Reversed32);
         std::cout << "Sky rendering tests passed (" << glGetString(GL_RENDERER) << ")\n";

@@ -94,12 +94,19 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     const float clear = lighting.clearSkyWeight(overcast, weather.mist);
     const float opticalDepth = glm::max(fog.ground.z, 120.f * fog.haze.y);
     const float thin = clear * (1.f - glm::smoothstep(.15f, .55f, opticalDepth));
-    const float day = 1.f - glm::smoothstep(.06f, .65f, lighting.nightBlend);
-    const auto band = glm::mix(glm::vec3(.255f, .326f, .459f), glm::vec3(.994f, .869f, .714f), day);
+    const float day = 1.f - glm::smoothstep(.08f, .73f, lighting.nightBlend);
+    // The upper sky and cloud tops stay sunlit after the ground turns
+    // blue. Let the last peach light fade just below the horizon.
+    const float highSun = glm::smoothstep(.27f, .75f, sun.y);
+    const float goldenHour = twilight * glm::smoothstep(-.05f, .035f, sun.y);
+    const SkyBlend sky{day, highSun, goldenHour, lighting.nightBlend, thin};
+    const auto daylightBand = glm::mix(glm::vec3(.97f, .86f, .74f), glm::vec3(.849f, .86f, .852f), highSun);
+    const auto band = sky.color({.255f, .326f, .459f}, daylightBand, {.62f, .443f, .414f});
     const auto low = glm::mix(horizon, band, clear);
-    const auto blue = glm::mix(glm::vec3(.059f, .092f, .17f), glm::vec3(.202f, .394f, .578f), day);
+    const auto daylightBlue = glm::mix(glm::vec3(.202f, .413f, .637f), glm::vec3(.173f, .405f, .692f), highSun);
+    const auto upper = sky.color({.059f, .092f, .17f}, daylightBlue, {.244f, .28f, .444f});
     const auto zenith = glm::mix(horizon * glm::mix(glm::vec3(.25f, .37f, .65f),
-                                                   glm::vec3(.58f, .66f, .76f), overcast), blue, clear);
+                                                   glm::vec3(.58f, .66f, .76f), overcast), upper, clear);
     auto glow = moon ? glm::vec3(.13f, .19f, .29f) * visibility
                      : glm::mix(glm::vec3(.46f, .40f, .29f), glm::vec3(.83f, .38f, .085f), twilight) * visibility;
     glow *= glm::mix(1.f, .18f, overcast) * litFraction * glm::mix(1.f, .65f, clear);
@@ -125,11 +132,15 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     const auto rotation = projection * glm::mat4(glm::mat3(view));
     if (overcast < 1.f && visibility > 0.f && litFraction > 0.f) {
         const auto color = moon ? glm::vec3(.86f, .91f, 1.f)
-                                : glm::mix(glm::vec3(1, .99f, .87f), glm::vec3(1, .91f, .56f), twilight);
+                                : glm::mix(glm::vec3(1, .995f, .91f), glm::vec3(1, .935f, .69f), twilight);
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         glUseProgram(disc_);
-        discFog_.set(fog);
+        // Match the halo's mix(transmission, 1, thin) by pre-blending
+        // the disc's fog endpoint. Dense fog and night retain full extinction.
+        auto discFog = fog;
+        discFog.horizon = glm::mix(horizon, color, thin);
+        discFog_.set(discFog);
         glUniformMatrix4fv(discProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
         glUniform4f(discLight_, light.x, light.y, light.z, moon ? .016f : .012f);
         glUniform4f(discColor_, color.r, color.g, color.b, visibility * (1.f - overcast));
@@ -150,8 +161,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         if (!pointSize) glDisable(GL_PROGRAM_POINT_SIZE);
     }
     if (clouds_ && weather.clouds > 0)
-        clouds_->draw(rays, light * (visibility * litFraction), fog, lighting.nightBlend,
-                      thin, overcast, weather.clouds, seconds);
+        clouds_->draw(rays, light * (visibility * litFraction), fog, sky, weather, seconds);
     // Sunlit drops sit in front of the clouds. Above 43 degrees of solar
     // elevation even the outer edge of the bow is below the horizon.
     if (weather.rain > 0.f && overcast < 1.f && sun.y > .035f && sun.y < .682f) {

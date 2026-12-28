@@ -107,6 +107,10 @@ uniform int uRemoteFlashlightCount;
 uniform int uRearLampGroupCount;
 const bool groundFogFromEye = false;
 #endif
+#if defined(TREE_CARDS) && !TOWN_GEOMETRY && !defined(CROP_SURFACE) && !defined(TREE_DEPTH)
+#define CANOPY_COLOR
+uniform bool uTreeCanopyShading;
+#endif
 // CosmeticDetail in graphics_settings.hpp. Cached and Full share close-up
 // surface finishes. Full also varies the crown light in world space.
 const int DETAIL_OFF = 0;
@@ -310,7 +314,13 @@ float groundFogDepth(float distanceFromEye) {
 vec3 paintedLight(vec3 light) {
     float value = dot(light, vec3(.2126,.7152,.0722));
     float shade = 1.0 - smoothstep(.025,.225,value);
-    light += shade * (vec3(.004,.007,.013) - .24 * light);
+    vec3 floorLight = vec3(.004,.007,.013);
+#ifdef CANOPY_COLOR
+    // At night the regular shadow floor nearly matches the horizon.
+    // Keep dark crowns readable against it before distance fog is applied.
+    floorLight *= 1. - .67 * smoothstep(.85, 1., uNightBlend);
+#endif
+    light += shade * (floorLight - .24 * light);
     float peak = max(light.r, max(light.g,light.b));
     if (peak > .67) {
         float excess = peak - .67;
@@ -522,10 +532,6 @@ float alphaMaskCutoff() {
 
 #ifdef WET_ASPHALT
 uniform vec2 uWetness; // Road water and current rainfall.
-#endif
-#if defined(TREE_CARDS) && !TOWN_GEOMETRY && !defined(CROP_SURFACE) && !defined(TREE_DEPTH)
-#define CANOPY_COLOR
-uniform bool uTreeCanopyShading;
 #endif
 
 #if defined(RAIN_PUDDLES) || defined(CANOPY_COLOR)
