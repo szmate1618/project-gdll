@@ -39,7 +39,7 @@ class AudioAssetsTests(unittest.TestCase):
         manifest = json.loads((DIRECTORY / "sources.json").read_text())
         self.assertEqual(manifest["version"], 1)
         assets = manifest["assets"]
-        names = [asset["file"] for asset in assets]
+        names = [asset["file"] for asset in assets + manifest["originals"]]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(set(names), {path.name for path in DIRECTORY.glob("*.wav")})
         self.assertIn("huh.wav", names)
@@ -75,6 +75,41 @@ class AudioAssetsTests(unittest.TestCase):
                 self.assertEqual(samples[-1], 0)
                 self.assertGreater(max(abs(value) for value in samples), 1000)
                 self.assertLess(max(abs(value) for value in samples), 32767)
+
+    def test_original_effects_and_weather(self):
+        manifest = json.loads((DIRECTORY / "sources.json").read_text())
+        credits = (DIRECTORY / "CREDITS.md").read_text()
+        self.assertEqual({clip["file"] for clip in manifest["originals"]},
+                         {"rain.wav", "window_break.wav", "horn_car.wav", "horn_ural.wav", "horn_kei.wav"})
+        for clip in manifest["originals"]:
+            name = clip["file"]
+            rain = name == "rain.wav"
+            with self.subTest(file=name), wave.open(str(DIRECTORY / name), "rb") as wav:
+                self.assertIn(name, credits)
+                self.assertTrue(clip["edit"])
+                self.assertEqual(hashlib.sha256((DIRECTORY / name).read_bytes()).hexdigest(), clip["sha256"])
+                self.assertEqual(wav.getnchannels(), 2 if rain else 1)
+                self.assertEqual(wav.getframerate(), 24000 if rain else 48000)
+                self.assertEqual(wav.getsampwidth(), 2)
+                self.assertEqual(wav.getnframes(), clip["frames"])
+                self.assertLessEqual(wav.getnframes(), wav.getframerate() * (60 if rain else 10))
+                samples = array.array("h", wav.readframes(wav.getnframes()))
+                if sys.byteorder != "little":
+                    samples.byteswap()
+                self.assertEqual(len(samples), wav.getnchannels() * wav.getnframes())
+                self.assertLess(max(map(abs, samples)), 32767)
+                self.assertGreater(max(map(abs, samples)), 1000)
+                if rain:
+                    # Individual drops stand out well above the intervening patter.
+                    rms = (sum(x*x for x in samples) / len(samples)) ** .5
+                    self.assertGreater(max(map(abs, samples)), 8 * rms)
+                elif name.startswith("horn_"):
+                    self.assertLess(abs(samples[-1] - samples[0]), 1000)
+                    block = wav.getframerate() // 20
+                    for i in range(0, len(samples) - block + 1, block):
+                        self.assertGreater(max(map(abs, samples[i:i+block])), 1000)
+                else:
+                    self.assertEqual((samples[0], samples[-1]), (0, 0))
 
 
 if __name__ == "__main__":

@@ -422,6 +422,10 @@ void windowCommands(Options options) {
     };
     send();
     require(layer.state(4).broken() && !layer.state(5).broken(),"server missed first glass on explicit actor miss");
+    const auto events = world.snapshot(id).sounds;
+    require(std::count_if(events.begin(), events.end(), [](const auto& event) {
+        return event.kind == SoundKind::impact && event.impact.shatter;
+    }) == 1, "The shooter must hear one building pane break in the shot tick");
     command.firearmShot.reset();
     command.objectHandling=true;
     command.left=false;

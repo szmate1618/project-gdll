@@ -89,6 +89,13 @@ void shots() {
     require(!h.world.shootWindow(w.opening(4).center-inward,inward,1.732f,60),"center post");
     require(h.world.shootWindow(far,inward,11.43f,60),"scoped detail range");
     require(w.state(4).broken() && !w.state(5).broken(),"independent glass");
+    const auto breaks = w.takeBreaks();
+    require(breaks.size() == 1 && glm::distance(breaks.front(), left) < .001f, "Missing or misplaced break");
+    require(!w.shatter({4,left,1,true},inward,61) && w.takeBreaks().empty(), "Repeated hit replayed a break");
+    const auto saved = w.state(4);
+    w.reset();
+    w.apply(saved);
+    require(w.takeBreaks().empty(), "Restoring a broken window made a fresh sound");
     require(clear(left) && !clear(right) && !clear(w.opening(4).center),"independent sight lines");
     require(!contacts(left) && contacts(right),"capsule collision through one half only");
     require(!h.world.lineOfSight(far,left+inward,1.732f),"solid distant alternative");
@@ -103,6 +110,7 @@ void shots() {
     w.setAngle(5,0);
     require(w.state(5).breakAngle==7000 && clear(right) && clear(left),"closing broken frame");
     w.reset();
+    require(w.takeBreaks().empty(), "Reset retained a pending glass break");
     require(!clear(left) && !clear(right) && !w.hasCutouts(),"restore defaults");
     House single(false,glm::rotate(glm::mat4(1),.7f,{0,1,0}));
     auto& layer=*single.world.windows();

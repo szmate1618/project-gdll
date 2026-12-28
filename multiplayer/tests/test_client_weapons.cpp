@@ -491,6 +491,11 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
                     "Held-weapon recoil changed seated look controls");
             capture("driving_first_person");
             (void)command(in,window,false,0);
+            key(window,GLFW_KEY_H,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_H,0,GLFW_RELEASE,0);
+            const auto tap = command(in,window,false,0);
+            require(tap.horn && tap.inventoryActions.empty() && !command(in,window,false,0).horn,
+                    "Driver H tap must honk once without equipping an item");
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
             require(command(in,window,false,0).left, "Driver left click must request firearm shooting");
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
@@ -603,6 +608,8 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window,GLFW_KEY_M,0,GLFW_RELEASE,0);
             require(command(in,window,false,0).toggleRadio && !command(in,window,false,0).toggleRadio,
                     "Passenger M must send one radio request");
+            key(window,GLFW_KEY_H,0,GLFW_PRESS,0);
+            require(!command(in,window,false,0).horn, "A passenger operated the horn");
             key(window,GLFW_KEY_F,0,GLFW_PRESS,0);
             key(window,GLFW_KEY_F,0,GLFW_REPEAT,0);
             key(window,GLFW_KEY_F,0,GLFW_RELEASE,0);

@@ -30,8 +30,9 @@ void VehicleReplication::append(const viewer::VehicleLayer& vehicles, std::uint6
         // revision. Sampling velocity is cheap and also publishes the final stop.
         const auto velocity = vehicles.velocity(id);
         const bool radioOn = vehicles.radioOn(id);
+        const bool hornOn = vehicles.hornOn(id);
         if (!entry.initialized || entry.poseRevision != revision || entry.state.velocity != velocity ||
-            entry.state.radioOn != radioOn) {
+            entry.state.radioOn != radioOn || entry.state.hornOn != hornOn) {
             const auto pose = vehicles.pose(id);
             entry.state.id = static_cast<std::uint32_t>(id);
             entry.state.type = static_cast<std::uint32_t>(vehicles.type(id));
@@ -40,6 +41,7 @@ void VehicleReplication::append(const viewer::VehicleLayer& vehicles, std::uint6
             entry.state.brakeLights = pose.brakeLights;
             entry.state.reverseLights = pose.reverseLights;
             entry.state.radioOn = radioOn;
+            entry.state.hornOn = hornOn;
             entry.state.damage = pose.damage.bits;
             entry.state.panels = pose.panels;
             entry.state.cabinFill = pose.water.fill;

@@ -45,6 +45,8 @@ https://opengameart.org/content/gun-reload-lock-or-click-sound
 
 Local edits: selected/cropped takes, mono downmix, 48 kHz PCM16 resampling,
 normalization, and fades. The two Freesound inputs use high-quality MP3 previews.
-The project synthesizes the landing, explosion, wind, rain and Human Music
+The project generated rain, three vehicle horns and breaking window glass with
+OpenAI Sound. The edited WAVs and their provenance are in assets/audio/.
+The project synthesizes the landing, explosion, wind and Human Music
 car radio (car_radio.wav) from scratch during the build.
 Attribution does not imply endorsement by any creator.

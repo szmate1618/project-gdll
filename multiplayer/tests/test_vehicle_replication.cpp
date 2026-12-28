@@ -50,6 +50,14 @@ void parkedFleetAndLateJoin() {
     require(off.size() == 1 && !off[0].radioOn, "An old receipt swallowed a newer radio switch");
     first.acknowledge(18);
     require(snapshot(first, vehicles, 21).empty(), "Acknowledged radio switch kept resending");
+    vehicles.pressHorn(37);
+    const auto honk = snapshot(first, vehicles, 24);
+    require(honk.size() == 1 && honk[0].id == 37 && honk[0].hornOn && !vehicles.simulating(37),
+            "A parked horn failed to replicate independently of the car pose");
+    vehicles.beforeStep(.2f);
+    first.acknowledge(24);
+    const auto release = snapshot(first, vehicles, 36);
+    require(release.size() == 1 && !release[0].hornOn, "An old receipt swallowed the horn release");
 }
 
 void tickZeroAndUnsentReceipts() {

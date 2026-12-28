@@ -6,7 +6,10 @@
 #include "vehicle_damage.hpp"
 #include "vehicle_panels.hpp"
 #include "vehicle_powertrain.hpp"
+#include "vehicle_horn.hpp"
+#include "noise.hpp"
 #include <array>
+#include <map>
 
 namespace viewer {
 struct VehicleCollision;
@@ -57,6 +60,11 @@ public:
     void startRadioOnEntry(std::size_t car);
     bool radioOn(std::size_t car) const;
     void setRadioOn(std::size_t car, bool on);
+    // Authority refreshes the horn while held. Only the onset emits AI noise.
+    std::optional<NoiseEvent> pressHorn(std::size_t car);
+    bool hornOn(std::size_t car) const { return horns_.count(car) != 0; }
+    void setReplicatedHorn(std::size_t car, bool on);
+    HornMix hornMix(glm::vec3 listener) const;
     const VehiclePanels& panels(std::size_t car) const;
     const VehiclePanelLayout& panelLayout(std::size_t car) const;
     std::vector<std::size_t> panelCandidates(glm::vec3 origin, glm::vec3 end, float padding) const;
@@ -101,6 +109,8 @@ public:
     static constexpr float wheelRadius = .36f, wheelWidth = .24f;
 private:
     void captureDamage();
+    void advanceHorns(float seconds);
+    std::map<std::size_t, float> horns_; // Active cars only, seconds until release.
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

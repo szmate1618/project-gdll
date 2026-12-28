@@ -30,6 +30,45 @@ with 60% as the default. It applies immediately to every game sound and saves
 alongside graphics preferences in `userdata/settings.toml` beside the executable.
 Muting this slider does not alter AI hearing; `--no-audio` still skips opening a device.
 
+## Vehicle horns and breaking glass
+
+Tap **H** in the driver’s seat for a short honk or hold it for a longer blast.
+You can use the horn while parked and in either camera view. On foot **H**
+still picks up and equips an item. Passenger seats have no horn control.
+
+Passenger cars share a two-tone horn. Vehicle length and weight set the pitch
+and volume, so a small Fiat sounds higher than a large Mercedes. The Ural-4320
+has a low air horn and the kei truck has a brighter electric horn. The four
+nearest active horns follow their vehicles, fading out from 45 to 60 m.
+A tap lasts at least 160 ms during normal driving so it spans several network
+updates. The server sends the active state even for a stationary car.
+Only the onset produces a gameplay noise, 64 dB at one metre for the Ural
+and 60 dB for the others.
+
+A breaking building or vehicle window plays one crack and shower of shards
+at the hit pane. Shots, melee and hard physical hits use the same path.
+Opening a sash, hitting an already broken pane or loading saved damage is
+silent. Dropped glass objects retain their material impact sounds.
+
+### Options for future driving sounds
+
+These are candidates for listening tests. The game does not ship or play
+them. Each linked Freesound page lists CC0.
+
+| Effect | Candidate recordings | Suggested controls |
+| --- | --- | --- |
+| Passenger engine | [microman502’s Elantra](https://freesound.org/people/microman502/sounds/865228/) holds idle and a higher RPM. [YannSauvin’s Ford Ranger](https://freesound.org/people/YannSauvin/sounds/779214/) includes separate engine and exhaust channels. | Crossfade short loops from the same vehicle at idle and under power. Track RPM across shifts, with modest pitch changes within each band. Vary exhaust level with throttle. |
+| Heavy diesel | [kyles’s steady diesel](https://freesound.org/people/kyles/sounds/637514/) is a possible idle layer for the Ural. | Pair with a matching loaded recording before covering the full rev range. Silence on stall. |
+| Brakes | [WavJunction’s two isolated squeaks](https://freesound.org/people/WavJunction.com/sounds/456764/) | Occasionally play a short squeak as a moving vehicle brakes to a stop. Rearm after it rolls away. |
+| Tire slip | [therisingorder’s tire skid](https://freesound.org/people/therisingorder/sounds/271337/) and [johnnydekk’s rubber foley](https://freesound.org/people/johnnydekk/sounds/614627/) | Use tire load and longitudinal or lateral slip. Fade in as grip breaks and out as it returns. Skip airborne wheels. |
+
+[VehicleLayer](../src/vehicle_layer.hpp) exposes powertrain and wheel traction
+on the authority. [Multiplayer vehicle snapshots](../multiplayer/protocol.hpp)
+carry motion, brake lights and stall state but lack RPM, load and slip.
+Those are worth sending as compact values for nearby active cars so a gear
+change can lower the engine note even while road speed increases. A brake
+light alone cannot distinguish a smooth stop from a skid.
+
 ## Car radio
 
 The first driver or passenger to settle into a car starts **101.0 FM — Human Music**.
@@ -106,7 +145,7 @@ queues, with initial jitter buffering, reordering and brief packet-loss
 concealment. Old audio is discarded after stalls. Reliable rosters carry names
 only on membership changes; the server does not decode or record voice.
 Voice follows wall time during accelerated sleep and never creates AI noise.
-Protocol version 87 requires matching client and server builds.
+Use [matching client and server builds](../multiplayer/README.md).
 
 Implementation is separated into `multiplayer/voice_codec.*` (codec/gating and
 jitter), `multiplayer/client/voice.*` (capture/playback),
@@ -115,7 +154,8 @@ jitter), `multiplayer/client/voice.*` (capture/playback),
 
 ## Sounds and replacement files
 
-The build copies 63 curated recordings from `assets/audio/` into `build/audio/`.
+The build copies 63 licensed recordings and five original effects from
+`assets/audio/` into `build/audio/`.
 Their [credits and licenses](../assets/audio/CREDITS.md) and
 [provenance manifest](../assets/audio/sources.json) record every download,
 creator, source license, input/output hash, and edit. Most recordings are CC0;
@@ -124,10 +164,11 @@ attribution. Credits and the manifest are copied alongside the runtime sounds.
 Normal builds do not download audio or require ffmpeg.
 
 `tools/create_audio_assets.py` generates the landing, explosion, car radio and
-30-second wind/rain loops. The executable records the absolute build audio
+30-second wind loop. The executable records the absolute build audio
 directory, so launching from another working directory still finds the files.
-`tools/prepare_audio_assets.py` reproduces the edited recordings from the cached
-sources, with explicit `--download` available for missing inputs; see the credits.
+`tools/prepare_audio_assets.py` reproduces the licensed recordings from the cached
+sources, with explicit `--download` available for missing inputs. The five
+original WAVs are checked in directly.
 
 Use `--audio-dir DIR` to replace the sound directory. Supply these names:
 
@@ -143,12 +184,14 @@ Use `--audio-dir DIR` to replace the sound directory. Supply these names:
 | `zombie.wav`, `zombie2.wav`, `zombie3.wav` | Intermittent nearby zombie moans |
 | `door_latch.wav` | Successful grab of a fully closed door |
 | `door_slam.wav` | Fast closure of a previously opened door |
+| `window_break.wav` | A building or vehicle pane shattering |
+| `horn_car.wav`, `horn_ural.wav`, `horn_kei.wav` | Seamless mono horn sustain loops |
 | `impact_<material>_{hard,soft}.wav` | [Physical impacts](#physical-impact-sounds) by object material and landing surface |
 | `rustle.wav`, `rustle2.wav`, `rustle3.wav` | Movement through leafy shrubs, crops, reeds and hedges |
 | `dry_rustle.wav`, `dry_rustle2.wav`, `twig_snap.wav` | Dry shrub movement and occasional running cracks |
-| `wind.wav` | Continuous background ambience |
+| `wind.wav` | Soft gusts that fall silent in calm weather |
 | `car_radio.wav` | [Human Music](#car-radio) cabin radio loop |
-| `rain.wav` | Continuous ambience with `--rain` or during showers and storms with `--weather` |
+| `rain.wav` | 19-second stereo loop of drops on leaves and pavement during rain |
 | `thunder_close.wav`, `thunder_close2.wav` | Sharp claps after nearby lightning |
 | `thunder_distant.wav`, `thunder_distant2.wav` | Quieter rolling thunder after distant lightning |
 
@@ -188,8 +231,10 @@ changes made while submerged.
 
 ### Indoor rain
 
-By default, wind volume follows gust strength and rain volume follows
-precipitation. Each wet spell opens one rain stream. Dry spells release its
+Wind volume follows gust strength with no minimum level. The wind stream
+starts muted and stays silent in still air, including with `--no-weather`
+unless wind is explicitly enabled. Rain volume follows precipitation.
+Each wet spell opens one rain stream. Dry spells release its
 source, buffers and indoor filter. Use `--no-weather` to disable the forecast.
 Fixed `--rain` keeps the stream at full rain intensity.
 
@@ -366,7 +411,7 @@ there is no additional axis flip. Camera mode changes and teleports do not cause
 Doppler pitch spikes. The master gain defaults to 0.6.
 
 There are separate fixed pools of **24 short-effect sources** and **eight zombie
-sources**, plus four radio sources and separate wind and rain streams. World effects can replace a
+sources**, plus four radio sources, four horn sources and separate wind and rain streams. World effects can replace a
 farther world effect but cannot evict the player's attached gunfire/reload sounds.
 Sustained local effects reuse the pool when full.
 
@@ -509,7 +554,8 @@ cannot change the wake-up decision.
 ## Multiplayer playback
 
 The graphical game client shares the same clips, HRTF playback, 24-effect pool,
-eight zombie voices and 40 m world-sound range. Wind and rain stream locally.
+eight zombie voices and 40 m one-shot range. Horns follow the replicated
+vehicle switches out to 60 m. Wind and rain stream locally.
 `--no-audio` skips playback and audio candidate queries; AI hearing is unchanged.
 
 Own firearm shots, reloads and empty clicks use presentation-only prediction.
@@ -589,6 +635,7 @@ or asset quality.
 - `src/weather_shelter.hpp/.cpp` controls rain and thunder gain and treble at doorways.
 - `src/thunder_audio.hpp/.cpp` schedules and plays thunder from local lightning.
 - `src/vehicle_radio.hpp/.cpp` selects cabin and nearby dashboard sources.
+- `src/vehicle_horn.hpp/.cpp` handles horn timing, model tuning and source selection.
 - `src/radio_audio.hpp/.cpp` keeps those sources on the broadcast clock.
 - `src/scene_audio.hpp/.cpp`: Camera/gameplay routing and indexed zombie selection.
 - `src/zombie_audio.hpp/.cpp`: Deterministic reaction, moan, and footstep scheduling.

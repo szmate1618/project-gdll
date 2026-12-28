@@ -1,6 +1,38 @@
 {
   "version": 1,
   "processing": "FFmpeg decodes and mixes to mono at 48 kHz. Each edit uses explicit time crops, optional layers at the listed relative peak, peak normalization, a 5 ms fade-in and a 15 ms fade-out. Outputs use signed 16-bit PCM. No pain, injury, damage or death cues are selected.",
+  "originals": [
+    {
+      "file": "rain.wav",
+      "edit": "Stereo shower on leaves and pavement, 0.6–20.6 s. Band limited at 95 Hz and 5.4 kHz, 24 kHz stereo, one-second equal-power overlap and gentle peak limiting.",
+      "frames": 456000,
+      "sha256": "9d5648ec9389287f81603024169b671d82c0a76d64e6a5463cd375b017b88d2e"
+    },
+    {
+      "file": "horn_car.wav",
+      "edit": "Sedan electric horn sustain from 0.18 s layered with a quieter take of the same horn at 1.25× pitch.",
+      "frames": 53473,
+      "sha256": "2c3241bebf5d35ee50d248df1cb397691c2850544c0e8a5d8d427614d5ed71f2"
+    },
+    {
+      "file": "horn_ural.wav",
+      "edit": "Low truck air horn sustain from 0.43 s.",
+      "frames": 69304,
+      "sha256": "26d0e144a7e586da8f293d8021ce3487df1e543607ed3f6020b271a9cf604f0d"
+    },
+    {
+      "file": "horn_kei.wav",
+      "edit": "Mini truck electric horn, second beep sustain from 0.79 s with softened treble.",
+      "frames": 33854,
+      "sha256": "410ee2f9d10c881292b28471491fcab955bf33ff05eb10472fe3ea26d637e75c"
+    },
+    {
+      "file": "window_break.wav",
+      "edit": "Window crack and falling shards, 0.021–1.46 s. Layered a lower-pitched copy of the initial crunch, softened treble, faded the tail.",
+      "frames": 69072,
+      "sha256": "945565febffadb1149fbd4a1d293a1aa92fea75bbed75c55e79ae6e7d015ead6"
+    }
+  ],
   "sources": {
     "huh": {
       "title": "huh.wav",

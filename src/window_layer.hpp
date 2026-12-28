@@ -73,6 +73,8 @@ public:
     std::optional<WindowHit> movedHit(WindowView view, glm::vec3 direction, float reach) const;
     std::optional<WindowHit> wallHit(std::size_t wall, glm::vec3 p, WindowView view) const;
     bool shatter(const WindowHit& hit, glm::vec3 direction, std::uint32_t tick);
+    // Only successful local impacts, never replicated or restored states.
+    std::vector<glm::vec3> takeBreaks();
     std::vector<std::uint32_t> intactLeaves(glm::vec3 eye,float reach) const;
     static bool hardImpact(float speed,float mass) { return speed>=2.5f && mass*speed*speed>=16.f; }
     bool impact(glm::vec3 p, glm::vec3 direction, float speed, float mass, std::uint32_t tick);
@@ -105,6 +107,7 @@ private:
     std::vector<std::uint32_t> byDraw_;
     std::unordered_map<std::uint32_t,WindowChange> modified_;
     std::map<std::uint64_t,std::uint32_t> changes_;
+    std::vector<glm::vec3> breaks_;
     std::uint64_t revision_ = 0;
     std::vector<WindowView> views_;
     // Keep swinging panels separate so walkers can skip every flush broken

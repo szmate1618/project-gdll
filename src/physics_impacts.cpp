@@ -115,7 +115,9 @@ void PhysicsImpacts::capture() {
 void PhysicsImpacts::glassBreak(glm::vec3 position) {
     // A pane releases one sharp impact regardless of the weapon or prop.
     constexpr AcousticConfig glass{AcousticMaterial::glass,.45f,1.f,.9f};
-    record({makeImpactSound(glass,1,6,1,true,position),impactNoiseDb(glass,1,6)});
+    auto sound = makeImpactSound(glass,1,6,1,true,position);
+    sound.shatter = true;
+    record({sound,impactNoiseDb(glass,1,6)});
 }
 void PhysicsImpacts::record(const PhysicsImpact& event) {
     noises_.push_back({event.sound.position,event.noiseDb,NoiseEvent::Kind::generic,event.audience});

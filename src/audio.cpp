@@ -28,7 +28,8 @@ constexpr std::array<const char*, static_cast<std::size_t>(AudioEffect::punchAir
     "shotgun.wav", "reload.wav", "zombie.wav", "footstep2.wav", "footstep3.wav", "footstep4.wav",
     "zombie2.wav", "zombie3.wav", "huh.wav", "intrigued.wav", "chase.wav", "chase2.wav",
     "door_latch.wav", "door_slam.wav", "empty_click.wav", "reload_rifle.wav", "reload_shotgun.wav", "explosion.wav",
-    "rustle.wav", "rustle2.wav", "rustle3.wav", "dry_rustle.wav", "dry_rustle2.wav", "twig_snap.wav"};
+    "rustle.wav", "rustle2.wav", "rustle3.wav", "dry_rustle.wav", "dry_rustle2.wav", "twig_snap.wav",
+    "window_break.wav", "horn_car.wav", "horn_ural.wav", "horn_kei.wav"};
 constexpr std::size_t streamBufferCount = 4, streamBufferFrames = 4096;
 
 void checkAudio(const char* operation) {
@@ -113,13 +114,18 @@ struct AudioSystem::Impl {
     glm::vec3 listener{0};
     std::array<Sound, effectCount> sounds{};
     std::vector<Voice> effects, zombies;
+    struct HornVoice {
+        ALuint source = 0;
+        std::optional<std::size_t> car;
+    };
+    std::array<HornVoice, std::tuple_size_v<HornMix>> horns{};
     std::unique_ptr<Stream> wind;
     std::optional<RadioAudio> radio;
     std::unique_ptr<RainStream> rain;
     std::optional<ThunderAudio> thunder;
     std::filesystem::path rainPath;
     std::function<bool()> rainIndoors;
-    float rainIntensity = 0, windStrength = -1;
+    float rainIntensity = 0, windStrength = 0;
     std::unique_ptr<ImpactAudio> impacts;
 
     void loadSplash() {
@@ -165,6 +171,7 @@ struct AudioSystem::Impl {
             thunder.reset();
             for (const auto& voice : effects) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& voice : zombies) if (voice.source) alDeleteSources(1, &voice.source);
+            for (const auto& voice : horns) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& sound : sounds) if (sound.buffer) alDeleteBuffers(1, &sound.buffer);
             if (waterFilter) alDeleteFilters(1,&waterFilter);
             impacts.reset(); // Sources must release their cached buffers first.
@@ -279,6 +286,11 @@ struct AudioSystem::Impl {
             sound.seconds = double(samples.size()) / birdSoundRate;
         }
         impacts = std::make_unique<ImpactAudio>(options.directory);
+        if (options.effectVoices) for (auto& voice : horns) {
+            alGenSources(1, &voice.source);
+            checkAudio("Create horn source");
+            alSourcef(voice.source, AL_REFERENCE_DISTANCE, 4.f);
+        }
         effects.resize(options.effectVoices);
         zombies.resize(options.zombieVoices);
         for (auto* pool : {&effects, &zombies}) {
@@ -326,7 +338,8 @@ struct AudioSystem::Impl {
         if (options.effectVoices || options.zombieVoices) initializeEffects(options);
         if (options.ambience) {
             startStream(wind, options.directory / "wind.wav", [](Stream& stream) {
-                alSourcef(stream.source, AL_GAIN, .25f);
+                // Stay silent until the forecast actually calls for wind.
+                alSourcef(stream.source, AL_GAIN, 0);
             });
             rainPath = options.directory / "rain.wav";
             rainIndoors = options.rainIndoors;
@@ -382,6 +395,10 @@ struct AudioSystem::Impl {
     }
     void impact(const ImpactSound& sound) {
         if (!ready || !impacts || !validImpactSound(sound) || sound.gain <= 0) return;
+        if (sound.shatter) {
+            play(AudioEffect::windowBreak, sound.position, sound.gain, 1, false);
+            return;
+        }
         auto* voice = selectEffect(sound.position, false);
         if (!voice) return;
         std::vector<std::uint32_t> attached;
@@ -418,7 +435,7 @@ void AudioSystem::setWeather(const WeatherState& weather) {
     if (!enabled()) return;
     if (impl_->wind && impl_->windStrength != weather.wind) {
         impl_->windStrength = weather.wind;
-        alSourcef(impl_->wind->source, AL_GAIN, .12f + .24f * weather.wind);
+        alSourcef(impl_->wind->source, AL_GAIN, .18f * weather.wind);
     }
     impl_->setRain(weather.rain);
 }
@@ -430,6 +447,40 @@ void AudioSystem::setCarRadios(const CarRadioMix& mix, double seconds) {
     } catch (const std::exception& error) {
         std::cerr << "Car radio disabled: " << error.what() << '\n';
         impl_->radio.reset(); // A missing replacement WAV must not retry every frame.
+    }
+}
+
+void AudioSystem::setHorns(const HornMix& mix) {
+    if (!enabled() || impl_->effects.empty()) return;
+    auto& voices = impl_->horns;
+    for (auto& voice : voices) {
+        if (!voice.car || std::any_of(mix.begin(), mix.end(), [&](const auto& s) {
+            return s.gain > 0 && s.car == *voice.car;
+        })) continue;
+        // Let OpenAL ramp down instead of cutting through a loud waveform.
+        alSourcef(voice.source, AL_GAIN, 0);
+        alSourcei(voice.source, AL_LOOPING, AL_FALSE);
+        voice.car.reset();
+    }
+    for (const auto& sound : mix) {
+        if (sound.gain <= 0) continue;
+        const auto effect = sound.type == HornType::ural ? AudioEffect::hornUral :
+            sound.type == HornType::kei ? AudioEffect::hornKei : AudioEffect::hornCar;
+        const auto buffer = impl_->sounds[static_cast<std::size_t>(effect)].buffer;
+        if (!buffer) continue;
+        auto it = std::find_if(voices.begin(), voices.end(), [&](const auto& v) { return v.car == sound.car; });
+        if (it == voices.end()) {
+            it = std::find_if(voices.begin(), voices.end(), [](const auto& v) { return !v.car; });
+            if (it == voices.end()) break;
+            alSourceStop(it->source);
+            alSourcei(it->source, AL_BUFFER, ALint(buffer));
+            alSourcei(it->source, AL_LOOPING, AL_TRUE);
+            alSourcef(it->source, AL_PITCH, sound.pitch);
+        }
+        positionSource(it->source, sound.position);
+        alSourcef(it->source, AL_GAIN, sound.gain);
+        if (!it->car) alSourcePlay(it->source);
+        it->car = sound.car;
     }
 }
 
@@ -448,6 +499,7 @@ void AudioSystem::setUnderwater(bool underwater) {
     for (const auto* pool : {&impl_->effects,&impl_->zombies})
         for (const auto& voice : *pool) alSourcei(voice.source,AL_DIRECT_FILTER,filter);
     if (impl_->wind) alSourcei(impl_->wind->source,AL_DIRECT_FILTER,filter);
+    for (const auto& voice : impl_->horns) if (voice.source) alSourcei(voice.source, AL_DIRECT_FILTER, filter);
     // Rain and thunder keep their independent shelter filters.
 }
 
@@ -584,6 +636,9 @@ AudioStats AudioSystem::stats() const {
         if (sourceState(voice.source) == AL_PLAYING) result.zombies.push_back(*voice.zombie);
     }
     if (impl_->radio) result.playingRadios = impl_->radio->playing();
+    for (const auto& voice : impl_->horns)
+        if (voice.car && sourceState(voice.source) == AL_PLAYING) ++result.playingHorns;
+    if (impl_->wind) alGetSourcef(impl_->wind->source, AL_GAIN, &result.windGain);
     for (const auto* stream : std::array<const Impl::Stream*, 2>{impl_->wind.get(), impl_->rain.get()}) {
         if (!stream) continue;
         ALint queued = 0;

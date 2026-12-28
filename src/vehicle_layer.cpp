@@ -193,6 +193,7 @@ void VehicleLayer::setDriven(std::size_t index,bool driven) {
     if(driven) impl_->activate(index);
     car.driven=driven;
     if(!driven) {
+        horns_.erase(index);
         car.throttle=car.steering=0;
         car.brake=true;
         car.setLights(false,false);
@@ -318,6 +319,7 @@ void VehicleLayer::drive(std::size_t index, float throttle, float steering, bool
 }
 void VehicleLayer::beforeStep(float seconds, const WaterWorld* water) {
     if (!std::isfinite(seconds) || seconds <= 0) return;
+    advanceHorns(seconds);
     const float gravity = std::abs(b3World_GetGravity(impl_->world->id()).y);
     // Water is static. Check new parked placements once, including submerged
     // starts, without polling the parked fleet on each solve.

@@ -120,6 +120,8 @@ void impactPlayback() {
     require(server.forListener(103,1,{1000,0,0}).empty(),"Distant impact escaped interest filtering");
     auto bad=next; bad.sounds[0].impact.size=0;
     rejects([&]{encode(bad);},"Invalid acoustic size accepted on the wire");
+    bad=next; bad.sounds[0].impact.shatter=true;
+    rejects([&]{encode(bad);},"Non-glass impact accepted as a window break");
     bad=next; bad.sounds[0].impact.material=static_cast<viewer::AcousticMaterial>(255);
     rejects([&]{encode(bad);},"Invalid acoustic material accepted on the wire");
 }

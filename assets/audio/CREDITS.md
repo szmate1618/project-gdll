@@ -1,8 +1,8 @@
 # Sound effect credits and licenses
 
-These 63 edited recordings are repository inputs. Keep this file with the sounds
+The 63 licensed recordings and five original effects are repository inputs. Keep this file with the sounds
 when distributing them. The weapon shots require attribution under CC-BY 3.0;
-the other selected recordings are CC0. Original source licenses were checked on
+the other third-party recordings are CC0. Original source licenses were checked on
 2026-10-15. The shrub and twig recordings were checked on 2026-10-19, impact
 recordings on 2026-11-05 and 2026-12-19, and thunder on 2026-12-10.
 Source URLs, download URLs, original SHA-256 hashes, crop parameters,
@@ -163,7 +163,20 @@ different stretches of bouncing cases, with a damped carpet tap on soft
 landings. Electronics and appliances use separate mixes of controller,
 computer case and door contacts to suggest loose parts and heavy panels.
 
-## Rebuilding the edited WAVs
+## Original effects
+
+The project generated five effects with OpenAI Sound. Their edited PCM files
+are the build inputs. The `originals` list in [sources.json](sources.json)
+records the edits, frame counts and shipped hashes separately from downloads.
+
+- `rain.wav` combines close drops on leaves and pavement with a quieter shower.
+  The stereo loop overlaps its ends and rolls off the high frequencies.
+- `horn_car.wav` layers two pitches from one electric car horn.
+  `horn_ural.wav` uses a low air horn and `horn_kei.wav` a small electric disc horn.
+  The mono loops crossfade matching sections of the sustained notes over 52 ms.
+- `window_break.wav` layers a lower-pitched crack under a cascade of shards.
+
+## Rebuilding the licensed WAVs
 
 The ignored download cache is `data/tmp/audio-sources/`. Normal viewer builds
 copy the checked-in WAVs and need no sound downloads, ffmpeg, or archive tools.
@@ -183,6 +196,6 @@ versions may produce slightly different samples when rebuilding from scratch.
 Review edits and refresh the recorded output metadata when intentionally changing
 the preparation recipe.
 
-The build generates the landing, explosion, wind, rain and `car_radio.wav`
+The build generates the landing, explosion, wind and `car_radio.wav`
 with `tools/create_audio_assets.py`. The Human Music broadcast uses original
 synthesized beeps and woofs. None of these sounds use downloaded samples.

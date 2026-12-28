@@ -15,6 +15,10 @@ def check_vehicle_package(package):
         raise RuntimeError("Missing car radio display")
 
     root = Path(__file__).resolve().parents[2]
+    for name in ("horn_car.wav", "horn_ural.wav", "horn_kei.wav", "window_break.wav", "rain.wav"):
+        relative = Path("assets/audio") / name
+        if (package / relative).read_bytes() != (root / relative).read_bytes():
+            raise RuntimeError(f"Incorrect packaged sound {name}")
     definitions = {path.stem: path for path in (root / "vehicles").glob("*.toml")}
     installed = {path.stem for path in (package / "vehicles").glob("*.toml")}
     if not definitions or installed != definitions.keys():

@@ -63,7 +63,8 @@ int main(int argc, char** argv) {
         const std::vector<std::int16_t> samples(48000, 300); // One-second mono fixtures.
         for (const auto* name : {"footstep", "landing", "pistol", "smg", "sniper", "shotgun", "reload", "zombie",
                                 "footstep2", "footstep3", "footstep4", "zombie2", "zombie3", "huh", "intrigued",
-                                "chase", "chase2", "door_latch", "door_slam", "empty_click", "reload_rifle", "reload_shotgun", "explosion"})
+                                "chase", "chase2", "door_latch", "door_slam", "empty_click", "reload_rifle", "reload_shotgun", "explosion",
+                                "horn_car", "horn_ural", "horn_kei", "window_break"})
             writeAudioFixture(options.directory / (std::string(name) + ".wav"), 1, samples);
         writeAudioFixture(options.directory / "wind.wav", 2, std::vector<std::int16_t>(96000, 100));
         writeAudioFixture(options.directory / "rain.wav", 2, {100, -100, 200, -200});
@@ -80,11 +81,16 @@ int main(int argc, char** argv) {
             audio.play(viewer::AudioEffect::splash, {0,0,1}, .6f);
             require(audio.stats().effects == 1, "A splash must have a generated positional sound");
             audio.update();
-            require(audio.stats().playingStreams == 1 && indoorChecks == 0,
-                    "Dry weather must play wind without sampling rain shelter");
+            require(audio.stats().playingStreams == 1 && audio.stats().windGain == 0 && indoorChecks == 0,
+                    "Calm startup must keep the wind stream silent without sampling rain shelter");
             viewer::WeatherState weather;
+            weather.wind = 1;
+            audio.setWeather(weather);
+            require(audio.stats().windGain > 0, "Windy weather did not bring up the wind loop");
+            weather.wind = 0;
             weather.rain = .3f;
             audio.setWeather(weather);
+            require(audio.stats().windGain == 0, "Wind hiss continued after the gust ended");
             require(audio.stats().playingStreams == 2 && indoorChecks == 1, "A shower must start sheltered rain");
             weather.rain = 1;
             audio.setWeather(weather);
@@ -193,10 +199,20 @@ int main(int argc, char** argv) {
             viewer::AudioSystem audio(cabin);
             require(!audio.stats().playingRadios, "Radio started before entry");
             audio.setUnderwater(true);
+            viewer::HornMix horns{};
+            horns[0] = {0, viewer::HornType::car, {1,0,0}, .91f, .8f};
+            horns[1] = {1, viewer::HornType::ural, {-1,0,0}, 1, .9f};
+            horns[2] = {2, viewer::HornType::kei, {0,0,-1}, 1, .7f};
+            audio.setHorns(horns);
+            std::swap(horns[0], horns[1]);
+            audio.setHorns(horns);
+            require(audio.stats().playingHorns == 3, "Moving horns stole voices or piled up");
             audio.setCarRadios(radio, 1);
             require(audio.stats().playingRadios == 1 && !audio.stats().playingStreams && !audio.stats().effects,
                     "Radio must leave ambience and effect voices alone");
             audio.setUnderwater(false);
+            audio.setHorns({});
+            require(!audio.stats().playingHorns, "Horn did not release");
             audio.setCarRadios(radio, 1.45);
             audio.update();
             require(audio.stats().playingRadios == 1, "Repeated cabin updates accumulated sources");

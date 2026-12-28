@@ -2,6 +2,7 @@
 
 #include "acoustics.hpp"
 #include "vehicle_radio.hpp"
+#include "vehicle_horn.hpp"
 
 #include <glm/glm.hpp>
 #include <cstddef>
@@ -19,7 +20,8 @@ enum class AudioEffect {
     footstep, landing, pistol, smg, sniper, shotgun, reload, zombie,
     footstep2, footstep3, footstep4, zombie2, zombie3,
     huh, intrigued, chase, chase2, doorLatch, doorSlam, emptyClick,
-    reloadRifle, reloadShotgun, explosion, rustle, rustle2, rustle3, dryRustle, dryRustle2, twigSnap, punchAir,
+    reloadRifle, reloadShotgun, explosion, rustle, rustle2, rustle3, dryRustle, dryRustle2, twigSnap,
+    windowBreak, hornCar, hornUral, hornKei, punchAir,
     birdCall, birdWings, birdPass, birdImpact, splash, count
 };
 
@@ -48,6 +50,8 @@ struct AudioStats {
     std::size_t streamBuffers = 0;
     std::size_t playingStreams = 0;
     std::size_t playingRadios = 0;
+    std::size_t playingHorns = 0;
+    float windGain = 0;
     std::uint64_t streamFramesRead = 0;
     std::size_t impactBuffers = 0;
     std::uint64_t impactGenerations = 0, impactCacheHits = 0, impactFallbacks = 0;
@@ -69,6 +73,7 @@ public:
     void setGain(float gain); // Master gain in [0, 1]; applies to all current and future playback.
     void setWeather(const WeatherState& weather);
     void setCarRadios(const CarRadioMix& mix, double seconds);
+    void setHorns(const HornMix& mix);
     void lightning(const LightningStrike& strike);
     void setListener(glm::vec3 eye, glm::vec3 forward, glm::vec3 up = {0, 1, 0});
     void play(AudioEffect effect, glm::vec3 position, float gain = 1, float pitch = 1);

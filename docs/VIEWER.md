@@ -3345,6 +3345,9 @@ Returning to first person restores the seat view. Exiting resets to first person
 Occupants can use firearms and switch camera views. Grabbing objects outside
 the car and switching to free flight are disabled while inside.
 
+**Horn.** Tap or hold **H** in the driver’s seat, including while parked.
+The [horn](AUDIO.md#vehicle-horns-and-breaking-glass) can attract nearby enemies.
+
 **Radio.** The first occupant starts [101.0 FM — Human Music](AUDIO.md#car-radio).
 Press **M** from a driver or passenger seat to switch that car’s radio off or on.
 The HUD shows the station or **RADIO OFF** above the speedometer while seated.

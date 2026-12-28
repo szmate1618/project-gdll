@@ -357,7 +357,7 @@ viewer_warnings(viewer_undergrowth_audio)
 
 set(VIEWER_AUDIO_DIR "${CMAKE_CURRENT_BINARY_DIR}/audio")
 set(VIEWER_AUDIO_FILES)
-foreach(sound landing wind rain explosion car_radio)
+foreach(sound landing wind explosion car_radio)
     list(APPEND VIEWER_AUDIO_FILES "${VIEWER_AUDIO_DIR}/${sound}.wav")
 endforeach()
 file(GLOB VIEWER_RECORDED_AUDIO CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/audio/*.wav")
@@ -384,7 +384,7 @@ endif()
 
 add_library(viewer_physics STATIC src/vehicle_config.cpp src/door_config.cpp src/physics_world.cpp src/physics_impacts.cpp src/player_body.cpp src/player_body_pose.cpp src/player_presentation.cpp src/physics_prop.cpp src/prop_item_geometry.cpp src/physics_grab.cpp src/physics_attachment.cpp src/door_geometry.cpp src/door_layer.cpp src/box_layer.cpp src/vehicle_layer.cpp src/vehicle_damage.cpp src/vehicle_collision.cpp src/vehicle_physics.cpp src/vehicle_geometry.cpp src/vehicle_traction.cpp src/vehicle_steering.cpp src/vehicle_suspension.cpp src/vehicle_drivetrain.cpp src/vehicle_powertrain.cpp src/vehicle_braking.cpp src/vehicle_cornering.cpp)
 target_sources(viewer_physics PRIVATE src/physics_mount.cpp src/water_world.cpp src/water_forces.cpp src/vehicle_water.cpp
-    src/vehicle_panels.cpp src/vehicle_panel_query.cpp src/vehicle_radio.cpp)
+    src/vehicle_panels.cpp src/vehicle_panel_query.cpp src/vehicle_radio.cpp src/vehicle_horn.cpp)
 target_link_libraries(viewer_physics PRIVATE viewer_visibility)
 target_link_libraries(viewer_physics PUBLIC viewer_model viewer_acoustics viewer_noise box3d::box3d PRIVATE tomlplusplus::tomlplusplus)
 target_sources(viewer_physics PRIVATE src/collision_box.cpp src/melee_sweep.cpp src/physics_mesh_adjacency.cpp src/corpse_settling.cpp)

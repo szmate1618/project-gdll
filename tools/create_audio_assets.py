@@ -70,33 +70,44 @@ def write_wave(destination: Path, channels: int, samples: array.array) -> None:
     temporary.replace(destination)
 
 
+def wind() -> array.array:
+    """Stereo gusts. Two low-pass stages keep air movement out of the treble."""
+    rng = random.Random(8)
+    samples = array.array("h")
+    fast, slow, bass = [0.] * 2, [0.] * 2, [0.] * 2
+    for frame in range(30 * RATE):
+        t = frame / RATE
+        # The channels share the main swells. Shorter eddies drift across them.
+        swell = .38 + .18 * math.sin(TAU * t / 10) + .13 * math.sin(TAU * t / 6)
+        fade = min(1., t, 30 - t)
+        for side in range(2):
+            gust = swell * (1 + .26 * math.sin(TAU * t / 2.5 + side))
+            fast[side] += .11 * (rng.uniform(-1, 1) - fast[side])
+            slow[side] += .055 * (fast[side] - slow[side])
+            bass[side] += .015 * (slow[side] - bass[side])
+            samples.append(round(32767 * fade * gust * (slow[side] - bass[side])))
+    return samples
+
+
 def create_audio_assets(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     write_wave(directory / "car_radio.wav", 1, car_radio())
-    effects = {"landing": (0.4, 1), "wind": (30.0, 8), "rain": (30.0, 9), "explosion": (1.2, 12)}
-    for name, (duration, seed) in effects.items():
+    write_wave(directory / "wind.wav", 2, wind())
+    for name, duration, seed in (("landing", .4, 1), ("explosion", 1.2, 12)):
         rng = random.Random(seed)
-        channels = 2 if name in ("wind", "rain") else 1
-        low = [0.0] * channels
+        low = 0.
         samples = array.array("h")
         for frame in range(round(duration * RATE)):
             t = frame / RATE
             fade = min(1.0, t * 100, (duration - t) * 100)
-            for channel in range(channels):
-                noise = rng.uniform(-1, 1)
-                low[channel] = 0.94 * low[channel] + 0.06 * noise
-                if name == "landing":
-                    value = (0.8 * low[channel] + 0.3 * math.sin(TAU * 55 * t)) * math.exp(-13 * t)
-                elif name == "explosion":
-                    value = (2.4 * low[channel] + .35 * noise + .6 * math.sin(TAU * 45 * t)) * math.exp(-6 * t)
-                elif name == "wind":
-                    value = low[channel] * (0.45 + 0.25 * math.sin(TAU * t / 10 + channel))
-                    fade = min(1.0, t * 4, (duration - t) * 4)
-                else:
-                    value = 0.14 * noise + 0.3 * low[channel]
-                    fade = min(1.0, t * 4, (duration - t) * 4)
-                samples.append(round(max(-1, min(1, value * fade)) * 32767))
-        write_wave(directory / f"{name}.wav", channels, samples)
+            noise = rng.uniform(-1, 1)
+            low = 0.94 * low + 0.06 * noise
+            if name == "landing":
+                value = (0.8 * low + 0.3 * math.sin(TAU * 55 * t)) * math.exp(-13 * t)
+            else:
+                value = (2.4 * low + .35 * noise + .6 * math.sin(TAU * 45 * t)) * math.exp(-6 * t)
+            samples.append(round(max(-1, min(1, value * fade)) * 32767))
+        write_wave(directory / f"{name}.wav", 1, samples)
 
 
 if __name__ == "__main__":

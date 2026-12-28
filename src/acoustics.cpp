@@ -12,6 +12,7 @@ float energy(float mass, float speed) { return .5f * mass * speed * speed; }
 }
 bool validImpactSound(const ImpactSound& s) {
     return static_cast<unsigned>(s.material) < acousticMaterialCount &&
+        (!s.shatter || s.material == AcousticMaterial::glass) &&
         std::isfinite(s.position.x) && std::isfinite(s.position.y) && std::isfinite(s.position.z) &&
         std::isfinite(s.sharpness) && s.sharpness >= 0 && s.sharpness <= 1 &&
         std::isfinite(s.hollowness) && s.hollowness >= 0 && s.hollowness <= 1 &&

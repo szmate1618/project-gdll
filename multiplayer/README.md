@@ -18,7 +18,7 @@ styles. Classic retains the original blue/green colors, layout and 5×7 pixel
 lettering. Modern is the default. Its title screen plays
 [Above Town](../gui/README.md#modern-menu-artwork), a 17-second loop of
 zombies crossing a ridge in Gödöllő. A lightning strike reveals the crowd.
-The rain and wind use the game audio settings, with distant thunder arriving
+The rain uses the game audio settings, with distant thunder arriving
 about 3.5 seconds after the flash. Use `--no-audio` for silence. The menu
 draws rain at the window resolution over the video or its opening still.
 Loading uses the still and leaves the audio device available for gameplay.
@@ -848,13 +848,13 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 125. Rebuild both client and server together.
+The current wire protocol is version 127. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
 Hotbar confirmations identify the selected item. Inventory snapshots carry
 each gun's loaded rounds and cooldown so copies of the same model remain distinct.
-Vehicle updates carry the shared radio switch in the existing flags byte.
+Vehicle updates carry the shared radio switch and horn state in the flags byte.
 They also include the position of each opening panel and the broken panes.
 Cars with the original closed, intact body omit the panel payload.
 Movement checkpoints carry swimming state, breath, time toward the next
@@ -1191,6 +1191,9 @@ aim at your door and press **Enter** to climb out and close it. From the trunk,
 press **Enter** to get out and close the lid. Aim at a side window from inside
 and press **Enter** to lower or raise the glass. Aim at its fully raised position
 even when the glass is down.
+
+Tap or hold **H** in the driver’s seat to [sound the horn](../docs/AUDIO.md#vehicle-horns-and-breaking-glass).
+Nearby players hear it at the car, including while parked.
 
 Press **M** in a driver or passenger seat to toggle [101.0 FM — Human Music](../docs/AUDIO.md#car-radio).
 Everyone in the car shares one switch. The server clock keeps the broadcast

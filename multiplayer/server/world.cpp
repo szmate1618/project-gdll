@@ -486,6 +486,7 @@ void World::step() {
                 command.crafting = false; command.interactionDirection.reset();
                 command.contextAction = false;
                 command.movement.jump = vehicleSeats_.car(id) != noVehicle; // Stop an unattended car.
+                command.horn = false;
                 player.handInventory.interrupt(player.interaction, *scene_.groundItems, player.weapons);
             }
             if (arena_) constrainArenaCommand(command,player.vitals.health()>0 && !arena_->progress().finished);
@@ -509,6 +510,7 @@ void World::step() {
                 // Acknowledge incoming sequences while suppressing gameplay actions.
                 command.left = command.right = command.throwHeld = false; command.inventoryActions.clear(); command.firearmShot.reset();
                 command.movement = {}; command.movement.yawDegrees = player.camera.yawDegrees();
+                command.horn = false;
                 player.held = command;
                 continue;
             }
@@ -570,6 +572,10 @@ void World::step() {
                                                                      player.controller.eyePosition());
                 auto seatedInput = command.movement;
                 const auto& access = vehicleSeats_.access(id);
+                if (command.horn && !command.cancelInteraction && player.vitals.health() > 0 &&
+                    vehicleSeats_.seat(id) == 0 && !access.climb && !access.strike) {
+                    if (const auto noise = scene_.vehicles->pressHorn(vehicleSeats_.car(id))) noises.push_back(*noise);
+                }
                 if (access.climb || access.strike || vehicleSeats_.seat(id) == viewer::vehicleTrunk) seatedInput.lean = 0;
                 if (access.climb || access.strike) command.left = command.reload = false;
                 player.controller.updateSeated(tickSeconds / inputs, seatedInput, *scene_.collision, submerged);
@@ -891,10 +897,6 @@ void World::step() {
     for (const auto& noise : scene_.grenades->update(now, *scene_.collision, &scene_.zombies, now, scene_.vehicles.get()))
         emitNoise(noise, now);
     for (const auto& noise : scene_.doors->takeNoises()) emitNoise(noise, now);
-    for (const auto& impact : scene_.physics->impacts().take()) {
-        sounds_.impact(tick_, impact.sound);
-    }
-    for (const auto& noise : scene_.physics->impacts().takeNoises()) emitNoise(noise, now);
     scene_.groundItems->removeBelow(scene_.model.boundsMin.y - 10.f);
     scene_.boxes->retireBelow(scene_.model.boundsMin.y - 10.f);
     scene_.zombies.synchronizePhysics();
@@ -928,6 +930,12 @@ void World::step() {
                     shot.directions[report.pellet]*(shot.caliber == viewer::ShotCaliber::high ? 6.f : 3.f));
         }
     }
+    // Include panes broken by this tick's shots as well as melee and physics.
+    auto& impacts = scene_.physics->impacts();
+    if (auto* windows = scene_.collision->windows())
+        for (auto point : windows->takeBreaks()) impacts.glassBreak(point);
+    for (const auto& impact : impacts.take()) sounds_.impact(tick_, impact.sound);
+    for (const auto& noise : impacts.takeNoises()) emitNoise(noise, now);
     for (const auto& reaction : scene_.zombies.takeReactionEvents())
         sounds_.emit(tick_, reaction.chase ? SoundKind::chase : SoundKind::heard,
                      static_cast<std::uint32_t>(reaction.zombie), reaction.position);

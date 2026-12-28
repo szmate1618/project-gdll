@@ -198,6 +198,7 @@ void WindowLayer::apply(WindowState next) {
 }
 void WindowLayer::reset() {
     cuts_.clear();
+    breaks_.clear();
     for (const auto& entry:modified_) {
         auto& b=buildings_[opening(entry.first).building];
         b.modified.clear(); b.revision=b.cutRevision=0;

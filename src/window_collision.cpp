@@ -139,7 +139,13 @@ bool WindowLayer::shatter(const WindowHit& hit,glm::vec3 direction,std::uint32_t
     s.breakAngle=s.angle; s.outward=glm::dot(direction,panel.outward)>0;
     s.breakTick=std::max(1u,tick); // Zero is reserved for restored, settled debris.
     apply(s);
+    breaks_.push_back(hit.point);
     return true;
+}
+std::vector<glm::vec3> WindowLayer::takeBreaks() {
+    std::vector<glm::vec3> result;
+    result.swap(breaks_);
+    return result;
 }
 std::vector<std::uint32_t> WindowLayer::intactLeaves(glm::vec3 eye,float reach) const {
     std::vector<std::uint32_t> ids;

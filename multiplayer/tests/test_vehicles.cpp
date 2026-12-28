@@ -5,6 +5,7 @@
 #include "vehicle_player.hpp"
 #include "simulation_clock.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <iostream>
 #include <fstream>
 #include <json.hpp>
@@ -589,6 +590,10 @@ void emergencyExit(const Options& o) {
     send();
     require(cars.panels(0).brokenPane(Part::LeftGlass) && !cars.panels(0).brokenPane(Part::RightGlass),
             "Server did not trace a shot out through the driver window");
+    const auto events = wire(world.snapshot(passenger)).sounds;
+    require(std::count_if(events.begin(), events.end(), [](const auto& event) {
+        return event.kind == SoundKind::impact && event.impact.shatter && event.impact.material == viewer::AcousticMaterial::glass;
+    }) == 1, "Passenger missed a vehicle window shattering on the wire");
     c.left = false;
     c.firearmShot.reset();
     world.leave(passenger);
@@ -897,6 +902,32 @@ void passengers(const Options& o) {
     require(!client.vehicles->radioOn(0), "A pedestrian missed the passenger's switch");
     pressRadio(world, occupants[0]);
     require(wire(world.snapshot(occupants[1])).vehicles.at(0).radioOn, "Driver could not restore the station");
+    const auto horn = [&](std::uint32_t id, bool down) {
+        Command press;
+        press.sequence = world.players().at(id).resolved + 1;
+        press.horn = down;
+        const auto packet = encode(Commands{{press}});
+        world.submit(id, std::get<Commands>(decode(packet.data(), packet.size())));
+        world.step();
+    };
+    horn(extra, true);
+    horn(occupants[1], true);
+    require(!scene.vehicles->hornOn(0), "Pedestrian or passenger sounded the horn");
+    horn(occupants[0], true);
+    horn(occupants[0], false);
+    const auto honk = wire(world.snapshot(extra));
+    require(honk.vehicles.at(0).hornOn, "A short tap vanished before the next snapshot");
+    playback.push(honk, .4);
+    playback.apply(client, .4);
+    require(client.vehicles->hornOn(0), "Pedestrian did not hear the driver's horn");
+    for (int i = 0; i < 16; ++i) world.step();
+    playback.push(wire(world.snapshot(extra)), .7);
+    playback.apply(client, .7);
+    require(!client.vehicles->hornOn(0), "Released horn was stuck on a replica");
+    for (int i = 0; i < 20; ++i) horn(occupants[0], true);
+    require(scene.vehicles->hornOn(0), "Holding the horn did not sustain it");
+    for (int i = 0; i < 24; ++i) world.step();
+    require(!scene.vehicles->hornOn(0), "Timed-out commands left a horn sounding");
     viewer::VehiclePlayer passenger; viewer::Camera camera;
     passenger.followCar(0,*client.vehicles,camera,1);
     require(passenger.occupied() && !passenger.driving() && passenger.toggleThirdPerson(*client.vehicles,camera,*client.collision) && passenger.thirdPerson(),

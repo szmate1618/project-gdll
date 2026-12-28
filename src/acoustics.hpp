@@ -33,6 +33,7 @@ struct ImpactSound {
     AcousticMaterial material = AcousticMaterial::wood;
     bool hardSurface = false;
     float sharpness = 0, hollowness = 0, size = 1, gain = 1;
+    bool shatter = false; // A pane actually broke. Glass objects can also just bounce.
 };
 
 bool validImpactSound(const ImpactSound& sound);

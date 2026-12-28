@@ -351,7 +351,7 @@ void emergencies(const VehicleConfig& type) {
             "Impact did not isolate the struck pane");
     require(!c.cars.breakPane(0,Part::LeftGlass),"Repeated strike broke one pane twice");
     const auto sounds = c.physics->impacts().take();
-    require(sounds.size()==1 && sounds.front().sound.material==AcousticMaterial::glass &&
+    require(sounds.size()==1 && sounds.front().sound.material==AcousticMaterial::glass && sounds.front().sound.shatter &&
             sounds.front().sound.position.x<0 && c.physics->impacts().takeNoises().size()==1,
             "Missing or duplicate glass impact");
     occupant.escape(c);
@@ -566,6 +566,35 @@ void shooting(const VehicleConfig& type) {
     require(!c.grab(high,aim) && !c.world.shootWindow(high,aim-high,1.73f,4),
             "Grab or shot went through the roof to a side window");
 }
+void horns(const std::vector<VehicleConfig>& types) {
+    VehicleLayer cars(std::make_shared<PhysicsWorld>(), types);
+    float lowest = 2, highest = 0;
+    for (std::size_t i = 0; i < types.size(); ++i) {
+        const auto center = V(float(i) * 8, .68f, 0);
+        const auto id = cars.add(center, 0, i);
+        const auto noise = cars.pressHorn(id);
+        const auto sound = cars.hornMix(center).front();
+        require(noise && sound.gain > 0 && noise->position == sound.position && sound.position.z < 0,
+                "Horn must originate near the grille for both players and AI");
+        require(!cars.pressHorn(id), "Held horn emitted a new AI noise every tick");
+        if (types[i].id == "ural_4320") require(sound.type == HornType::ural, "Missing Ural air horn");
+        else if (types[i].id == "japanese_kei_truck_1990s") require(sound.type == HornType::kei, "Missing kei horn");
+        else {
+            require(sound.type == HornType::car, "Ordinary car did not share the car recording");
+            lowest = std::min(lowest, sound.pitch);
+            highest = std::max(highest, sound.pitch);
+        }
+        cars.beforeStep(.2f);
+        require(!cars.hornOn(id), "Released horn did not clear");
+    }
+    require(highest - lowest > .1f, "Passenger cars lost their distinct tuning");
+    for (std::size_t i = 0; i < 6; ++i) cars.pressHorn(i);
+    const auto mix = cars.hornMix({});
+    require(mix.front().car == 0 && mix.back().car == 3 && !cars.hornMix(V(-100,0,0))[0].gain,
+            "Horn selection lost nearest cars or ignored distance");
+    cars.resetParked(0, cars.pose(0));
+    require(!cars.hornOn(0), "Reset left a car honking");
+}
 void strike(const VehicleConfig& type) {
     Car c(type);
     const auto eye=V(-1.5f,1.16f,0);
@@ -595,6 +624,7 @@ int main(int argc,char** argv) {
     try {
         if (argc!=2) return 1;
         const auto types=loadVehicleConfigs(argv[1]);
+        horns(types);
         for (const auto& type:types) {
             catalog(type);
             for (std::size_t i=0;i<type.seats.size();++i) {

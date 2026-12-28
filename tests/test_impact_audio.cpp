@@ -117,6 +117,15 @@ int main(int argc,char** argv) {
         auto far=s; far.position={1000,0,0}; far.hollowness=1;
         audio.impact(far);
         require(audio.stats().impactGenerations==1,"Inaudible impacts must not trigger sample generation");
+        auto pane = s;
+        pane.material = viewer::AcousticMaterial::glass;
+        pane.shatter = true;
+        audio.impact(pane);
+        require(audio.stats().effects == 3 && audio.stats().impactGenerations == 1,
+                "A broken pane must play its own effect without synthesizing a glass drop");
+        pane.shatter = false;
+        audio.impact(pane);
+        require(audio.stats().impactGenerations == 2, "Unbroken glass must retain its normal impact sound");
         // Exercise actual buffer attachments while churning a bounded cache.
         viewer::ImpactAudio cache(options.directory);
         const auto pinned=cache.buffer(s,{});
