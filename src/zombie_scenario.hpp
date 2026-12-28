@@ -18,7 +18,7 @@ struct ZombieScenarioPopulation {
 // across either kind of horde. A null mesh is valid for idle-only scenarios.
 // Optional density PNGs weight targets within the corresponding rectangle (or
 // scene bounds). Nearby repair preserves all endpoint constraints and uses the
-// same bounded attempt budgets, including for uniform placement. Staged
+// same bounded attempt budgets, including for uniform placement. Campaign
 // encounters supply one seed per horde and reserve distinct travel goals.
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh* mesh,

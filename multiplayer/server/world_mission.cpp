@@ -179,8 +179,7 @@ void World::updateMission() {
     bool allAlive=true;
     for (const auto& [id,player]:players_) if (player.deployed) {
         allAlive &= player.vitals.health()>0;
-        participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons,
-            campaign_ && campaign_->driver(vehicleSeats_.car(id),vehicleSeats_.seat(id))});
+        participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons});
     }
     if (participants.empty()) { returnToBriefing("The mission team left. Ready up to start again."); return; }
     if (campaign_ && !allAlive) { returnToBriefing("A survivor was lost. Mission failed; campaign progress is unchanged."); return; }

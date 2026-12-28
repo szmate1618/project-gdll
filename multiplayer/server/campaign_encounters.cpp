@@ -29,18 +29,14 @@ std::uint32_t CampaignSession::seed(const std::string& name) const {
     return value;
 }
 
-void CampaignSession::stageGroups(std::size_t deployed,std::size_t first) {
+void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
     const auto& mission=config_.missions[mission_];
-    groups_.clear();
     viewer::ZombieScenarioConfig population;
     population.seed=seed(mission.id);
     std::vector<std::uint32_t> groupSeeds;
-    std::size_t next=first;
     for (const auto& group : mission.groups) {
         auto horde=group.horde;
         horde.count=group.count.forTeam(deployed);
-        groups_.push_back({&group,next,next+horde.count,group.event==CampaignEvent::Deploy});
-        next+=horde.count;
         groupSeeds.push_back(seed(mission.id+"/"+horde.name));
         population.hordes.push_back(std::move(horde));
     }
@@ -55,23 +51,9 @@ void CampaignSession::stageGroups(std::size_t deployed,std::size_t first) {
         zombies.respawnZombie(id,actors.placements[i]);
         routes[id]=actors.destinations[i];
     }
-    zombies.setScenarioRoutes(routes,true);
-}
-void CampaignSession::release(StagedGroup& pending) {
-    if (pending.released) return;
-    pending.released=true;
-    bool moved=false;
-    for (std::size_t id=pending.first; id<pending.end; ++id)
-        moved |= scene_.zombies.releaseScenarioRoute(id);
-    if (moved) {
-        cue_=pending.group->cue;
-        cueTime_=5;
-    }
+    zombies.setScenarioRoutes(routes);
 }
 
-bool CampaignSession::driver(std::uint32_t vehicle,std::uint8_t seat) const {
-    return truck_ && vehicle==*truck_ && seat==0;
-}
 bool CampaignSession::atExtraction(glm::vec3 feet) const {
     return glm::distance(xz(feet),config_.checkpoint)<=config_.radius &&
         std::abs(feet.y-extraction_.y)<config_.height;
@@ -103,7 +85,6 @@ bool CampaignSession::update(const std::vector<CampaignParticipant>& players) {
     home_=std::count_if(players.begin(),players.end(),[&](const auto& p) {
         return p.alive && atExtraction(p.feet);
     });
-    cueTime_-=tickSeconds;
     if (mission_==1) {
         for (const auto& supply : supplies_) {
             if (collected_.count(supply.tag)) continue;
@@ -116,33 +97,8 @@ bool CampaignSession::update(const std::vector<CampaignParticipant>& players) {
         }
         const auto truck=scene_.vehicles->pose(*truck_).chassis.center;
         truckHome_=atExtraction(truck);
-        ignited_ |= std::any_of(players.begin(),players.end(),[](const auto& p) { return p.driving && p.alive; });
     }
-    if (mission_==2) {
-        const auto& plan=scene_.floorplans->resident().at(config_.church);
-        if (!entered_) entered_=std::any_of(players.begin(),players.end(),[&](const auto& p) {
-            return p.alive && p.feet.y<plan.ceiling && plan.contains(xz(p.feet));
-        });
-        updateGarrison();
-    }
-    for (auto& pending : groups_) {
-        if (pending.released) continue;
-        const auto& g=*pending.group;
-        switch (g.event) {
-        case CampaignEvent::Approach:
-            if (std::any_of(players.begin(),players.end(),[&](const auto& p) {
-                    return p.alive && glm::distance(xz(p.feet),g.center)<=g.radius;
-                })) release(pending);
-            break;
-        case CampaignEvent::Ignition:
-            if (ignited_) release(pending);
-            break;
-        case CampaignEvent::FirstEntry:
-            if (entered_) release(pending);
-            break;
-        case CampaignEvent::Deploy: break;
-        }
-    }
+    if (mission_==2) updateGarrison();
     return home_==team_ && !remaining_ &&
         (mission_!=1 || (truckHome_ && collected_.size()==supplies_.size()));
 }

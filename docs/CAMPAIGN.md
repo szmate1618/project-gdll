@@ -79,7 +79,7 @@ or left-drag to swing the knife and right-click to thrust.
 ### 2. Supply run
 
 Follow the asphalt southwest or cut through the woods to avoid the crossing.
-Scout the trees south of the truck before getting in. Look for three groups
+A second group heads toward the truck from the south. Look for three groups
 of supplies on the north shoulder. Approach each and press **J** to take what
 fits in the backpack. Individual pickups still work. Leave the remainder for
 a teammate or free up space and try again.
@@ -91,17 +91,16 @@ a teammate or free up space and try again.
 | Grenades and knives | 4 | One HE grenade, a stack of five more and two hunting knives |
 
 One survivor can carry all 16 entries. Each counts once when acquired, even
-if it changes hands or gets used. The first driver draws the surviving
-southern group. Once all 16 entries are collected, bring the truck and every
-survivor back to the checkpoint. The kei truck has two seats. Larger parties
-can send runners back early.
+if it changes hands or gets used. Once you have all 16, bring the truck and
+every survivor back to the checkpoint. The kei truck has two seats. Larger
+parties can send runners back early.
 The HUD tracks the supplies, truck and survivors separately.
 
 ### 3. Clear the Basilica
 
 Take the fresh SMG, 60 spare rounds and knife. Use the recovered truck or
-walk. When the first survivor enters the Basilica, the patrol moves toward
-the return road. You can avoid the patrol and leave the truck behind.
+walk. The patrol heads toward the return road as soon as the mission starts.
+You can avoid the patrol and leave the truck behind.
 
 Both street-level doors lead to the sloping lower interior. Only the original
 garrison counts, including infected that chase someone outside. With three
@@ -112,7 +111,7 @@ home to finish the campaign.
 ## Authoring and runtime
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
-uses `godollo.campaign` version 2. Launch it through the Campaign menu.
+uses `godollo.campaign` version 3. Launch it through the Campaign menu.
 Standalone `--scenario` files keep their own versions 4 through 7. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
@@ -129,13 +128,17 @@ has stacked door pairs on a hillside. Its high floor opens onto balconies.
 The server traces standing clearance from the two lower doors to place the
 garrison on connected ground beneath the slab.
 
-Each named zombie group has a matching release table. Movement is either
-`idle` on deployment or `travel` on approach, first driver occupancy or first
-entry into the Basilica. Each shared group adds the configured increment for
-each additional survivor up to its cap. The server freezes the count at deployment.
-All outdoor actors are present from the start. The authority stages routes
-on a shared navigation mesh, preserving ordinary reactions, existing chases
-and casualties. Late joiners receive personal setup without respawning groups.
+Each `[mission.zombies.NAME]` group has a matching `[mission.scaling.NAME]`
+table. The server adds `extra_per_survivor` for each additional survivor up
+to the group's `cap` and freezes the count at deployment. Late joiners receive
+their own equipment without respawning groups.
+
+All outdoor groups start with the mission. Groups set to `idle` have no
+route. Groups set to `travel` immediately follow the standard scenario
+routes, including during sleep. Each group uses a seed based on the run ID,
+mission ID and group name. The server picks a reachable point for each
+traveler in its destination rectangle, leaving at least one body width
+between endpoints. Ordinary perception can interrupt travel.
 
 | Encounter | Solo | Extra per survivor | Cap |
 | --- | ---: | ---: | ---: |
@@ -180,7 +183,7 @@ and that the next deployment starts free of injuries.
 The loopback test starts, abandons and retries each mission, checking
 the connection and saved progress. The fixtures also cover
 legacy saves, late arrivals, team extraction, individual pickups, rack
-collection, patrol release on first entry, last-known
+collection, patrol movement from deployment and during sleep, last-known
 positions and the distinction between patrol and garrison.
 
 To check vehicle and actor updates around a retry, including delayed packets

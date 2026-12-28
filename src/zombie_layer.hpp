@@ -233,10 +233,7 @@ struct ZombieLayer {
     void setScenarioDestinations(const std::vector<glm::vec3>& destinations);
     // Optional destinations retain global IDs while only travel members own
     // route/cache state. All-null input requires no navigation mesh.
-    void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations, bool waitForRelease = false);
-    // Staged actors still hear, see, pursue and die. Release never interrupts
-    // normal behavior or replaces other actors' paths.
-    bool releaseScenarioRoute(std::size_t id);
+    void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations);
     // Comparison/diagnostic control. Nearby and ordinary behavior actors always
     // retain full movement; switching modes discards pending traveler segments.
     void setDistantScenarioTravelEnabled(bool enabled);
@@ -366,7 +363,6 @@ private:
         WalkingGroundCache groundCache;
         ContactCandidates contactCache;
         TravelerPlan travel;
-        bool waiting = false;
     };
     // Installed in ID order as a batch. Keep the per-tick scan contiguous and
     // allocate movement caches only for travelers, including in sparse scenarios.

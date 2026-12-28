@@ -634,6 +634,13 @@ int main(int argc,char** argv) {
             world.missionControl(id,{MissionAction::Ready,revision,true});
             world.missionControl(id,{MissionAction::Start,revision,false});
             if (!world.missionStatus(id).running) throw std::runtime_error(world.missionStatus(id).notice);
+            const auto patrolStart=campaignConfig().garrison.forTeam(1);
+            require(scene.zombies.scenarioDestination(patrolStart),"Missing road patrol route at deployment");
+            for (int tick=0; tick<60; ++tick) world.step();
+            const auto& actors=scene.zombies.instances;
+            require(std::any_of(actors.begin()+patrolStart,actors.end(),[](const auto& actor) {
+                return !actor.removed && actor.walking;
+            }),"The road patrol stayed put while the team was at the checkpoint");
             passengerLoss(scene,world,id);
             const auto checkpoint=saves.read(third.id);
             require(checkpoint.completed==2,"Passenger death changed the saved checkpoint");
@@ -643,7 +650,7 @@ int main(int argc,char** argv) {
             require(!basilica.interaction,"Unexpected mission action at Basilica deployment");
             player.controller.teleport(basilica.extraction);
             world.step();
-            require(!scene.zombies.scenarioDestination(16),"Patrol departed before Basilica entry");
+            require(scene.zombies.scenarioDestination(patrolStart),"Basilica retry lost the patrol route");
             require(world.missionStatus(id).running,"Church mission completed before its garrison was cleared");
             for (std::size_t actor=0;actor<scene.zombies.instances.size();++actor)
                 if (!scene.zombies.instances[actor].removed) scene.zombies.knockDown(actor,{},viewer::SimulationClock::instance().seconds());

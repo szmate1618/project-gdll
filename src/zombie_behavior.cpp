@@ -678,7 +678,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             houseInvestigations_.erase(id);
         if (zombie_profile::activeProfile)
             ++zombie_profile::activeProfile->behaviorStates[std::size_t(behavior.state)];
-        if (claimed && !scenarioRoutes_.empty()) abandonScenarioRoute(id);
+        if (claimed && scenarioDestination(id)) abandonScenarioRoute(id);
         publishMovement(id, beforeTransform != instance.transform, beforeRoot != instance.restRoot,
             wasWalking != instance.walking || wasRunning != instance.running || previousAttackClip != instance.attackClip,
             beforeSeconds != instance.walkSeconds || previousAttackSeconds != instance.attackSeconds);

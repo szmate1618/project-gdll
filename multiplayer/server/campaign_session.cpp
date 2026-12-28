@@ -59,8 +59,8 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players) {
     garrison_=remaining_=0;
     home_=mission ? players : 0;
     team_=players;
-    lull_=cueTime_=0;
-    ignited_=truckHome_=entered_=false;
+    lull_=0;
+    truckHome_=false;
     for (std::size_t id=0;id<scene_.zombies.instances.size();++id) {
         scene_.zombies.removeRagdoll(id);
         scene_.zombies.setInteriorSleeping(id,true);
@@ -78,7 +78,7 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players) {
         for (std::size_t id=0; id<garrison_; ++id)
             scene_.zombies.respawnZombie(id,glm::translate(glm::mat4(1),churchPoints_.at(id)));
     }
-    stageGroups(players,mission==0 ? maxPlayers*config_.perHouse : garrison_);
+    spawnGroups(players,mission==0 ? maxPlayers*config_.perHouse : garrison_);
 }
 glm::vec3 CampaignSession::spawn(std::size_t slot) {
     const auto feet=mission_==0 ? houses_.at(slot).feet : spawns_.at(slot);
@@ -142,8 +142,8 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
         if (mission_==1) {
             result.objective=fraction(collected_.size(),supplies_.size())+" supplies   /   "+
                 (truckHome_ ? "Truck home" : "Return truck")+"   /   "+home;
-            result.locations.push_back({cache_,"Supply cache"});
-            result.locations.push_back({truck,!ignited_ ? config_.cacheLabel : "Kei truck"});
+            result.locations.push_back({cache_,config_.cacheLabel});
+            result.locations.push_back({truck,"Kei truck"});
             for (std::size_t i=0; i<racks_.size(); ++i)
                 if (!missing(i).empty()) result.locations.push_back({racks_[i],rackNames[i]});
             if (const auto rack=nearbyRack(feet,onFoot)) {
@@ -164,10 +164,10 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
             for (auto door : entrances_) result.locations.push_back({door,"Entrance"});
             for (auto area : search_) result.locations.push_back({area,"Last seen",6});
             if (!search_.empty()) result.hint="Last known areas marked on F4. Check outside too.";
-            else if (entered_) result.hint="Watch the return road. You can bypass the patrol.";
-            else result.hint="Collect your kit. Take the truck or go on foot.";
+            else if (!remaining_) result.hint="Return to the checkpoint. You can bypass the patrol.";
+            else if (atExtraction(feet)) result.hint="Collect your kit. Take the truck or go on foot.";
+            else result.hint="Clear the Basilica garrison. The road patrol is optional.";
         }
     }
-    if (cueTime_>0) result.hint=cue_+" "+result.hint;
 }
 } // namespace multiplayer

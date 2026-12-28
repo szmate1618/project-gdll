@@ -169,9 +169,9 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,
                                                const std::vector<std::uint32_t>& groupSeeds) {
-    const bool staged = !groupSeeds.empty();
-    if (staged && groupSeeds.size() != config.hordes.size())
-        throw std::invalid_argument("Expected one seed per staged horde");
+    const bool perGroupSeeds = !groupSeeds.empty();
+    if (perGroupSeeds && groupSeeds.size() != config.hordes.size())
+        throw std::invalid_argument("Expected one seed per horde");
     const auto count = config.count();
     if (!finite(scene.boundsMin) || !finite(scene.boundsMax) ||
         glm::any(glm::greaterThan(scene.boundsMin, scene.boundsMax)) || !world.stats().triangles)
@@ -191,7 +191,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                                                 scene.boundsMax.x, scene.boundsMax.z};
     for (std::size_t group = 0; group < config.hordes.size(); ++group) {
         const auto& horde = config.hordes[group];
-        if (staged) random = Random(groupSeeds[group]);
+        if (perGroupSeeds) random = Random(groupSeeds[group]);
         const bool travel = horde.movement == ZombieScenarioMovement::travel;
         const auto spawnBounds = horde.spawn.value_or(mapBounds);
         const auto destinationBounds = horde.destination.value_or(mapBounds);
@@ -238,7 +238,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                     destination = nearbyPosition(target, horde.placementSearchRadius, random, attempts, destinationAttempts,
                         [&](glm::vec2 p) -> std::optional<glm::vec3> {
                             if (!destinationCoordinates.contains(p) || (destinationDensity && !destinationDensity->allows(p)) ||
-                                (staged && !goals.clear(p)) || glm::length(p - glm::vec2(spawn->x, spawn->z)) <= 1e-4f)
+                                (perGroupSeeds && !goals.clear(p)) || glm::length(p - glm::vec2(spawn->x, spawn->z)) <= 1e-4f)
                                 return std::nullopt;
                             const auto polygon = mesh->locate({p.x, p.y});
                             if (polygon == navmesh_path::noPolygon || mesh->component(polygon) != component) return std::nullopt;
@@ -250,7 +250,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                     throw std::runtime_error("Cannot pick a safe reachable destination in the destination region for zombie " +
                         std::to_string(id + 1) + " in horde '" + horde.name +
                         "': sampling/nearby search exhausted" + densityDescription(horde.destinationDensity));
-                if (staged) goals.add({destination->x,destination->z});
+                if (perGroupSeeds) goals.add({destination->x,destination->z});
             }
             occupancy.add({spawn->x, spawn->z});
             result.placements.push_back(glm::rotate(glm::translate(glm::mat4(1), *spawn),

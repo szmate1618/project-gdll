@@ -3,10 +3,12 @@
 #include "physics_scene.hpp"
 #include "vehicle_player.hpp"
 #include "simulation_clock.hpp"
+#include "sleep_threat.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 using namespace multiplayer;
@@ -113,15 +115,17 @@ void definitionChecks(const std::filesystem::path& directory) {
         catch (const std::runtime_error&) { return; }
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
-    reject("version = 2","version = 1");
+    reject("version = 3","version = 2");
     reject("actor_slots = 256","actor_slots = 42");
     reject("garrison_cap = 40","garrison_cap = 4");
-    reject("first_ignition","sudden_ambush");
+    reject("cap = 16","cap = 5");
     reject("id = \"supply\"","id = \"escape\"");
     reject("last_seen_delay_seconds = 20","last_seen_delay_seconds = nan");
-    reject("first_entry","first_ignition");
+    reject("extra_per_survivor = 2","extra_per_survivor = -1");
     reject("movement = \"idle\"","movement = \"travel\"");
-    reject("release.bend","release.other");
+    reject("movement = \"travel\"","movement = \"idle\"");
+    reject("scaling.bend","scaling.other");
+    reject("cap = 16","cap = 16\nunknown = 1");
     reject("last_seen_threshold","last_sean_threshold");
     reject("60.7, -244.1","60.7, true");
 }
@@ -195,7 +199,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     };
     session.prepare(0,1);
     auto first=session.spawn(0);
-    check(living(scene)==20 && !traveling(scene),"Solo escape deployment or staging changed");
+    check(living(scene)==20 && traveling(scene)==10,"Solo escape must start with the column on the move");
     const auto* graph=scene.floorplans->navigationGraph(session.buildings().front());
     check(graph && graph->roomAt(first),"Escape did not start in a room");
     for (std::size_t i=0;i<4;++i) {
@@ -203,13 +207,11 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         check(glm::distance(feet,first)>=4 && graph->roomAt(feet)!=graph->roomAt(first),"Unsafe starting room");
     }
     session.spawn(1); session.spawn(1);
-    check(living(scene)==24 && scene.groundItems->count()==2,"Joining a running attempt replayed an encounter");
-    survivor.feet={12.8f,0,-439.8f};
-    wait(1);
-    check(traveling(scene)==10,"Bend approach did not release its column");
+    check(living(scene)==24 && traveling(scene)==10 && scene.groundItems->count()==2,
+        "Joining a running attempt replayed an encounter");
     checkTeamExtraction(session,survivor);
     session.prepare(0,1);
-    check(session.spawn(0)==first && !traveling(scene),"Retry changed the starting house or kept a released path");
+    check(session.spawn(0)==first && traveling(scene)==10,"Retry changed the starting house or lost the column");
     session.prepare(0,8);
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
         const auto start=session.spawn(slot);
@@ -217,40 +219,19 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         check(controller.startFalling(start+glm::vec3(0,controller.eyeHeight(),0),*scene.collision) &&
             !scene.groundItems->nearby(start).empty(),"Late arrival lacks a safe capsule or reachable knife");
     }
-    check(living(scene)==68,"Full team house or outdoor cap changed");
+    check(living(scene)==68 && traveling(scene)==20,"Full team house or outdoor cap changed");
     session.prepare(1,8);
-    check(living(scene)==52 && !traveling(scene),"Supply encounter caps changed");
+    check(living(scene)==52 && traveling(scene)==44,"Supply encounter caps changed");
     session.prepare(1,1);
-    check(living(scene)==23 && !session.driver(0,1) && session.driver(0,0) && !session.driver(1,0),"Wrong ignition seat or supply count");
+    check(living(scene)==23 && traveling(scene)==19,"Both supply patrols must depart at deployment");
     truckSupport(scene);
     survivor.feet=session.spawn(0);
     use(MissionAction::TakeSupplies);
     check(scene.groundItems->count()==16,"A remote supply pickup was accepted");
-    survivor.feet={-8,0,-138};
-    wait(1);
-    check(traveling(scene)==9,"The approach did not release the road crossing");
-    std::vector<std::size_t> south;
-    for (std::size_t i=0;i<scene.zombies.instances.size();++i)
-        if (!scene.zombies.instances[i].removed && scene.zombies.instances[i].restRoot[3].z>=124) south.push_back(i);
-    check(south.size()==10,"The southern group must already exist before ignition");
-    scene.zombies.knockDown(south[0],{},viewer::SimulationClock::instance().seconds());
-    scene.zombies.behaviors.create(south[1],0,glm::vec3(scene.zombies.instances[south[1]].restRoot[3])).state=viewer::ZombieState::chasing;
-    survivor.feet=session.target();
-    wait(1);
-    check(traveling(scene)==9,"A bystander started the truck");
-    survivor.driving=true;
-    wait(1);
-    check(living(scene)==22 && traveling(scene)==17 && !scene.zombies.scenarioDestination(south[1]),
-        "Ignition replaced a casualty, reset another route or interrupted a chase");
-    survivor.driving=false;
-    wait(1);
-    survivor.driving=true;
-    wait(1);
-    check(traveling(scene)==17 && !scene.zombies.scenarioDestination(south[1]),
-        "A second ignition restarted the southern group");
-    survivor.driving=false;
+    check(location(status(),"Kei truck")==scene.vehicles->pose(0).chassis.center &&
+        location(status(),"Supply cache")==session.target(),"Incorrect truck or supply cache marker");
     retryTruck(session,*scene.vehicles);
-    check(!traveling(scene) && living(scene)==23,"Retry kept actors from the previous supply run");
+    check(traveling(scene)==19 && living(scene)==23,"Retry failed to restore both supply patrols");
     survivor.feet=location(status(),"Firearms");
     session.interact(MissionAction::TakeSupplies,survivor.feet,false,inventory,weapons);
     check(scene.groundItems->count()==16 && inventory.items().empty(),"A seated player collected supplies");
@@ -276,29 +257,39 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
 
     session.prepare(2,8);
     for (std::size_t slot=0; slot<maxPlayers; ++slot) session.spawn(slot);
-    check(living(scene)==72 && scene.groundItems->count()==24,"Full team Basilica deployment changed");
+    check(living(scene)==72 && traveling(scene)==32 && scene.groundItems->count()==24,"Full team Basilica deployment changed");
     session.prepare(2,1);
     survivor.feet=session.spawn(0);
-    check(living(scene)==28 && !traveling(scene),"Solo garrison and reserve must be separate");
+    check(living(scene)==28 && traveling(scene)==12,"Solo garrison and reserve must be separate");
     truckSupport(scene);
     if (actualMap) walkEntrances(scene,status());
-    const auto reserve=scene.zombies.instances[16].restRoot;
-    const auto patrolOnRoad=[&] {
-        const auto* destination=scene.zombies.scenarioDestination(16);
-        return traveling(scene)==12 && destination && destination->z<92;
+    const auto patrolLayout=[&] {
+        std::vector<std::pair<glm::mat4,glm::vec3>> layout;
+        for (std::size_t id=16; id<28; ++id) {
+            const auto* goal=scene.zombies.scenarioDestination(id);
+            check(goal && goal->z<92,"Every patrol member must start toward the road at deployment");
+            for (const auto& member : layout)
+                check(glm::distance(xz(member.second),xz(*goal))>=.6f,"Patrol destinations overlap");
+            layout.emplace_back(scene.zombies.instances[id].restRoot,*goal);
+        }
+        return layout;
     };
-    survivor.feet=session.target();
-    survivor.feet.y+=100;
-    wait(1);
-    check(!status().interaction && !traveling(scene),"Passing above the Basilica released the patrol");
-    survivor.feet=glm::vec3(scene.zombies.instances[0].restRoot[3]);
-    wait(1);
-    check(patrolOnRoad(),"First entry failed to send the patrol to the return road");
+    const auto patrol=patrolLayout();
+    const auto start=glm::vec3(patrol.front().first[3]);
+    std::vector<std::size_t> nearby;
+    check(viewer::sleepThreatNearby(&scene.zombies,start,nearby) &&
+        !viewer::sleepThreatNearby(&scene.zombies,survivor.feet,nearby),
+        "The deployed patrol must count as a sleep threat only nearby");
+    scene.zombies.setSleepTravel(true,*scene.collision);
+    for (int i=0; i<60; ++i) {
+        viewer::SimulationClock::instance().advance(tickSeconds);
+        scene.zombies.updateBehavior(tickSeconds,viewer::ZombiePlayer{survivor.feet},*scene.collision);
+    }
+    scene.zombies.setSleepTravel(false,*scene.collision);
+    check(glm::distance(xz(start),xz(scene.zombies.instances[16].restRoot[3]))>.1f,
+        "The patrol did not move while the team slept at the checkpoint");
     session.prepare(2,1);
-    check(scene.zombies.instances[16].restRoot==reserve && !traveling(scene),"Retry moved or released the reserve");
-    survivor.feet=glm::vec3(scene.zombies.instances[0].restRoot[3]);
-    wait(1);
-    check(patrolOnRoad(),"The patrol failed to resume its road route on a fresh attempt");
+    check(patrolLayout()==patrol,"Retry changed the patrol's starting points or destinations");
     for (std::size_t i=0; i<13; ++i) scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
     survivor.feet=session.extraction();
     wait(1199);

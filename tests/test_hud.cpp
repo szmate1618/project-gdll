@@ -294,9 +294,9 @@ int main(int argc, char** argv) {
             clear(); hud.draw(state, 1280, 720); checkState();
             require(first == pixels(1280, 720), "Unchanged HUD state changed rendered output");
             state.missionObjective="12/16 supplies   /   Return truck   /   1/2 home";
-            state.missionHint="Movement in the trees south of the truck. Get out to collect the remaining supplies on the north shoulder.";
+            state.missionHint="Get out to collect the remaining supplies on the north shoulder.";
             clear(); hud.draw(state,1280,720); checkState();
-            require(first!=pixels(1280,720),"Mission progress and encounter cue are missing");
+            require(first!=pixels(1280,720),"Mission progress and supply hint are missing");
             if (argc>1) capture((std::string(argv[1])+"-campaign.ppm").c_str(),pixels(1280,720),1280,720);
             state.missionObjective.clear(); state.missionHint.clear();
             state.birdWarning = "DIVE  /  FRONT RIGHT  /  [C] Go prone or sidestep";

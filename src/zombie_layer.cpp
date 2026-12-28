@@ -62,7 +62,7 @@ void ZombieLayer::setScenarioDestinations(const std::vector<glm::vec3>& destinat
     setScenarioRoutes(std::vector<std::optional<glm::vec3>>(destinations.begin(), destinations.end()));
 }
 
-void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations, bool waitForRelease) {
+void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations) {
     if (destinations.size() != instances.size() || (!navigation_ &&
             std::any_of(destinations.begin(), destinations.end(), [](const auto& goal) { return goal.has_value(); })))
         throw std::invalid_argument("Scenario routes require one optional destination per zombie and navigation for travel");
@@ -82,7 +82,7 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
             navigation_->reset(id);
             throw std::runtime_error("Cannot preplan scenario route for zombie " + std::to_string(id));
         }
-        routes.emplace_back(id, ScenarioRoute{*destinations[id], false, false, {}, {}, {}, waitForRelease});
+        routes.emplace_back(id, ScenarioRoute{*destinations[id], false, false, {}, {}, {}});
     }
     for (std::size_t id = 0; id < instances.size(); ++id) {
         if (!destinations[id]) {
@@ -97,22 +97,6 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
     scenarioPopulation_ = instances.size();
 }
 
-bool ZombieLayer::releaseScenarioRoute(std::size_t id) {
-    auto found = findRoute(scenarioRoutes_, id);
-    if (scenarioPopulation_ != instances.size() || found == scenarioRoutes_.end()) return false;
-    auto& route = found->second;
-    if (!route.waiting || route.overridden) return false;
-    const auto& instance = instances[id];
-    const auto* behavior = behaviors.find(id);
-    if (instance.removed || instance.ragdoll || instance.staggered() ||
-        (behavior && behavior->state != ZombieState::idle && behavior->state != ZombieState::looking)) {
-        abandonScenarioRoute(id);
-        return false;
-    }
-    route.waiting = false;
-    return true;
-}
-
 void ZombieLayer::setDistantScenarioTravelEnabled(bool enabled) {
     distantScenarioTravel_=enabled;
     for (auto& [id, route] : scenarioRoutes_) {
@@ -124,7 +108,7 @@ void ZombieLayer::setDistantScenarioTravelEnabled(bool enabled) {
 const glm::vec3* ZombieLayer::scenarioDestination(std::size_t id) const {
     if (scenarioPopulation_ != instances.size()) return nullptr;
     const auto found = findRoute(scenarioRoutes_, id);
-    return found != scenarioRoutes_.end() && !found->second.waiting && !found->second.overridden ? &found->second.destination : nullptr;
+    return found != scenarioRoutes_.end() && !found->second.overridden ? &found->second.destination : nullptr;
 }
 
 bool ZombieLayer::scenarioFinished(std::size_t id) const {
@@ -158,8 +142,7 @@ void ZombieLayer::queryScenarioTravelersNear(glm::vec3 center, float radius, std
     if (scenarioPopulation_ != instances.size() || scenarioRoutes_.empty()) return;
     queryLivingNear(center, radius, ids);
     ids.erase(std::remove_if(ids.begin(), ids.end(), [&](std::size_t id) {
-        const auto found = findRoute(scenarioRoutes_, id);
-        return found == scenarioRoutes_.end() || found->second.waiting;
+        return findRoute(scenarioRoutes_, id) == scenarioRoutes_.end();
     }), ids.end());
 }
 

@@ -10,14 +10,9 @@ struct CampaignCount {
     std::size_t solo, extra, cap;
     std::size_t forTeam(std::size_t deployed) const;
 };
-enum class CampaignEvent { Deploy, Approach, Ignition, FirstEntry };
 struct CampaignGroup {
     viewer::ZombieHordeConfig horde;
     CampaignCount count;
-    CampaignEvent event;
-    glm::vec2 center{};
-    float radius = 0;
-    std::string cue;
 };
 struct CampaignMission {
     std::string id, title, briefing;
