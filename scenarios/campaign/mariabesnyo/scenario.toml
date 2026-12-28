@@ -5,7 +5,7 @@
 # Rectangles use [min_x, min_z, max_x, max_z]. Resolve Y on the server.
 # Mission IDs select compiled C++ handlers. Order here is story order.
 schema = "godollo.campaign"
-version = 1
+version = 2
 id = "mariabesnyo"
 title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
@@ -98,7 +98,7 @@ cue = "Footsteps are crossing the road below the houses."
 [[mission]]
 id = "supply"
 title = "Supply run"
-briefing = "Collect the 16 supplies and drive home. Stay by the running truck to charge a decoy for the Basilica, or leave immediately."
+briefing = "Collect all 16 supplies from the three racks. Watch the trees south of the truck and bring everyone and the truck back to the checkpoint."
 start = "checkpoint"
 target = "cache"
 finish = "checkpoint"
@@ -106,12 +106,9 @@ finish = "checkpoint"
 [mission.truck]
 route = "home"
 cargo_layout = "three_racks"
-charge_seconds = 18
-reward_flag = "decoy_charged"
 # Rack labels reflect the original six firearms, six ammunition stacks,
 # and four grenade or knife entries. Individual pickups still work.
-# First occupation of the driver seat counts as ignition. Charge on site
-# while the truck is stationary and occupied. Driving away is always allowed.
+# First occupation of the driver seat counts as ignition.
 
 [mission.zombies.crossing]
 count = 9
@@ -169,8 +166,6 @@ garrison_extra_per_survivor = 6
 garrison_cap = 40
 last_seen_threshold = 3
 last_seen_delay_seconds = 20
-bonus_flag = "decoy_charged"
-decoy_xz = [-385, 145]
 # Only IDs placed inside the Basilica count, even when they chase outside.
 # Mark the last few search areas after a lull. The truck is optional.
 
@@ -182,10 +177,7 @@ destination = [-321, 68, -291, 91]
 placement_search_radius = 3
 
 [mission.release.reserve]
-on = "decoy_or_first_entry"
-decoy_destination = [-401, 132, -370, 158]
+on = "first_entry"
 extra_per_survivor = 4
 cap = 32
 cue = "Footsteps on the southern track."
-# Set the alarm in the southwest clearing before first entry to send
-# the reserve away from the junction. Otherwise it crosses the return road.

@@ -62,7 +62,6 @@ CampaignRun CampaignSaves::read(const std::string& id) const {
             throw std::runtime_error("Invalid campaign last-played time");
         run.lastPlayed=played->get<std::int64_t>();
     }
-    run.decoyCharged=data.value("decoy_charged",false);
     run.archived=data.value("archived",false);
     run.singlePlayer=data.value("single_player",false);
     validate(run);
@@ -89,7 +88,7 @@ void CampaignSaves::write(const CampaignRun& run) const {
         std::ofstream output(temporary,std::ios::trunc);
         output << nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},{"campaign","mariabesnyo"},
             {"id",run.id},{"name",run.name},{"completed",run.completed},{"last_played",run.lastPlayed},
-            {"decoy_charged",run.decoyCharged},{"archived",run.archived},{"single_player",run.singlePlayer}}.dump(2) << '\n';
+            {"archived",run.archived},{"single_player",run.singlePlayer}}.dump(2) << '\n';
         output.close();
         if (!output) throw std::runtime_error("Cannot save campaign progress");
     }
@@ -122,10 +121,9 @@ CampaignRun CampaignSaves::played(const std::string& id,bool singlePlayer) const
     if (run.archived) throw std::runtime_error("Restore this archived run before continuing it.");
     run.lastPlayed=playedTime(); run.singlePlayer=singlePlayer; write(run); return run;
 }
-CampaignRun CampaignSaves::complete(const std::string& id,std::uint32_t mission,bool decoyCharged) const {
+CampaignRun CampaignSaves::complete(const std::string& id,std::uint32_t mission) const {
     auto run=read(id);
     if (mission!=run.completed || mission>=campaignMissionCount) throw std::runtime_error("Campaign progress changed; reopen this run");
-    if (mission==1) run.decoyCharged=decoyCharged;
     ++run.completed; run.lastPlayed=playedTime(); write(run); return run;
 }
 std::string campaignMissionTitle(std::uint32_t mission) {

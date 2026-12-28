@@ -93,7 +93,6 @@ void CampaignRunView::refresh() {
     text(element("campaign-brief"), loadError_.empty() ? campaignMissionBriefing(completed) : "");
     text(element("campaign-checkpoint"), run && run->archived ? "Restore this run in Manage to continue playing." :
         completed == campaignMissionCount ? "This run is complete. Start a new run to play again." :
-        run && completed==2 && run->decoyCharged ? "Decoy charged. Use it before anyone enters the Basilica." :
         "Progress saves between missions. Each mission starts from the beginning with its starting equipment.");
     element("campaign-manage").SetProperty("display", run && !creating ? "block" : "none");
     auto& name = dynamic_cast<Rml::ElementFormControlInput&>(element("campaign-name"));

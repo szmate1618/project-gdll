@@ -236,7 +236,7 @@ struct ZombieLayer {
     void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations, bool waitForRelease = false);
     // Staged actors still hear, see, pursue and die. Release never interrupts
     // normal behavior or replaces other actors' paths.
-    bool releaseScenarioRoute(std::size_t id, std::optional<glm::vec3> diversion = {});
+    bool releaseScenarioRoute(std::size_t id);
     // Comparison/diagnostic control. Nearby and ordinary behavior actors always
     // retain full movement; switching modes discards pending traveler segments.
     void setDistantScenarioTravelEnabled(bool enabled);

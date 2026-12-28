@@ -24,8 +24,6 @@ MissionStatus World::missionStatus(std::uint32_t observer) const {
         } else {
             result.objective="Progress: "+std::to_string(campaignRun_->completed)+" / "+
                 std::to_string(campaignMissionCount)+" missions completed";
-            if (campaignRun_->completed==2 && campaignRun_->decoyCharged)
-                result.description+=" A charged decoy is available. Arm it in the clearing and trigger it before entering.";
         }
         result.extraction=campaign_->extraction(); result.target=campaign_->target();
         result.buildings=campaign_->buildings();
@@ -79,7 +77,7 @@ void World::prepareMission() {
     scene_.doors->reset();
     if (auto* windows=scene_.collision->windows(); windows && !missionOptions_.persistentWindows) windows->reset();
     for (std::size_t box=0;box<scene_.boxes->count();++box) scene_.boxes->retire(box);
-    if (campaign_) campaign_->prepare(campaignRun_->completed,players_.size(),campaignRun_->decoyCharged);
+    if (campaign_) campaign_->prepare(campaignRun_->completed,players_.size());
     else if (missionStarted_) {
         for (std::size_t id=0;id<startingZombies_.size();++id) {
             scene_.zombies.removeRagdoll(id); scene_.zombies.setInteriorSleeping(id,true);
@@ -164,7 +162,7 @@ void World::missionControl(std::uint32_t id,const MissionControl& control) {
         std::any_of(players_.begin(),players_.end(),[](const auto& p) { return !p.second.missionReady; })) return;
     try {
         if (campaignCompletionPending_) {
-            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed,campaign_->charged());
+            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
             campaignCompletionPending_=false;
             returnToBriefing("Mission completion saved. Ready up for the next mission.");
             return;
@@ -189,7 +187,7 @@ void World::updateMission() {
     if (campaign_ && campaign_->update(participants)) {
         try {
             // Persist before advertising the next briefing.
-            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed,campaign_->charged());
+            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
             returnToBriefing(campaignRun_->completed==campaignMissionCount ? "Máriabesnyő campaign complete. Progress saved." : "Mission complete. Progress saved. Prepare for the next mission.");
         } catch (const std::exception& error) {
             campaignCompletionPending_=true;

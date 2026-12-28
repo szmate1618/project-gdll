@@ -10,7 +10,6 @@ struct CampaignRun {
     std::int64_t lastPlayed = 0; // Unix milliseconds; zero for legacy or never-played runs.
     bool archived = false;
     bool singlePlayer = false; // Latest launch mode, used by the main-menu shortcut.
-    bool decoyCharged = false; // Committed with Supply run, restored for each Basilica retry.
 };
 // Host-owned saves. A run is independent of character selection and other runs.
 class CampaignSaves {
@@ -23,7 +22,7 @@ public:
     CampaignRun setArchived(const std::string& id, bool archived) const;
     void remove(const std::string& id) const;
     CampaignRun played(const std::string& id, bool singlePlayer) const;
-    CampaignRun complete(const std::string& id, std::uint32_t mission, bool decoyCharged = false) const;
+    CampaignRun complete(const std::string& id, std::uint32_t mission) const;
 private:
     void write(const CampaignRun& run) const;
     std::filesystem::path path(const std::string& id) const;

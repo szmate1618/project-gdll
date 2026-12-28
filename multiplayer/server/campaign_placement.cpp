@@ -180,7 +180,6 @@ void CampaignSession::resolveMap() {
     validateRoad(scene_.vehicles->typeConfig(truckType_));
     extraction_=ground(config_.checkpoint);
     cache_=ground(config_.cache);
-    decoy_=ground(config_.decoy);
     for (std::size_t slot=0; slot<maxPlayers; ++slot)
         spawns_.push_back(ground(config_.checkpoint+glm::vec2(-4-float(slot%4)*1.6f,-3+float(slot/4)*1.7f)));
 

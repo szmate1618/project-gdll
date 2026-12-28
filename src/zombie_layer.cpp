@@ -97,7 +97,7 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
     scenarioPopulation_ = instances.size();
 }
 
-bool ZombieLayer::releaseScenarioRoute(std::size_t id, std::optional<glm::vec3> diversion) {
+bool ZombieLayer::releaseScenarioRoute(std::size_t id) {
     auto found = findRoute(scenarioRoutes_, id);
     if (scenarioPopulation_ != instances.size() || found == scenarioRoutes_.end()) return false;
     auto& route = found->second;
@@ -105,12 +105,10 @@ bool ZombieLayer::releaseScenarioRoute(std::size_t id, std::optional<glm::vec3> 
     const auto& instance = instances[id];
     const auto* behavior = behaviors.find(id);
     if (instance.removed || instance.ragdoll || instance.staggered() ||
-        (behavior && behavior->state != ZombieState::idle && behavior->state != ZombieState::looking) ||
-        (diversion && !navigation_->plan(id, glm::vec3(instance.restRoot[3]), *diversion))) {
+        (behavior && behavior->state != ZombieState::idle && behavior->state != ZombieState::looking)) {
         abandonScenarioRoute(id);
         return false;
     }
-    if (diversion) route.destination = *diversion;
     route.waiting = false;
     return true;
 }

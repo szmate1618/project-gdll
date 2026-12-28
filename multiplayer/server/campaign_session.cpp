@@ -47,7 +47,7 @@ void CampaignSession::placeSupplies() {
     for (int i=0;i<2;++i) addItem("pistol_rounds","storage/ammo",60,place(1,i+4));
 }
 
-void CampaignSession::prepare(std::uint32_t mission,std::size_t players,bool earnedDecoy) {
+void CampaignSession::prepare(std::uint32_t mission,std::size_t players) {
     if (mission>=campaignMissionCount || !players || players>maxPlayers) throw std::runtime_error("Invalid campaign deployment");
     mission_=mission;
     buildings_.clear();
@@ -59,9 +59,8 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,bool ear
     garrison_=remaining_=0;
     home_=mission ? players : 0;
     team_=players;
-    charge_=lull_=cueTime_=0;
-    ignited_=charged_=truckHome_=entered_=false;
-    decoyState_=earnedDecoy && mission==2 ? Decoy::Available : Decoy::None;
+    lull_=cueTime_=0;
+    ignited_=truckHome_=entered_=false;
     for (std::size_t id=0;id<scene_.zombies.instances.size();++id) {
         scene_.zombies.removeRagdoll(id);
         scene_.zombies.setInteriorSleeping(id,true);
@@ -109,35 +108,27 @@ std::string CampaignSession::missing(std::optional<std::size_t> rack) const {
     }
     return result;
 }
-std::optional<std::size_t> CampaignSession::nearbyRack(glm::vec3 feet) const {
-    if (mission_!=1) return {};
+std::optional<std::size_t> CampaignSession::nearbyRack(glm::vec3 feet,bool onFoot) const {
+    if (mission_!=1 || !onFoot) return {};
     for (std::size_t i=0; i<racks_.size(); ++i)
         if (glm::distance(feet,racks_[i])<1.75f && !missing(i).empty()) return i;
     return {};
 }
-std::optional<MissionAction> CampaignSession::interaction(glm::vec3 feet,bool onFoot) const {
-    if (onFoot && nearbyRack(feet)) return MissionAction::TakeSupplies;
-    if (decoyState_==Decoy::Available && onFoot && glm::distance(feet,decoy_)<=4) return MissionAction::ArmDecoy;
-    if (decoyState_==Decoy::Armed) return MissionAction::TriggerDecoy;
-    return {};
-}
 void CampaignSession::interact(MissionAction action,glm::vec3 feet,bool onFoot,
                                viewer::PlayerInventory& inventory,viewer::Weapons& weapons) {
-    if (action!=interaction(feet,onFoot)) return;
-    if (action==MissionAction::ArmDecoy) decoyState_=Decoy::Armed;
-    if (action==MissionAction::TriggerDecoy) decoyState_=Decoy::Diverted;
     if (action!=MissionAction::TakeSupplies) return;
-    const auto rack=*nearbyRack(feet);
+    const auto rack=nearbyRack(feet,onFoot);
+    if (!rack) return;
     for (const auto& item : scene_.groundItems->nearby(feet)) {
         const auto found=std::find_if(supplies_.begin(),supplies_.end(),[&](const auto& s) {
-            return s.rack==rack && !collected_.count(s.tag) && item.item.hasTag(s.tag);
+            return s.rack==*rack && !collected_.count(s.tag) && item.item.hasTag(s.tag);
         });
         if (found!=supplies_.end() && scene_.groundItems->takeToBackpack(item.id,inventory,weapons,feet))
             collected_.insert(found->tag);
     }
 }
 void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot) const {
-    result.interaction=interaction(feet,onFoot);
+    result.interaction.reset();
     result.locations.push_back({extraction_,config_.checkpointLabel,config_.radius});
     const auto home=fraction(home_,team_)+" home";
     if (mission_==0) {
@@ -155,30 +146,24 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
             result.locations.push_back({truck,!ignited_ ? config_.cacheLabel : "Kei truck"});
             for (std::size_t i=0; i<racks_.size(); ++i)
                 if (!missing(i).empty()) result.locations.push_back({racks_[i],rackNames[i]});
-            if (const auto rack=nearbyRack(feet); rack && onFoot)
+            if (const auto rack=nearbyRack(feet,onFoot)) {
+                result.interaction=MissionAction::TakeSupplies;
                 result.hint=std::string(rackNames[*rack])+"   /   J  Take what fits   /   "+missing(*rack);
-            else if (glm::distance(feet,cache_)<10.f) {
-                if (onFoot && collected_.size()<supplies_.size()) result.hint="Supplies on the north shoulder. ";
-                result.hint+=charged_ ? "Decoy charged for the Basilica." :
-                    "Leave now or stay parked with a driver. Decoy "+
-                    fraction(std::size_t(charge_),std::size_t(std::ceil(config_.chargeSeconds)))+" s";
-            } else if (collected_.size()<supplies_.size())
-                result.hint=collected_.empty() ? "Follow the road southwest to the truck. Collect all three racks." : "Missing "+missing();
+            } else if (collected_.size()<supplies_.size()) {
+                if (glm::distance(feet,cache_)<10.f)
+                    result.hint=onFoot ? "Collect supplies from the three racks on the north shoulder." :
+                        "Get out to collect the remaining supplies on the north shoulder.";
+                else result.hint=collected_.empty() ? "Follow the road southwest to the truck. Collect all three racks." : "Missing "+missing();
+            }
             else if (truckHome_) result.hint="Gather everyone inside the checkpoint circle.";
-            else result.hint=charged_ ? "Decoy charged for the Basilica." : "Follow the marked road back to the checkpoint.";
+            else result.hint="Follow the marked road back to the checkpoint.";
         } else {
             result.objective=remaining_ ? "Garrison remaining   /   "+std::to_string(remaining_) : "Get everyone home   /   "+home;
             result.locations.push_back({church_,config_.churchLabel});
             result.locations.push_back({truck,"Kei truck"});
             for (auto door : entrances_) result.locations.push_back({door,"Entrance"});
             for (auto area : search_) result.locations.push_back({area,"Last seen",6});
-            if (decoyState_==Decoy::Available || decoyState_==Decoy::Armed)
-                result.locations.push_back({decoy_,"Decoy clearing",4});
-            if (decoyState_==Decoy::Armed) result.hint="Retreat, then press J to trigger the decoy before entry.";
-            else if (result.interaction==MissionAction::ArmDecoy) result.hint="J  Arm decoy   /   You can trigger it remotely.";
-            else if (decoyState_==Decoy::Available) result.hint="Optional decoy in the southwest clearing. Arm it before entering.";
-            else if (!search_.empty()) result.hint="Last known areas marked on F4. Check outside too.";
-            else if (decoyState_==Decoy::Diverted) result.hint="Patrol diverted. The truck is optional.";
+            if (!search_.empty()) result.hint="Last known areas marked on F4. Check outside too.";
             else if (entered_) result.hint="Watch the return road. You can bypass the patrol.";
             else result.hint="Collect your kit. Take the truck or go on foot.";
         }

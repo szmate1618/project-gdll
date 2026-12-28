@@ -493,7 +493,7 @@ void payload(Wire& w, Welcome& welcome) {
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, MissionControl& control) {
     auto action=static_cast<std::uint8_t>(control.action); w.integer(action);
-    if (action>static_cast<std::uint8_t>(MissionAction::TriggerDecoy)) throw std::runtime_error("Invalid mission action");
+    if (action>static_cast<std::uint8_t>(MissionAction::TakeSupplies)) throw std::runtime_error("Invalid mission action");
     control.action=static_cast<MissionAction>(action);
     w.integer(control.revision); w.flag(control.ready);
 }
@@ -510,8 +510,7 @@ void payload(Wire& w, MissionStatus& status) {
     w.vector(status.extraction); w.vector(status.target);
     std::uint8_t action = status.interaction ? static_cast<std::uint8_t>(*status.interaction) : 0;
     w.integer(action);
-    if (action > static_cast<std::uint8_t>(MissionAction::TriggerDecoy) ||
-        (action && action < static_cast<std::uint8_t>(MissionAction::TakeSupplies)))
+    if (action && action != static_cast<std::uint8_t>(MissionAction::TakeSupplies))
         throw std::runtime_error("Invalid campaign interaction");
     if (action) status.interaction = static_cast<MissionAction>(action);
     else status.interaction.reset();

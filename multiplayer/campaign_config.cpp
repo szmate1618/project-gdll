@@ -79,10 +79,9 @@ CampaignGroup group(viewer::ZombieHordeConfig horde, const Table& r, std::size_t
         } else if (mission == 1 && on == "first_ignition") {
             keys(r,{"on","extra_per_survivor","cap","cue"});
             g.event = CampaignEvent::Ignition;
-        } else if (mission == 2 && on == "decoy_or_first_entry") {
-            keys(r,{"on","extra_per_survivor","cap","cue","decoy_destination"});
-            g.event = CampaignEvent::Reserve;
-            g.diversion = bounds(r,"decoy_destination");
+        } else if (mission == 2 && on == "first_entry") {
+            keys(r,{"on","extra_per_survivor","cap","cue"});
+            g.event = CampaignEvent::FirstEntry;
         } else throw std::runtime_error("Unknown release event for this mission: " + on);
     }
     const bool travel = g.event != CampaignEvent::Deploy;
@@ -118,24 +117,20 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
     } else if (i == 1) {
         keys(t,{"id","title","briefing","start","target","finish","truck","zombies","release"});
         const auto& truck = table(t,"truck");
-        keys(truck,{"route","cargo_layout","charge_seconds","reward_flag"});
+        keys(truck,{"route","cargo_layout"});
         expect(truck,"route","home");
         expect(truck,"cargo_layout","three_racks");
-        expect(truck,"reward_flag","decoy_charged");
-        c.chargeSeconds = positive(truck,"charge_seconds");
     } else {
         keys(t,{"id","title","briefing","start","target","finish","sanctuary","zombies","release"});
         const auto& s = table(t,"sanctuary");
         keys(s,{"reverse_route","kit","garrison_solo","garrison_extra_per_survivor","garrison_cap",
-                "last_seen_threshold","last_seen_delay_seconds","bonus_flag","decoy_xz"});
+                "last_seen_threshold","last_seen_delay_seconds"});
         expect(s,"reverse_route","home");
         expect(s,"kit","standard_basilica");
-        expect(s,"bonus_flag","decoy_charged");
         c.garrison = {count(s,"garrison_solo"), count(s,"garrison_extra_per_survivor",0), count(s,"garrison_cap")};
         require(c.garrison.solo <= c.garrison.cap, "garrison cap");
         c.searchThreshold = count(s,"last_seen_threshold",1,3);
         c.searchDelay = positive(s,"last_seen_delay_seconds");
-        c.decoy = point(s.get("decoy_xz"));
         required = c.garrison.cap;
     }
     const auto& releases = table(t,"release");
@@ -165,7 +160,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     const auto root = toml::parse_file(path.string());
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
-    require(count(root,"version") == 1, "version");
+    require(count(root,"version") == 2, "version");
     expect(root,"id","mariabesnyo");
     c.title = text(root,"title",48);
     c.level = text(root,"level");

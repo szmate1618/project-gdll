@@ -49,11 +49,9 @@ uses validated atomic replacement before announcing the next mission. A write
 failure returns to briefing with an explanation; ready/start retries the save.
 Malformed saves are retained and reported.
 
-The host saves the completed mission count and the optional `decoy_charged`
-reward together. Older version 1 saves default to an uncharged decoy. Retrying
-restores the same house assignments, outdoor layout and starting kit for the
-same run and party size. Inventory, wounds, kills and partial charging reset.
-An earned decoy is available again on every Basilica attempt.
+The host saves the completed mission count. Retrying restores the same house
+assignments, outdoor layout and starting kit for the same run and party size.
+Inventory, wounds and kills reset.
 
 ## The three missions
 
@@ -94,20 +92,16 @@ a teammate or free up space and try again.
 
 One survivor can carry all 16 entries. Each counts once when acquired, even
 if it changes hands or gets used. The first driver draws the surviving
-southern group. Drive away immediately or spend **18 seconds** parked within
-8 m of the cache with a driver in the seat. Moving or leaving the seat pauses
-charging. The charged decoy is optional and saves only on successful return.
-The kei truck has two seats. Larger parties can send runners back early.
+southern group. Once all 16 entries are collected, bring the truck and every
+survivor back to the checkpoint. The kei truck has two seats. Larger parties
+can send runners back early.
 The HUD tracks the supplies, truck and survivors separately.
 
 ### 3. Clear the Basilica
 
 Take the fresh SMG, 60 spare rounds and knife. Use the recovered truck or
-walk. If the team charged the decoy, approach the marked southwest clearing
-on foot and press **J** to arm it. Retreat and press **J** again to trigger
-it remotely. Triggering before the first survivor enters the Basilica sends
-the patrol toward the clearing. Entering first sends it toward the return
-road. The patrol and truck are optional for completion.
+walk. When the first survivor enters the Basilica, the patrol moves toward
+the return road. You can avoid the patrol and leave the truck behind.
 
 Both street-level doors lead to the sloping lower interior. Only the original
 garrison counts, including infected that chase someone outside. With three
@@ -118,12 +112,12 @@ home to finish the campaign.
 ## Authoring and runtime
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
-uses `godollo.campaign` version 1. Launch it through the Campaign menu.
+uses `godollo.campaign` version 2. Launch it through the Campaign menu.
 Standalone `--scenario` files keep their own versions 4 through 7. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
 live under `output/mariabesnyo/`. Both clients and hosts include the raw LF
-campaign file in their resource fingerprints. Protocol 122 requires matching
+campaign file in their resource fingerprints. Protocol 123 requires matching
 client and server builds.
 
 The definition orders three compiled mission IDs, `escape`, `supply` and
@@ -136,8 +130,8 @@ The server traces standing clearance from the two lower doors to place the
 garrison on connected ground beneath the slab.
 
 Each named zombie group has a matching release table. Movement is either
-`idle` on deployment or `travel` on approach, first driver occupancy or the
-decoy/entry decision. Each shared group adds the configured increment for
+`idle` on deployment or `travel` on approach, first driver occupancy or first
+entry into the Basilica. Each shared group adds the configured increment for
 each additional survivor up to its cap. The server freezes the count at deployment.
 All outdoor actors are present from the start. The authority stages routes
 on a shared navigation mesh, preserving ordinary reactions, existing chases
@@ -179,14 +173,14 @@ both open entrances and drives the truck in both directions with steering,
 throttle and braking. It checks wheel support at both truck spawns. The server
 tests cover boarding through both cab doors, reconnecting as the driver and
 retrying after passenger death or voluntary abandonment. They verify that
-the checkpoint and charged decoy survive a failed attempt. They also check
+the checkpoint survives a failed attempt. They also check
 that a survivor bleeding out on the extraction tick prevents completion
 and that the next deployment starts free of injuries.
 
 The loopback test starts, abandons and retries each mission, checking
 the connection and saved progress. The fixtures also cover
 legacy saves, late arrivals, team extraction, individual pickups, rack
-collection, interrupted charging, both patrol destinations, last-known
+collection, patrol release on first entry, last-known
 positions and the distinction between patrol and garrison.
 
 To check vehicle and actor updates around a retry, including delayed packets

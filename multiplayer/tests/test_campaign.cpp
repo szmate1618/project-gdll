@@ -48,11 +48,6 @@ void saveManagement(const std::filesystem::path& base) {
     updated=saves.complete(first.id,0);
     require(updated.completed==1 && updated.singlePlayer && updated.lastPlayed>=played && saves.read(other.id).completed==0,
         "Mission checkpoint lost launch metadata or changed another run");
-    auto charged=saves.create("Decoy");
-    saves.complete(charged.id,0);
-    saves.complete(charged.id,1,true);
-    require(saves.read(charged.id).decoyCharged,"Mission two lost the charged decoy");
-    saves.remove(charged.id);
     updated=saves.setArchived(first.id,true);
     require(updated.archived && updated.completed==1 && updated.singlePlayer,"Archiving changed run progress or mode");
     rejects([&] { saves.played(first.id,false); });
@@ -72,10 +67,24 @@ void saveManagement(const std::filesystem::path& base) {
     const auto writeLegacy=[&] { std::ofstream output(legacyFile); output << legacy.dump(); require(bool(output),"Cannot write legacy fixture"); };
     writeLegacy();
     const auto old=saves.read("legacy");
-    require(!old.decoyCharged && old.completed==1 && old.lastPlayed==0 && !old.archived && !old.singlePlayer,
+    require(old.completed==1 && old.lastPlayed==0 && !old.archived && !old.singlePlayer,
         "Version-one saves without menu metadata no longer load");
     saves.rename(old.id,"Renamed old group");
     require(saves.read(old.id).completed==1,"Updating a legacy save lost its checkpoint");
+    // Earlier experimental builds saved an extra reward after mission two.
+    legacy["completed"]=2;
+    legacy["decoy_charged"]=true;
+    writeLegacy();
+    require(saves.read(old.id).completed==2,"An obsolete reward prevented continuing at the Basilica");
+    saves.rename(old.id,"Returning group");
+    {
+        std::ifstream input(legacyFile);
+        const auto rewritten=nlohmann::json::parse(input);
+        require(rewritten.at("completed")==2 && !rewritten.contains("decoy_charged"),
+                "Saving a legacy checkpoint retained the obsolete reward or lost progress");
+    }
+    legacy.erase("decoy_charged");
+    legacy["completed"]=1;
     for (const auto& invalid:std::vector<nlohmann::json>{-1,1.5,"yesterday",UINT64_MAX}) {
         legacy["last_played"]=invalid; writeLegacy();
         rejects([&] { saves.read("legacy"); });
@@ -616,9 +625,8 @@ int main(int argc,char** argv) {
             players.at(a).controller.teleport(extract); players.at(b).controller.teleport(extract+glm::vec3(1,0,0));
             world.step();
             require(!world.missionStatus(a).running && saves.read(run.id).completed==2,"Gathering supplies and returning the team/truck did not complete mission two");
-            require(!saves.read(run.id).decoyCharged,"Leaving immediately must not grant the decoy");
         }
-        auto third=saves.create("Church"); saves.complete(third.id,0); saves.complete(third.id,1,true);
+        auto third=saves.create("Church"); saves.complete(third.id,0); saves.complete(third.id,1);
         {
             Scene scene(options); if (argc<=3) fixture(scene);
             World world(scene,{true,"Campaign","",third.id,argv[2]});
@@ -628,18 +636,14 @@ int main(int argc,char** argv) {
             if (!world.missionStatus(id).running) throw std::runtime_error(world.missionStatus(id).notice);
             passengerLoss(scene,world,id);
             const auto checkpoint=saves.read(third.id);
-            require(checkpoint.completed==2 && checkpoint.decoyCharged,"Passenger death changed the saved checkpoint or decoy");
+            require(checkpoint.completed==2,"Passenger death changed the saved checkpoint");
             retryBasilicaDrive(scene,world,id);
             auto& player=const_cast<ServerPlayer&>(world.players().at(id));
             const auto basilica=world.missionStatus(id);
-            for (const auto& mark : basilica.locations) if (mark.label=="Decoy clearing") player.controller.teleport(mark.position);
-            world.missionControl(id,{MissionAction::ArmDecoy,basilica.revision,false});
-            require(world.missionStatus(id).interaction==MissionAction::TriggerDecoy,"Loaded reward cannot arm a decoy");
+            require(!basilica.interaction,"Unexpected mission action at Basilica deployment");
             player.controller.teleport(basilica.extraction);
-            world.missionControl(id,{MissionAction::TriggerDecoy,basilica.revision,false});
             world.step();
-            require(scene.zombies.scenarioDestination(16) && scene.zombies.scenarioDestination(16)->x<-370,
-                "Remote trigger did not divert the patrol");
+            require(!scene.zombies.scenarioDestination(16),"Patrol departed before Basilica entry");
             require(world.missionStatus(id).running,"Church mission completed before its garrison was cleared");
             for (std::size_t actor=0;actor<scene.zombies.instances.size();++actor)
                 if (!scene.zombies.instances[actor].removed) scene.zombies.knockDown(actor,{},viewer::SimulationClock::instance().seconds());
@@ -652,7 +656,12 @@ int main(int argc,char** argv) {
         }
         Scene plain(options); if (argc<=3) fixture(plain); lobby(plain);
         roundtrip(MissionControl{MissionAction::Ready,4,true});
-        roundtrip(MissionControl{MissionAction::TriggerDecoy,5,false});
+        roundtrip(MissionControl{MissionAction::TakeSupplies,5,false});
+        for (auto retired : {static_cast<MissionAction>(4),static_cast<MissionAction>(5)}) {
+            rejects([&] { encode(MissionControl{retired,5,false}); });
+            MissionStatus status; status.interaction=retired;
+            rejects([&] { encode(status); });
+        }
         Snapshots playback;
         Snapshot first; first.tick=10; first.missionRevision=1; first.missionAttempt=1;
         require(playback.push(first,0),"Initial mission snapshot rejected");

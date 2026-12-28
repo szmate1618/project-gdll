@@ -10,14 +10,13 @@ struct CampaignCount {
     std::size_t solo, extra, cap;
     std::size_t forTeam(std::size_t deployed) const;
 };
-enum class CampaignEvent { Deploy, Approach, Ignition, Reserve };
+enum class CampaignEvent { Deploy, Approach, Ignition, FirstEntry };
 struct CampaignGroup {
     viewer::ZombieHordeConfig horde;
     CampaignCount count;
     CampaignEvent event;
     glm::vec2 center{};
     float radius = 0;
-    std::optional<CampaignBounds> diversion;
     std::string cue;
 };
 struct CampaignMission {
@@ -29,12 +28,12 @@ struct CampaignMission {
 struct CampaignConfig {
     std::string title, level, church, checkpointLabel, cacheLabel, churchLabel, vehicle;
     std::size_t slots;
-    glm::vec2 checkpoint, cache, decoy;
+    glm::vec2 checkpoint, cache;
     std::vector<glm::vec2> road; // Includes both endpoints, cache first.
     float radius, height, safeDistance;
     std::array<CampaignMission, campaignMissionCount> missions;
     CampaignBounds houses;
-    float separation, enemyDistance, chargeSeconds, searchDelay;
+    float separation, enemyDistance, searchDelay;
     std::size_t perHouse, searchThreshold;
     CampaignCount garrison;
 };

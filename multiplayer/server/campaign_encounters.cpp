@@ -34,20 +34,19 @@ void CampaignSession::stageGroups(std::size_t deployed,std::size_t first) {
     groups_.clear();
     viewer::ZombieScenarioConfig population;
     population.seed=seed(mission.id);
-    std::vector<viewer::ZombieGroupPlan> plans;
+    std::vector<std::uint32_t> groupSeeds;
     std::size_t next=first;
     for (const auto& group : mission.groups) {
         auto horde=group.horde;
         horde.count=group.count.forTeam(deployed);
         groups_.push_back({&group,next,next+horde.count,group.event==CampaignEvent::Deploy});
         next+=horde.count;
-        plans.push_back({seed(mission.id+"/"+horde.name),group.diversion});
+        groupSeeds.push_back(seed(mission.id+"/"+horde.name));
         population.hordes.push_back(std::move(horde));
     }
     auto& zombies=scene_.zombies;
-    auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,&zombies.navigation()->mesh(),population,plans);
+    auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,&zombies.navigation()->mesh(),population,groupSeeds);
     std::vector<std::optional<glm::vec3>> routes(config_.slots);
-    diversions_.assign(config_.slots,std::nullopt);
     for (std::size_t i=0; i<actors.placements.size(); ++i) {
         const auto id=first+i;
         const auto feet=glm::vec3(actors.placements[i][3]);
@@ -55,18 +54,17 @@ void CampaignSession::stageGroups(std::size_t deployed,std::size_t first) {
             throw std::runtime_error("Encounter overlaps the checkpoint");
         zombies.respawnZombie(id,actors.placements[i]);
         routes[id]=actors.destinations[i];
-        diversions_[id]=actors.diversions[i];
     }
     zombies.setScenarioRoutes(routes,true);
 }
-void CampaignSession::release(StagedGroup& pending,bool divert) {
+void CampaignSession::release(StagedGroup& pending) {
     if (pending.released) return;
     pending.released=true;
     bool moved=false;
     for (std::size_t id=pending.first; id<pending.end; ++id)
-        moved |= scene_.zombies.releaseScenarioRoute(id,divert ? diversions_[id] : std::nullopt);
+        moved |= scene_.zombies.releaseScenarioRoute(id);
     if (moved) {
-        cue_=divert ? "Decoy sounding in the southwest clearing." : pending.group->cue;
+        cue_=pending.group->cue;
         cueTime_=5;
     }
 }
@@ -118,21 +116,13 @@ bool CampaignSession::update(const std::vector<CampaignParticipant>& players) {
         }
         const auto truck=scene_.vehicles->pose(*truck_).chassis.center;
         truckHome_=atExtraction(truck);
-        const bool driving=std::any_of(players.begin(),players.end(),[](const auto& p) { return p.driving && p.alive; });
-        ignited_ |= driving;
-        if (!charged_ && driving && glm::distance(truck,cache_)<=8.f && glm::length(scene_.vehicles->velocity(*truck_))<.35f) {
-            charge_+=tickSeconds;
-            charged_=charge_>=config_.chargeSeconds;
-        }
+        ignited_ |= std::any_of(players.begin(),players.end(),[](const auto& p) { return p.driving && p.alive; });
     }
     if (mission_==2) {
         const auto& plan=scene_.floorplans->resident().at(config_.church);
-        if (!entered_ && std::any_of(players.begin(),players.end(),[&](const auto& p) {
-                return p.alive && p.feet.y<plan.ceiling && plan.contains(xz(p.feet));
-            })) {
-            entered_=true;
-            if (decoyState_!=Decoy::Diverted) decoyState_=Decoy::Missed;
-        }
+        if (!entered_) entered_=std::any_of(players.begin(),players.end(),[&](const auto& p) {
+            return p.alive && p.feet.y<plan.ceiling && plan.contains(xz(p.feet));
+        });
         updateGarrison();
     }
     for (auto& pending : groups_) {
@@ -142,13 +132,13 @@ bool CampaignSession::update(const std::vector<CampaignParticipant>& players) {
         case CampaignEvent::Approach:
             if (std::any_of(players.begin(),players.end(),[&](const auto& p) {
                     return p.alive && glm::distance(xz(p.feet),g.center)<=g.radius;
-                })) release(pending,false);
+                })) release(pending);
             break;
         case CampaignEvent::Ignition:
-            if (ignited_) release(pending,false);
+            if (ignited_) release(pending);
             break;
-        case CampaignEvent::Reserve:
-            if (entered_ || decoyState_==Decoy::Diverted) release(pending,decoyState_==Decoy::Diverted);
+        case CampaignEvent::FirstEntry:
+            if (entered_) release(pending);
             break;
         case CampaignEvent::Deploy: break;
         }

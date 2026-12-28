@@ -7,7 +7,7 @@
 #include <glm/vec3.hpp>
 
 namespace multiplayer {
-enum class MissionAction : std::uint8_t { Ready, Start, Abandon, TakeSupplies, ArmDecoy, TriggerDecoy };
+enum class MissionAction : std::uint8_t { Ready, Start, Abandon, TakeSupplies };
 struct MissionControl {
     MissionAction action = MissionAction::Ready;
     std::uint32_t revision = 0; // Reject delayed controls from a previous briefing/attempt.
