@@ -7,6 +7,7 @@
 #include "building_footprints.hpp"
 #include "inventory_state.hpp"
 #include "action_selection.hpp"
+#include "client/prediction.hpp"
 #include "client/snapshots.hpp"
 #include "client/host_setup.hpp"
 #include "vehicle_access_fixture.hpp"
@@ -485,6 +486,57 @@ void bleedOutAtExtraction(World& world,ServerPlayer& leader,ServerPlayer& friend
             "Extraction won over a death during the same tick");
 }
 
+void retryAfterInputLoss(World& world, std::uint32_t id, Prediction& client, const viewer::CollisionWorld& collision) {
+    // Only the first packet of a full window reaches the server. Its
+    // acknowledgement is lost too, so the client first sees it on redeployment.
+    const auto attempt=world.snapshot(id).missionAttempt;
+    const auto first=client.advance({},collision);
+    auto packet=client.commandsToSend();
+    packet.missionAttempt=attempt;
+    for (std::size_t i=1;i<Prediction::commandLimit;++i) client.advance({},collision);
+    world.step();
+    client.reconcile(observed(world,id),collision);
+    require(client.outstanding()==Prediction::commandLimit,"Same-attempt snapshot dropped unacknowledged commands");
+    rejects([&] { client.advance({},collision); });
+
+    world.missionControl(id,{MissionAction::Abandon,world.missionStatus(id).revision,false});
+    world.submit(id,packet);
+    world.step();
+    const auto revision=world.missionStatus(id).revision;
+    world.missionControl(id,{MissionAction::Ready,revision,true});
+    world.missionControl(id,{MissionAction::Start,revision,false});
+    const auto retry=world.snapshot(id);
+    const auto& spawn=survivorIn(retry,id);
+    require(retry.missionAttempt!=attempt && spawn.resolved==first.sequence,"Retry lost the briefing acknowledgement");
+    client.discardPending();
+    auto invalid=spawn;
+    invalid.resolved=client.nextSequence(); // Never issued, even in the previous attempt.
+    rejects([&] { client.reconcile(invalid,collision); });
+    invalid.resolved=0; // Earlier than the last confirmed walk.
+    rejects([&] { client.reconcile(invalid,collision); });
+    client.reconcile(spawn,collision);
+    require(client.outstanding()==0 && client.nextSequence()==spawn.resolved+1,"Lost commands left a gap on retry");
+
+    // Lose the first new packet as well. The next batch must recover its
+    // one-shot toggle exactly once, even when the batch is duplicated.
+    Command prone;
+    prone.movement.toggleProne=true;
+    client.advance(prone,collision);
+    world.step();
+    client.reconcile(observed(world,id),collision);
+    client.advance({},collision);
+    client.advance({},collision);
+    auto resend=client.commandsToSend();
+    resend.missionAttempt=retry.missionAttempt;
+    world.submit(id,resend);
+    world.submit(id,resend);
+    for (int tick=0;tick<6;++tick) world.step();
+    const auto state=observed(world,id);
+    client.reconcile(state,collision);
+    require(!client.outstanding() && state.resolved==spawn.resolved+3 && state.movement.proneRequested,
+            "Retry lost or repeated a retransmitted prone toggle");
+}
+
 void lobby(Scene& scene) {
     scene.campaignMode=false;
     World world(scene,{true,"Fixture mission","Wait for the team",{},{}});
@@ -508,6 +560,15 @@ void lobby(Scene& scene) {
     require(!world.missionStatus(late).briefing,"Late join could not deploy");
     world.missionControl(a,{MissionAction::Abandon,revision,false});
     require(world.missionStatus(a).running,"Stale abandon crossed attempts");
+    // Hold back the final gameplay packet until after the next deployment.
+    Prediction client;
+    const auto first=world.snapshot(b);
+    client.reconcile(survivorIn(first,b),*scene.collision);
+    Command signal;
+    signal.signal=SignalKind::Backup;
+    client.advance(signal,*scene.collision);
+    auto stale=client.commandsToSend();
+    stale.missionAttempt=first.missionAttempt;
     world.missionControl(b,{MissionAction::Abandon,world.missionStatus(b).revision,false});
     require(world.missionStatus(a).briefing && !world.missionStatus(a).running,"Abandon disconnected instead of briefing");
     world.leave(a);
@@ -518,9 +579,32 @@ void lobby(Scene& scene) {
     world.missionControl(late,{MissionAction::Ready,revision,true});
     world.missionControl(b,{MissionAction::Start,revision,false});
     require(world.missionStatus(b).running,"Briefing retry did not restart the mission");
-    Commands stale; stale.commands.push_back(Command{}); stale.commands.back().sequence=1; stale.missionAttempt=1;
+    const auto retry=world.snapshot(b);
+    require(retry.missionAttempt!=first.missionAttempt,"Retry did not change mission attempt");
+    client.discardPending();
+    client.reconcile(survivorIn(retry,b),*scene.collision);
     world.submit(b,stale);
     require(world.players().at(b).pending.empty(),"Delayed gameplay input crossed a mission retry");
+
+    // Fill the normal startup buffer with fresh input and let the server drain it.
+    Command walk;
+    walk.preserveEquippedSlot=true;
+    walk.movement.forward=1;
+    for (int tick=0;tick<3;++tick) client.advance(walk,*scene.collision);
+    auto fresh=client.commandsToSend();
+    fresh.missionAttempt=retry.missionAttempt;
+    world.submit(b,fresh);
+    world.submit(b,stale); // Duplicate after the new attempt has reused the sequence.
+    for (int tick=0;tick<6;++tick) world.step();
+    const auto moved=observed(world,b);
+    client.reconcile(moved,*scene.collision);
+    require(client.outstanding()==0,"Retry stopped acknowledging input after a delayed command from the previous attempt");
+    const auto delta=moved.movement.feet-survivorIn(retry,b).movement.feet;
+    require(glm::length(glm::vec2(delta.x,delta.z))>0,"Acknowledged walk failed to move the player after retry");
+    require(world.snapshot(b).signals.empty(),"Retry replayed a previous attempt's signal");
+
+    world.leave(late);
+    retryAfterInputLoss(world,b,client,*scene.collision);
 }
 }
 int main(int argc,char** argv) {

@@ -11,7 +11,9 @@ public:
     Command advance(Command command, const viewer::CollisionWorld& collision);
     void reconcile(const PlayerState& authoritative, const viewer::CollisionWorld& collision);
     Commands commandsToSend() const;
-    void discardPending() { pending_.clear(); } // A new mission keeps sequence IDs but drops inputs from the previous attempt.
+    // Call before reconciling a new mission attempt. Keep the sequence bounds
+    // to validate acknowledgements that first arrive with the new spawn.
+    void discardPending() { pending_.clear(); }
     bool ready() const { return ready_; }
     // Reserve presentation metadata before advance stores this numbered input.
     std::uint64_t nextSequence() const { return sequence_ + 1; }

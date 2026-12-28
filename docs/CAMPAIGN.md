@@ -181,10 +181,16 @@ that a survivor bleeding out on the extraction tick prevents completion
 and that the next deployment starts free of injuries.
 
 The loopback test starts, abandons and retries each mission, checking
-the connection and saved progress. The fixtures also cover
-legacy saves, late arrivals, team extraction, individual pickups, rack
-collection, patrol movement from deployment and during sleep, last-known
-positions and the distinction between patrol and garrison.
+the connection and saved progress. The campaign fixtures simulate lost and
+delayed commands across two retries, including a full queue of unacknowledged
+inputs. They verify that movement resumes after deployment, a delayed signal
+from the previous attempt never appears and a retransmitted prone toggle takes
+effect once.
+
+The fixtures also cover legacy saves, late arrivals, team extraction,
+individual pickups, rack collection, patrol movement from deployment and
+during sleep, last-known positions and the distinction between patrol and
+garrison.
 
 To check vehicle and actor updates around a retry, including delayed packets
 and reused actor IDs, run the focused playback and replication suites.

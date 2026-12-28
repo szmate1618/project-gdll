@@ -35,6 +35,9 @@ void Prediction::reconcile(const PlayerState& state, const viewer::CollisionWorl
     controller_.restoreMovement(movement);
     vehicle_ = state.vehicle;
     while (!pending_.empty() && pending_.front().sequence <= resolved_) pending_.pop_front();
+    // A retry can discard commands that never reached the server. With
+    // nothing left to resend, the next input must follow the server's ack.
+    if (pending_.empty()) sequence_ = resolved_;
     // Replaying only movement produces no audio, shots, or interaction requests.
     for (const auto& command : pending_) move(command, collision, false);
     const auto correction = eye() - before;

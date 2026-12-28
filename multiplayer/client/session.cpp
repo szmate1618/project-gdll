@@ -1077,10 +1077,14 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.slotRequest.reset();
                     in.groundSlotRequest.reset();
                     in.requestedItem.clear();
+                    in.inventoryActions.clear();
+                    in.craftingExitPending = in.craftingHandling = in.equipmentGripHeld = false;
+                    in.craftingExitSequence = 0;
                     lastInventoryCommand = localMeleeCommand = 0;
                     scene.doors->reset();
 #ifdef MP_GRAPHICS
                     in.combatCamera={};
+                    graphics.weaponFeedback = {};
                     localPunch = {};
                     if (graphics.players) graphics.players->resetLocomotion();
                     if (graphics.hud) graphics.hud->resetMissionInteraction();
