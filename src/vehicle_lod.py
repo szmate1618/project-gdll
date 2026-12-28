@@ -311,10 +311,9 @@ def _split_swift_materials(document, source_binary, body_texture):
     fit = document['extras']['vehicle_frame'].get('body_fit')
     if fit:
         positions = positions.copy()
-        positions[:, 0] /= fit['width_scale']
-        split = fit['split_y']
-        above = positions[:, 1] > split
-        positions[above, 1] = split + (positions[above, 1] - split) / fit['upper_scale']
+        bottom = document['extras']['vehicle_frame']['bottom_m']
+        positions[:, 0] = (positions[:, 0] - fit['offset_x']) / fit['width_scale']
+        positions[:, 1] = bottom + (positions[:, 1] - bottom) / fit['height_scale']
     groups = swift_material_groups(positions, faces)
     for name in ('Window glass', 'Tire rubber'):
         material = copy.deepcopy(document['materials'][0])

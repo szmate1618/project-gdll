@@ -5,7 +5,7 @@ weight_kg = 1100.0
 
 [water]
 air_volume_m3 = 1.6
-intake = [0.0000, 0.0309, -1.5000]
+intake = [-0.0012, 0.0056, -1.5000]
 
 # Fitted dimensions in meters. Width includes mirrors when present.
 # See assets/vehicles/DIMENSIONS.md for provenance and variant assumptions.
@@ -60,33 +60,33 @@ center_of_mass_height_m = 0.52
 front_weight_fraction = 0.60
 
 [headlights]
-left = [-0.5915, -0.0024, -2.0700]
-right = [0.5915, -0.0024, -2.0700]
+left = [-0.7000, -0.0630, -2.0700]
+right = [0.6980, -0.0630, -2.0700]
 
 # front-left driver
 [[seats]]
-eye_position = [-0.3567, 0.5130, -0.0200]
-entry_position = [-0.9950, 0.5215, -0.5700]
+eye_position = [-0.3625, 0.5058, -0.0200]
+entry_position = [-0.9950, 0.5146, -0.5700]
 entry_radius = 2.0
 exit_position = [-1.6450, 0.4000, -0.5700]
 
 # front-right passenger
 [[seats]]
-eye_position = [0.3567, 0.5130, -0.0200]
-entry_position = [0.9950, 0.5215, -0.5700]
+eye_position = [0.3601, 0.5058, -0.0200]
+entry_position = [0.9950, 0.5146, -0.5700]
 entry_radius = 2.0
 exit_position = [1.6450, 0.4000, -0.5700]
 
 # rear-left passenger
 [[seats]]
-eye_position = [-0.3700, 0.5215, 0.8510]
-entry_position = [-0.9950, 0.5215, 0.8750]
+eye_position = [-0.3759, 0.5146, 0.8510]
+entry_position = [-0.9950, 0.5146, 0.8750]
 entry_radius = 2.0
 exit_position = [-1.6450, 0.4000, 0.8750]
 
 # rear-right passenger
 [[seats]]
-eye_position = [0.3700, 0.5215, 0.8510]
-entry_position = [0.9950, 0.5215, 0.8750]
+eye_position = [0.3736, 0.5146, 0.8510]
+entry_position = [0.9950, 0.5146, 0.8750]
 entry_radius = 2.0
 exit_position = [1.6450, 0.4000, 0.8750]

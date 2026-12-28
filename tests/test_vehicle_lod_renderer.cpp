@@ -1,6 +1,8 @@
 #include "renderer.hpp"
 #include "collision_world.hpp"
 #include "vehicle_layer.hpp"
+#include "vehicle_appearance.hpp"
+#include "vehicle_road_fixture.hpp"
 #include "vehicle_interior.hpp"
 #include "player_seated.hpp"
 #include "vehicle_paint.hpp"
@@ -205,6 +207,30 @@ void checkTires(const viewer::Model& model,const viewer::VehicleConfig& type) {
                 glm::distance(tires[i].high,type.wheels[i]+half)<.0002f,
                 "Tire is oval, off its hub or above the road");
 }
+void checkPassengerFit(const viewer::Model& model, const viewer::VehicleConfig& type) {
+    const auto* fit = viewer::vehicleAppearance(type.id);
+    require(fit != nullptr, "Missing lamp fit");
+    for (int side : {-1, 1}) {
+        const auto lamp = type.headlights[side > 0];
+        require(std::abs(lamp.x - fit->centerX - side * fit->headlight.x) < .001f &&
+                std::abs(lamp.y - fit->headlight.y) < .001f && lamp.z < -type.dimensions.z * .5f,
+                "Headlight beam missed the fitted lens");
+    }
+
+    // Measure the loaded car on triangle ground. A correct local bounding
+    // box alone would miss a second ride-height offset or a sagging chassis.
+    vehicle_fixture::Road road(type);
+    const auto pose = road.cars.pose(0).chassis;
+    float roof = 0;
+    for (const auto& draw : model.draws) {
+        const auto& mesh = model.primitives.at(draw.primitive);
+        for (auto index : mesh.indices) {
+            const auto p = glm::vec3(draw.transform * glm::vec4(mesh.vertices[index].position, 1));
+            roof = std::max(roof, (pose.center + pose.rotation * p).y);
+        }
+    }
+    require(std::abs(roof - type.dimensions.y) < .008f, "Settled roof height differs from the reference");
+}
 // Test the driver's animated head against the actual panels, including
 // the roof edge when looking down toward the door and leaning left.
 std::vector<glm::vec3> driverHead(const viewer::PlayerSeatFit& fit) {
@@ -229,6 +255,7 @@ bool validateAssets(const std::filesystem::path& models,const viewer::VehicleCon
                     VehicleTextures* textures = nullptr) {
     auto levels=viewer::loadVehicleLods(models,type.id,&type);
     require(levels.size()==4,"Prepared asset type failed validation");
+    if (!type.cabin) checkPassengerFit(levels.front(), type);
     paintChecks(levels,type);
     // The render copies lose interior obstructions before wheel batching.
     const auto indexCount=[](const viewer::Model& model) {

@@ -3,13 +3,16 @@
 Each vehicle TOML sets the overall length (Z), full visual width (X) and
 height (Y) in metres. When mirrors protrude, `body_width_m` records the width
 excluding mirrors for collision and inertia. This is the width used in the
-production comparison below. `width_m` includes the modeled mirrors and is
-calibrated from their span relative to the body on the selected source mesh.
+production comparison below. `width_m` includes existing modeled mirrors.
+A painted or absent mirror adds no width. Tire sidewalls and mirror tips
+are excluded when measuring the source body for the width fit.
 
 The preparation tool bakes scene transforms and the reviewed yaw, then
 uniformly fits length. [Passenger car fitting](../../src/vehicle_body_fit.py)
-sets the shell width and changes height above the tire tops, preserving lower
-body clearance. It moves each road wheel to its own suspension anchor and
+applies one linear scale per axis to the whole selected shell and its imported
+interior. Y scales from the neutral tire contact plane to the roof, including
+the gap beneath the body. The suspension preload already compensates for
+static spring compression. The builder moves each road wheel to its own anchor and
 fits both radial diameters to the tire size. Rims follow the tread even when
 they use another material. The Grand Vitara's tailgate spare uses the X/Y
 plane. The Acty and [Ural](#ural-4320-cargo-truck) have dedicated fits for
@@ -34,16 +37,16 @@ applies before the component adjustments.
 | volvo-v70 | 8.2039 | 4.7290 | 1.7610 | 1.4280 | 0.576434 |
 | suzuki-grand-vitara-2000 | 14.5439 | 4.1800 | 1.7780 | 1.7400 | 0.287406 |
 | ford-focus-2005 | 0.8367 | 4.4540 | 1.6990 | 1.4470 | 5.323528 |
-| volkswagen-golf-mk1-1983 | 4.2618 | 3.8150 | 1.9325 | 1.4100 | 0.895159 |
+| volkswagen-golf-mk1-1983 | 4.2618 | 3.8150 | 1.7600 | 1.4100 | 0.895159 |
 | lada-2107 | 9.2731 | 4.1450 | 1.6200 | 1.4460 | 0.446990 |
-| opel-astra-2008 | 4.6327 | 4.2490 | 2.0836 | 1.4670 | 0.917323 |
-| opel-corsa-b | 3.3655 | 3.7290 | 1.7403 | 1.4200 | 1.105998 |
-| fiat-126p-maluch-basic | 3.0549 | 3.1290 | 1.4430 | 1.3350 | 1.031996 |
-| fiat-126p-maluch-flat | 3.0549 | 3.1290 | 1.4430 | 1.3350 | 1.021680 |
-| fiat-126p-maluch-tuned | 3.0178 | 3.1290 | 1.4184 | 1.3350 | 1.036859 |
-| volkswagen-passat-b8 | 2.9477 | 4.7670 | 1.9972 | 1.4560 | 1.619143 |
-| suzuki-swift-2024 | 3.8269 | 3.8600 | 1.8314 | 1.4950 | 1.009339 |
-| skoda-octavia-2001 | 3.0378 | 4.5070 | 1.9675 | 1.4310 | 1.484909 |
+| opel-astra-2008 | 4.6327 | 4.2490 | 2.0330 | 1.4670 | 0.917323 |
+| opel-corsa-b | 3.3655 | 3.7290 | 1.7700 | 1.4200 | 1.105998 |
+| fiat-126p-maluch-basic | 3.0549 | 3.1290 | 1.4500 | 1.3350 | 1.031996 |
+| fiat-126p-maluch-flat | 3.0549 | 3.1290 | 1.4500 | 1.3350 | 1.021680 |
+| fiat-126p-maluch-tuned | 3.0178 | 3.1290 | 1.4500 | 1.3350 | 1.036859 |
+| volkswagen-passat-b8 | 2.9477 | 4.7670 | 2.0830 | 1.4560 | 1.619143 |
+| suzuki-swift-2024 | 3.8269 | 3.8600 | 1.8750 | 1.4950 | 1.009339 |
+| skoda-octavia-2001 | 3.0378 | 4.5070 | 1.9840 | 1.4310 | 1.484909 |
 | japanese-kei-truck-1990s | 3.9991 | 3.2550 | 1.7045 | 1.7150 | 0.813940 |
 | ural-4320 | 7.5784 | 7.3660 | 2.8200 | 3.0050 | 0.971974 |
 
@@ -52,9 +55,9 @@ applies before the component adjustments.
 The table compares the previous and current LOD0 meshes against the selected
 production variants, in **millimetres**. For each model measure the indexed
 vertices after scene transforms, excluding the projecting side mirrors but
-keeping tires and trim. Mirror boundaries are estimates on models that join
-the mirror to the door. The fitted dimensions match the reference at whole
-millimetre precision. The mirror-to-mirror span remains model-dependent.
+keeping trim. The reference height is measured from the road with the wheels
+at their configured rest positions. The previous column records the original
+length-only fit.
 
 | Model | Reference | Previous L × W × H | Fitted L × W × H | Reference L × W × H |
 | --- | --- | ---: | ---: | ---: |
@@ -196,6 +199,25 @@ range. Physical wheels have per-type convex hulls. The procedural
 fallback scales its tires and body to the config.
 Masses remain the existing gameplay values, with the kei truck using the 710 kg
 empty reference and the Ural using the 8,020 kg empty reference.
+
+## Existing side mirrors
+
+[Mirror fitting](../../src/vehicle_mirrors.py) adjusts each original mirror
+laterally about its inboard edge after the body fit. The Astra and Corsa
+share geometry between stalk and door, so the boundary is approximate.
+The three Fiats keep their single driver-side mirror. Their body centre
+sits 34 mm to the right of the complete mesh centre. The following widths
+are in millimetres.
+
+| Model | Body | With existing mirrors | Basis for full span |
+| --- | ---: | ---: | --- |
+| Golf I | 1610 | 1760 | Estimated from [period drawings](https://www.volkswagenclub.cz/images/clanky/pdf-technicka-data/Technicka-data-Golf.pdf#page=1) |
+| Corsa B | 1608 | 1770 | Estimated from [front elevation](https://www.opel-team-niedersachsen.de/media/files/Corsa-B-1994-06_01006.pdf#page=22) |
+| Fiat 126p, all three | 1382 | 1450 | Estimated 68 mm extension, using period cars and a [replacement housing](https://tomczesci.pl/13197-lusterko-zewnetrzne-lewe-prawe-fiat-126p-czarne.html) |
+| Astra H | 1753 | 2033 | [Vauxhall dimensions](https://www.vauxhall.co.uk/content/dam/vauxhall/Home/PDFs/historical-brochures/discounted-models/astra-h/AstraH_February_2008_Edition_number2.pdf#page=66) |
+| Octavia I | 1731 | 1984 | [Škoda manual](https://octavia-a4.ru/wp-content/uploads/2013/10/manual.pdf#page=236) |
+| Passat B8 | 1832 | 2083 | [Volkswagen brochure](https://www.volkswagen.co.uk/idhub/content/dam/onehub_pkw/importers/gb/downloads/brochures/used-cars/passat/v-iii/passat-viii-brochure-nov-2016.pdf#page=34) |
+| Swift | 1735 | 1875 | [ADAC specifications](https://www.adac.de/rund-ums-fahrzeug/autokatalog/marken-modelle/suzuki/swift/7generation/333675/) |
 
 ## LoD publication
 

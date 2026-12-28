@@ -34,12 +34,14 @@ All coordinates are chassis-local meters: **X right, Y up, -Z forward**, with
 origin at a common pivot 0.68 m above the neutral tire support plane. Wheel
 centers are suspension anchors at rest. Tire bottoms lie at local Y=-0.68.
 Passenger car tires are fitted to these anchors before creating the LoDs.
+The original shell scales linearly from this support plane to the roof. Its
+width is fitted independently of the tires and [existing side mirrors](../assets/vehicles/DIMENSIONS.md#existing-side-mirrors).
 Each car uses a common radius and width based on its modeled tires. Tires
 wider than their radius, such as the Corolla's,
 use beveled shoulders so the full sidewall can hit a curb while the narrower
 tread contacts the road. The physics server only needs the TOML data.
-Headlight beams follow chassis rotation and point forward with the existing
-downward tilt.
+Passenger car headlight beam origins share the fitted lens centres in X and Y.
+Beams follow chassis rotation and point forward with the existing downward tilt.
 
 Seat order is fixed: **0 front-left driver, 1 front-right, 2 rear-left, 3 rear-right**.
 For fewer seats, omit seats from the end and update `seat_count`. Only seat 0

@@ -6,6 +6,7 @@ import numpy as np
 from .glb import read_glb
 from .vehicle_assets import components, validated_glb
 from .vehicle_lod import append_array
+from .vehicle_mirrors import fit_mirror_span, mirror_vertices
 from .vehicle_wheels import rolling_wheel_faces, wheel_finish
 from .zombie_lod import accessor_array, numeric_attribute
 
@@ -58,20 +59,18 @@ def _fit_wheels(positions, scales, rubber, moving, wheels, bottom):
 
 
 def fit_passenger_car(document, source_binary, slug, config):
-    """Refit a length-normalized chassis, preserving the ground plane and wheel arches."""
+    """Fit the entire original shell once per axis around the neutral road plane."""
     result = copy.deepcopy(document)
     frame = result['extras']['vehicle_frame']
     dims, wheels = config['dimensions'], config['wheels']
     bottom = frame['bottom_m']
-    width, height, _ = frame['dimensions']
+    width = dims.get('body_width_m', dims['width_m'])
     crown = 2 * wheels['radius_m']
-    if not np.isfinite([crown, dims['width_m'], dims['height_m']]).all() or (
-            dims['width_m'] <= 0 or not 0 < crown < min(height, dims['height_m'])):
+    if not np.isfinite([crown, width, dims['width_m'], dims['height_m']]).all() or (
+            not 0 < width <= dims['width_m'] or not 0 < crown < dims['height_m']):
         raise ValueError('Invalid passenger car dimensions')
-    sx = dims['width_m'] / width
-    sy = (dims['height_m'] - crown) / (height - crown)
 
-    positions, normals, rubber, moving, spares = [], [], [], [], []
+    positions, normals, rubber, moving, spares, mirrors = [], [], [], [], [], []
     primitives = result['meshes'][0]['primitives']
     for primitive in primitives:
         attrs = primitive['attributes']
@@ -79,6 +78,8 @@ def fit_passenger_car(document, source_binary, slug, config):
         faces = accessor_array(document, source_binary, primitive['indices']).reshape(-1, 3)
         material = document['materials'][primitive['material']].get('name')
         tire, wheel = _parts(slug, material, p, faces)
+        mirrors.append(mirror_vertices(slug, p, faces) if width < dims['width_m']
+                       else np.zeros(len(p), bool))
         if slug == 'suzuki-grand-vitara-2000':
             # The spare is mounted on the tailgate, with its axis along Z.
             for group in components(p, faces):
@@ -93,23 +94,38 @@ def fit_passenger_car(document, source_binary, slug, config):
     scales = np.ones_like(points)
     road = np.concatenate(moving)
     _fit_wheels(points, scales, np.concatenate(rubber), road, wheels, bottom)
-    # Keep the original fender clearance. Take the change in height above
-    # the tops of the tires, including the cabin, roof and glass.
-    shell = ~road
+    mirror = np.concatenate(mirrors)
+    shell = ~(road | mirror)
     if slug == 'suzuki-grand-vitara-2000':
         if len(spares) != 1:
             raise ValueError('Expected one Grand Vitara spare')
+        shell[spares[0]] = False
+
+    # Width is measured across the sheet metal, even where the tire faces
+    # are the widest part of the donor. A single left mirror offsets the
+    # body to the right in the centred, full-width chassis frame.
+    left, right = points[shell, 0].min(), points[shell, 0].max()
+    mirror_x = points[mirror, 0]
+    if width < dims['width_m'] and not len(mirror_x):
+        raise ValueError(f'{slug}: missing mirrors for requested span')
+    single = len(mirror_x) and (mirror_x.min() > 0 or mirror_x.max() < 0)
+    center_x = -np.sign(mirror_x[0]) * (dims['width_m'] - width) / 2 if single else 0.
+    sx = width / (right - left)
+    offset_x = center_x - (left + right) * sx / 2
+    # The suspension preload places the wheel centres one loaded radius
+    # above bottom at rest. Include the clearance below the sills exactly once.
+    sy = dims['height_m'] / (points[shell, 1].max() - bottom)
+    fixed = shell | mirror
+    scales[fixed, :2] = [sx, sy]
+    points[fixed, 0] = points[fixed, 0] * sx + offset_x
+    points[fixed, 1] = bottom + (points[fixed, 1] - bottom) * sy
+    fit_mirror_span(points, scales, mirror, dims['width_m'])
+    if spares:
         spare = spares[0]
         center = (points[spare].min(0) + points[spare].max(0)) / 2
         scales[spare, :2] = crown / np.ptp(points[spare, :2], axis=0)
         points[spare, :2] = (points[spare, :2] - center[:2]) * scales[spare, :2]
-        points[spare, :2] += [center[0] * sx, bottom + crown + (center[1] - bottom - crown) * sy]
-        shell[spare] = False
-    upper = shell & (points[:, 1] > bottom + crown)
-    scales[shell, 0] = sx
-    scales[upper, 1] = sy
-    points[shell, 0] *= sx
-    points[upper, 1] = bottom + crown + (points[upper, 1] - bottom - crown) * sy
+        points[spare, :2] += [center[0] * sx + offset_x, bottom + (center[1] - bottom) * sy]
 
     n = np.concatenate(normals) / scales
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-10)
@@ -121,7 +137,10 @@ def fit_passenger_car(document, source_binary, slug, config):
         attrs['POSITION'] = append_array(result, binary, points[start:end], 'VEC3')
         attrs['NORMAL'] = append_array(result, binary, n[start:end], 'VEC3')
         start = end
+    if width < dims['width_m'] and not np.allclose(
+            [points[:, 0].min(), points[:, 0].max()], np.array([-.5, .5]) * dims['width_m'], atol=.0002):
+        raise ValueError(f'{slug}: missing or misaligned mirrors')
     result['buffers'] = [{'byteLength': len(binary)}]
     frame['dimensions'] = np.ptp(points, axis=0).tolist()
-    frame['body_fit'] = {'width_scale': sx, 'upper_scale': sy, 'split_y': bottom + crown}
+    frame['body_fit'] = {'width_scale': sx, 'offset_x': offset_x, 'height_scale': sy}
     return read_glb(validated_glb(result, bytes(binary)))

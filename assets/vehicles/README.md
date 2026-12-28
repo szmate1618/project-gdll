@@ -382,7 +382,9 @@ pass for all its nearby moving wheels. Other body materials stay separate.
 provides its fitted length, full width, height and physical body width. See
 [dimensions, original scale and variant assumptions](DIMENSIONS.md).
 Before LoD reduction [passenger car fitting](../../src/vehicle_body_fit.py)
-adjusts shell width and upper body height, including imported cabins.
+scales the original shell and imported cabins linearly along each axis.
+It measures width without tires or mirrors and height from the neutral road
+plane. [Existing mirrors](DIMENSIONS.md#existing-side-mirrors) get a separate span.
 Each tire and rim follows its own hub, with equal vertical and longitudinal
 tire diameters. The kei truck and Ural have separate body and tire adjustments
 in `src/kei_truck_fit.py` and `src/ural_fit.py`, respectively.

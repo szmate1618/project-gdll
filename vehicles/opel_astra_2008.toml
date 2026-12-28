@@ -7,7 +7,7 @@ weight_kg = 1300.0
 # See assets/vehicles/DIMENSIONS.md for provenance and variant assumptions.
 [dimensions]
 length_m = 4.2490
-width_m = 2.0836
+width_m = 2.0330
 body_width_m = 1.7530
 height_m = 1.4670
 
@@ -57,33 +57,33 @@ center_of_mass_height_m = 0.52
 front_weight_fraction = 0.60
 
 [headlights]
-left = [-0.7293, -0.0065, -2.1445]
-right = [0.7293, -0.0065, -2.1445]
+left = [-0.6390, 0.0190, -2.1445]
+right = [0.6390, 0.0190, -2.1445]
 
 # front-left driver
 [[seats]]
-eye_position = [-0.4115, 0.5410, -0.1650]
-entry_position = [-1.1919, 0.5771, -0.5335]
+eye_position = [-0.4115, 0.5459, -0.1650]
+entry_position = [-1.1665, 0.5813, -0.5335]
 entry_radius = 2.0
-exit_position = [-1.8418, 0.4000, -0.5335]
+exit_position = [-1.8165, 0.4000, -0.5335]
 
 # front-right passenger
 [[seats]]
-eye_position = [0.4115, 0.5410, -0.1650]
-entry_position = [1.1919, 0.5771, -0.5335]
+eye_position = [0.4115, 0.5459, -0.1650]
+entry_position = [1.1665, 0.5813, -0.5335]
 entry_radius = 2.0
-exit_position = [1.8418, 0.4000, -0.5335]
+exit_position = [1.8165, 0.4000, -0.5335]
 
 # rear-left passenger
 [[seats]]
-eye_position = [-0.3700, 0.5610, 0.9910]
-entry_position = [-1.1919, 0.5771, 1.0605]
+eye_position = [-0.3700, 0.5655, 0.9910]
+entry_position = [-1.1665, 0.5813, 1.0605]
 entry_radius = 2.0
-exit_position = [-1.8418, 0.4000, 1.0605]
+exit_position = [-1.8165, 0.4000, 1.0605]
 
 # rear-right passenger
 [[seats]]
-eye_position = [0.3700, 0.5610, 0.9910]
-entry_position = [1.1919, 0.5771, 1.0605]
+eye_position = [0.3700, 0.5655, 0.9910]
+entry_position = [1.1665, 0.5813, 1.0605]
 entry_radius = 2.0
-exit_position = [1.8418, 0.4000, 1.0605]
+exit_position = [1.8165, 0.4000, 1.0605]

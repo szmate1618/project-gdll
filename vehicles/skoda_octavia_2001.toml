@@ -7,7 +7,7 @@ weight_kg = 1250.0
 # See assets/vehicles/DIMENSIONS.md for provenance and variant assumptions.
 [dimensions]
 length_m = 4.5070
-width_m = 1.9675
+width_m = 1.9840
 body_width_m = 1.7310
 height_m = 1.4310
 
@@ -15,9 +15,9 @@ height_m = 1.4310
 [wheels]
 radius_m = 0.3298
 width_m = 0.2569
-front_left = [-0.7390, -0.3502, -1.3436]
+front_left = [-0.7370, -0.3502, -1.3436]
 front_right = [0.7351, -0.3502, -1.3377]
-rear_left = [-0.7390, -0.3502, 1.1551]
+rear_left = [-0.7370, -0.3502, 1.1551]
 rear_right = [0.7351, -0.3502, 1.1610]
 
 # Selected drivetrain variant; see vehicles/README.md.
@@ -57,33 +57,33 @@ center_of_mass_height_m = 0.52
 front_weight_fraction = 0.60
 
 [headlights]
-left = [-0.6886, -0.0049, -2.2735]
-right = [0.6886, -0.0049, -2.2735]
+left = [-0.5030, -0.0090, -2.2735]
+right = [0.5030, -0.0090, -2.2735]
 
 # front-left driver
 [[seats]]
-eye_position = [-0.3714, 0.5360, -0.2200]
-entry_position = [-1.1338, 0.5525, -0.6175]
+eye_position = [-0.3811, 0.5353, -0.2200]
+entry_position = [-1.1420, 0.5518, -0.6175]
 entry_radius = 2.0
-exit_position = [-1.7838, 0.4000, -0.6175]
+exit_position = [-1.7920, 0.4000, -0.6175]
 
 # front-right passenger
 [[seats]]
-eye_position = [0.3714, 0.5360, -0.2200]
-entry_position = [1.1338, 0.5525, -0.6175]
+eye_position = [0.3811, 0.5353, -0.2200]
+entry_position = [1.1420, 0.5518, -0.6175]
 entry_radius = 2.0
-exit_position = [1.7838, 0.4000, -0.6175]
+exit_position = [1.7920, 0.4000, -0.6175]
 
 # rear-left passenger
 [[seats]]
-eye_position = [-0.3700, 0.5525, 0.8710]
-entry_position = [-1.1338, 0.5525, 0.8745]
+eye_position = [-0.3797, 0.5518, 0.8710]
+entry_position = [-1.1420, 0.5518, 0.8745]
 entry_radius = 2.0
-exit_position = [-1.7838, 0.4000, 0.8745]
+exit_position = [-1.7920, 0.4000, 0.8745]
 
 # rear-right passenger
 [[seats]]
-eye_position = [0.3700, 0.5525, 0.8710]
-entry_position = [1.1338, 0.5525, 0.8745]
+eye_position = [0.3797, 0.5518, 0.8710]
+entry_position = [1.1420, 0.5518, 0.8745]
 entry_radius = 2.0
-exit_position = [1.7838, 0.4000, 0.8745]
+exit_position = [1.7920, 0.4000, 0.8745]

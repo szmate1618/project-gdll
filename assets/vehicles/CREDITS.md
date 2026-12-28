@@ -10,7 +10,8 @@ Variants were separated, unused binary data was removed, and selected meshes wer
 reduced with meshoptimizer 1.3 as recorded in `preparation.json`. The Swift selected
 output also joins identical solid-material parts and bakes their transforms.
 Passenger car bodies, including imported cabins, were refitted to the selected
-length, width and height references. Tires and rims were resized independently
+length, width and height references using one scale per axis. Existing side
+mirrors were adjusted to separate span references. Tires and rims were resized independently
 of the bodies and aligned with the suspension hubs.
 Runtime LoDs use filtered base-color textures and adjusted material colors
 for the town palette, with the Golf Mk1 as the unchanged color reference.

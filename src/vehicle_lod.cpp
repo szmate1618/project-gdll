@@ -29,6 +29,9 @@ std::vector<Model> loadVehicleLods(const std::filesystem::path& directory, const
         if (!manifest.at("models").contains(id)) return {};
         const auto& entry = manifest.at("models").at(id);
         const auto& frame = entry.at("frame");
+        // A roof-only fit can have exactly the same bounds as a linear one.
+        if (frame.contains("body_fit") && !frame.at("body_fit").contains("height_scale"))
+            throw std::runtime_error("Stale vehicle body proportions");
         const auto& dimensions = frame.at("dimensions");
         const float bottom = frame.at("bottom_m").get<float>();
         if (!dimensions.is_array() || dimensions.size() != 3 || !std::isfinite(bottom) ||

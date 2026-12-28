@@ -178,6 +178,11 @@ int main(int argc, char** argv) {
         require(viewer::loadVehicleLods(root,"other").empty(),"Missing type must use prototype");
         viewer::VehicleConfig config; config.dimensions={2,1,4};
         require(viewer::loadVehicleLods(root,"car",&config).size()==4,"Matching per-type dimensions failed to load");
+        auto stale=entry;
+        stale["frame"]["body_fit"]={{"upper_scale",.9},{"split_y",-.08}};
+        publish(stale);
+        require(viewer::loadVehicleLods(root,"car",&config).empty(),"Accepted an obsolete upper body fit");
+        publish(entry);
         config.dimensions.z=3.6f;
         require(viewer::loadVehicleLods(root,"car",&config).empty(),"Stale prototype fit ignored changed vehicle dimensions");
         auto wrongFrame=entry;wrongFrame["frame"]["dimensions"]={2,1,3.6};publish(wrongFrame);

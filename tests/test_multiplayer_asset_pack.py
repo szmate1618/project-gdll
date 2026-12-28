@@ -601,6 +601,15 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 self.package()
             self.assertEqual(self.output.read_bytes(), previous)
 
+    def test_vehicle_pack_rejects_split_height_even_if_bounds_match(self):
+        self.vehicle_publication()
+        path = self.root / "assets/vehicles/models/lods.json"
+        manifest = json.loads(path.read_bytes())
+        manifest["models"]["car"]["frame"]["body_fit"] = {"upper_scale": .91, "split_y": -.08}
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "Stale vehicle body proportions"):
+            self.package()
+
     def test_incomplete_vehicle_publication_keeps_previous_package(self):
         self.vehicle_publication()
         self.package()

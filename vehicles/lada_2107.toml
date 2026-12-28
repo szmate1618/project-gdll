@@ -56,33 +56,33 @@ center_of_mass_height_m = 0.52
 front_weight_fraction = 0.53
 
 [headlights]
-left = [-0.5670, -0.0022, -2.0925]
-right = [0.5670, -0.0022, -2.0925]
+left = [-0.4780, 0.0060, -2.0925]
+right = [0.4780, 0.0060, -2.0925]
 
 # front-left driver
 [[seats]]
-eye_position = [-0.3726, 0.5430, -0.2450]
-entry_position = [-0.9600, 0.5649, -0.5325]
+eye_position = [-0.3726, 0.5435, -0.2450]
+entry_position = [-0.9600, 0.5654, -0.5325]
 entry_radius = 2.0
 exit_position = [-1.6100, 0.4000, -0.5325]
 
 # front-right passenger
 [[seats]]
-eye_position = [0.3726, 0.5430, -0.2450]
-entry_position = [0.9600, 0.5649, -0.5325]
+eye_position = [0.3726, 0.5435, -0.2450]
+entry_position = [0.9600, 0.5654, -0.5325]
 entry_radius = 2.0
 exit_position = [1.6100, 0.4000, -0.5325]
 
 # rear-left passenger
 [[seats]]
-eye_position = [-0.3700, 0.5210, 0.8210]
-entry_position = [-0.9600, 0.5649, 0.8715]
+eye_position = [-0.3700, 0.5216, 0.8210]
+entry_position = [-0.9600, 0.5654, 0.8715]
 entry_radius = 2.0
 exit_position = [-1.6100, 0.4000, 0.8715]
 
 # rear-right passenger
 [[seats]]
-eye_position = [0.3700, 0.5210, 0.8210]
-entry_position = [0.9600, 0.5649, 0.8715]
+eye_position = [0.3700, 0.5216, 0.8210]
+entry_position = [0.9600, 0.5654, 0.8715]
 entry_radius = 2.0
 exit_position = [1.6100, 0.4000, 0.8715]

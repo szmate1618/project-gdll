@@ -11,6 +11,8 @@ def check_frame(config, frame):
     with config.open("rb") as stream:
         dimensions = tomllib.load(stream)["dimensions"]
     axes = ("width_m", "height_m", "length_m")
+    if "body_fit" in frame and "height_scale" not in frame["body_fit"]:
+        raise ValueError(f"Stale vehicle body proportions for {config.stem}. Run tools/prepare_vehicle_lods.py")
     extents = frame["dimensions"]
     if (not math.isclose(frame["bottom_m"], -0.68, abs_tol=0.0001)
             or not isinstance(extents, list) or len(extents) != 3
