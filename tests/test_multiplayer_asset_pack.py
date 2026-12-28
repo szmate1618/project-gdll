@@ -230,12 +230,14 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 self.assertFalse(any(name.startswith("assets/crops/") for name in archive.namelist()))
 
     def test_prepared_cover_verifies_each_used_texture_without_forests(self):
-        self.plant_cover("hedge", "scrub")
+        self.plant_cover("hedge", "scrub", "wheat")
         # A partial bake is valid. The forest canopy and the scrub variant
         # share a source file but only the latter is needed without forests.
         self.write("assets/crops/hedge_top.png", b"unprepared roof")
         expected = set()
         for source, kind, suffix in (("crops/hedge.png", "crop_side", ".vegetation"),
+                                     ("crops/wheat.png", "crop_side", ".vegetation"),
+                                     ("crops/wheat_top.png", "crop_top", ".vegetation"),
                                      ("forests/shrub.png", "forest_shrub", ".vegetation"),
                                      ("forests/top.png", "scrub_top", ".scrub.vegetation")):
             png = self.write(f"assets/{source}", source.encode())

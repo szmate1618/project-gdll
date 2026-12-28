@@ -1,4 +1,5 @@
 #include "crop_layer.hpp"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -92,6 +93,34 @@ void reedClumps() {
     require(cropCanopy(Crop::Hedge)<cropHeight(Crop::Hedge),"Hedge lost its leafy fringe");
 }
 
+void wheatTransition() {
+    CropCell field;
+    field.grid = {0,0};
+    field.full = true;
+    field.footprint.exterior = {{0,0},{8,0},{8,8},{0,8},{0,0}};
+    const glm::vec2 eye{-16,4};
+    require(cropRowsInRange(Crop::Wheat,field.grid,eye),"Wheat lost its outer strips");
+    for (auto crop : {Crop::Maize,Crop::Sunflower,Crop::Reedbed,Crop::Hedge,Crop::Scrub})
+        require(!cropRowsInRange(crop,field.grid,eye),"Wheat enlarged another crop's opening");
+    const auto near = rows(field,{4,4},Crop::Wheat);
+    const auto mid = rows(field,{-9,4},Crop::Wheat);
+    const auto far = rows(field,eye,Crop::Wheat);
+    require(near.size()>mid.size() && mid.size()>far.size() && !far.empty(),
+            "Wheat rows should thin even when looking along the planting direction");
+    for (const auto& s : far) {
+        require(s.fadeEnd>16 && s.shape.z>0,"Outer wheat needs tapering ears without a wall");
+        require(std::any_of(near.begin(),near.end(),[&](const auto& other) {
+            return s.from==other.from && s.to==other.to && s.shape==other.shape && s.fadeEnd==other.fadeEnd;
+        }),"Moving changed a retained row's height, phase or reach");
+    }
+    // The corner still intersects the fade even though the centre is out of range.
+    require(cropRowsInRange(Crop::Wheat,field.grid,{-15,-15}) &&
+            !cropRowsInRange(Crop::Wheat,field.grid,{-17,-17}),"Wrong diagonal reach");
+    require(rows(field,{-23,4},Crop::Wheat).empty(),"Wholly faded wheat still submitted");
+    for (const auto& s : rows(field,{4,4}))
+        require(s.fadeEnd==0,"Tall crops must retain their full height");
+}
+
 void detailBoundary() {
     CropCell left;
     left.grid = {-1,0};
@@ -126,6 +155,7 @@ int main() try {
     clippedRows();
     interiorRows();
     reedClumps();
+    wheatTransition();
     detailBoundary();
     return 0;
 } catch (const std::exception& e) {

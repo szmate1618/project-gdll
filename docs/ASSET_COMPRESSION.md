@@ -163,8 +163,12 @@ using the same palette. No per-frame image filtering is required.
 
 The [crop loader](../src/crop_layer.cpp) accepts a mix of prepared and
 original textures. The baker and PNG fallback use the same
-[alpha-weighted filter](../src/vegetation_texture.cpp) to halve the width
-and height of field, hedge and reed textures. Scrub uses the full-size
+[image filters](../src/vegetation_texture.cpp). Side cutouts use an
+alpha-weighted half-size filter. Repeating field, hedge and reed tops
+use a wrapping box filter with each dimension rounded to the power of
+two nearest half its source size. This avoids black seams on devices that
+drop partial blocks from small BC1 mips. Older tops with mismatched
+dimensions fall back to their PNGs until the next bake. Scrub uses the full-size
 forest shrub atlas and its original three cards. Distant clumps use a
 warmer half-size version of `assets/forests/top.png` stored separately in
 `top.png.scrub.vegetation/`. The packager includes both scrub textures

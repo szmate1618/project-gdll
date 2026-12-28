@@ -50,6 +50,7 @@ void main() {
 layout(location=0) in vec4 aFrom;
 layout(location=1) in vec4 aTo;
 layout(location=2) in vec4 aShape;
+layout(location=3) in float aFadeEnd;
 uniform vec2 uCropWind;
 uniform vec3 uEye;
 void main() {
@@ -62,7 +63,7 @@ void main() {
     vec2 across = vec2(tangent.y,-tangent.x);
     // Keep the closest leaves fully open. The top pass draws the whole
     // strip here, and the other two passes emit no triangles.
-    bool close = abs(dot(uEye.xz-aFrom.xz,across)) < 1.10 && aShape.y>1.3;
+    bool close = aFadeEnd==0. && abs(dot(uEye.xz-aFrom.xz,across)) < 1.10;
     if (close && (band==1 || band==2)) {
         gl_Position = vec4(2.,2.,2.,1.);
         return;
@@ -79,9 +80,15 @@ void main() {
     // Both backings stay fixed. Reeds (zero) have dense bases and can
     // keep the full plume cutout, farmland (negative) needs gap filling.
     bool seal = aShape.z <= 0.;
-    // The short cereal keeps its opaque base. Only its seed heads
-    // protrude through the roof, cutting the shaded area per strip.
-    if (aShape.y<1.3) high = mix(.49,1.,high);
+    // Sink wheat ears into the solid canopy using the live eye, independent
+    // of the snapped cell selection. Keep the tips' texture and lighting.
+    float sampleHeight = high;
+    if (aFadeEnd>0.) {
+        sampleHeight = mix(.49,1.,high);
+        float reach = 1.-smoothstep(.66*aFadeEnd,aFadeEnd,length(uEye.xz-p.xz));
+        float nearGround = 1.-smoothstep(3.,6.,uEye.y-p.y);
+        high = mix(.49,sampleHeight,reach*nearGround);
+    }
     if (!seal && high>0.) {
         vec2 bend = vec2(0.);
         if (uCropBlastCount>0) bend = blastSlope(p.xyz+vec3(0.,.5*aShape.y,0.));
@@ -96,8 +103,8 @@ void main() {
     p.y += high*aShape.y;
     vWorldPosition = p.xyz;
     vNormal = vec3(across.x,0,across.y);
-    vUV = vec2(p.w,1.-high);
-    float shade = seal ? mix(.23,.94,high) : aShape.z*mix(.17,1.16,high);
+    vUV = vec2(p.w,1.-sampleHeight);
+    float shade = seal ? mix(.23,.94,sampleHeight) : aShape.z*mix(.17,1.16,sampleHeight);
     vColor = vec4(vec3(shade),aShape.z < 0. ? -1. : 1.);
     gl_Position = uProjection*uView*vec4(p.xyz,1);
 }

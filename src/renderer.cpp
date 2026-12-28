@@ -64,7 +64,7 @@ bool hasTextureExtension(std::string_view extension) {
     return false;
 }
 
-float fenceAnisotropy() {
+float surfaceAnisotropy() {
     if (!hasTextureExtension("GL_EXT_texture_filter_anisotropic") &&
         !hasTextureExtension("GL_ARB_texture_filter_anisotropic")) return 1;
     GLfloat maximum = 1;
@@ -244,9 +244,9 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
         material.minifiedAlphaCutoff = std::min(material.alphaCutoff,
             std::max(material.minifiedAlphaCutoff, averageOpacity + .05f));
     }
-    const float anisotropy = std::any_of(fenceTextures.begin(), fenceTextures.end(),
-                                       [](bool fence) { return fence; }) ? fenceAnisotropy() : 1;
     const bool crops = &destination == &cropModel_;
+    const bool oblique = crops || std::any_of(fenceTextures.begin(),fenceTextures.end(),[](bool fence) { return fence; });
+    const float anisotropy = oblique ? surfaceAnisotropy() : 1;
     const bool s3tc = (prepared || crops) && hasTextureExtension("GL_EXT_texture_compression_s3tc");
     // glcorearb.h omits the sRGB S3TC tokens.
     constexpr GLenum srgbDxt1 = 0x8C4C, srgbAlphaDxt5 = 0x8C4F;
@@ -263,7 +263,8 @@ void Renderer::uploadModel(const Model& model, ModelGPU& destination,
         GLint format = wallPatterns[i] ? GL_RGBA8 : GL_SRGB8_ALPHA8;
         // Keep driver compression for unprepared crop PNGs, including fallback.
         if (crops && s3tc) format = i%2 ? srgbAlphaDxt5 : srgbDxt1;
-        const auto textureAnisotropy = fenceTextures[i] ? anisotropy : 1.f;
+        const bool wheat = crops && i==2*std::size_t(Crop::Wheat);
+        const auto textureAnisotropy = fenceTextures[i] || wheat ? anisotropy : 1.f;
         auto& binding = destination.textures[i];
         if (shared) {
             if (!shared->acquire(image, texture, format, textureAnisotropy, binding)) continue;

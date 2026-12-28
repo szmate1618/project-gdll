@@ -87,6 +87,9 @@ uniform bool uPropHighlights;
 #endif
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
+#ifdef CROP_COLUMN
+uniform float uWheatRows; // Rows per canopy texture repeat, zero on all other surfaces.
+#endif
 #ifdef CLEAR_DAY_TREES
 // Renderer::canUseClearDayTrees and uploadTreeRecords guarantee these inputs.
 // Keep the same colour, local flashlight, shadow and air calculations below.
@@ -1338,6 +1341,25 @@ void main() {
         return;
     }
     float distanceFromEye = length(vWorldPosition - uEye);
+#ifdef CROP_COLUMN
+    if (uWheatRows>0.) {
+        // At grazing angles the ears overlap and hide the gaps between
+        // rows. Looking down reveals the original mottled overhead tile.
+        float elevation = abs(vWorldPosition.y-uEye.y)/max(distanceFromEye,.001);
+        float overlap = 1.-smoothstep(.085,.76,elevation);
+        // A larger repeat preserves clusters after individual stems merge.
+        // Centre their contrast on the painted tile's mean linear red.
+        float ears = (texture(uBaseTexture,vUV*.25,-.45).r-.29)*vColor.r;
+        float tufts = clamp(ears*1.6,-.28,.4);
+        // Match the planted row phase and suppress subpixel stripes.
+        float row = vUV.x*uWheatRows;
+        float resolved = 1.-smoothstep(.20,.58,fwidth(row));
+        float ridge = 1.-4.*abs(fract(row+.2*ears)-.5);
+        vec3 straw = vec3(.79,.467,.15)*vColor.rgb;
+        color.rgb = mix(color.rgb,straw,.81*overlap);
+        color.rgb *= 1.+overlap*(tufts+.26*ridge*resolved);
+    }
+#endif
     vec3 normal = normalize(vNormal);
 #ifdef WALL_FINISHES
     if (uWallFinish != 0) {

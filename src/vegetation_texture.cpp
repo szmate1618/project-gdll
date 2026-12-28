@@ -1,5 +1,7 @@
 #include "prepared_vegetation.hpp"
 #include <stb_image.h>
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include <deprecated/stb_image_resize2.h>
 #include <algorithm>
 #include <memory>
 #include <stdexcept>
@@ -16,7 +18,19 @@ glm::ivec2 sourceSize(const std::filesystem::path& path) {
 }
 
 glm::ivec2 textureSize(glm::ivec2 size, VegetationTexture kind) {
-    return kind!=VegetationTexture::Original && size.x>=2 && size.y>=2 ? size/2 : size;
+    if (kind==VegetationTexture::Original || size.x<2 || size.y<2) return size;
+    size /= 2;
+    if (kind==VegetationTexture::CropTop) {
+        // A 627px repeating BC1 roof loses the last row and column of its
+        // 9px mip on some GPUs. Keep full blocks down to the 4px level.
+        const auto nearestPowerOfTwo = [](int n) {
+            int p = 1;
+            while (2*p <= n) p *= 2;
+            return n-p <= 2*p-n ? p : 2*p;
+        };
+        size = {nearestPowerOfTwo(size.x), nearestPowerOfTwo(size.y)};
+    }
+    return size;
 }
 
 // Start the crop mip chain one level down. Weight by coverage so transparent
@@ -61,7 +75,13 @@ ImageData loadVegetationTexture(const std::filesystem::path& path, VegetationTex
     const auto size = textureSize(source,kind);
     ImageData result{size.x,size.y,{}};
     if (size==source) result.rgba.assign(pixels.get(),pixels.get()+size.x*size.y*4);
-    else downsample(pixels.get(),source.x,result);
+    else if (kind==VegetationTexture::CropTop) {
+        // Resample the entire tile, keeping the repeat and row direction.
+        result.rgba.resize(size.x*size.y*4);
+        if (!stbir_resize(pixels.get(),source.x,source.y,0,result.rgba.data(),size.x,size.y,0,
+                          STBIR_RGBA,STBIR_TYPE_UINT8,STBIR_EDGE_WRAP,STBIR_FILTER_BOX))
+            throw std::runtime_error("Cannot resize crop canopy: "+path.string());
+    } else downsample(pixels.get(),source.x,result);
     if (kind==VegetationTexture::ScrubTop) {
         // Warm the repeating forest roof and lift its dark areas to match the shrub atlas.
         auto& rgba = result.rgba;

@@ -25,6 +25,16 @@ bool cropDetail(glm::ivec2 grid, glm::vec2 eye) {
     return glm::dot(offset,offset) <= cropRowRadius*cropRowRadius;
 }
 
+bool cropRowsInRange(Crop crop, glm::ivec2 grid, glm::vec2 eye) {
+    if (crop!=Crop::Wheat) return hasCropRows(crop) && cropDetail(grid,eye);
+    // Wheat retains the solid canopy. A strip can taper out anywhere in
+    // the cell, so include even a corner that reaches the outermost rows.
+    const glm::vec2 lo = glm::vec2(grid)*float(cropCellMeters);
+    const auto offset = eye-glm::clamp(eye,lo,lo+float(cropCellMeters));
+    constexpr float radius = wheatRowRadius+wheatRowPadding;
+    return glm::dot(offset,offset) <= radius*radius;
+}
+
 namespace {
 constexpr double tallRowSpacing = .80;
 
@@ -115,6 +125,7 @@ void plantStrips(CropPlanting& planting, const CropCell& cell, Crop crop, glm::d
 
 CropPlanting plantCropRows(const CropCell& cell, Crop crop, glm::dvec2 axis, const ForestGround& ground) {
     CropPlanting planting;
+    planting.crop = crop;
     if (!hasCropRows(crop)) return planting;
     if (crop==Crop::Reedbed) {
         // Two irregular families break the sight lines down planted aisles.
@@ -123,7 +134,7 @@ CropPlanting plantCropRows(const CropCell& cell, Crop crop, glm::dvec2 axis, con
         plantStrips(planting,cell,crop,axis,1.08,ground);
         plantStrips(planting,cell,crop,.6*axis+.8*other,2.4,ground);
     } else {
-        plantStrips(planting,cell,crop,axis,crop==Crop::Wheat ? .46 : tallRowSpacing,ground);
+        plantStrips(planting,cell,crop,axis,crop==Crop::Wheat ? wheatRowSpacing : tallRowSpacing,ground);
     }
     return planting;
 }
@@ -141,18 +152,27 @@ void appendCropRows(const CropPlanting& planting, const CropBlock& block, glm::v
     const double offset = glm::dot(glm::dvec2(eye),glm::dvec2(-block.axis.y,block.axis.x));
     const int split = int(std::round(offset/tallRowSpacing));
     for (const auto& plant : planting.plants) {
-        // A whole row shares a decision, even across a block boundary.
-        if (block.crop==Crop::Reedbed) {
-            // Thin both directions by distance to each strip. Keep all
-            // plumes at the camera and leave a sparse fringe near the seal.
+        if (block.crop==Crop::Reedbed || block.crop==Crop::Wheat) {
             const auto& s = plant.strip;
             const glm::vec2 a(s.from.x,-s.from.z), b(s.to.x,-s.to.z);
             const auto d = b-a;
             const auto closest = a+d*glm::clamp(glm::dot(eye-a,d)/glm::dot(d,d),0.f,1.f);
             const float distance = glm::length(eye-closest);
+            if (block.crop==Crop::Wheat) {
+                // Every segment of one row gets the same reach. Only cull
+                // once the continuous fade has finished at both ends.
+                const float end = plant.row%2 ? 7.f : plant.row%4 ? 11.f :
+                                  plant.row%8 ? 15.f : wheatRowRadius;
+                if (distance <= end+wheatRowPadding) {
+                    strips.push_back(s);
+                    strips.back().fadeEnd = end;
+                }
+                continue;
+            }
+            // Thin both reed directions, keeping all plumes at the camera.
             if ((interior && distance>3.7f) || (distance>4 && plant.row%2) || (distance>7 && plant.row%4))
                 continue;
-        } else if (interior && block.crop!=Crop::Wheat) {
+        } else if (interior) {
             // Three rows either side leave the aisle open at eye height.
             if (plant.row < split-3 || plant.row >= split+3) continue;
         } else {

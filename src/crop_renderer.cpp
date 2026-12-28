@@ -28,6 +28,7 @@ void CropRenderer::Program::load(const std::filesystem::path& directory, const s
     blastCount = glGetUniformLocation(id,"uCropBlastCount");
     blasts = glGetUniformLocation(id,"uCropBlasts[0]");
     heights = glGetUniformLocation(id,"uCropHeights");
+    wheatRows = glGetUniformLocation(id,"uWheatRows");
 }
 
 void CropRenderer::updateBlasts(const std::vector<GrenadeExplosion>& explosions) {
@@ -89,9 +90,10 @@ void Renderer::loadCrops(CropLayout layout, CropRenderOptions options) {
     for (std::size_t kind=0;kind<cropCount;++kind) {
         glBindVertexArray(data.vao[kind]);
         glBindBuffer(GL_ARRAY_BUFFER,data.instances[kind]);
-        const std::size_t offsets[]{offsetof(CropStrip,from),offsetof(CropStrip,to),offsetof(CropStrip,shape)};
-        for (GLuint i=0;i<3;++i) {
-            glVertexAttribPointer(i,4,GL_FLOAT,GL_FALSE,sizeof(CropStrip),reinterpret_cast<const void*>(offsets[i]));
+        const std::size_t offsets[]{offsetof(CropStrip,from),offsetof(CropStrip,to),offsetof(CropStrip,shape),
+                                    offsetof(CropStrip,fadeEnd)};
+        for (GLuint i=0;i<4;++i) {
+            glVertexAttribPointer(i,i==3 ? 1 : 4,GL_FLOAT,GL_FALSE,sizeof(CropStrip),reinterpret_cast<const void*>(offsets[i]));
             glEnableVertexAttribArray(i);
             glVertexAttribDivisor(i,1);
         }
@@ -145,9 +147,11 @@ void CropRenderer::Batch::append(CropRange range) {
 
 namespace {
 // A boundary fragment can be up to half a diagonal from its cell centre.
-constexpr float queryRadius = cropRowRadius + .71f*cropCellMeters;
+constexpr float openingRadius = cropRowRadius + .71f*cropCellMeters;
+constexpr float queryRadius = std::max(openingRadius,wheatRowRadius+wheatRowPadding);
 bool overlapsRows(const CropBlock& block, glm::vec2 eye) {
-    return hasCropRows(block.crop) && HorizontalVisibilityRange{{eye.x,-eye.y},queryRadius}.intersects(block.bounds);
+    const float radius = block.crop==Crop::Wheat ? queryRadius : openingRadius;
+    return hasCropRows(block.crop) && HorizontalVisibilityRange{{eye.x,-eye.y},radius}.intersects(block.bounds);
 }
 }
 
@@ -172,7 +176,7 @@ void CropRenderer::updateRows(glm::vec3 eye) {
     // Keep only the handful of cells under the opening. The layer never
     // moves after load, so clipped fragments can use the cell as their key.
     for (auto it=plantings.begin(); it!=plantings.end();) {
-        if (cropDetail(it->first->grid,en)) ++it;
+        if (cropRowsInRange(it->second.crop,it->first->grid,en)) ++it;
         else it=plantings.erase(it);
     }
     // Roads and unplanted cells can expose a whole row from the side.
@@ -194,7 +198,7 @@ void CropRenderer::updateRows(glm::vec3 eye) {
         const bool interior = missing==0 && snap.y-*height < cropHeight(block.crop)+.5f;
         auto& items = strips[static_cast<std::size_t>(block.crop)];
         for (const auto& cell : block.cells) {
-            if (!cropDetail(cell.grid,en)) continue;
+            if (!cropRowsInRange(block.crop,cell.grid,en)) continue;
             auto [it, fresh] = plantings.try_emplace(&cell);
             if (fresh) it->second = plantCropCell(cell,block,layer.ground);
             appendCropRows(it->second,block,en,interior,items);
@@ -259,7 +263,7 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
     for (const auto id : data.visible) {
         const auto& block = data.layer.blocks[id];
         if (!keepVegetationBounds(block.bounds) || (occlusion && occlusion->hides(block.bounds))) continue;
-        const bool local = live && !data.plantings.empty() && overlapsRows(block,en) &&
+        const bool local = live && block.crop!=Crop::Wheat && !data.plantings.empty() && overlapsRows(block,en) &&
                            !(block.crop==Crop::Reedbed && data.aboveReeds);
         auto* batch = &data.batches[2*static_cast<std::size_t>(block.crop)];
         if (block.crop==Crop::Scrub) {
@@ -279,7 +283,7 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
             cropStats_.scrubTriangles += (draw.cards.count+draw.clumps.count)/3;
         } else if (local) {
             for (const auto& cell : block.cells) {
-                if (cropDetail(cell.grid,en) && block.crop!=Crop::Wheat) continue;
+                if (cropDetail(cell.grid,en)) continue;
                 for (int i=0;i<2;++i) batch[i].append(cell.volume[i]);
                 ++cropStats_.columns;
             }
@@ -296,6 +300,8 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
         glBindVertexArray(mesh.vao);
         const auto draw = [&](const CropRenderer::Program& program) {
             bindBasicProgram(program.id,program.uniforms);
+            if (program.wheatRows>=0)
+                glUniform1f(program.wheatRows,i==2*std::size_t(Crop::Wheat) ? float(cropTileMeters/wheatRowSpacing) : 0.f);
             if (!data.blasts.empty()) {
                 // Never bake a transient pose into the distant scene.
                 glUniform1i(program.blastCount,live ? GLint(data.blasts.size()) : 0);

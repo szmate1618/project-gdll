@@ -17,7 +17,7 @@ struct CropRenderer {
         GLuint id = 0;
         BasicShaderUniforms uniforms;
         GLint wind = -1;
-        GLint blastCount = -1, blasts = -1, heights = -1;
+        GLint blastCount = -1, blasts = -1, heights = -1, wheatRows = -1;
         void load(const std::filesystem::path& directory, const std::string& flags,
                   const char* fragment = "basic.frag");
     };

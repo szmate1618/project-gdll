@@ -15,6 +15,11 @@ inline constexpr std::size_t cropCount = static_cast<std::size_t>(Crop::Count);
 inline constexpr std::array<const char*, cropCount> cropNames{"maize", "sunflower", "wheat", "reedbed", "hedge", "scrub"};
 inline constexpr double cropCellMeters = 8.0;
 inline constexpr float cropRowRadius = 12.f;
+inline constexpr double wheatRowSpacing = .46;
+inline constexpr float cropTileMeters = 7.2f;
+inline constexpr float wheatRowRadius = 21.f;
+// Include the metre-snapped eye's half diagonal and the bow of a wheat strip.
+inline constexpr float wheatRowPadding = 1.f;
 constexpr bool hasCropRows(Crop crop) {
     return crop == Crop::Maize || crop == Crop::Sunflower || crop == Crop::Wheat || crop == Crop::Reedbed;
 }
@@ -74,17 +79,22 @@ ScrubDraw selectScrub(const CropBlock& block, glm::vec3 eye, bool useClumps);
 
 // Instance endpoints are world XYZ with a continuous texture coordinate along the row.
 // The third vector holds midpoint elevation, height, brightness and lateral bow.
-struct CropStrip { glm::vec4 from, to, shape; };
+struct CropStrip {
+    glm::vec4 from, to, shape;
+    float fadeEnd = 0; // Horizontal metres. Zero keeps a full-height strip.
+};
 using CropRows = std::array<std::vector<CropStrip>, cropCount>;
 // Camera-independent placement. Only the small set of cells under the
 // current opening needs to keep these sampled elevations in memory.
 struct CropPlanting {
+    Crop crop{};
     struct Row { CropStrip strip; int row; double offset; };
     struct Edge { CropStrip strip; glm::ivec2 neighbour; };
     std::vector<Row> plants;
     std::vector<Edge> edges;
 };
 bool cropDetail(glm::ivec2 grid, glm::vec2 eye);
+bool cropRowsInRange(Crop crop, glm::ivec2 grid, glm::vec2 eye);
 CropPlanting plantCropRows(const CropCell& cell, Crop crop, glm::dvec2 axis, const ForestGround& ground);
 CropPlanting plantCropCell(const CropCell& cell, const CropBlock& block, const ForestGround& ground);
 void appendCropRows(const CropPlanting& planting, const CropBlock& block, glm::vec2 eye,

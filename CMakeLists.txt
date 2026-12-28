@@ -266,7 +266,7 @@ add_library(viewer_trees STATIC src/tree_layer.cpp src/tree_visibility.cpp src/t
     src/forest_shrub.cpp src/prepared_vegetation.cpp src/vegetation_texture.cpp src/vegetation_palette.cpp
     src/vegetation_blast.cpp src/tree_billboard.cpp src/tree_depth_order.cpp src/tree_card_split.cpp)
 target_link_libraries(viewer_trees PUBLIC viewer_model viewer_visibility viewer_fingerprints)
-target_include_directories(viewer_trees SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
+target_include_directories(viewer_trees SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}" "${gd_stb_SOURCE_DIR}")
 viewer_warnings(viewer_trees)
 
 add_library(viewer_poles STATIC src/pole_layer.cpp src/streetlight_layer.cpp)

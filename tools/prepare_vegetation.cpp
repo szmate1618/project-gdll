@@ -12,7 +12,6 @@
 #include <stdexcept>
 #define STB_DXT_IMPLEMENTATION
 #include <stb_dxt.h>
-#define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include <deprecated/stb_image_resize2.h>
 
 namespace {

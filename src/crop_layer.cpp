@@ -67,7 +67,7 @@ void addColumn(CropBlock& block, CropCell& cell, const ForestGround& ground,
     const glm::dvec2 cross(-block.axis.y, block.axis.x);
     for (auto v : top.vertices) {
         const glm::dvec2 p(v.position.x, -v.position.z);
-        v.uv = glm::vec2(glm::dot(p,cross), glm::dot(p,block.axis)) / (hedge ? 3.2f : 7.2f);
+        v.uv = glm::vec2(glm::dot(p,cross), glm::dot(p,block.axis)) / (hedge ? 3.2f : cropTileMeters);
         const float tone = .88f + .075f*std::sin(v.position.x*.13f+v.position.z*.05f) +
                             .065f*std::sin(v.position.z*.27f-v.position.x*.09f);
         v.color = {tone,tone,tone,1};

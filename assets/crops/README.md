@@ -185,9 +185,13 @@ The ten PNGs are original Imagegen artwork. Transparent side views show
 several plants per repeat. Separate opaque overhead textures tile across the
 canopy. Like the [tree and shrub cards](../forests/README.md), the sides use
 nearest texels, mipmaps, depth-writing cutouts and the game's unlit foliage
-lighting. Overhead textures use trilinear filtering to limit aliasing.
+lighting. Overhead textures use trilinear filtering, with up to 4×
+anisotropic filtering on the wheat canopy for shallow views.
 The [shared image filter](../../src/vegetation_texture.cpp) halves both
-dimensions and weights colors by alpha to keep leaf edges bright. The
+dimensions of the cutouts and weights colors by alpha to keep leaf edges
+bright. For repeating field tops, it rounds the half-size dimensions to
+the nearest power of two (512 × 512 for the supplied tiles). This keeps the small
+compressed mips free of partial edge blocks down to 4 × 4. The
 offline baker stores BC1 canopies and BC3 cutouts in KTX2 with Zstandard
 compression. It reuses the full-size forest shrub atlas and prepares a
 separate warm canopy for distant scrub. On S3TC hardware the renderer
@@ -200,16 +204,24 @@ Other devices use sRGB RGBA8.
   Terrain heights come from the published triangles. Only outer walls are
   needed on the continuous canopy. A spatial index groups up to 8 × 8 grid
   positions per field block for culling and batched index ranges.
-* **At ground level** the [row builder](../../src/crop_rows.cpp) opens cells
+* **At ground level** the [row builder](../../src/crop_rows.cpp) opens tall crop cells
   whose centres lie within 12 m of the eye snapped to metres. It clips lines
   along the field's long axis. Each bowed strip covers up to 4.2 m of plants.
   Cells keep their clipped rows and sampled elevations until they leave the
   opening. Each crop has a separate instance buffer. Turning in place reuses
-  the uploaded strips. Wheat retains a lower solid canopy under its ears.
+  the uploaded strips.
   Short wind motion and a slight lean break the parallel silhouettes.
+* **Wheat** keeps its low, solid canopy. Successively sparser rows sink
+  into that surface by 7, 11, 15 and 21 m, with a separate height fade
+  for flight. The [vertex shader](../../shaders/crop.vert) uses the moving
+  eye for the fade. Only the conservative CPU selection snaps to metres.
+  At a shallow viewing angle the [canopy shader](../../shaders/basic.frag)
+  blends in warm, overlapping ears and follows the same 46 cm row spacing.
+  The row pattern fades before it becomes too fine to resolve. Steep views
+  retain the overhead texture. Sight and movement still use full-size rows.
 * **Overdraw** is limited to three rows per side of an aisle inside tall
-  fields at ground level. Near boundaries, gaps and roads, above the plants
-  and in wheat, thinning starts at 3.5 and 7 m across the planting direction.
+  fields at ground level. Near boundaries, gaps and roads or above the plants,
+  thinning starts at 3.5 and 7 m across the planting direction.
   A textured backing closes the opening at the next solid cell. In ordinary
   daylight [near rows](../../src/crop_renderer.cpp) draw opaque middles first,
   then cutout roots and tips. Each band is two joined quads. Tall rows within
@@ -218,5 +230,5 @@ Other devices use sRGB RGBA8.
   canopies before the terrain to reject hidden fragments early.
   The optional surface buffer draws crops after resolve. Farm canopies stamp the
   nearby soil mask and suppress grass tufts. The prototype casts no crop
-  shadows. The moving boundary can still show a straight edge or pop, and
+  shadows. The moving tall-crop boundary can still show a straight edge or pop, and
   the overhead pattern repeats across large parcels.

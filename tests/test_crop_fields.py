@@ -41,7 +41,7 @@ class CropFieldsTest(unittest.TestCase):
             layer.write_text(json.dumps({"schema": "godollo.crop-fields", "version": 2, "cell_m": 8,
                                          "fields": [{"crop": name} for name in ("reedbed", "scrub", "reedbed")]}))
             cases = [("crops/reedbed.png", "crop_side", 138, 9, 5, [96, 16, 16, 16]),
-                     ("crops/reedbed_top.png", "crop_top", 132, 9, 5, [48, 8, 8, 8]),
+                     ("crops/reedbed_top.png", "crop_top", 132, 8, 4, [16, 8, 8, 8]),
                      ("forests/top.png", "scrub_top", 132, 9, 5, [48, 8, 8, 8]),
                      ("forests/shrub.png", "forest_shrub", 138, 18, 10, [240, 96, 16, 16, 16])]
             for name, *_ in cases:
@@ -63,6 +63,26 @@ class CropFieldsTest(unittest.TestCase):
                     self.assertEqual(original, size)
                     blocks = zstandard.ZstdDecompressor().decompress(payload[offset:offset+stored])
                     self.assertEqual(len(blocks), size)
+
+    @unittest.skipUnless(BAKER.is_file(), "Build prepare_vegetation for CPU texture baking")
+    def test_repeating_field_mips_keep_complete_bc1_blocks(self):
+        # The previous 627px canopy had a 9x9 mip with a black border on
+        # some S3TC devices. Exercise the shipping artwork dimensions.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            crops = root / "assets/crops"
+            crops.mkdir(parents=True)
+            layer = root / "crops.json"
+            layer.write_text(json.dumps({"schema": "godollo.crop-fields", "version": 2, "cell_m": 8,
+                                         "fields": [{"crop": "wheat"}]}))
+            Image.new("RGBA", (18, 10), (200, 145, 60, 255)).save(crops / "wheat.png")
+            Image.new("RGB", (1254, 1254), (200, 145, 60)).save(crops / "wheat_top.png")
+            prepare_vegetation(None, None, crop_layer=layer, root=root)
+            directory = crops / "wheat_top.png.vegetation"
+            image = json.loads((directory / "manifest.json").read_bytes())["images"][0]
+            self.assertEqual((image["width"], image["height"]), (512, 512))
+            header = (directory / "0.ktx2").read_bytes()[:48]
+            self.assertEqual(struct.unpack_from("<9I", header, 12), (132, 1, 512, 512, 0, 0, 1, 10, 2))
 
     def test_explicit_tag_reserves_land_before_estimates(self):
         plot = box(90, 190, 132, 216)

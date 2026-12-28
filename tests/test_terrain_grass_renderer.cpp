@@ -102,6 +102,46 @@ void checkPlantBlast(viewer::Renderer& renderer, const viewer::Camera& camera, g
     viewer::Renderer::checkErrors("crop blast motion");
 }
 
+void checkWheatCanopy(viewer::Renderer& renderer) {
+    // View the same patch from equal distances, beyond the last strip.
+    // Overlapping ears should look brighter than the gaps seen from above.
+    const glm::vec3 target(4,viewer::cropCanopy(viewer::Crop::Wheat),-4);
+    renderer.setFlashlight(false);
+    renderer.setHaze(false);
+    const auto sample = [&](float angle) {
+        viewer::Camera camera;
+        const float radians = glm::radians(angle);
+        camera.setPosition(target+27.f*glm::vec3(0,std::sin(radians),std::cos(radians)));
+        camera.setOrientation(-90,-angle);
+        const auto image = capture(renderer,camera,false);
+        require(renderer.cropStats().columns==1 && !renderer.cropStats().strips,
+                "Canopy test must see only the continuous field surface");
+        int red = 0;
+        for (int y=height/2-2;y<height/2+2;++y)
+            for (int x=width/2-48;x<width/2+48;++x)
+                red += image[(y*width+x)*3];
+        return red/(4*96);
+    };
+    const int grazing = sample(4), overhead = sample(89);
+    require(overhead>60 && grazing>overhead+20,"Wheat lost its angle-dependent straw colour");
+    // At Z=8.5 the snapped camera used to remove this entire 8 m cell.
+    // A submillimetre step can still change individual cutout edge pixels.
+    viewer::Camera camera;
+    camera.setOrientation(-90,-5);
+    camera.setPosition({4,1.65f,8.4999f});
+    const auto before = capture(renderer,camera,false);
+    camera.setPosition({4,1.65f,8.5001f});
+    const auto after = capture(renderer,camera,false);
+    int changed = 0;
+    for (int y=height/2-32;y<height/2+32;++y)
+        for (int x=width/2-120;x<width/2+120;++x) {
+            const auto i = (y*width+x)*3;
+            if (std::abs(int(before[i])-int(after[i]))>20) ++changed;
+        }
+    require(changed < 240*64/50,"Wheat popped at a snapped camera boundary");
+    viewer::Renderer::checkErrors("wheat canopy");
+}
+
 void checkFieldBlasts(const std::filesystem::path& output) {
     using viewer::Crop;
     const std::pair<Crop,std::string> fields[] = {
@@ -129,6 +169,7 @@ void checkFieldBlasts(const std::filesystem::path& output) {
         checkPlantBlast(renderer,camera,{2,1,-1},output,name);
         require(crop==Crop::Hedge ? renderer.cropStats().columns>0 : renderer.cropStats().strips>0,
                 "Missing test field");
+        if (crop==Crop::Wheat) checkWheatCanopy(renderer);
     }
 }
 
