@@ -5,7 +5,7 @@
 # Rectangles use [min_x, min_z, max_x, max_z]. Resolve Y on the server.
 # Mission IDs select compiled C++ handlers. Order here is story order.
 schema = "godollo.campaign"
-version = 5
+version = 6
 id = "mariabesnyo"
 title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
@@ -16,54 +16,79 @@ retry_layout = "same"
 extraction_radius_m = 15
 extraction_height_m = 5
 min_hostile_spawn_from_checkpoint_m = 25
+# Also keep stationary outdoor groups this far from each reserved house start.
 # Each encounter uses its solo count plus extra actors per additional
 # deployed survivor up to its cap. Freeze numbers when the attempt starts.
 
 [location.checkpoint]
-label = "Roadside checkpoint"
-xz = [60.7, -244.1]
+# Western clearing, south of the main road. Leave room for the full ring.
+label = "Field HQ"
+xz = [-467, 180]
 
 [location.cache]
 label = "Supply cache"
-xz = [-350.0, 94.5]
+# The agents left the truck facing east on the wooded ridge track.
+xz = [-455, -471.5]
 
 [location.basilica]
 label = "Nagyboldogasszony Basilica"
 building = "building_relation_4124682_0"
 
 # A route to show on F4 and validate offline. Players can leave it.
-# The truck starts facing the next point. The reverse route is for mission 3.
+# The truck starts facing the next point. Mission 3 reverses only the last
+# stretch between field HQ and the Basilica approach.
 [route.home]
 from = "cache"
 to = "checkpoint"
 vehicle = "japanese_kei_truck_1990s"
 via = [
-  [-345.4, 95.0], [-328.5, 95.7], [-314.7, 95.7], [-297.6, 94.7],
-  [-286.1, 93.4], [-275.4, 91.4], [-262.3, 88.4], [-243.5, 83.5],
-  [-231.8, 79.7], [-219.2, 75.0], [-202.9, 68.1], [-190.9, 62.2],
-  [-176.1, 54.0], [-156.3, 40.9], [-147.4, 34.1], [-133.8, 22.8],
-  [-112.7, 3.4], [-100.1, -8.9], [-78.7, -34.2], [-67.4, -49.1],
-  [-54.1, -69.3], [-42.0, -87.0], [26.3, -190.2]
+  # Follow the narrow trail southeast from the ridge.
+  [-444.0, -471.8], [-420.3, -471.7], [-414.0, -464.2], [-410.7, -459.1],
+  [-407.7, -453.2], [-401.1, -448.2], [-392.8, -444.7], [-383.6, -442.7],
+  [-374.9, -440.2], [-368.4, -435.9], [-365.1, -428.3], [-364.9, -421.4],
+  [-366.8, -413.5], [-366.9, -404.9], [-363.8, -400.0], [-355.2, -398.3],
+  [-346.6, -394.5], [-338.2, -386.7], [-316.6, -372.1], [-286.7, -352.0],
+  [-257.5, -332.8], [-242.9, -321.9],
+  # Go around the steep bank through a gap in the trees to Fogadalom utca.
+  [-224.0, -309.5], [-215.0, -306.0], [-206.0, -305.5], [-195.0, -306.0],
+  [-188.0, -307.0], [-181.0, -308.0], [-177.6, -312.0], [-175.0, -315.9],
+  [-171.0, -317.0], [-162.0, -316.0], [-151.0, -315.4], [-139.0, -314.0],
+  [-92.0, -294.0], [-70.0, -285.0], [-61.0, -278.0], [-59.0, -272.0],
+  [-60.0, -264.0],
+  # Follow the gravel road south, then turn west onto Szabadság út.
+  [-89.4, -182.1], [-138.4, -61.4], [-154.5, -24.6], [-158.5, -14.5],
+  [-160.0, -7.0], [-159.0, -2.0], [-147.3, 9.7], [-142.0, 15.0],
+  [-140.0, 20.5], [-142.0, 26.0], [-147.4, 34.1], [-156.3, 40.9],
+  [-176.1, 54.0], [-190.9, 62.2], [-202.9, 68.1], [-219.2, 75.0],
+  [-231.8, 79.7], [-243.5, 83.5], [-262.3, 88.4], [-275.4, 91.4],
+  [-286.1, 93.4], [-297.6, 94.7],
+  # Pass the Basilica, then bear south into the clearing.
+  [-304.3, 95.2], [-314.7, 95.7], [-328.5, 95.7], [-345.4, 95.0],
+  [-358.5, 93.7], [-373.7, 91.5], [-384.5, 89.3], [-401.0, 85.5],
+  [-419.9, 80.2], [-433.0, 75.7], [-449.5, 68.7], [-456.0, 66.0],
+  [-460.6, 65.6], [-465.0, 68.0], [-467.0, 73.0],
 ]
 
 # Outdoor groups use version 9 zombie fields. Travel starts at deployment.
 # Omit both extra_per_survivor and cap to keep a group at its solo count.
 
-# 01. Get to the road. No kill requirement.
+# 01. Reach the western clearing. No kill requirement.
 [[mission]]
 id = "escape"
 title = "Escape the houses"
-briefing = "Take the knife. Listen at the door before you open it. Meet the others at the roadside checkpoint."
+briefing = "Take the knife and get out of the house. Head north past the railway to the clearing at the western edge. Gather everyone in the extraction circle. This will be our field HQ."
 finish = "checkpoint"
 
 [mission.houses]
-bounds = [-185, -710, 150, -450]
+# Southern village. The separation limit applies to every pair of players.
+bounds = [-490, 900, -250, 1300]
+pool_size = 50
 max_separation_m = 180
 interior_per_house = 4
 safe_room = true
 min_enemy_distance_m = 4
 starting_item = "hunting_knife"
-# Only occupy houses with a checked escape route. Prefer a second way out.
+# Only occupy houses with a checked escape route.
 # Reserve spare houses for late joins. Populate each at first deployment.
 
 # 4,996 outdoors, plus four per occupied house (5,000 solo, 5,028 full).
@@ -165,7 +190,7 @@ placement_search_radius = 1
 [[mission]]
 id = "supply"
 title = "Supply run"
-briefing = "Watch for infected crossing the road and moving toward the truck. Collect all 16 supplies from the three racks, then bring everyone and the truck back to the checkpoint."
+briefing = "Two agents went missing on the wooded ridge north of field HQ. Find their truck by the western boundary. Watch the road crossing and the forest trail. Collect all 16 supplies from the three racks and bring everyone and the truck back to HQ."
 start = "checkpoint"
 target = "cache"
 finish = "checkpoint"
@@ -181,8 +206,10 @@ count = 9
 extra_per_survivor = 2
 cap = 19
 movement = "travel"
-spawn = [-91, -101, -75, -85]
-destination = [-32, -63, -16, -48]
+# Cross the main road near the turn into HQ, including on the way back.
+spawn = [-474, 30, -452, 46]
+destination = [-478, 78, -456, 95]
+route_mode = "patrol"
 placement_search_radius = 3
 
 [mission.zombies.lookouts]
@@ -190,29 +217,43 @@ count = 4
 extra_per_survivor = 1
 cap = 8
 movement = "idle"
-spawn = [-382, 78, -366, 98]
+spawn = [-439, -492, -416, -467]
 placement_search_radius = 2
 
-[mission.zombies.south]
-count = 10
-extra_per_survivor = 3
-cap = 25
+# The direct walk north skirts the end of the long fence west of the trail.
+[mission.zombies.fence]
+count = 4
+extra_per_survivor = 1
+cap = 9
 movement = "travel"
-spawn = [-370, 124, -343, 141]
-destination = [-369, 99, -339, 112]
+spawn = [-488, -291, -468, -262]
+destination = [-481, -202, -462, -174]
+route_mode = "patrol"
+placement_search_radius = 3
+
+[mission.zombies.trail]
+count = 6
+extra_per_survivor = 2
+cap = 16
+movement = "travel"
+# Patrol the fork below the ridge. Keep this encounter separate from the truck.
+spawn = [-381, -415, -358, -396]
+destinations = [[-343, -397, -322, -377], [-296, -368, -274, -346]]
+route_mode = "patrol"
 placement_search_radius = 3
 
 # 03. Eliminate the garrison and return. The outdoor reserve is optional.
 [[mission]]
 id = "basilica"
 title = "Clear the Basilica"
-briefing = "Use the recovered truck or approach on foot. Eliminate the garrison and bring everyone back to the checkpoint. The road patrol is optional."
+briefing = "Leave field HQ and follow the road east to the Basilica. Use the recovered truck or go on foot. Eliminate the garrison and bring everyone back to HQ. The road patrol is optional."
 start = "checkpoint"
 target = "basilica"
 finish = "checkpoint"
 
 [mission.sanctuary]
 reverse_route = "home"
+reverse_until = [-314.7, 95.7]
 kit = "standard_basilica"
 garrison_solo = 16
 garrison_extra_per_survivor = 6

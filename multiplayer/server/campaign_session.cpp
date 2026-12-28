@@ -129,14 +129,14 @@ void CampaignSession::interact(MissionAction action,glm::vec3 feet,bool onFoot,
 }
 void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot) const {
     result.interaction.reset();
-    result.locations.push_back({extraction_,config_.checkpointLabel,config_.radius});
+    result.locations.push_back({extraction_,mission_==0 ? "Extraction" : config_.checkpointLabel,config_.radius});
     const auto home=fraction(home_,team_)+" home";
     if (mission_==0) {
-        result.objective="Reach the roadside checkpoint   /   "+home;
+        result.objective="Reach extraction   /   "+home;
         if (atExtraction(feet)) result.hint="Wait for the other survivors in the circle.";
         else if (std::any_of(houses_.begin(),houses_.end(),[&](const auto& h) { return glm::distance(feet,h.feet)<10; }))
             result.hint="Take the knife and find a way outside. You can avoid the crowds.";
-        else result.hint=std::to_string(std::lround(glm::distance(feet,extraction_)))+" m to the checkpoint. No kills required.";
+        else result.hint=std::to_string(std::lround(glm::distance(feet,extraction_)))+" m to the western clearing. No kills required.";
     } else {
         const auto truck=scene_.vehicles->pose(*truck_).chassis.center;
         if (mission_==1) {
@@ -153,10 +153,10 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
                 if (glm::distance(feet,cache_)<10.f)
                     result.hint=onFoot ? "Collect supplies from the three racks on the north shoulder." :
                         "Get out to collect the remaining supplies on the north shoulder.";
-                else result.hint=collected_.empty() ? "Follow the road southwest to the truck. Collect all three racks." : "Missing "+missing();
+                else result.hint=collected_.empty() ? "Find the agents' truck on the northwest ridge. F4 shows the driving route." : "Missing "+missing();
             }
-            else if (truckHome_) result.hint="Gather everyone inside the checkpoint circle.";
-            else result.hint="Follow the marked road back to the checkpoint.";
+            else if (truckHome_) result.hint="Gather everyone inside the field HQ circle.";
+            else result.hint="Follow the marked route back to field HQ.";
         } else {
             result.objective=remaining_ ? "Garrison remaining   /   "+std::to_string(remaining_) : "Get everyone home   /   "+home;
             result.locations.push_back({church_,config_.churchLabel});
@@ -164,7 +164,7 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
             for (auto door : entrances_) result.locations.push_back({door,"Entrance"});
             for (auto area : search_) result.locations.push_back({area,"Last seen",6});
             if (!search_.empty()) result.hint="Last known areas marked on F4. Check outside too.";
-            else if (!remaining_) result.hint="Return to the checkpoint. You can bypass the patrol.";
+            else if (!remaining_) result.hint="Return to field HQ. You can bypass the patrol.";
             else if (atExtraction(feet)) result.hint="Collect your kit. Take the truck or go on foot.";
             else result.hint="Clear the Basilica garrison. The road patrol is optional.";
         }

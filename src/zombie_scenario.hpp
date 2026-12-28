@@ -17,6 +17,9 @@ struct ZombieScenarioPopulation {
 struct ZombieSpawnExclusion {
     glm::vec2 center{0};
     float radius = 0;
+    // Apply the same clearance around these points for stationary groups only.
+    std::vector<glm::vec2> idleCenters{};
+    bool excludes(glm::vec2 point, ZombieScenarioMovement movement) const;
 };
 
 // Idle hordes sample safe rendered ground in their spawn rectangle or scene X/Z
@@ -31,12 +34,12 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,
                                                std::size_t survivors = 1,
-                                               ZombieSpawnExclusion exclusion = {});
+                                               const ZombieSpawnExclusion& exclusion = {});
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh& mesh,
                                                const ZombieScenarioConfig& config,
                                                std::size_t survivors = 1,
-                                               ZombieSpawnExclusion exclusion = {});
+                                               const ZombieSpawnExclusion& exclusion = {});
 
 // Deploy into retired slots of an existing authority layer. Other slots, such
 // as a campaign garrison or the interior reserve, have no scenario route.

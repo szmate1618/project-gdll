@@ -172,10 +172,17 @@ bool finite(glm::vec3 value) {
 }
 }
 
+bool ZombieSpawnExclusion::excludes(glm::vec2 point, ZombieScenarioMovement movement) const {
+    if (radius <= 0) return false;
+    const auto inside = [&](glm::vec2 origin) { return glm::distance(point, origin) < radius; };
+    return inside(center) || (movement == ZombieScenarioMovement::idle &&
+        std::any_of(idleCenters.begin(), idleCenters.end(), inside));
+}
+
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,
-                                               std::size_t survivors, ZombieSpawnExclusion exclusion) {
+                                               std::size_t survivors, const ZombieSpawnExclusion& exclusion) {
     const auto count = config.count(survivors);
     if (!finite(scene.boundsMin) || !finite(scene.boundsMax) ||
         glm::any(glm::greaterThan(scene.boundsMin, scene.boundsMax)) || !world.stats().triangles)
@@ -251,7 +258,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                 spawn = nearbyPosition(target, horde.placementSearchRadius, random, attempts, spawnAttempts,
                     [&](glm::vec2 p) -> std::optional<glm::vec3> {
                         if (!spawnCoordinates.contains(p) || (spawnDensity && !spawnDensity->allows(p)) ||
-                            (exclusion.radius > 0 && glm::distance(p, exclusion.center) < exclusion.radius) ||
+                            exclusion.excludes(p, horde.movement) ||
                             !occupancy.clear(p) || (returning && !goals->clear(p))) return std::nullopt;
                         if (travel && mesh->locate({p.x, p.y}) == navmesh_path::noPolygon) return std::nullopt;
                         return safeFeet(p, world, scene);
@@ -290,7 +297,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh& mesh,
                                                const ZombieScenarioConfig& config, std::size_t survivors,
-                                               ZombieSpawnExclusion exclusion) {
+                                               const ZombieSpawnExclusion& exclusion) {
     return generateZombieScenario(world, scene, &mesh, config, survivors, exclusion);
 }
 

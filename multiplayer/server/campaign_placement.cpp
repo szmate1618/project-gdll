@@ -1,8 +1,8 @@
 #include "campaign_session.hpp"
 #include "building_footprints.hpp"
 #include "collision_box.hpp"
+#include "doorway_guidance.hpp"
 #include "house_navigation.hpp"
-#include "window_layer.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -22,14 +22,19 @@ bool inside(glm::vec2 p, const CampaignBounds& b) {
 struct Interior {
     std::vector<glm::vec3> doors;
     std::map<std::size_t,std::vector<glm::vec3>> rooms;
-    bool window = false;
 };
+bool startingHouse(const viewer::HouseFloorplan& plan) {
+    using Kind = viewer::HouseFloorplan::Kind;
+    // Two of the village's mapped houses are large enough for a low-rise layout.
+    return plan.kind==Kind::FamilyHouse || (plan.kind==Kind::LowRiseBuilding && plan.osmBuildingType=="house");
+}
 // Retain only the supported components linked to a usable exterior door.
 // In particular, disconnected parts of a complex shell cannot hide a kill.
 Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
     Interior result;
     const auto* graph = scene.floorplans->navigationGraph(plan.name);
     if (!graph) return result;
+    const bool house = plan.osmBuildingType!="basilica";
     std::vector<bool> reached(graph->nodes().size());
     std::vector<std::size_t> queue;
     for (std::size_t i=0; i<graph->nodes().size(); ++i) {
@@ -37,8 +42,14 @@ Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
         if (!node.door || graph->edges()[i].empty()) continue;
         const auto& panel = scene.doors->panel(*node.door);
         if (panel.draw >= scene.model.draws.size()) continue;
-        const auto outside = panel.center + panel.outward * 1.25f;
-        const auto floor = scene.collision->groundAt(outside.x,outside.z,plan.floor-.65f,plan.floor+.45f,true);
+        // A terrain-only sample just beyond the landing misses the side ramps
+        // on raised houses. Check the street connection and the landing itself.
+        if (house && (node.storey!=0 || viewer::streetDoorwayApproach(*scene.collision,
+                panel.center,panel.outward,panel.center.y-panel.halfExtents.y)==viewer::DoorwayApproach::blocked)) continue;
+        const auto outside = panel.center + panel.outward * (house ? .65f : 1.25f);
+        const auto floor = house ?
+            scene.collision->walkingGroundAt(outside.x,outside.z,plan.floor-.35f,plan.floor+.35f) :
+            scene.collision->groundAt(outside.x,outside.z,plan.floor-.65f,plan.floor+.45f,true);
         if (!floor || floor->normal.y < .8f ||
             !scene.collision->contacts({outside.x,floor->height+.05f,outside.z},.3f,1.8f).empty()) continue;
         reached[i] = true;
@@ -51,13 +62,6 @@ Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
             reached[edge.to] = true;
             queue.push_back(edge.to);
         }
-    if (auto* windows=scene.collision->windows()) {
-        for (auto id : windows->nearby(plan.minimum,plan.maximum)) {
-            const auto& w = windows->opening(id);
-            if (windows->building(id).name == plan.name && w.center.y - w.height*.5f < plan.floor+1.15f &&
-                w.width > 1.35f && w.height > 1.f) result.window = true;
-        }
-    }
     for (float z=plan.minimum.z+.8f; z<plan.maximum.z-.8f; z+=.85f)
         for (float x=plan.minimum.x+.8f; x<plan.maximum.x-.8f; x+=.85f) {
             if (!plan.contains({x,z})) continue;
@@ -200,8 +204,7 @@ void CampaignSession::resolveMap() {
         if (found==scene_.floorplans->resident().end()) continue;
         const auto& plan=found->second;
         const auto center=(plan.minimum+plan.maximum)*.5f;
-        if (name!=config_.church && (plan.kind!=viewer::HouseFloorplan::Kind::FamilyHouse ||
-            !inside(xz(center),config_.houses))) continue;
+        if (name!=config_.church && (!startingHouse(plan) || !inside(xz(center),config_.houses))) continue;
         auto layout=inspect(scene_,plan);
         if (name==config_.church && layout.doors.empty()) layout=lowerSanctuary(scene_,plan);
         std::mt19937 rng(seed(name));
@@ -232,26 +235,7 @@ void CampaignSession::resolveMap() {
             }
             continue;
         }
-        for (auto safe : rooms) {
-            const auto feet=layout.rooms.at(safe).front();
-            House house{name,feet,{}, {},layout.window || layout.doors.size()>1};
-            for (auto room : rooms) if (room!=safe)
-                for (auto p : layout.rooms.at(room))
-                    if (glm::distance(p,feet)>=config_.enemyDistance) house.enemies.push_back(p);
-            if (house.enemies.size()<config_.perHouse) continue;
-            std::shuffle(house.enemies.begin(),house.enemies.end(),rng);
-            house.enemies.resize(config_.perHouse);
-            constexpr float reach=.46f;
-            for (auto offset : {glm::vec3(reach,0,0),glm::vec3(-reach,0,0),glm::vec3(0,0,reach),glm::vec3(0,0,-reach)}) {
-                auto p=feet+offset;
-                if (!scene_.collision->contacts(p,.09f,.55f).empty() ||
-                    scene_.floorplans->navigationGraph(name)->roomAt(p)!=safe) continue;
-                house.knife=p;
-                options.push_back(std::move(house));
-                break;
-            }
-            if (!options.empty() && options.back().name==name) break;
-        }
+        if (auto house=startingLayout(name,layout.rooms,rooms,rng)) options.push_back(std::move(*house));
     }
     scene_.floorplans->pinBuildings({});
     scene_.floorplans->update({});
@@ -260,9 +244,44 @@ void CampaignSession::resolveMap() {
     if (churchPoints_.size()<config_.garrison.cap)
         throw std::runtime_error("Missing Basilica or insufficient connected garrison positions ("+
             std::to_string(churchPoints_.size())+")");
+    reserveHouses(options);
+}
+
+std::optional<CampaignSession::House> CampaignSession::startingLayout(const std::string& name,
+        const std::map<std::size_t,std::vector<glm::vec3>>& positions,
+        const std::vector<std::size_t>& rooms, std::mt19937& rng) const {
+    // The seed changes which valid layout wins, never whether a house qualifies.
+    const auto* graph=scene_.floorplans->navigationGraph(name);
+    for (auto safe : rooms) for (auto feet : positions.at(safe)) {
+        House house{name,feet,{}, {}};
+        for (auto room : rooms) if (room!=safe)
+            for (auto p : positions.at(room))
+                if (glm::distance(p,feet)>=config_.enemyDistance) house.enemies.push_back(p);
+        if (house.enemies.size()<config_.perHouse) continue;
+        constexpr float reach=.46f;
+        for (auto offset : {glm::vec3(reach,0,0),glm::vec3(-reach,0,0),glm::vec3(0,0,reach),glm::vec3(0,0,-reach)}) {
+            const auto p=feet+offset;
+            if (!scene_.collision->contacts(p,.09f,.55f).empty() || graph->roomAt(p)!=safe) continue;
+            house.knife=p;
+            std::shuffle(house.enemies.begin(),house.enemies.end(),rng);
+            house.enemies.resize(config_.perHouse);
+            return house;
+        }
+    }
+    return {};
+}
+
+void CampaignSession::reserveHouses(std::vector<House>& options) {
     std::mt19937 rng(seed("houses"));
+    // Give every checked home a chance to be the solo start, including those
+    // with one usable exit. Only the reserved cluster is pinned at deployment.
     std::shuffle(options.begin(),options.end(),rng);
-    std::stable_partition(options.begin(),options.end(),[](const auto& h) { return h.secondExit; });
+    if (config_.housePoolSize) {
+        if (options.size()<config_.housePoolSize)
+            throw std::runtime_error("Need "+std::to_string(config_.housePoolSize)+" starting houses, found "+
+                std::to_string(options.size())+" with safe rooms and street access");
+        options.resize(config_.housePoolSize);
+    }
     // Reserve a compact cluster for all potential late arrivals, independent of party size.
     const auto choose = [&](auto& self, std::size_t start) -> bool {
         if (houses_.size()==maxPlayers) return true;
@@ -282,11 +301,11 @@ void CampaignSession::resolveMap() {
 
 void CampaignSession::prepareTruck() {
     const bool home = mission_==2;
-    const auto& road = config_.road;
-    const auto direction = home ? road[road.size()-2]-road.back() : road[1]-road[0];
+    const auto& road = home ? config_.basilicaRoad : config_.road;
+    const auto direction = road[1]-road[0];
     // A parked truck stays static until someone takes the controls. Align
     // its tyre plane to the road so both cab doors are reachable on slopes.
-    const auto p = home ? config_.checkpoint : config_.cache;
+    const auto p = road.front();
     const auto hit = scene_.collision->groundAt(p.x,p.y,scene_.model.boundsMin.y-1,scene_.model.boundsMax.y+1,true);
     if (!hit || hit->normal.y < .9f) throw std::runtime_error("Unsupported campaign truck spawn");
     const auto rotation = glm::quat_cast(roadFrame(direction,hit->normal));

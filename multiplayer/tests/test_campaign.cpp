@@ -138,11 +138,13 @@ void fixture(Scene& scene) {
     scene.floorplans.reset(); scene.collision.reset(); scene.doors.reset();
     viewer::Model model; model.materials.resize(1);
     interior_fixture::quad(model,{-500,0,-2000},{-500,0,2000},{500,0,2000},{500,0,-2000},"terrain");
-    for (int i=0;i<9;++i) {
-        const auto name=i==8 ? campaignConfig().church : "building_campaign_"+std::to_string(i);
-        auto house=house_fixture::house(glm::translate(glm::mat4(1),i==8 ? glm::vec3(-275,0,13) : glm::vec3(float(i%4)*36-100,0,float(i/4)*45-640)),false);
+    constexpr int houses=50;
+    for (int i=0;i<=houses;++i) {
+        const auto name=i==houses ? campaignConfig().church : "building_campaign_"+std::to_string(i);
+        const auto center=i==houses ? glm::vec3(-275,0,13) : glm::vec3(float(i%10)*20-465,0,float(i/10)*32+980);
+        auto house=house_fixture::house(glm::translate(glm::mat4(1),center),false);
         for (auto& draw:house.draws) if (draw.name.rfind("building_house",0)==0) draw.name.replace(0,14,name);
-        house.buildingUses[name]={i==8?"basilica":"house",{},{}};
+        house.buildingUses[name]={i==houses?"basilica":"house",{},{}};
         viewer::appendStaticModel(model,std::move(house));
     }
     interior_fixture::bounds(model); scene.model=std::move(model);

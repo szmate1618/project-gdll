@@ -55,22 +55,26 @@ Inventory, wounds and kills reset.
 
 ## The three missions
 
-**F4** shows the roadside checkpoint and its 15 m circle. The dashed green
-line in missions two and three is a suggested driving route. Zoom in for
-individual labels. Every deployed survivor must return alive at the same time,
-within 15 m horizontally and less than 5 m vertically of the checkpoint.
+**F4** marks **Extraction** in the western clearing. That same 15 m circle
+becomes **Field HQ** for the next two missions. The dashed green line in
+those missions is a suggested driving route. Zoom in for individual labels.
+Every deployed survivor must return alive at the same time, within 15 m
+horizontally and less than 5 m vertically of the centre.
 Death ends the attempt. An interrupted connection retains a place for the
 30-second reconnect window. Leaving explicitly or letting the reservation
 expire removes that survivor. Mission marks are protected from deletion.
 
 ### 1. Escape the houses
 
-Each survivor starts in a separate family house with an empty inventory and
-a hunting knife within reach. Four infected occupy other rooms, at least 4 m
-from the starting position. Watch the streets before stepping outside. A
-passing column can leave a road clear behind it. Yards and wooded shortcuts
-can hide stragglers, so listen as you move between patches of cover.
-Reaching the checkpoint together is enough.
+Each run draws from 50 houses in the southern village. Everyone starts in
+a different house, at most 180 m from any teammate, including late arrivals.
+You start empty-handed with a hunting knife within reach. Four infected
+occupy other rooms, at least 4 m from your starting position.
+
+Listen before stepping outside. A column moves down the lane towards the
+farm, leaving the street clearer behind it. Head north past the railway
+and look for the clearing at the western edge of the map. Reaching the
+circle together is enough.
 
 Survivors start with **Punch** on **0** and **Kick** on **7**. In Inventory,
 drag a gun or hunting knife to a free shortcut. In gameplay, press its number
@@ -79,11 +83,15 @@ or left-drag to swing the knife and right-click to thrust.
 
 ### 2. Supply run
 
-Follow the asphalt southwest or cut through the woods to avoid the crossing.
-A second group heads toward the truck from the south. Look for three groups
-of supplies on the north shoulder. Approach each and press **J** to take what
-fits in the backpack. Individual pickups still work. Leave the remainder for
-a teammate or free up space and try again.
+Two agents went missing on the wooded ridge north of HQ. Their kei truck
+is on a dirt track near the western boundary, about 650 m from HQ in a
+straight line. Watch for infected crossing Szabadság út, patrolling the
+fence on the western shortcut and moving along the forest trail. A small
+group stays near the truck.
+
+Look for three racks on the north shoulder. Approach each and press **J**
+to take what fits in the backpack. Individual pickups still work. Leave
+the remainder for a teammate or free up space and try again.
 
 | Rack | Tagged entries | Contents |
 | --- | ---: | --- |
@@ -93,14 +101,17 @@ a teammate or free up space and try again.
 
 One survivor can carry all 16 entries. Each counts once when acquired, even
 if it changes hands or gets used. Once you have all 16, bring the truck and
-every survivor back to the checkpoint. The kei truck has two seats. Larger
-parties can send runners back early.
+every survivor back to field HQ. The marked 1.27 km drive follows the trail
+down the ridge, skirts the steep bank and joins Fogadalom utca. Turn west
+past the Basilica and head south into the clearing. The truck has two seats.
+Larger parties can send runners back early.
 The HUD tracks the supplies, truck and survivors separately.
 
 ### 3. Clear the Basilica
 
-Take the fresh SMG, 60 spare rounds and knife. Use the recovered truck or
-walk. The patrol heads toward the return road as soon as the mission starts.
+Take the fresh SMG, 60 spare rounds and knife at field HQ. Use the recovered
+truck or walk. Head north to the main road, then east to the Basilica.
+The patrol heads toward the return road as soon as the mission starts.
 You can avoid the patrol and leave the truck behind.
 
 Both street-level doors lead to the sloping lower interior. Only the original
@@ -112,7 +123,7 @@ home to finish the campaign.
 ## Authoring and runtime
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
-uses `godollo.campaign` version 5. Launch it through the Campaign menu.
+uses `godollo.campaign` version 6. Launch it through the Campaign menu.
 Standalone `--scenario` files keep their own versions 4 through 9. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
@@ -122,17 +133,36 @@ the LF campaign file and the bytes of each referenced density PNG across all
 three missions. Install matching application and [asset packages](../multiplayer/README.md#portable-asset-pack).
 
 The definition orders three compiled mission IDs, `escape`, `supply` and
-`basilica`. Coordinates are runtime metres, X east and Z south. The authority
-resolves height and checks the driving corridor with a padded truck box and
-four wheel support samples every 25 cm. The house layout uses reachable
-room components, supported floors and a clear starting capsule. The Basilica
+`basilica`. Coordinates are runtime metres, X east and Z south.
+
+| Site | X, Z (m) | Placement |
+| --- | --- | --- |
+| Starting houses | −490 to −250, 900 to 1300 | Southern village, with pairwise spacing checked at each player's feet |
+| Extraction and field HQ | −467, 180 | Open ground 33 m inside the western boundary, over 200 m from the nearest house |
+| Agents' truck | −455, −471.5 | East-facing on the ridge track, 45 m inside the western boundary |
+| Basilica approach | −314.7, 95.7 | Main road south of the front door, serving the original Basilica building |
+
+Version 6 requires `mission.houses.pool_size` eligible houses inside the
+bounds. The server checks supported rooms, clear capsules and street access,
+including side ramps to raised landings. Two of the mapped houses use
+low-rise interiors. The server tries alternative positions for the knife
+and infected before ruling out a house. It shuffles the pool and reserves
+eight clustered homes. Only those eight are pinned during the escape.
+
+`mission.sanctuary.reverse_until` names a point on `route.home`. The Basilica
+route follows the return drive in reverse from HQ through that point.
+The authority resolves height and checks the driving corridor with a padded
+truck box and four wheel support samples every 25 cm. Versions 4 and 5
+use all eligible houses and reverse the entire route.
+
+The Basilica
 has stacked door pairs on a hillside. Its high floor opens onto balconies.
 The server traces standing clearance from the two lower doors to place the
 garrison on connected ground beneath the slab.
 
 Campaign version 4 uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
 for each `[mission.zombies.NAME]` table. Set the campaign's top-level
-`version = 5` to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
+`version` to 5 or 6 to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
 with the same `destinations` and `route_mode` settings as standalone version 9.
 To migrate a version 3 definition, move both fields from each
 `[mission.scaling.NAME]` into its zombie table, remove the scaling tables
@@ -147,7 +177,7 @@ stay inactive.
 
 ### Density maps
 
-Versions 4 and 5 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
+Versions 4 through 6 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
 as standalone scenarios. Give each group a spawn rectangle, a spawn image
 or both. Travel groups also need a destination rectangle, a destination
 image, or an ordered list of rectangles. A single goal can combine a rectangle
@@ -170,7 +200,9 @@ Paths are relative to the campaign TOML. Each image fills its rectangle,
 or the full model bounds when the rectangle is omitted. Black excludes
 placement, brighter pixels are more likely. The group count sets the number
 of actors. The server checks the 25 m checkpoint clearance during spawn
-sampling and nearby adjustment. Walkers can enter that area later.
+sampling and nearby adjustment. It also keeps stationary outdoor groups
+25 m from each reserved starting position. Walkers can pass the houses
+and enter the checkpoint later.
 
 ### Outdoor population
 
@@ -221,9 +253,10 @@ between endpoints. Ordinary perception can interrupt travel.
 | Divided road, rail, block and farm lane | 800 + 280 + 144 + 256 | 0 | 1,480 |
 | Stationary crowds | 3,200 | 0 | 3,200 |
 | Residents, woodland, lakebed and strays | 160 + 112 + 24 + 20 | 0 | 316 |
-| Asphalt crossing | 9 | 2 | 19 |
-| Cache lookouts | 4 | 1 | 8 |
-| Southern group | 10 | 3 | 25 |
+| Main road crossing | 9 | 2 | 19 |
+| Western fence patrol | 4 | 1 | 9 |
+| Forest trail patrol | 6 | 2 | 16 |
+| Truck lookouts | 4 | 1 | 8 |
 | Basilica garrison | 16 | 6 | 40 |
 | Road patrol | 12 | 4 | 32 |
 

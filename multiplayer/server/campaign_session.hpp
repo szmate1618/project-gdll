@@ -31,7 +31,6 @@ private:
         std::string name;
         glm::vec3 feet, knife;
         std::vector<glm::vec3> enemies;
-        bool secondExit;
     };
     struct Supply {
         std::string tag, name;
@@ -40,6 +39,10 @@ private:
 
     std::uint32_t seed(const std::string& name) const;
     void resolveMap();
+    std::optional<House> startingLayout(const std::string& name,
+        const std::map<std::size_t,std::vector<glm::vec3>>& positions,
+        const std::vector<std::size_t>& rooms, std::mt19937& rng) const;
+    void reserveHouses(std::vector<House>& options);
     glm::vec3 ground(glm::vec2 point, float radius = .32f) const;
     void validateRoad(const viewer::VehicleConfig& truck) const;
     void prepareTruck();

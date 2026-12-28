@@ -34,10 +34,12 @@ void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
     auto population=mission.zombies;
     population.seed=seed(mission.id);
     auto& zombies=scene_.zombies;
-    // A map-wide image may cover the checkpoint. Reject individual samples
-    // during placement so a valid layout cannot fail just because of its seed.
+    // Keep stationary crowds away from every reserved start, even for late
+    // arrivals. The moving farm column can still pass outside the houses.
+    viewer::ZombieSpawnExclusion exclusion{config_.checkpoint,config_.safeDistance};
+    if (mission_==0) for (const auto& house : houses_) exclusion.idleCenters.push_back(xz(house.feet));
     const auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,zombies.navigation()->mesh(),
-        population,deployed,{config_.checkpoint,config_.safeDistance});
+        population,deployed,exclusion);
     viewer::deployZombieScenario(zombies,actors,first);
 }
 

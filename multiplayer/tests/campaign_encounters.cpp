@@ -48,7 +48,8 @@ void driveRoad(Scene& scene,bool reverse) {
     cars.setDriven(0,true);
     std::size_t nearest=0;
     bool stopped=false;
-    for (int frame=0; frame<60*155; ++frame) {
+    // Allow for the uphill return over the full 1.27 km, past the church turnoff.
+    for (int frame=0; frame<60*200; ++frame) {
         const auto pose=cars.pose(0).chassis;
         const auto p=xz(pose.center);
         const auto distance=[&](std::size_t k){return glm::length(guide[k]-p);};
@@ -127,8 +128,6 @@ spawn = [-40, -457, -21, -433]
 destination = [37, -437, 57, -412]
 
 )");
-    const std::string currentVersion="version = 5";
-    original.replace(original.find(currentVersion),currentVersion.size(),"version = 4");
     const auto path=directory/"invalid-scenario.toml";
     const auto reject=[&](const std::string& old,const std::string& replacement) {
         auto source=original;
@@ -138,8 +137,23 @@ destination = [37, -437, 57, -412]
         catch (const std::runtime_error&) { return; }
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
+    reject("version = 6","version = 7");
+    reject("pool_size = 50","pool_size = 7");
+    reject("reverse_until = [-314.7, 95.7]","reverse_until = [0, 0]");
+    const auto checkpoint=original.find("xz = ");
+    reject(original.substr(checkpoint,original.find('\n',checkpoint)-checkpoint),"xz = [true, 0]");
+    const auto removeLine=[&](const std::string& field) {
+        const auto pos=original.find(field);
+        original.erase(pos,original.find('\n',pos)-pos+1);
+    };
+    removeLine("pool_size = ");
+    removeLine("reverse_until = ");
+    const auto supply=original.find("[mission.zombies.crossing]");
+    original.replace(supply,original.find("[[mission]]",supply)-supply,
+        "[mission.zombies.lookouts]\ncount = 4\nmovement = 'idle'\nspawn = [-450,-490,-425,-465]\n");
+    const std::string currentVersion="version = 6";
+    original.replace(original.find(currentVersion),currentVersion.size(),"version = 4");
     reject("version = 4","version = 3");
-    reject("version = 4","version = 6");
     reject("movement = \"travel\"","movement = \"travel\"\nroute_mode = \"patrol\"");
     const auto slots="actor_slots = "+std::to_string(campaignConfig().slots);
     reject(slots,"actor_slots = 42");
@@ -159,12 +173,13 @@ destination = [37, -437, 57, -412]
     reject("extra_per_survivor = 2\ncap = 16","extra_per_survivor = 2");
     reject("cap = 16","cap = 16\nunknown = 1");
     reject("last_seen_threshold","last_sean_threshold");
-    reject("60.7, -244.1","60.7, true");
     auto fixed=original;
     const std::string scaling="extra_per_survivor = 2\ncap = 16";
     fixed.erase(fixed.find(scaling),scaling.size());
     { std::ofstream out(path); out<<fixed; check(bool(out),"Cannot write fixed campaign fixture"); }
     const auto config=loadCampaignConfig(path);
+    check(!config.housePoolSize && config.basilicaRoad==std::vector<glm::vec2>(config.road.rbegin(),config.road.rend()),
+        "Legacy definitions must retain the full reverse route and unbounded house pool");
     check(config.missions[0].zombies.count(8)==26,"A fixed campaign group must retain its authored population");
     auto patrol = original;
     const std::string version = "version = 4", bend = "destination = [37, -437, 57, -412]";
@@ -292,6 +307,10 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     };
     session.prepare(0,1);
     auto first=session.spawn(0);
+    const auto& config=campaignConfig();
+    const auto hq=session.extraction();
+    check(config.housePoolSize==50 && config.separation==180 && hq==location(status(),"Extraction") &&
+        xz(hq)==config.checkpoint && session.target()==hq,"Escape pool or extraction location changed");
     const auto layout=escapeLayout(scene,actualMap);
     constexpr std::size_t outdoors=4996, walkers=1500;
     check(layout.size()==outdoors && living(scene)==5000 && traveling(scene)==walkers,
@@ -310,8 +329,14 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(session.spawn(0)==first && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
         "Retry changed the starting house, weighted layout or moving columns");
     session.prepare(0,8);
+    std::vector<glm::vec2> starts;
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
         const auto start=session.spawn(slot);
+        for (auto other:starts)
+            check(glm::distance(xz(start),other)<=180,"A late arrival spawned outside the team cluster");
+        for (const auto& [pose,goal]:layout) if (!goal)
+            check(glm::distance(xz(start),xz(pose[3]))>=25,"Stationary crowd surrounded a reserved start");
+        starts.push_back(xz(start));
         viewer::FPSController controller;
         check(controller.startFalling(start+glm::vec3(0,controller.eyeHeight(),0),*scene.collision) &&
             !scene.groundItems->nearby(start).empty(),"Late arrival lacks a safe capsule or reachable knife");
@@ -319,9 +344,13 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(living(scene)==outdoors+32 && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
         "House slots or team-independent outdoor population changed");
     session.prepare(1,8);
+    check(location(status(),"Field HQ")==hq && config.road.front()==xz(session.target()) &&
+        config.road.back()==xz(hq),"Supply route must lead from the missing truck to the original extraction");
+    for (std::size_t slot=0; slot<maxPlayers; ++slot)
+        check(glm::distance(session.spawn(slot),hq)<config.radius,"Supply team did not start at field HQ");
     check(living(scene)==52 && traveling(scene)==44,"Supply encounter caps changed");
     session.prepare(1,1);
-    check(living(scene)==23 && traveling(scene)==19,"Both supply patrols must depart at deployment");
+    check(living(scene)==23 && traveling(scene)==19,"All supply patrols must depart at deployment");
     truckSupport(scene);
     survivor.feet=session.spawn(0);
     use(MissionAction::TakeSupplies);
@@ -329,7 +358,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(location(status(),"Kei truck")==scene.vehicles->pose(0).chassis.center &&
         location(status(),"Supply cache")==session.target(),"Incorrect truck or supply cache marker");
     retryTruck(session,*scene.vehicles);
-    check(traveling(scene)==19 && living(scene)==23,"Retry failed to restore both supply patrols");
+    check(traveling(scene)==19 && living(scene)==23,"Retry failed to restore supply patrols");
     survivor.feet=location(status(),"Firearms");
     session.interact(MissionAction::TakeSupplies,survivor.feet,false,inventory,weapons);
     check(scene.groundItems->count()==16 && inventory.items().empty(),"A seated player collected supplies");
@@ -344,7 +373,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     }
     check(inventory.items().size()==16 && scene.groundItems->count()==0 && status().objective.find("16/16")!=std::string::npos,
         "Take what fits failed to count all independent items");
-    check(!status().interaction && status().hint.find("back to the checkpoint")!=std::string::npos,
+    check(!status().interaction && status().hint.find("back to field HQ")!=std::string::npos,
         "Collecting the last supply should immediately direct the team home");
     survivor.feet=session.extraction();
     check(!session.update(team),"Returning all supplies without the truck completed the run");
@@ -354,7 +383,14 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     }
 
     session.prepare(2,8);
-    for (std::size_t slot=0; slot<maxPlayers; ++slot) session.spawn(slot);
+    check(location(status(),"Field HQ")==hq && glm::distance(scene.vehicles->pose(0).chassis.center,hq)<2,
+        "Recovered truck or Basilica deployment lost the original extraction");
+    const auto& approach=config.basilicaRoad;
+    check(approach.size()>1 && approach.size()<config.road.size() &&
+        std::equal(approach.begin(),approach.end(),config.road.rbegin()) &&
+        glm::distance(approach.back(),xz(session.target()))<110,"Basilica guidance must stop by the church");
+    for (std::size_t slot=0; slot<maxPlayers; ++slot)
+        check(glm::distance(session.spawn(slot),hq)<config.radius,"Basilica team did not start at field HQ");
     check(living(scene)==72 && traveling(scene)==32 && scene.groundItems->count()==24,"Full team Basilica deployment changed");
     session.prepare(2,1);
     survivor.feet=session.spawn(0);

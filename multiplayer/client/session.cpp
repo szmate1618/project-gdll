@@ -1796,8 +1796,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         in.missionAction=MissionControl{*missionStatus.interaction,missionStatus.revision,false};
                     if (in.hudScreen==viewer::HudScreen::Map) {
                         hudState.mapObjectives=missionStatus.locations;
-                        if (missionStatus.completed) {
-                            const auto& road=campaignConfig().road;
+                        if (missionStatus.completed==1 || missionStatus.completed==2) {
+                            const auto& road=missionStatus.completed==1 ? campaignConfig().road : campaignConfig().basilicaRoad;
                             hudState.mapRoute.assign(road.begin(),road.end());
                         }
                     }

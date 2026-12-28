@@ -51,6 +51,34 @@ viewer::ZombieScenarioConfig config(std::size_t count = 1000) {
     return result;
 }
 
+void spawnClearance() {
+    const auto scene = terrain();
+    const viewer::CollisionWorld world(scene);
+    auto settings = config(1);
+    auto& group = settings.hordes.front();
+    group.spawn = {{-1,-1,1,1}};
+    group.destination = {{39,39,41,41}};
+    group.placementSearchRadius = 0;
+    const viewer::ZombieSpawnExclusion area{{40,40},5,{{-40,-40},{0,0}}};
+    // A passing column may start by a house and travel into the checkpoint.
+    const auto walkers = viewer::generateZombieScenario(world,scene,mesh(),settings,1,area);
+    require(walkers.destinations.front().has_value(),"Spawn clearance blocked a valid traveling group");
+    const auto blocked = [&] {
+        try { (void)viewer::generateZombieScenario(world,scene,mesh(),settings,1,area); }
+        catch (const std::runtime_error& error) {
+            return std::string(error.what()).find("spawn exclusion") != std::string::npos;
+        }
+        return false;
+    };
+    group.spawn = {{39,39,41,41}};
+    group.destination = {{-1,-1,1,1}};
+    require(blocked(),"Travelers spawned inside checkpoint clearance");
+    group.movement = viewer::ZombieScenarioMovement::idle;
+    group.destination.reset();
+    group.spawn = {{-1,-1,1,1}};
+    require(blocked(),"Stationary group spawned beside a reserved house");
+}
+
 struct Files {
     std::filesystem::path directory = std::filesystem::temp_directory_path() /
         ("zombie-scenario-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -869,6 +897,7 @@ void teleportDeathAndCrowd() {
 int main() {
     try {
         idlePopulationNeedsOnlyGround();
+        spawnClearance();
         mixedMovementPlansOnlyTravelers();
         randomPopulationAndColdLoad();
         multipleHordesAndOptionalRegions();

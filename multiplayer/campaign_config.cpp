@@ -60,7 +60,7 @@ CampaignBounds bounds(const Table& t, const char* key) {
     require(result[0] < result[2] && result[1] < result[3],key);
     return result;
 }
-void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesystem::path& path) {
+void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t version, const std::filesystem::path& path) {
     auto& m = c.missions[i];
     constexpr const char* ids[] = {"escape","supply","basilica"};
     expect(t,"id",ids[i]);
@@ -76,8 +76,10 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
     if (i == 0) {
         keys(t,{"id","title","briefing","finish","houses","zombies"});
         const auto& h = table(t,"houses");
-        keys(h,{"bounds","max_separation_m","interior_per_house","safe_room","min_enemy_distance_m","starting_item"});
+        keys(h,{"bounds","pool_size","max_separation_m","interior_per_house","safe_room","min_enemy_distance_m","starting_item"});
         c.houses = bounds(h,"bounds");
+        if (version >= 6) c.housePoolSize = count(h,"pool_size",maxPlayers);
+        else require(!h.contains("pool_size"),"pool_size requires version 6");
         c.separation = positive(h,"max_separation_m");
         c.perHouse = count(h,"interior_per_house");
         c.enemyDistance = positive(h,"min_enemy_distance_m");
@@ -93,9 +95,17 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
     } else {
         keys(t,{"id","title","briefing","start","target","finish","sanctuary","zombies"});
         const auto& s = table(t,"sanctuary");
-        keys(s,{"reverse_route","kit","garrison_solo","garrison_extra_per_survivor","garrison_cap",
+        keys(s,{"reverse_route","reverse_until","kit","garrison_solo","garrison_extra_per_survivor","garrison_cap",
                 "last_seen_threshold","last_seen_delay_seconds"});
         expect(s,"reverse_route","home");
+        auto end = c.road.rend();
+        if (version >= 6) {
+            const auto stop = point(s.get("reverse_until"));
+            const auto found = std::find(c.road.rbegin()+1,c.road.rend(),stop);
+            require(found != c.road.rend(),"reverse_until must be a waypoint on the home route");
+            end = found+1;
+        } else require(!s.contains("reverse_until"),"reverse_until requires version 6");
+        c.basilicaRoad.assign(c.road.rbegin(),end);
         expect(s,"kit","standard_basilica");
         c.garrisonSolo = count(s,"garrison_solo");
         c.garrison = {count(s,"garrison_extra_per_survivor",0), count(s,"garrison_cap")};
@@ -144,7 +154,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
     const auto version = count(root,"version");
-    require(version == 4 || version == 5, "version");
+    require(version >= 4 && version <= 6, "version");
     expect(root,"id","mariabesnyo");
     c.title = text(root,"title",48);
     c.level = text(root,"level");
@@ -188,8 +198,8 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     require(missions && missions->size() == c.missions.size(), "mission count");
     for (std::size_t i=0; i<c.missions.size(); ++i) {
         require((*missions)[i].is_table(),"mission table");
-        c.missions[i].zombies.version = version == 5 ? viewer::zombieRoutesVersion : viewer::namedZombieGroupsVersion;
-        mission(c,*(*missions)[i].as_table(),i,path);
+        c.missions[i].zombies.version = version >= 5 ? viewer::zombieRoutesVersion : viewer::namedZombieGroupsVersion;
+        mission(c,*(*missions)[i].as_table(),i,version,path);
     }
     return c;
 } catch (const std::exception& e) {

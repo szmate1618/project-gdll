@@ -17,10 +17,12 @@ struct CampaignConfig {
     std::size_t slots;
     glm::vec2 checkpoint, cache;
     std::vector<glm::vec2> road; // Includes both endpoints, cache first.
+    std::vector<glm::vec2> basilicaRoad; // Reversed part of road, starting at HQ.
     float radius, height, safeDistance;
     std::array<CampaignMission, campaignMissionCount> missions;
     CampaignBounds houses;
     float separation, enemyDistance, searchDelay;
+    std::size_t housePoolSize = 0; // Older definitions use every eligible house.
     std::size_t perHouse, searchThreshold;
     std::size_t garrisonSolo;
     viewer::ZombieGroupScaling garrison;

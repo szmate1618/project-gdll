@@ -9,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -777,6 +778,16 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         with zipfile.ZipFile(self.output) as archive:
             manifest = json.loads(archive.read("asset-pack.json"))
             self.assertIn(name, manifest["scenarios"])
+            installed = tomllib.loads(archive.read(name).decode())
+            escape, supply, basilica = installed["mission"]
+            self.assertEqual(installed["version"], 6)
+            self.assertEqual(escape["houses"]["pool_size"], 50)
+            self.assertEqual({mission["finish"] for mission in installed["mission"]}, {"checkpoint"})
+            self.assertEqual(supply["start"], escape["finish"])
+            self.assertEqual(basilica["start"], escape["finish"])
+            route = installed["route"][supply["truck"]["route"]]
+            self.assertEqual((route["from"], route["to"]), (supply["target"], supply["finish"]))
+            self.assertIn(basilica["sanctuary"]["reverse_until"], route["via"])
             for path in (scenario, level, *navigation, *images):
                 entry = path.relative_to(self.root).as_posix()
                 self.assertEqual(archive.read(entry), path.read_bytes())
