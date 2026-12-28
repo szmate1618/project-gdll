@@ -26,9 +26,11 @@ struct CropRenderer {
     struct Batch {
         std::vector<GLsizei> counts;
         std::vector<const void*> offsets;
+        void clear() { counts.clear(); offsets.clear(); }
         void append(CropRange range);
     };
     std::array<Batch, cropCount * 2> batches;
+    Batch overheadWheat;
     CropRows strips;
     std::unordered_map<const CropCell*,CropPlanting> plantings;
     std::optional<glm::vec3> center;

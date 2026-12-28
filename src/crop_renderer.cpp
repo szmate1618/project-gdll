@@ -6,11 +6,14 @@
 #include "world_shading.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 
 namespace viewer {
 namespace {
+// Vertical component of the view ray where the last wheat detail fades out.
+constexpr float wheatOverhead = .76f;
 const std::string cropFlags = "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define TREE_CARDS 1\n#define CROP_SURFACE 1";
 const std::string dayFlags = cropFlags+"\n#define TOWN_DAYLIGHT 1";
 }
@@ -19,6 +22,7 @@ void CropRenderer::Program::load(const std::filesystem::path& directory, const s
                                  const char* fragment) {
     if (id) return;
     const auto definitions = flags +
+        "\n#define WHEAT_OVERHEAD " + std::to_string(wheatOverhead) +
         "\n#define CROP_MAX_BLASTS " + std::to_string(Grenades::maxEvents) +
         "\n#define CROP_BLAST_RADIUS " + std::to_string(VegetationBlastMotion::radius) +
         "\n#define CROP_MAX_SLOPE " + std::to_string(VegetationBlastMotion::maxSlope);
@@ -153,6 +157,31 @@ bool overlapsRows(const CropBlock& block, glm::vec2 eye) {
     const float radius = block.crop==Crop::Wheat ? queryRadius : openingRadius;
     return hasCropRows(block.crop) && HorizontalVisibilityRange{{eye.x,-eye.y},radius}.intersects(block.bounds);
 }
+
+void appendWheatCanopy(const CropBlock& block, glm::vec3 eye, CropRenderer::Batch& detailed,
+                       CropRenderer::Batch& overhead) {
+    // At height h above the highest vertex, the whole disc of radius r
+    // satisfies h / sqrt(h*h + r*r) >= wheatOverhead. Keep a margin at the rim.
+    const float height = eye.y - block.bounds.maximum.y;
+    const float radius = height * std::sqrt(1.f/(wheatOverhead*wheatOverhead)-1.f) - .1f;
+    const HorizontalVisibilityRange disc{{eye.x,eye.z},radius};
+    constexpr float size = float(cropCellMeters);
+    if (radius < .5f*size || !disc.intersects(block.bounds)) {
+        detailed.append(block.volume[0]);
+    } else if (disc.contains(block.bounds)) {
+        overhead.append(block.volume[0]);
+    } else {
+        // Test the farthest corner, including on clipped field edges. Crop
+        // grid coordinates are east/north, whereas world Z points south.
+        const glm::vec2 en(eye.x,-eye.z);
+        for (const auto& cell : block.cells) {
+            const auto center = (glm::vec2(cell.grid)+.5f)*size;
+            const auto farthest = glm::abs(center-en)+.5f*size;
+            auto& batch = glm::dot(farthest,farthest)<=radius*radius ? overhead : detailed;
+            batch.append(cell.volume[0]);
+        }
+    }
+}
 }
 
 void CropRenderer::updateRows(glm::vec3 eye) {
@@ -256,10 +285,8 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
     bool nearScrub = false;
     const glm::vec2 en = live ? glm::vec2(data.center->x,-data.center->z) : glm::vec2(0);
     data.layer.index.query(projectionView,data.visible,forestVisibilityRange(),treeCulling_);
-    for (auto& batch : data.batches) {
-        batch.counts.clear();
-        batch.offsets.clear();
-    }
+    for (auto& batch : data.batches) batch.clear();
+    data.overheadWheat.clear();
     for (const auto id : data.visible) {
         const auto& block = data.layer.blocks[id];
         if (!keepVegetationBounds(block.bounds) || (occlusion && occlusion->hides(block.bounds))) continue;
@@ -281,6 +308,12 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
                 if (draw.clumps.count) cropStats_.scrubClumps += block.clumps;
             }
             cropStats_.scrubTriangles += (draw.cards.count+draw.clumps.count)/3;
+        } else if (block.crop==Crop::Wheat && live && data.blasts.empty()) {
+            // A blast can bend a vertex outside its cell. Keep those draws
+            // and the independent distant capture on the full shader path.
+            appendWheatCanopy(block,treeViewEye_,batch[0],data.overheadWheat);
+            batch[1].append(block.volume[1]);
+            cropStats_.columns += block.cells.size();
         } else if (local) {
             for (const auto& cell : block.cells) {
                 if (cropDetail(cell.grid,en)) continue;
@@ -295,13 +328,12 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
     glActiveTexture(GL_TEXTURE0);
     for (std::size_t i=0;i<data.batches.size();++i) {
         auto& batch = data.batches[i];
-        if (batch.counts.empty()) continue;
+        const bool wheat = i==2*std::size_t(Crop::Wheat);
+        if (batch.counts.empty() && !(wheat && !data.overheadWheat.counts.empty())) continue;
         const auto& mesh = cropModel_.meshes[i];
         glBindVertexArray(mesh.vao);
         const auto draw = [&](const CropRenderer::Program& program) {
             bindBasicProgram(program.id,program.uniforms);
-            if (program.wheatRows>=0)
-                glUniform1f(program.wheatRows,i==2*std::size_t(Crop::Wheat) ? float(cropTileMeters/wheatRowSpacing) : 0.f);
             if (!data.blasts.empty()) {
                 // Never bake a transient pose into the distant scene.
                 glUniform1i(program.blastCount,live ? GLint(data.blasts.size()) : 0);
@@ -310,9 +342,15 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
                 else glUniform2f(program.heights,cropHeight(crop),i%2 ? 0 : cropCanopy(crop));
             }
             applyMaterial(cropModel_,mesh.material,false);
-            glMultiDrawElements(GL_TRIANGLES,batch.counts.data(),GL_UNSIGNED_INT,batch.offsets.data(),
-                                static_cast<GLsizei>(batch.counts.size()));
-            ++cropStats_.drawCalls;
+            const auto submit = [&](const CropRenderer::Batch& part, float rows) {
+                if (part.counts.empty()) return;
+                glUniform1f(program.wheatRows,rows);
+                glMultiDrawElements(GL_TRIANGLES,part.counts.data(),GL_UNSIGNED_INT,part.offsets.data(),
+                                    static_cast<GLsizei>(part.counts.size()));
+                ++cropStats_.drawCalls;
+            };
+            if (wheat) submit(data.overheadWheat,0.f);
+            submit(batch,wheat ? float(cropTileMeters/wheatRowSpacing) : 0.f);
         };
         const bool day = daylightTown_ && !forestViewRange_;
         const bool scrub = day && data.fastScrub && i==2*std::size_t(Crop::Scrub)+1;

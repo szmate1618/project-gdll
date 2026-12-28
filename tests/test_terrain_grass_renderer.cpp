@@ -142,6 +142,47 @@ void checkWheatCanopy(viewer::Renderer& renderer) {
     viewer::Renderer::checkErrors("wheat canopy");
 }
 
+void checkOverheadWheat() {
+    using viewer::Crop;
+    viewer::CropLayout layout;
+    layout.ground = [](glm::dvec2) { return 0.f; };
+    layout.masks[std::size_t(Crop::Wheat)] =
+        std::filesystem::path(VIEWER_SHADER_DIR).parent_path()/"assets/crops/wheat.png";
+    auto& field = layout.fields.emplace_back();
+    field.crop = Crop::Wheat;
+    for (int i=0; i<2; ++i) {
+        auto& cell = field.cells.emplace_back();
+        cell.grid = {i,1};
+        cell.full = true;
+        const double x = i*viewer::cropCellMeters;
+        cell.footprint.exterior = {{x,8},{x+8,8},{x+8,16},{x,16},{x,8}};
+    }
+    const auto model = scene();
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.loadCrops(std::move(layout),{});
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setFlashlight(false);
+    viewer::Camera camera;
+    // Both cell centres are steep enough, but the outer corners of the
+    // eastern cell still show ears. The camera is north of the origin.
+    camera.setPosition({4,12,-12});
+    camera.setOrientation(-90,-89);
+    for (int i=0; i<6; ++i) capture(renderer,camera,false);
+    const auto split = capture(renderer,camera,false);
+    const auto splitDepth = depth();
+    require(renderer.cropStats().columns==2 && !renderer.cropStats().strips &&
+            renderer.cropStats().drawCalls==3,"Expected two canopy batches and one wall batch");
+
+    // The blast's bounding box touches this block, but its sphere misses
+    // every vertex. This forces the full shader on identical geometry.
+    renderer.updateVegetationBlasts({{1,{27.5f,1,-22},.1f}});
+    const auto full = capture(renderer,camera,false);
+    require(renderer.cropStats().drawCalls==2,"Blast should restore the full wheat shader");
+    require(full==split && depth()==splitDepth,"Overhead batching changed wheat colour or depth");
+    viewer::Renderer::checkErrors("overhead wheat");
+}
+
 void checkFieldBlasts(const std::filesystem::path& output) {
     using viewer::Crop;
     const std::pair<Crop,std::string> fields[] = {
@@ -703,6 +744,7 @@ int main(int argc, char** argv) {
         checkAdaptiveCoverage();
         checkScrubDepth(output);
         checkFieldBlasts(output);
+        checkOverheadWheat();
         checkPlainShaders();
         checkDistantPalette();
         checkLakeTerrain();

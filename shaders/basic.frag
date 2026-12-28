@@ -88,7 +88,7 @@ uniform bool uPropHighlights;
 uniform vec4 uBaseColor;
 uniform sampler2D uBaseTexture;
 #ifdef CROP_COLUMN
-uniform float uWheatRows; // Rows per canopy texture repeat, zero on all other surfaces.
+uniform float uWheatRows; // Rows per repeat, zero on overhead-only wheat and other surfaces.
 #endif
 #ifdef CLEAR_DAY_TREES
 // Renderer::canUseClearDayTrees and uploadTreeRecords guarantee these inputs.
@@ -1346,7 +1346,7 @@ void main() {
         // At grazing angles the ears overlap and hide the gaps between
         // rows. Looking down reveals the original mottled overhead tile.
         float elevation = abs(vWorldPosition.y-uEye.y)/max(distanceFromEye,.001);
-        float overlap = 1.-smoothstep(.085,.76,elevation);
+        float overlap = 1.-smoothstep(.085,WHEAT_OVERHEAD,elevation);
         // A larger repeat preserves clusters after individual stems merge.
         // Centre their contrast on the painted tile's mean linear red.
         float ears = (texture(uBaseTexture,vUV*.25,-.45).r-.29)*vColor.r;

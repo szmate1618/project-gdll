@@ -218,7 +218,12 @@ Other devices use sRGB RGBA8.
   At a shallow viewing angle the [canopy shader](../../shaders/basic.frag)
   blends in warm, overlapping ears and follows the same 46 cm row spacing.
   The row pattern fades before it becomes too fine to resolve. Steep views
-  retain the overhead texture. Sight and movement still use full-size rows.
+  retain the overhead texture. The [crop renderer](../../src/crop_renderer.cpp)
+  groups whole cells inside that steep viewing angle into one batch and skips
+  the extra texture lookup and row shading. It checks the farthest corner
+  against the block's highest point. Cells crossing the angle threshold,
+  distant scene captures and blast motion keep the full calculation. Sight
+  and movement still use full-size rows.
 * **Overdraw** is limited to three rows per side of an aisle inside tall
   fields at ground level. Near boundaries, gaps and roads or above the plants,
   thinning starts at 3.5 and 7 m across the planting direction.
