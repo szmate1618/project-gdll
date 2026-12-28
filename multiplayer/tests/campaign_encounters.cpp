@@ -115,7 +115,7 @@ void definitionChecks(const std::filesystem::path& directory) {
         catch (const std::runtime_error&) { return; }
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
-    reject("version = 3","version = 2");
+    reject("version = 4","version = 3");
     reject("actor_slots = 256","actor_slots = 42");
     reject("garrison_cap = 40","garrison_cap = 4");
     reject("cap = 16","cap = 5");
@@ -124,10 +124,17 @@ void definitionChecks(const std::filesystem::path& directory) {
     reject("extra_per_survivor = 2","extra_per_survivor = -1");
     reject("movement = \"idle\"","movement = \"travel\"");
     reject("movement = \"travel\"","movement = \"idle\"");
-    reject("scaling.bend","scaling.other");
+    reject("extra_per_survivor = 2","[mission.scaling.gardens]\nextra_per_survivor = 2");
+    reject("extra_per_survivor = 2\ncap = 16","extra_per_survivor = 2");
     reject("cap = 16","cap = 16\nunknown = 1");
     reject("last_seen_threshold","last_sean_threshold");
     reject("60.7, -244.1","60.7, true");
+    auto fixed=original;
+    const std::string scaling="extra_per_survivor = 2\ncap = 16";
+    fixed.erase(fixed.find(scaling),scaling.size());
+    { std::ofstream out(path); out<<fixed; check(bool(out),"Cannot write fixed campaign fixture"); }
+    const auto config=loadCampaignConfig(path);
+    check(config.missions[0].zombies.count(8)==26,"A fixed campaign group must retain its authored population");
 }
 
 void checkTeamExtraction(CampaignSession& session,CampaignParticipant player) {

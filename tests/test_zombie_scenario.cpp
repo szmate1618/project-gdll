@@ -385,6 +385,96 @@ void worldRegionsIgnoreGeographicMetadata() {
     }
 }
 
+void namedGroupLayouts() {
+    const auto scene = terrain();
+    const viewer::CollisionWorld world(scene);
+    const auto navigation = mesh();
+    const Files files;
+    const auto path = files.directory / "groups.toml";
+    std::ofstream(path) << R"(version = 8
+seed = 0
+[zombies.gardens]
+count = 2
+extra_per_survivor = 4
+cap = 9
+spawn = [-80,-60,-40,-20]
+[zombies.patrol]
+count = 6
+extra_per_survivor = 2
+cap = 10
+movement = "travel"
+spawn = [20,10,50,40]
+destination = [-5,-5,5,5]
+)";
+    auto settings = viewer::loadZombieScenarioConfig(path);
+    const auto solo = viewer::generateZombieScenario(world, scene, navigation, settings);
+    const auto team = viewer::generateZombieScenario(world, scene, navigation, settings, 3);
+    require(solo.placements.size() == 8 && team.placements.size() == 19,
+            "Deployment did not resolve each horde's active count");
+    const auto layer = viewer::loadZombieScenario(files.asset(), world, scene, files.navmesh(), settings);
+    require(layer.instances.size() == 8 && !layer.scenarioDestination(0),
+            "Standalone cold load must use solo sizes and leave idle members without routes");
+    for (std::size_t i = 0; i < 6; ++i) {
+        require(solo.placements[2+i] == team.placements[9+i] && solo.destinations[2+i] == team.destinations[9+i],
+                "Growing a disjoint group shifted a named patrol's random stream");
+        require(layer.scenarioDestination(2+i) && *layer.scenarioDestination(2+i) == *solo.destinations[2+i],
+                "Standalone cold load lost a named route");
+    }
+    settings.hordes.erase(settings.hordes.begin());
+    const auto alone = viewer::generateZombieScenario(world, scene, navigation, settings);
+    require(alone.placements.front() == solo.placements[2] && alone.destinations.front() == solo.destinations[2],
+            "Removing another group changed this group's seed");
+    settings.hordes.front().name = "renamed";
+    require(viewer::generateZombieScenario(world, scene, navigation, settings).placements != alone.placements,
+            "A group name must contribute to its layout");
+    settings.hordes.front().name = "patrol";
+    settings.seed = 1;
+    require(viewer::generateZombieScenario(world, scene, navigation, settings).placements != alone.placements,
+            "The base seed must contribute to each group layout");
+}
+
+void distinctTravelEndpoints() {
+    const auto scene = terrain();
+    const viewer::CollisionWorld world(scene);
+    const auto navigation = mesh();
+    auto settings = config(1);
+    auto& first = settings.hordes.front();
+    first.destination = {{60,60,60.05,60.05}};
+    first.placementSearchRadius = 0;
+    auto second = first;
+    second.name = "second";
+    settings.hordes.push_back(second);
+    // Both goals lie on navigable ground, but there is only room for one body.
+    for (int version = 4; version <= 7; ++version) {
+        settings.version = version;
+        const auto legacy = viewer::generateZombieScenario(world, scene, navigation, settings);
+        require(legacy.destinations.size() == 2 && glm::distance(*legacy.destinations[0], *legacy.destinations[1]) < .1f,
+                "Legacy layouts must continue to allow closely packed endpoints");
+        const auto start = glm::vec3(legacy.placements[0][3]);
+        require(std::abs(start.x + 15.05519f) < .0001f && std::abs(start.z - 35.58516f) < .0001f,
+                "Legacy seeded placement sequence changed");
+    }
+    settings.version = 8;
+    bool rejected = false;
+    try { (void)viewer::generateZombieScenario(world, scene, navigation, settings); }
+    catch (const std::runtime_error& error) {
+        const std::string message(error.what());
+        rejected = message.find("destination region") != std::string::npos && message.find("second") != std::string::npos;
+    }
+    require(rejected, "A second group was allowed to reuse a reserved endpoint");
+    for (auto& horde : settings.hordes) {
+        horde.count = 15;
+        horde.destination = {{50,50,56,56}};
+        horde.placementSearchRadius = 3;
+    }
+    const auto spread = viewer::generateZombieScenario(world, scene, navigation, settings);
+    require(spread.destinations.size() == 30, "Destination repair reduced the population");
+    for (std::size_t i = 0; i < spread.destinations.size(); ++i)
+        for (std::size_t j = 0; j < i; ++j)
+            require(glm::distance(*spread.destinations[i], *spread.destinations[j]) >= .602f,
+                    "Travel goals overlap within or between groups");
+}
+
 void disconnectedDestinationsAndBoundedFailure() {
     using namespace viewer::navmesh_path;
     const auto scene = terrain();
@@ -472,6 +562,31 @@ viewer::ZombieLayer scripted(const std::vector<glm::vec3>& starts, const std::ve
     layer.enableNavigation(std::make_unique<viewer::ZombieNavigation>(mesh(), starts.size()));
     layer.setScenarioDestinations(goals);
     return layer;
+}
+
+void redeployTravelers() {
+    auto layer = scripted({{-40,5,0}, {-40,5,5}, {-40,5,10}}, {{40,5,0}, {40,5,5}, {40,5,10}});
+    const auto retire = [&] {
+        for (std::size_t id = 0; id < layer.instances.size(); ++id) layer.setInteriorSleeping(id, true);
+    };
+    retire();
+    viewer::ZombieScenarioPopulation retry;
+    retry.placements = {glm::translate(glm::mat4(1), {-20,5,0}), glm::translate(glm::mat4(1), {-20,5,5})};
+    retry.destinations = {glm::vec3(20,5,0), glm::vec3(200,5,5)}; // Second goal is off the mesh.
+    bool failed = false;
+    try { viewer::deployZombieScenario(layer, retry); }
+    catch (const std::runtime_error&) { failed = true; }
+    require(failed, "An unreachable retry was accepted");
+    for (std::size_t id = 0; id < layer.instances.size(); ++id)
+        require(!layer.scenarioDestination(id) && !layer.navigation()->pathFor(id),
+                "Failed deployment retained a partial route or a previous attempt's path");
+
+    retire();
+    retry.destinations = {std::nullopt, glm::vec3(20,5,5)};
+    viewer::deployZombieScenario(layer, retry);
+    require(layer.behaviors.find(0) && !layer.scenarioDestination(0) &&
+            layer.scenarioDestination(1) && layer.navigation()->pathFor(1) && layer.instances[2].removed,
+            "Retry did not separate the guard, walker and inactive slot");
 }
 
 void autonomousMovementAndStop() {
@@ -647,7 +762,10 @@ int main() {
         randomPopulationAndColdLoad();
         multipleHordesAndOptionalRegions();
         worldRegionsIgnoreGeographicMetadata();
+        namedGroupLayouts();
+        distinctTravelEndpoints();
         disconnectedDestinationsAndBoundedFailure();
+        redeployTravelers();
         autonomousMovementAndStop();
         perceptionDisabledKeepsRoutes();
         gameplayOverridesInitialTravel();

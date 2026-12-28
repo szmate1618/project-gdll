@@ -6,17 +6,9 @@ namespace multiplayer {
 inline constexpr std::uint32_t campaignMissionCount = 3;
 using CampaignBounds = viewer::ZombieHordeConfig::Rectangle;
 
-struct CampaignCount {
-    std::size_t solo, extra, cap;
-    std::size_t forTeam(std::size_t deployed) const;
-};
-struct CampaignGroup {
-    viewer::ZombieHordeConfig horde;
-    CampaignCount count;
-};
 struct CampaignMission {
     std::string id, title, briefing;
-    std::vector<CampaignGroup> groups;
+    viewer::ZombieScenarioConfig zombies;
 };
 // Absolute runtime X/Z metres. The authority resolves height and validates the
 // authored road, building and spawn regions against the loaded level.
@@ -30,7 +22,8 @@ struct CampaignConfig {
     CampaignBounds houses;
     float separation, enemyDistance, searchDelay;
     std::size_t perHouse, searchThreshold;
-    CampaignCount garrison;
+    std::size_t garrisonSolo;
+    viewer::ZombieGroupScaling garrison;
 };
 std::filesystem::path campaignConfigPath();
 CampaignConfig loadCampaignConfig(const std::filesystem::path& path);

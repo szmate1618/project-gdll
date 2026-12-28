@@ -30,6 +30,8 @@ struct HostScenario {
     HostScenarioCategory category = HostScenarioCategory::Test;
     std::optional<viewer::RaceScenarioConfig> race{};
     std::filesystem::path map{}; // Already resolved while scanning installed scenarios.
+    std::size_t fullTeamCount = 0;
+    std::string populationLabel() const;
 };
 
 // A session draft. Selecting an authored scenario never changes its file.

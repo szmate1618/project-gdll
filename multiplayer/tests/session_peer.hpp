@@ -49,6 +49,11 @@ struct Peer {
             (void)c;
             if (const auto* welcome = std::get_if<multiplayer::Welcome>(&message)) { id = welcome->player; token = welcome->token; }
             if (const auto* status=std::get_if<multiplayer::MissionStatus>(&message)) mission=*status;
+            if (const auto* setups=std::get_if<multiplayer::ZombieSetups>(&message)) {
+                multiplayer::ZombieSetupAck ack;
+                for (const auto& setup : setups->zombies) ack.zombies.push_back({setup.id,setup.version});
+                network.send(connection,ack,true);
+            }
             if (const auto* snapshot = std::get_if<multiplayer::Snapshot>(&message)) {
                 if (snapshot->tick < tick) continue;
                 ++snapshots; population = snapshot->players.size(); tick = snapshot->tick; sleep = snapshot->sleepPlan;

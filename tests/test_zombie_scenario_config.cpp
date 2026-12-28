@@ -129,9 +129,9 @@ void strictConfigParsing() {
     for (const auto& root : {"version = 4.0\n", "version = '4'\n", "typo = 1\n",
                              "seed = -1\n", "seed = 4294967296\n", "seed = 42.0\n", "seed = true\n"})
         fixture.invalid(std::string(root) + zombieSettings);
-    for (const auto* version : {"1", "2", "8"})
+    for (const auto* version : {"1", "2", "9"})
         fixture.invalid(std::string("version = ") + version + "\n" + zombieSettings,
-                        "expected version = 4, 5, 6 or 7 with world X/Z meters only");
+                        "expected version = 4, 5, 6, 7 or 8 with world X/Z meters only");
     fixture.invalid("version = 3\n" + zombieSettings, "movement = 'travel'");
     fixture.invalid("version = 3\n" + zombieSettings, "set version = 4");
     for (const auto* version : {"", "version = 4\n"})
@@ -161,6 +161,33 @@ void strictConfigParsing() {
     fixture.invalid("[[zombies.horde]]\ncount = 1\n");
     fixture.invalid("seed = 1\n");
     fixture.invalid("this is not TOML");
+}
+
+void teamScaling() {
+    const ConfigFixture fixture;
+    const std::string group = "[zombies.bend]\ncount = 10\n";
+    const std::string scaling = "extra_per_survivor = 2\ncap = 15\n";
+    const auto config = fixture.parse("version = 8\n" + group + scaling +
+        "[zombies.fixed]\ncount = 3\n[zombies.patrol]\ncount = 4\nmovement = 'travel'\n"
+        "extra_per_survivor = 4\ncap = 24\n");
+    require(config.count() == 17 && config.count(2) == 23 && config.count(4) == 34 && config.count(8) == 42,
+            "Each group must scale independently from solo to its cap");
+    require(config.count(std::numeric_limits<std::size_t>::max()) == 42, "Scaling overflowed before capping");
+    rejects<std::invalid_argument>([&] { (void)config.count(0); }, "Empty teams were accepted");
+    require(fixture.parse("version = 8\n" + group + "extra_per_survivor = 0\ncap = 10\n").count(8) == 10,
+            "Zero extra members must keep a group fixed");
+    for (const auto* legacy : {"", "version = 4\n", "version = 5\n", "version = 6\n", "version = 7\n"})
+        fixture.invalid(legacy + group + scaling, "version = 8");
+    for (const auto* settings : {"extra_per_survivor = 1\n", "cap = 11\n",
+            "extra_per_survivor = -1\ncap = 11\n", "extra_per_survivor = 2.0\ncap = 11\n",
+            "extra_per_survivor = 2\ncap = true\n", "extra_per_survivor = 1\ncap = 9\n",
+            "extra_per_survivor = 1\ncap = 100001\n", "extra_per_survivor = 100001\ncap = 20\n"})
+        fixture.invalid("version = 8\n" + group + settings, "zombies.bend.");
+    fixture.invalid("version = 8\n" + group + scaling + "[zombies.others]\ncount = 99986\n", "100000");
+    fixture.invalid("version = 8\n[dogs.pack]\ncount = 4\n" + scaling, "unknown scenario setting");
+    auto invalid = config;
+    invalid.hordes.front().scaling->cap = 9;
+    rejects<std::invalid_argument>([&] { (void)invalid.count(); }, "Direct C++ groups ignored invalid caps");
 }
 
 void movementModes() {
@@ -305,6 +332,7 @@ int main(int argc, char** argv) {
     try {
         fixtureCleanup();
         strictConfigParsing();
+        teamScaling();
         movementModes();
         dogPacks();
         densityAndNearbySettings();

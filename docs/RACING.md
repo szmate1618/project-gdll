@@ -88,7 +88,8 @@ Gödöllő map. Coordinates in an authored course must match its specified level
 ## Version 7 TOML
 
 Races extend the ordinary zombie/dog scenario format with `version = 7`, a
-`level`, and a `[race]` table. Versions 4–6 retain their existing behavior. The
+`level`, and a `[race]` table. Version 8 supports the same race fields and
+[independent zombie groups](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8). The
 level is a portable relative GLB path in the installed content/project root,
 for example `output/godollo.glb` or `levels/circuit.glb`. Absolute paths and `..`
 are rejected. Joining clients resolve that level locally before loading assets;

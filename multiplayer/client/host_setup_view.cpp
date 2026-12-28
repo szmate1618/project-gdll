@@ -47,7 +47,7 @@ HostSetupView::HostSetupView(Rml::ElementDocument& document, const Options& defa
     for (std::size_t i = 0; i < setup_.scenarios().size(); ++i) {
         const auto& scenario = setup_.scenarios()[i];
         const auto detail = scenario.category == HostScenarioCategory::Campaign ? "3 missions / Independent named runs" : scenario.category == HostScenarioCategory::Arena ? "Survival waves / Axe only" : scenario.category == HostScenarioCategory::Racing ?
-            (scenario.path.empty() ? "Generate from a seed" : "Installed race") : std::to_string(scenario.count) + " zombies";
+            (scenario.path.empty() ? "Generate from a seed" : "Installed race") : scenario.populationLabel();
         rows += "<button class=\"host-scenario\" data-scenario=\"" + std::to_string(i) + "\">" +
             Rml::StringUtilities::EncodeRml(scenario.name) + "<span>" + detail +
             (scenario.error.empty() ? "" : " / unavailable") + "</span></button>";
@@ -205,7 +205,7 @@ void HostSetupView::refresh() {
     }
     text(element("host-scenario-name"), scenario.name);
     text(element("host-scenario-detail"), scenario.description);
-    text(element("host-population"), arena ? "Waves: 1, 2, 3... zombies / Reference axe only" : std::to_string(scenario.count) + " zombies / " +
+    text(element("host-population"), arena ? "Waves: 1, 2, 3... zombies / Reference axe only" : scenario.populationLabel() + " / " +
         (scenario.traveling ? "traveling groups" : "no scripted travel"));
     text(element("host-requirements"), scenario.error.empty() ?
         (arena ? "40 x 20 m court / 3 x 2 m goals / Highest wave saved" :

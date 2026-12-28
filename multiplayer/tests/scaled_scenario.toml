@@ -1,0 +1,15 @@
+# All actors fit within the nearby replication radius on assets/test.glb.
+# Omit seed to exercise session-owned randomness across retries.
+version = 8
+
+[zombies.guards]
+count = 2
+spawn = [114, -74, 116, -71]
+
+[zombies.patrol]
+count = 1
+extra_per_survivor = 2
+cap = 4
+movement = "travel"
+spawn = [119, -80, 122, -78]
+destination = [119, -72, 122, -70]

@@ -82,6 +82,8 @@ struct MissionOptions {
     std::string campaignRun;
     std::filesystem::path campaignDirectory;
     bool persistentWindows = false;
+    // Present only when the outdoor population depends on the briefing roster.
+    std::optional<viewer::ZombieScenarioConfig> scaledScenario{};
 };
 class World {
 public:
@@ -110,6 +112,7 @@ public:
     void missionControl(std::uint32_t player, const MissionControl& control);
 private:
     void prepareMission();
+    void prepareScenario();
     void deployPlayer(std::uint32_t id, ServerPlayer& player);
     void returnToBriefing(const std::string& notice);
     void updateMission();

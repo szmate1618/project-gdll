@@ -718,7 +718,7 @@ int main(int argc,char** argv) {
             world.missionControl(id,{MissionAction::Ready,revision,true});
             world.missionControl(id,{MissionAction::Start,revision,false});
             if (!world.missionStatus(id).running) throw std::runtime_error(world.missionStatus(id).notice);
-            const auto patrolStart=campaignConfig().garrison.forTeam(1);
+            const auto patrolStart=campaignConfig().garrisonSolo;
             require(scene.zombies.scenarioDestination(patrolStart),"Missing road patrol route at deployment");
             for (int tick=0; tick<60; ++tick) world.step();
             const auto& actors=scene.zombies.instances;

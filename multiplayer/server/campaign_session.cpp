@@ -74,7 +74,7 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players) {
     if (mission) prepareTruck();
     if (mission==1) placeSupplies();
     if (mission==2) {
-        remaining_=garrison_=config_.garrison.forTeam(players);
+        remaining_=garrison_=config_.garrison.countFor(config_.garrisonSolo,players);
         for (std::size_t id=0; id<garrison_; ++id)
             scene_.zombies.respawnZombie(id,glm::translate(glm::mat4(1),churchPoints_.at(id)));
     }

@@ -1,6 +1,8 @@
 #include "world.hpp"
 #include "window_layer.hpp"
 #include "simulation_clock.hpp"
+#include "zombie_navigation.hpp"
+#include "zombie_scenario.hpp"
 #include <algorithm>
 
 namespace multiplayer {
@@ -78,21 +80,7 @@ void World::prepareMission() {
     if (auto* windows=scene_.collision->windows(); windows && !missionOptions_.persistentWindows) windows->reset();
     for (std::size_t box=0;box<scene_.boxes->count();++box) scene_.boxes->retire(box);
     if (campaign_) campaign_->prepare(campaignRun_->completed,players_.size());
-    else if (missionStarted_) {
-        for (std::size_t id=0;id<startingZombies_.size();++id) {
-            scene_.zombies.removeRagdoll(id); scene_.zombies.setInteriorSleeping(id,true);
-            if (!startingZombies_[id].second) scene_.zombies.respawnZombie(id,startingZombies_[id].first);
-        }
-        scene_.zombies.rebuildSpatialIndex();
-        scene_.zombies.setScenarioRoutes(startingRoutes_);
-        if (scene_.interiorZombies) scene_.interiorZombies=std::make_unique<viewer::InteriorZombies>(startingZombies_.size()-viewer::interiorZombieReserve);
-        for (const auto& pose:scene_.groundItems->poses()) scene_.groundItems->erase(pose.entry.id);
-        for (const auto& pose:startingItems_)
-            scene_.groundItems->add(pose.entry.item,pose.entry.quantity,pose.entry.weapon,pose.body.center,{},pose.body.rotation);
-        for (std::size_t car=0;car<startingVehicles_.size();++car)
-            scene_.vehicles->resetParked(car,startingVehicles_[car]);
-        if (arena_) arena_=std::make_unique<ArenaSession>(scene_);
-    }
+    else if (missionStarted_ || missionOptions_.scaledScenario) prepareScenario();
     interiors_.resetFurniture();
     mapMarks_.clear();
     if (campaign_) {
@@ -101,6 +89,35 @@ void World::prepareMission() {
     }
     missionStarted_=true;
     ++missionAttempt_;
+}
+void World::prepareScenario() {
+    auto& zombies=scene_.zombies;
+    for (std::size_t id=0;id<zombies.instances.size();++id) {
+        zombies.removeRagdoll(id);
+        zombies.setInteriorSleeping(id,true);
+    }
+    if (missionStarted_) {
+        if (scene_.interiorZombies) {
+            const auto reserve=scene_.interiorZombies->reserveCount();
+            scene_.interiorZombies=std::make_unique<viewer::InteriorZombies>(zombies.instances.size()-reserve,reserve);
+        }
+        for (const auto& pose:scene_.groundItems->poses()) scene_.groundItems->erase(pose.entry.id);
+        for (const auto& pose:startingItems_)
+            scene_.groundItems->add(pose.entry.item,pose.entry.quantity,pose.entry.weapon,pose.body.center,{},pose.body.rotation);
+        for (std::size_t car=0;car<startingVehicles_.size();++car)
+            scene_.vehicles->resetParked(car,startingVehicles_[car]);
+    }
+    if (const auto& scenario=missionOptions_.scaledScenario) {
+        const auto* mesh=zombies.navigation() ? &zombies.navigation()->mesh() : nullptr;
+        const auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,mesh,*scenario,players_.size());
+        viewer::deployZombieScenario(zombies,actors);
+    } else {
+        for (std::size_t id=0;id<startingZombies_.size();++id)
+            if (!startingZombies_[id].second) zombies.respawnZombie(id,startingZombies_[id].first);
+        zombies.rebuildSpatialIndex();
+        zombies.setScenarioRoutes(startingRoutes_);
+        if (arena_) arena_=std::make_unique<ArenaSession>(scene_);
+    }
 }
 void World::deployPlayer(std::uint32_t id, ServerPlayer& player) {
     if (campaign_) {

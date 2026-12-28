@@ -230,10 +230,12 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
         campaign_=std::make_unique<CampaignSession>(scene,campaignRun_->id);
     }
     if (missionOptions_.enabled) {
-        for (const auto& actor:scene.zombies.instances) startingZombies_.push_back({actor.restRoot,actor.removed});
-        for (std::size_t id=0;id<scene.zombies.instances.size();++id) {
-            const auto* destination=scene.zombies.scenarioDestination(id);
-            startingRoutes_.push_back(destination?std::optional<glm::vec3>(*destination):std::nullopt);
+        if (!campaign_ && !missionOptions_.scaledScenario) {
+            for (const auto& actor:scene.zombies.instances) startingZombies_.push_back({actor.restRoot,actor.removed});
+            for (std::size_t id=0;id<scene.zombies.instances.size();++id) {
+                const auto* destination=scene.zombies.scenarioDestination(id);
+                startingRoutes_.push_back(destination?std::optional<glm::vec3>(*destination):std::nullopt);
+            }
         }
         startingDogs_=scene.dogs.instances;
         startingItems_=scene.groundItems->poses();

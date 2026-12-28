@@ -248,6 +248,18 @@ if(BUILD_TESTING)
     add_dependencies(test_game_sessions viewer_test_asset)
     add_test(NAME multiplayer_game_sessions COMMAND test_game_sessions "${VIEWER_TEST_ASSET}")
     set_tests_properties(multiplayer_game_sessions PROPERTIES TIMEOUT 60)
+    set(scenario_character "${CMAKE_CURRENT_BINARY_DIR}/scenario-character.glb")
+    add_custom_command(OUTPUT "${scenario_character}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/zombie_loopback.py"
+            --write-character "${scenario_character}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/zombie_loopback.py" VERBATIM)
+    add_executable(test_scaled_scenario tests/test_scaled_scenario.cpp "${scenario_character}")
+    target_link_libraries(test_scaled_scenario PRIVATE multiplayer_server_runtime)
+    viewer_warnings(test_scaled_scenario)
+    add_dependencies(test_scaled_scenario viewer_test_asset viewer_weapon_assets)
+    add_test(NAME multiplayer_scaled_scenario COMMAND test_scaled_scenario "${VIEWER_TEST_ASSET}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scaled_scenario.toml" "${scenario_character}")
+    set_tests_properties(multiplayer_scaled_scenario PROPERTIES TIMEOUT 60)
     add_test(NAME multiplayer_reconnection COMMAND test_game_sessions "${VIEWER_TEST_ASSET}" --reconnect)
     add_test(NAME multiplayer_host_reconnect_expiry COMMAND test_game_sessions "${VIEWER_TEST_ASSET}" --reconnect-expiry)
     set_tests_properties(multiplayer_reconnection multiplayer_host_reconnect_expiry PROPERTIES TIMEOUT 75)

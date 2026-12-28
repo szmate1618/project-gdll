@@ -31,7 +31,7 @@ std::filesystem::path generatedLevel(const std::filesystem::path& map) {
 }
 viewer::ZombieScenarioConfig validateScenario(const std::filesystem::path& path, const std::filesystem::path& map) {
     auto scenario = viewer::loadZombieScenarioConfig(path);
-    if (scenario.count() > maxOutdoorZombies) throw std::runtime_error("Scenario exceeds the multiplayer population limit.");
+    if (scenario.count(maxPlayers) > maxOutdoorZombies) throw std::runtime_error("Scenario exceeds the multiplayer population limit.");
     if (scenario.needsNavigation()) {
         auto navigation = viewer::logicalMapPath(map); navigation.replace_extension(".navmesh");
         if (!std::filesystem::is_regular_file(navigation))
@@ -47,6 +47,12 @@ viewer::ZombieScenarioConfig validateScenario(const std::filesystem::path& path,
     return scenario;
 }
 }
+std::string HostScenario::populationLabel() const {
+    if (fullTeamCount > count)
+        return std::to_string(count) + " to " + std::to_string(fullTeamCount) + " zombies";
+    return std::to_string(count) + (count == 1 ? " zombie" : " zombies");
+}
+
 HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem::path>& directories) :
     port(std::to_string(defaults.port)), birds(defaults.birds), dogCount(defaults.dogCount), startHour(defaults.dayNight.startHour),
     dayLengthSeconds(defaults.dayNight.dayLengthSeconds), defaults_(defaults) {
@@ -102,6 +108,7 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
         try {
             const auto config = viewer::loadZombieScenarioConfig(file);
             item.count = config.count(); item.traveling = config.needsNavigation();
+            item.fullTeamCount = config.count(maxPlayers);
             item.race = config.race;
             if (!config.dogPacks.empty()) item.authoredDogs = config.dogCount();
             auto level = defaults.map;
@@ -112,8 +119,10 @@ HostSetup::HostSetup(const Options& defaults, const std::vector<std::filesystem:
                     std::to_string(config.race->starts.size()) + " starting positions.";
             } else {
                 if (config.race) throw std::runtime_error("Install racing scenarios in the scenarios/racing folder.");
-                item.description = std::to_string(config.hordes.size()) + " zombie groups. " +
-                    (item.traveling ? "Includes scripted travel." : "No initial scripted travel.");
+                item.description = std::to_string(config.hordes.size()) +
+                    (config.hordes.size() == 1 ? " zombie group. " : " zombie groups. ");
+                if (item.fullTeamCount > item.count) item.description += "Scales with team size. ";
+                item.description += item.traveling ? "Includes scripted travel." : "No initial scripted travel.";
             }
             if (item.authoredDogs) item.description += " " + std::to_string(*item.authoredDogs) + " dogs placed by the scenario.";
             validateScenario(file, level);

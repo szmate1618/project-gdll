@@ -5,7 +5,7 @@
 # Rectangles use [min_x, min_z, max_x, max_z]. Resolve Y on the server.
 # Mission IDs select compiled C++ handlers. Order here is story order.
 schema = "godollo.campaign"
-version = 3
+version = 4
 id = "mariabesnyo"
 title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
@@ -46,9 +46,8 @@ via = [
   [-54.1, -69.3], [-42.0, -87.0], [26.3, -190.2]
 ]
 
-# Each named outdoor group uses the existing zombie scenario fields.
-# Travel groups start moving at deployment. The matching scaling table
-# sets the extra members per survivor and the maximum size of the group.
+# Outdoor groups use version 8 zombie fields. Travel starts at deployment.
+# Omit both extra_per_survivor and cap to keep a group at its solo count.
 
 # 01. Get to the road. No kill requirement.
 [[mission]]
@@ -69,24 +68,20 @@ starting_item = "hunting_knife"
 
 [mission.zombies.gardens]
 count = 6
+extra_per_survivor = 2
+cap = 16
 movement = "idle"
 spawn = [-69, -531, -38, -497]
 placement_search_radius = 3
 
-[mission.scaling.gardens]
-extra_per_survivor = 2
-cap = 16
-
 [mission.zombies.bend]
 count = 10
+extra_per_survivor = 2
+cap = 20
 movement = "travel"
 spawn = [-40, -457, -21, -433]
 destination = [37, -437, 57, -412]
 placement_search_radius = 3
-
-[mission.scaling.bend]
-extra_per_survivor = 2
-cap = 20
 
 # 02. Retain all 16 supply tags, the specific truck and all survivors.
 [[mission]]
@@ -105,35 +100,29 @@ cargo_layout = "three_racks"
 
 [mission.zombies.crossing]
 count = 9
+extra_per_survivor = 2
+cap = 19
 movement = "travel"
 spawn = [-91, -101, -75, -85]
 destination = [-32, -63, -16, -48]
 placement_search_radius = 3
 
-[mission.scaling.crossing]
-extra_per_survivor = 2
-cap = 19
-
 [mission.zombies.lookouts]
 count = 4
+extra_per_survivor = 1
+cap = 8
 movement = "idle"
 spawn = [-382, 78, -366, 98]
 placement_search_radius = 2
 
-[mission.scaling.lookouts]
-extra_per_survivor = 1
-cap = 8
-
 [mission.zombies.south]
 count = 10
+extra_per_survivor = 3
+cap = 25
 movement = "travel"
 spawn = [-370, 124, -343, 141]
 destination = [-369, 99, -339, 112]
 placement_search_radius = 3
-
-[mission.scaling.south]
-extra_per_survivor = 3
-cap = 25
 
 # 03. Eliminate the garrison and return. The outdoor reserve is optional.
 [[mission]]
@@ -157,11 +146,9 @@ last_seen_delay_seconds = 20
 
 [mission.zombies.reserve]
 count = 12
+extra_per_survivor = 4
+cap = 32
 movement = "travel"
 spawn = [-310, 114, -285, 139]
 destination = [-321, 68, -291, 91]
 placement_search_radius = 3
-
-[mission.scaling.reserve]
-extra_per_survivor = 4
-cap = 32

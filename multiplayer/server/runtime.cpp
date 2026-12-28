@@ -12,11 +12,13 @@
 #include "race_level.hpp"
 #include "arena.hpp"
 #include "campaign.hpp"
+#include "zombie_models.hpp"
 #include "zombie_navigation.hpp"
 #include "zombie_scenario.hpp"
 #include "dog_scenario.hpp"
 #include <chrono>
 #include <iostream>
+#include <random>
 #include <thread>
 
 namespace multiplayer {
@@ -43,7 +45,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     std::optional<viewer::ZombieScenarioConfig> selectedScenario = serverOptions.generatedScenario;
     if (!selectedScenario && !serverOptions.scenario.empty()) selectedScenario = viewer::loadZombieScenarioConfig(serverOptions.scenario);
     if (selectedScenario) {
-        (void)selectedScenario->count();
+        // An omitted seed rolls once per session, including retries with a new roster.
+        if (selectedScenario->version >= viewer::namedZombieGroupsVersion && !selectedScenario->seed)
+            selectedScenario->seed = std::random_device{}();
         if (selectedScenario->race) configureRaceSession(options, *selectedScenario->race);
     }
     auto navmesh = viewer::logicalMapPath(options.map);
@@ -51,11 +55,13 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     multiplayer::ZombiePopulationLoader populationLoader;
     multiplayer::DogPopulationLoader dogPopulationLoader;
     std::optional<viewer::ZombieScenarioConfig::Player> scenarioPlayer;
+    bool scaleAtDeployment = false;
     if (selectedScenario) {
         const auto& scenario = *selectedScenario;
-        if (scenario.count() > multiplayer::maxOutdoorZombies)
+        const auto capacity = scenario.count(settings.capacity);
+        if (capacity > multiplayer::maxOutdoorZombies)
             throw std::runtime_error("Scenario exceeds the multiplayer zombie limit");
-        options.zombieCount = scenario.count();
+        options.zombieCount = capacity;
         if (scenario.race) options.dogCount = scenario.dogCount();
         if (!scenario.dogPacks.empty()) {
             options.dogCount = scenario.dogCount();
@@ -66,7 +72,19 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         scenarioPlayer = scenario.player;
         if (!scenario.race && !options.spawn && scenario.player)
             options.spawn = glm::vec2(scenario.player->spawn[0], scenario.player->spawn[1]);
-        if (!scenario.hordes.empty())
+        scaleAtDeployment = capacity != scenario.count();
+        if (scaleAtDeployment) {
+            // The handshake fixes slot IDs before the team is known. Keep
+            // unused outdoor slots ahead of the independent interior reserve.
+            populationLoader = [capacity, navmesh, travel = scenario.needsNavigation()](
+                    auto& models, const auto&, const auto& model, std::size_t dormant) {
+                auto layer = models.place({}, false, capacity + dormant);
+                layer.boundsMin = model.boundsMin;
+                layer.boundsMax = model.boundsMax;
+                if (travel) layer.enableNavigation(navmesh);
+                return layer;
+            };
+        } else if (!scenario.hordes.empty())
             populationLoader = [scenario, navmesh](auto& models, const auto& collision, const auto& model, std::size_t dormant) {
                 return viewer::loadZombieScenario(models, collision, model, navmesh, scenario, dormant);
             };
@@ -78,7 +96,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     viewer::WindowSave windowSave(scene.collision->windows(),serverOptions.windowSave,scene.mapSource);
     multiplayer::World world(scene,{true,serverOptions.briefingTitle,serverOptions.briefingDescription,
         serverOptions.campaignRun,serverOptions.campaignDirectory.empty()?campaignSaveDirectory():serverOptions.campaignDirectory,
-        !serverOptions.windowSave.empty()});
+        !serverOptions.windowSave.empty(),scaleAtDeployment ? std::move(selectedScenario) : std::nullopt});
     if (const auto* navigation = scene.zombies.navigation()) {
         std::cout << "Server zombie navigation: " << navmesh
                   << "; g+8h, 50000 nodes, " << navigation->pathArenaBytes() << " path bytes"

@@ -60,15 +60,6 @@ CampaignBounds bounds(const Table& t, const char* key) {
     require(result[0] < result[2] && result[1] < result[3],key);
     return result;
 }
-CampaignGroup group(viewer::ZombieHordeConfig horde, const Table& scaling) {
-    keys(scaling,{"extra_per_survivor","cap"});
-    const CampaignCount size{horde.count, count(scaling,"extra_per_survivor",0), count(scaling,"cap")};
-    require(size.solo <= size.cap && horde.spawn && horde.spawnDensity.empty() &&
-            horde.destinationDensity.empty(), horde.name);
-    const bool travel = horde.movement == viewer::ZombieScenarioMovement::travel;
-    require(horde.destination.has_value() == travel, "movement for " + horde.name);
-    return {std::move(horde),size};
-}
 void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesystem::path& path) {
     auto& m = c.missions[i];
     constexpr const char* ids[] = {"escape","supply","basilica"};
@@ -83,7 +74,7 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
     }
     std::size_t required = 0;
     if (i == 0) {
-        keys(t,{"id","title","briefing","finish","houses","zombies","scaling"});
+        keys(t,{"id","title","briefing","finish","houses","zombies"});
         const auto& h = table(t,"houses");
         keys(h,{"bounds","max_separation_m","interior_per_house","safe_room","min_enemy_distance_m","starting_item"});
         c.houses = bounds(h,"bounds");
@@ -94,39 +85,37 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
         expect(h,"starting_item","hunting_knife");
         required = maxPlayers * c.perHouse;
     } else if (i == 1) {
-        keys(t,{"id","title","briefing","start","target","finish","truck","zombies","scaling"});
+        keys(t,{"id","title","briefing","start","target","finish","truck","zombies"});
         const auto& truck = table(t,"truck");
         keys(truck,{"route","cargo_layout"});
         expect(truck,"route","home");
         expect(truck,"cargo_layout","three_racks");
     } else {
-        keys(t,{"id","title","briefing","start","target","finish","sanctuary","zombies","scaling"});
+        keys(t,{"id","title","briefing","start","target","finish","sanctuary","zombies"});
         const auto& s = table(t,"sanctuary");
         keys(s,{"reverse_route","kit","garrison_solo","garrison_extra_per_survivor","garrison_cap",
                 "last_seen_threshold","last_seen_delay_seconds"});
         expect(s,"reverse_route","home");
         expect(s,"kit","standard_basilica");
-        c.garrison = {count(s,"garrison_solo"), count(s,"garrison_extra_per_survivor",0), count(s,"garrison_cap")};
-        require(c.garrison.solo <= c.garrison.cap, "garrison cap");
+        c.garrisonSolo = count(s,"garrison_solo");
+        c.garrison = {count(s,"garrison_extra_per_survivor",0), count(s,"garrison_cap")};
+        require(c.garrisonSolo <= c.garrison.cap, "garrison cap");
         c.searchThreshold = count(s,"last_seen_threshold",1,3);
         c.searchDelay = positive(s,"last_seen_delay_seconds");
         required = c.garrison.cap;
     }
-    const auto& scaling = table(t,"scaling");
-    auto hordes = viewer::parseZombieHordes(table(t,"zombies"),path,6);
-    require(hordes.size() == scaling.size(), "group scaling count");
-    for (auto& horde : hordes) {
-        const auto& settings = table(scaling,horde.name);
-        m.groups.push_back(group(std::move(horde),settings));
-        required += m.groups.back().count.cap;
+    m.zombies.version = viewer::namedZombieGroupsVersion;
+    m.zombies.hordes = viewer::parseZombieHordes(table(t,"zombies"),path,m.zombies.version);
+    for (const auto& horde : m.zombies.hordes) {
+        require(horde.spawn && horde.spawnDensity.empty() && horde.destinationDensity.empty(), horde.name);
+        const bool travel = horde.movement == viewer::ZombieScenarioMovement::travel;
+        require(horde.destination.has_value() == travel, "movement for " + horde.name);
+        required += horde.scaling ? horde.scaling->cap : horde.count;
     }
     require(required <= c.slots,"actor budget for " + m.id);
 }
 }
 
-std::size_t CampaignCount::forTeam(std::size_t deployed) const {
-    return std::min(cap,solo + (deployed-1)*extra);
-}
 std::filesystem::path campaignConfigPath() {
     return resourceRoot()/"scenarios/campaign/mariabesnyo/scenario.toml";
 }
@@ -139,7 +128,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     const auto root = toml::parse_file(path.string());
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
-    require(count(root,"version") == 3, "version");
+    require(count(root,"version") == 4, "version");
     expect(root,"id","mariabesnyo");
     c.title = text(root,"title",48);
     c.level = text(root,"level");

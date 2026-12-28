@@ -14,14 +14,21 @@ namespace viewer {
 
 inline constexpr std::size_t zombieScenarioMaximumCount = 100000;
 inline constexpr std::size_t dogScenarioMaximumCount = 1500;
+inline constexpr std::int64_t namedZombieGroupsVersion = 8;
 
 enum class ZombieScenarioMovement { idle, travel };
+
+struct ZombieGroupScaling {
+    std::size_t extraPerSurvivor = 0;
+    std::size_t cap = 0;
+    std::size_t countFor(std::size_t solo, std::size_t survivors) const;
+};
 
 struct ZombieHordeConfig {
     using Rectangle = std::array<double, 4>;
 
     std::string name;
-    std::size_t count = 0;
+    std::size_t count = 0; // Solo count, also the fixed count without scaling.
     // [min_x, min_z, max_x, max_z], absolute runtime X east / Z south meters.
     // An omitted rectangle allows valid positions across the map.
     std::optional<Rectangle> spawn;
@@ -32,6 +39,8 @@ struct ZombieHordeConfig {
     std::filesystem::path destinationDensity{};
     // Maximum horizontal adjustment in meters, for uniform and weighted targets.
     float placementSearchRadius = 100.0f;
+    std::optional<ZombieGroupScaling> scaling{};
+    std::size_t countFor(std::size_t survivors) const;
 };
 
 struct ZombieScenarioConfig {
@@ -51,14 +60,16 @@ struct ZombieScenarioConfig {
     };
     std::vector<DogPack> dogPacks;
     std::optional<RaceScenarioConfig> race;
+    std::int64_t version = 6; // Keep omitted versions and existing C++ callers on the original layout.
 
-    // Validates counts and movement settings, including direct C++ callers.
-    std::size_t count() const;
+    // Validate the definition, including direct C++ callers. The viewer plays solo.
+    std::size_t count(std::size_t survivors = 1) const;
     std::size_t dogCount() const;
     bool needsNavigation() const;
 };
 
-// Format version 6 (also the default); version 7 adds an optional racing mission.
+// Version 8 adds named random streams, distinct goals and optional scaling.
+// Version 7 adds an optional racing mission. Version 6 remains the default.
 // Named dog packs require version 6 or later.
 // Version 5 remains supported. Explicit version 4 retains uniform
 // sampling without nearby adjustment. All locations use world X/Z meters.

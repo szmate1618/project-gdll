@@ -67,33 +67,32 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
             std::any_of(destinations.begin(), destinations.end(), [](const auto& goal) { return goal.has_value(); })))
         throw std::invalid_argument("Scenario routes require one optional destination per zombie and navigation for travel");
     ensureSpatialIndex();
-    decltype(scenarioRoutes_) routes;
-    routes.reserve(std::count_if(destinations.begin(), destinations.end(),
+    // A retry can assign travel to different slots. Release the old paths
+    // before planning so two attempts never compete for the same path arena.
+    const auto clearRoutes = [&] {
+        for (const auto& route : scenarioRoutes_) navigation_->reset(route.first);
+        scenarioRoutes_.clear();
+    };
+    clearRoutes();
+    scenarioRoutes_.reserve(std::count_if(destinations.begin(), destinations.end(),
         [](const auto& goal) { return goal.has_value(); }));
     for (std::size_t id = 0; id < destinations.size(); ++id) {
         if (!destinations[id]) continue;
         auto& instance = instances[id];
         if (instance.removed || instance.ragdoll || instance.asset >= assets.size() ||
             !navigation_->plan(id, glm::vec3(instance.restRoot[3]), *destinations[id])) {
-            for (const auto& [planned, route] : routes) {
-                (void)route;
-                navigation_->reset(planned);
-            }
+            clearRoutes();
             navigation_->reset(id);
             throw std::runtime_error("Cannot preplan scenario route for zombie " + std::to_string(id));
         }
-        routes.emplace_back(id, ScenarioRoute{*destinations[id], false, false, {}, {}, {}});
+        scenarioRoutes_.emplace_back(id, ScenarioRoute{*destinations[id], false, false, {}, {}, {}});
     }
-    for (std::size_t id = 0; id < instances.size(); ++id) {
-        if (!destinations[id]) {
-            if (navigation_) navigation_->reset(id);
-            continue;
-        }
+    for (const auto& route : scenarioRoutes_) {
+        const auto id = route.first;
         auto& instance = instances[id];
         instance.chaseNormalization = glm::inverse(instance.restRoot) * instance.restTransform;
         behaviors.remove(id);
     }
-    scenarioRoutes_ = std::move(routes);
     scenarioPopulation_ = instances.size();
 }
 

@@ -98,6 +98,9 @@ def summary(text, name):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--write-character":
+        write_glb(pathlib.Path(sys.argv[2]), True)
+        return
     if len(sys.argv) != 4:
         raise RuntimeError("Expected server executable, client executable and scratch directory")
     server, client = (str(pathlib.Path(argument).resolve()) for argument in sys.argv[1:3])

@@ -21,7 +21,7 @@ CampaignSession::CampaignSession(Scene& scene,const std::string& run)
 }
 
 std::uint32_t CampaignSession::seed(const std::string& name) const {
-    // Separate deterministic streams for each layout and named outdoor group.
+    // One deterministic seed per building layout or mission in this run.
     const std::string key=run_+"/"+name;
     std::seed_seq stream(key.begin(),key.end());
     std::uint32_t value;
@@ -31,27 +31,16 @@ std::uint32_t CampaignSession::seed(const std::string& name) const {
 
 void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
     const auto& mission=config_.missions[mission_];
-    viewer::ZombieScenarioConfig population;
+    auto population=mission.zombies;
     population.seed=seed(mission.id);
-    std::vector<std::uint32_t> groupSeeds;
-    for (const auto& group : mission.groups) {
-        auto horde=group.horde;
-        horde.count=group.count.forTeam(deployed);
-        groupSeeds.push_back(seed(mission.id+"/"+horde.name));
-        population.hordes.push_back(std::move(horde));
-    }
     auto& zombies=scene_.zombies;
-    auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,&zombies.navigation()->mesh(),population,groupSeeds);
-    std::vector<std::optional<glm::vec3>> routes(config_.slots);
-    for (std::size_t i=0; i<actors.placements.size(); ++i) {
-        const auto id=first+i;
-        const auto feet=glm::vec3(actors.placements[i][3]);
+    const auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,zombies.navigation()->mesh(),population,deployed);
+    for (const auto& placement : actors.placements) {
+        const auto feet=glm::vec3(placement[3]);
         if (glm::distance(xz(feet),config_.checkpoint)<config_.safeDistance)
             throw std::runtime_error("Encounter overlaps the checkpoint");
-        zombies.respawnZombie(id,actors.placements[i]);
-        routes[id]=actors.destinations[i];
     }
-    zombies.setScenarioRoutes(routes);
+    viewer::deployZombieScenario(zombies,actors,first);
 }
 
 bool CampaignSession::atExtraction(glm::vec3 feet) const {

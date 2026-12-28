@@ -69,7 +69,13 @@ movement and navigation requirements. Malformed scenarios and missing navigation
 an explanation; starting rechecks the files and reports errors without losing the
 draft. Scenario selection never edits the source TOML.
 
-Version-6 scenarios may include named dog packs, optionally using density PNGs.
+[Version 8 zombie groups](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
+use independent random sequences and distinct travel goals. For groups with
+`extra_per_survivor` and `cap`, setup shows the range from solo to a full team.
+The server selects the active count at deployment and keeps it until the next
+attempt, even if players join or leave. Single Player uses the solo count.
+
+Version 6 and later scenarios may include named dog packs, optionally using density PNGs.
 Their authored dog count is displayed in the Dogs selector, which becomes
 read-only for that scenario. Dog-only scenarios need no zombie groups; scenarios
 without dog packs keep the manual count. See the
@@ -381,13 +387,14 @@ included horde scenario:
 ./build/multiplayer/godollo_client output/godollo.glb --zombie-count 1600
 ```
 
-The server calculates travelling groups' routes during startup and advances them even
-without connected players. Ordinary zombies never request navmesh paths or
+The server plans routes at load for fixed populations and at deployment for
+populations that depend on the ready team. Travel begins when play starts.
+Ordinary zombies never request navmesh paths or
 require a cache. Player perception can hand a scenario actor to original direct
 behavior movement permanently; it releases the route and never searches again.
 Clients receive positions through existing snapshots
 and do not need a navmesh or scenario file. See the [scenario configuration](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#test-horde-scenario)
-for format-4 world X/Z meter rectangles, idle defaults and destination behavior.
+for world X/Z meter rectangles, idle defaults and destination behavior.
 
 ## Display controls
 

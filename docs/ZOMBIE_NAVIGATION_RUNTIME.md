@@ -36,7 +36,8 @@ clients also require no mesh.
 ./build/multiplayer/godollo_server output/godollo.glb --scenario scenarios/test-horde/scenario.toml
 ```
 
-Zombie scenario initialization requests its paths up front. Per-frame following
+Zombie groups request paths once when placed, either at load or at deployment
+for team-scaled sessions. Per-frame following
 and ordinary zombie chasing/investigation never request or retry searches.
 [Dog scent hunting](DOGS.md#blood-scent-and-hunting) additionally makes bounded
 runtime path requests for scent destinations, short local searches and returns
@@ -87,7 +88,7 @@ standalone viewer:
 
 No navmesh or scripted travel routes are needed. Zombies initially wait at their
 spawn positions; normal sight and hearing can trigger investigation, chasing,
-and attacks. This scenario exceeds the current multiplayer capacity.
+and attacks. This scenario reaches the multiplayer outdoor population limit.
 
 The [20k-horde scenario](../scenarios/20k-horde/scenario.toml) uses the same
 settings with exactly 20,000 initially idle zombies. To run it fullscreen:
@@ -128,11 +129,14 @@ X east and Z south. They are relative to the map's recorded origin, independent
 of the scene bounds center and identical to the `--spawn X Z` coordinate frame.
 All scenario locations use meters; the `coordinates` setting is rejected.
 The C++ viewer/server do not require PROJ or geographic metadata to load them.
-The seed is optional; omitting it produces a new random layout each load.
-Seeded loads use a stable horde-name order.
+The optional unsigned 32-bit `seed` makes layouts repeatable. Omitting it
+chooses a fresh seed for the viewer load or server session.
 
-The current scenario format is version 6; `version` may be omitted and defaults
-to 6. Version 5 remains supported unchanged. Explicit version 4 retains its original uniform sampling
+Use `version = 8` for [independent zombie groups](#independent-zombie-groups-version-8).
+Omitting `version` still selects version 6. Versions 4 through 7 draw from
+one random sequence in horde-name order and allow overlapping destinations.
+Version 7 adds [racing](RACING.md). Version 6 adds dog packs.
+Version 5 adds density maps and nearby search. Explicit version 4 retains its original uniform sampling
 and no nearby placement search. Version 4 rejects the new density/search fields.
 To preserve a version-3 scenario's
 existing movement, set `version = 4` and add `movement = "travel"` to every
@@ -145,6 +149,49 @@ rectangle bounds around the projected region; geographic rectangles generally
 do not project to axis-aligned world rectangles, so this can enlarge the region.
 Remove `coordinates = "wgs84"` after conversion. Python map/asset preparation
 continues to use `pyproj`.
+
+### Independent zombie groups (version 8)
+
+```toml
+version = 8
+seed = 42
+
+[zombies.guards]
+count = 6
+
+[zombies.crossing]
+count = 10
+extra_per_survivor = 2
+cap = 20
+movement = "travel"
+spawn = [2400, 2400, 2900, 2900]
+destination = [-2900, -2900, -2400, -2400]
+```
+
+The six guards stay at their solo count. The crossing group has 10 walkers
+solo, 12 with two survivors, 16 with four and 20 with six or more.
+Supply both `extra_per_survivor` and `cap` to scale a group. Both are integers.
+The increment may be zero and the cap must be at least `count`. Fixed counts
+plus scaled caps must fit within 100,000 zombies. Dog packs keep fixed counts.
+
+The viewer and Single Player use solo counts. The server reserves slots for
+its largest possible team before clients connect. When the population can vary,
+it places the active groups and plans routes at the start of each attempt.
+The ready team sets the counts for that attempt. Joining or leaving during play
+doesn't resize groups. Retrying uses the same session seed and the new roster.
+Unused outdoor slots stay separate from the interior encounter pool.
+
+Version 8 also changes placement for **fixed** groups. Each group uses a
+random sequence derived from the base seed and the exact group name. Members
+draw spawns, travel goals and facing angles in sequence. Renaming a group
+changes its sequence. Increasing another group's count leaves that sequence
+alone, though overlapping areas can still cause candidates to be rejected.
+
+Walkers reserve reachable destinations at least 0.602 m apart horizontally,
+including across groups. The reservation covers endpoints only. Walkers can
+share paths and ordinary perception can interrupt travel. Allow space for the
+largest team in every destination area. If sampling runs out of attempts,
+placement fails with the group and endpoint that could not be placed.
 
 ### Density maps and nearby placement (version 5 and later)
 
@@ -195,21 +242,21 @@ Every nearby probe repeats the terrain, slope, building, and obstacle checks.
 It must stay inside the endpoint bounds and positive-density pixels. Spawns
 must also avoid bodies across all groups; travelling spawns require navmesh
 ground. Destinations must lie on the final spawn's connected navmesh component
-and differ from the spawn; destinations may be shared by multiple zombies.
+and differ from the spawn. Version 8 also checks the distance to earlier goals.
 `destination_density`, like `destination`, requires `movement = "travel"`.
 
 If repair finds no valid point, another weighted or uniform target is sampled.
 Every target and nearby validation probe consumes the same attempt budgets:
 4,096 per zombie per endpoint, and separate scenario-wide limits of 1,000,000
-spawn and 1,000,000 destination probes. Exhaustion fails scenario loading with
-the group, endpoint, and density image path when applicable; the population is
+spawn and 1,000,000 destination probes. Exhaustion reports the group, endpoint
+and density image path at load or deployment. The population is
 never silently reduced or placed in zero-density pixels. Fixed seeds reproduce
 sampling and repair for unchanged assets. Version 4 skips adjustment and retains
 its original random-number sequence.
 
 ### Density-placed dog packs (version 6)
 
-Add named `[dogs.NAME]` tables to a version-6 scenario. Dog-only scenarios may
+Add named `[dogs.NAME]` tables in version 6 or later. Dog-only scenarios may
 omit `[zombies]` entirely; mixed scenarios keep the existing zombie tables.
 For a file such as `scenarios/my-scenario/scenario.toml`:
 
@@ -245,8 +292,7 @@ dog groups retain those existing controls. Host Game shows the authored dog
 count and disables its manual selector. Standalone and authoritative servers
 generate placements; joining clients receive the effective count and replicate
 the dogs without sampling the density image or running AI. Asset packs include
-referenced dog density images just like zombie density images. Version-4/5 files
-must change to version 6 before adding dog groups.
+referenced dog density images just like zombie density images.
 
 The tracked `scenarios/density/gray_scott_corridors.png` is the original,
 unmodified user-supplied ChatGPT image. Its solid white frame is removed in
@@ -256,8 +302,7 @@ preserves all retained pixel values, producing a 600 × 600 image. The accompany
 [`gray-scott-corridors` scenario](../scenarios/gray-scott-corridors/scenario.toml)
 contains 2,000 uniformly placed idle zombies, 50,000 idle zombies weighted by
 that image across the map, and 1,000 mapwide travellers. The travellers require
-the map's navigation companions. This population is for the standalone viewer;
-it exceeds the current multiplayer capacity. Scenario density image references are included
+the map's navigation companions. Scenario density image references are included
 in multiplayer asset packages.
 
 ```bash
@@ -356,14 +401,14 @@ mesh. Travelling spawns must also be inside the mesh; unbounded travelling
 spawns sample navmesh area across all components. Their destinations must be safe points in
 the spawn's connected navmesh component and inside any authored destination
 rectangle. Unbounded destinations sample that entire component by area.
-Sampling has bounded retries; insufficient space, an unreachable destination
-region, failed path searches or exhausted route storage stop loading with an
-error identifying the affected horde when endpoint sampling fails.
+Sampling has bounded retries. Insufficient space, an unreachable destination
+region, failed path searches or exhausted route storage prevent the attempt
+from starting. Endpoint sampling errors identify the affected horde.
 All requested travel paths are calculated before the population begins simulation.
 
-Travelling groups follow their initial routes regardless of player distance or
-whether any players have joined. Original perception remains enabled: noticing
-a player can permanently hand the actor to original investigation/chasing.
+During play, travelling groups follow their initial routes regardless of
+player distance. Noticing a player can permanently hand the actor to ordinary
+investigation or chasing.
 That handoff releases the scenario path. Original behavior uses direct movement
 with the existing physical collision and crowd guards, without navmesh queries
 or Detour avoidance. It cannot reactivate scenario travel, even after the
@@ -373,12 +418,9 @@ route; arrival does not select another random destination. Movement retains
 ordinary terrain, door, tree and crowd constraints. Global connectivity does not guarantee physical
 passage through dense trees or steep terrain, which remain outside the mesh.
 
-The multiplayer client uses ordinary matching scene settings, including
-`--zombie-count 1600` for this example (the sum of all horde counts); only the
-server receives `--scenario`. The server sends
-positions through existing snapshots. Client sources and the protocol are
-unchanged. Small synthetic maps under 100 meters retain the client's existing
-zero-population rule; use town-sized maps for multiplayer scenarios.
+Only the multiplayer server receives `--scenario`. Clients discover the
+reserved slot count before connecting, including on small maps with authored
+groups. The server sends active positions through existing snapshots.
 
 ## Ownership and movement
 

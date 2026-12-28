@@ -18,15 +18,21 @@ struct ZombieScenarioPopulation {
 // across either kind of horde. A null mesh is valid for idle-only scenarios.
 // Optional density PNGs weight targets within the corresponding rectangle (or
 // scene bounds). Nearby repair preserves all endpoint constraints and uses the
-// same bounded attempt budgets, including for uniform placement. Campaign
-// encounters supply one seed per horde and reserve distinct travel goals.
+// same bounded attempt budgets, including for uniform placement. Version 8
+// gives named groups separate random streams and reserves travel endpoints.
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,
-                                               const std::vector<std::uint32_t>& groupSeeds = {});
+                                               std::size_t survivors = 1);
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh& mesh,
-                                               const ZombieScenarioConfig& config);
+                                               const ZombieScenarioConfig& config,
+                                               std::size_t survivors = 1);
+
+// Deploy into retired slots of an existing authority layer. Other slots, such
+// as a campaign garrison or the interior reserve, have no scenario route.
+void deployZombieScenario(ZombieLayer& layer, const ZombieScenarioPopulation& population,
+                          std::size_t first = 0);
 
 // Authoritative cold load: create the population, load its character assets,
 // attach one shared navigation mesh and preplan only travel members when needed.

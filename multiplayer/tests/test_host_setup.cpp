@@ -11,7 +11,7 @@ template<class F> void rejects(F function, const char* message) {
     try { function(); } catch (const std::exception&) { return; }
     throw std::runtime_error(message);
 }
-void write(const std::filesystem::path& path, const char* content) {
+void write(const std::filesystem::path& path, const std::string& content) {
     std::ofstream file(path); file << content;
     require(bool(file), "Cannot write host setup fixture");
 }
@@ -101,7 +101,8 @@ int main(int argc, char** argv) {
             "[race]\nvehicle='toyota_corolla_1999'\nlaps=5\n"
             "start_finish=[[110,-65],[130,-65]]\ncheckpoints=[[[110,-50],[130,-50]]]\n"
             "[[race.starts]]\nposition=[120,-70]\nyaw=90\n[zombies.residents]\ncount=7\n");
-        write(catalog / "training-missions/basic.toml", idle);
+        write(catalog / "training-missions/basic.toml", std::string("version=8\n") + idle +
+            "extra_per_survivor=2\ncap=15\n");
         multiplayer::HostSetup categorized(defaults, {catalog, catalog / "racing", catalog});
         require(categorized.scenarios().size() == 8, "Categorized catalog lost scenarios or duplicated overlapping roots");
         std::array<std::size_t, 5> categoryCounts{};
@@ -127,6 +128,9 @@ int main(int argc, char** argv) {
             } else if (scenario.name == "basic") {
                 require(scenario.category == multiplayer::HostScenarioCategory::Training,
                         "Direct training scenario was assigned the wrong category");
+                require(scenario.error.empty() && scenario.count == 7 && scenario.fullTeamCount == 15 &&
+                        scenario.populationLabel().find("15") != std::string::npos,
+                        "A scaled scenario should show its solo and full-team population");
             } else if (scenario.category == multiplayer::HostScenarioCategory::Arena) {
                 categorized.selectScenario(i);
                 const auto arena=categorized.options(true);

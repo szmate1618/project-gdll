@@ -50,7 +50,8 @@ int main(int argc, char** argv) {
         const auto directory = std::filesystem::path(argc > 1 ? argv[1] : "build") /
             ("editor-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(directory / "scenarios");
-        std::ofstream(directory / "scenarios/idle.toml") << "[zombies.residents]\ncount = 7\n";
+        std::ofstream(directory / "scenarios/idle.toml") <<
+            "version = 8\n[zombies.residents]\ncount = 7\nextra_per_survivor = 2\ncap = 15\n";
         std::ofstream(directory / "scenarios/yards.toml") << "version=6\n[dogs.yards]\ncount=75\n";
         std::ofstream(directory / "scenarios/z-recover.toml") << "[zombies.residents]\ncount = -1\n";
         std::filesystem::create_directories(directory / "scenarios/racing");
@@ -147,6 +148,8 @@ int main(int argc, char** argv) {
         require(menu.hostOptions().scene.dayNight.dayLengthSeconds == 0, "Cycle dropdown must support fixed time");
         menu.pointer(160.f / 960, 315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scenario.filename() == "idle.toml", "Scenario selection must reach the server launch options");
+        require(menuDocument->GetElementById("host-population")->GetInnerRML().find("7 to 15 zombies") != std::string::npos,
+                "The host menu did not show the scaled population");
         menu.pointer(160.f / 960, 390.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.hostOptions().scenario.filename() == "yards.toml" && menu.hostOptions().scene.dogCount == 75,
                 "Selecting an authored dog scenario must display and use its fixed dog population");
@@ -530,6 +533,8 @@ int main(int argc, char** argv) {
         require(menu.takeCommand() == multiplayer::MenuCommand::SinglePlayer, "Resized menu hit testing must follow its layout");
         require(glGetError() == GL_NO_ERROR, "Menu/HUD transitions must not introduce GL errors");
         draw(multiplayer::MenuScreen::Host);
+        menu.pointer(160.f / 960,315.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
+        capture("-host-scaled", multiplayer::MenuScreen::Host);
         menu.pointer(160.f / 960,390.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         capture("-host-classic", multiplayer::MenuScreen::Host);
         capture("-hosting-only-classic", multiplayer::MenuScreen::HostingOnly);

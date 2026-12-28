@@ -23,8 +23,15 @@ constexpr std::size_t perZombieAttempts = 4096, totalAttemptLimit = 1'000'000;
 
 class Random {
 public:
-    explicit Random(std::optional<std::uint32_t> seed)
-        : engine_(seed ? *seed : std::random_device{}()) {}
+    explicit Random(std::uint32_t seed) : engine_(seed) {}
+    void startGroup(std::uint32_t seed, const std::string& name) {
+        // One 32-bit seed followed by unsigned UTF-8 bytes. std::hash would
+        // make repeatability dependent on the platform and standard library.
+        std::vector<std::uint32_t> key{seed};
+        for (const unsigned char byte : name) key.push_back(byte);
+        std::seed_seq stream(key.begin(), key.end());
+        engine_.seed(stream);
+    }
     // Explicit conversion keeps seeded samples independent of the standard
     // library's distribution implementation, including zero but excluding one.
     double unit() { return double(engine_()) / 4294967296.; }
@@ -168,30 +175,30 @@ bool finite(glm::vec3 value) {
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,
-                                               const std::vector<std::uint32_t>& groupSeeds) {
-    const bool perGroupSeeds = !groupSeeds.empty();
-    if (perGroupSeeds && groupSeeds.size() != config.hordes.size())
-        throw std::invalid_argument("Expected one seed per horde");
-    const auto count = config.count();
+                                               std::size_t survivors) {
+    const auto count = config.count(survivors);
     if (!finite(scene.boundsMin) || !finite(scene.boundsMax) ||
         glm::any(glm::greaterThan(scene.boundsMin, scene.boundsMax)) || !world.stats().triangles)
         throw std::runtime_error("Cannot load zombie scenario: scene has no valid ground bounds");
     const bool needsNavigation = config.needsNavigation();
     if (needsNavigation && (!mesh || mesh->polygons().empty()))
         throw std::runtime_error("Cannot load zombie scenario: travel hordes require a nonempty navmesh");
-    Random random(config.seed);
+    const auto seed = config.seed ? *config.seed : std::random_device{}();
+    Random random(seed);
     std::optional<NavmeshSampler> sampler;
     if (needsNavigation) sampler.emplace(*mesh);
-    SpawnOccupancy occupancy, goals;
+    SpawnOccupancy occupancy;
+    std::optional<SpawnOccupancy> goals;
+    if (config.version >= namedZombieGroupsVersion && needsNavigation) goals.emplace();
     ZombieScenarioPopulation result;
     result.placements.reserve(count);
     result.destinations.reserve(count);
     std::size_t spawnAttempts = 0, destinationAttempts = 0;
     const ZombieHordeConfig::Rectangle mapBounds{scene.boundsMin.x, scene.boundsMin.z,
                                                 scene.boundsMax.x, scene.boundsMax.z};
-    for (std::size_t group = 0; group < config.hordes.size(); ++group) {
-        const auto& horde = config.hordes[group];
-        if (perGroupSeeds) random = Random(groupSeeds[group]);
+    for (const auto& horde : config.hordes) {
+        if (config.version >= namedZombieGroupsVersion) random.startGroup(seed, horde.name);
+        const auto members = horde.countFor(survivors);
         const bool travel = horde.movement == ZombieScenarioMovement::travel;
         const auto spawnBounds = horde.spawn.value_or(mapBounds);
         const auto destinationBounds = horde.destination.value_or(mapBounds);
@@ -206,7 +213,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
         const auto densityDescription = [](const std::filesystem::path& path) {
             return path.empty() ? std::string{} : " using density image '" + path.u8string() + "'";
         };
-        for (std::size_t id = 0; id < horde.count; ++id) {
+        for (std::size_t id = 0; id < members; ++id) {
             std::optional<glm::vec3> spawn;
             std::uint32_t spawnPolygon = navmesh_path::noPolygon;
             std::size_t attempts = 0;
@@ -224,7 +231,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
             }
             if (!spawn)
                 throw std::runtime_error("Cannot place zombie " + std::to_string(id + 1) + " of " +
-                    std::to_string(horde.count) + " in horde '" + horde.name +
+                    std::to_string(members) + " in horde '" + horde.name +
                     "': sampling/nearby search exhausted; spawn region has insufficient safe nonoverlapping " +
                     (travel ? "navmesh ground" : "ground") + densityDescription(horde.spawnDensity));
             std::optional<glm::vec3> destination;
@@ -238,7 +245,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                     destination = nearbyPosition(target, horde.placementSearchRadius, random, attempts, destinationAttempts,
                         [&](glm::vec2 p) -> std::optional<glm::vec3> {
                             if (!destinationCoordinates.contains(p) || (destinationDensity && !destinationDensity->allows(p)) ||
-                                (perGroupSeeds && !goals.clear(p)) || glm::length(p - glm::vec2(spawn->x, spawn->z)) <= 1e-4f)
+                                (goals && !goals->clear(p)) || glm::length(p - glm::vec2(spawn->x, spawn->z)) <= 1e-4f)
                                 return std::nullopt;
                             const auto polygon = mesh->locate({p.x, p.y});
                             if (polygon == navmesh_path::noPolygon || mesh->component(polygon) != component) return std::nullopt;
@@ -250,7 +257,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                     throw std::runtime_error("Cannot pick a safe reachable destination in the destination region for zombie " +
                         std::to_string(id + 1) + " in horde '" + horde.name +
                         "': sampling/nearby search exhausted" + densityDescription(horde.destinationDensity));
-                if (perGroupSeeds) goals.add({destination->x,destination->z});
+                if (goals) goals->add({destination->x,destination->z});
             }
             occupancy.add({spawn->x, spawn->z});
             result.placements.push_back(glm::rotate(glm::translate(glm::mat4(1), *spawn),
@@ -263,8 +270,20 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
 
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh& mesh,
-                                               const ZombieScenarioConfig& config) {
-    return generateZombieScenario(world, scene, &mesh, config);
+                                               const ZombieScenarioConfig& config, std::size_t survivors) {
+    return generateZombieScenario(world, scene, &mesh, config, survivors);
+}
+
+void deployZombieScenario(ZombieLayer& layer, const ZombieScenarioPopulation& population, std::size_t first) {
+    if (first > layer.instances.size() || population.placements.size() > layer.instances.size() - first ||
+        population.placements.size() != population.destinations.size())
+        throw std::invalid_argument("Scenario population does not fit the reserved zombie slots");
+    std::vector<std::optional<glm::vec3>> routes(layer.instances.size());
+    for (std::size_t i = 0; i < population.placements.size(); ++i) {
+        layer.respawnZombie(first + i, population.placements[i]);
+        routes[first + i] = population.destinations[i];
+    }
+    layer.setScenarioRoutes(routes);
 }
 
 ZombieLayer loadZombieScenario(const std::filesystem::path& source,
