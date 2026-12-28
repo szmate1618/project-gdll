@@ -132,8 +132,9 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
         });
     };
     if (std::all_of(treeBatches_.begin(), treeBatches_.end(), fixedMasks)) {
-        // Keep the original canopy math, but let the compiler drop unused
-        // lighting and detail branches. Low still uses the general program.
+        // A constant detail level lets the compiler remove unused branches
+        // in lightCanopy. Cached uses the mean offset for the sunlit part
+        // of the crown. Full varies it by world position.
         for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Cached, CosmeticDetail::Full}) {
             const auto index = static_cast<std::size_t>(detail);
             const std::string finish = detail == CosmeticDetail::Off
@@ -172,6 +173,8 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
 
 bool Renderer::canUseClearDayTrees(const DayNightLighting& lighting, const Atmosphere& atmosphere,
                                    const SceneBeams& beams) const {
+    // A zero program selects the general shader for Low or incompatible masks.
+    // Recheck the other CLEAR_DAY_TREES assumptions as weather and lights change.
     // The indexed path already requires full daylight and no explosion lights.
     // Keep the first headlight pair. Even on foot a parked car can cast
     // light, and rejecting it here would often disable this path across town.
