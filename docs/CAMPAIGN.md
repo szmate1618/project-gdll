@@ -140,6 +140,11 @@ and set the campaign version to 4 or 5. Omit both fields for a fixed group.
 The server freezes counts at deployment. Late joiners receive their own
 equipment without respawning groups.
 
+`defaults.actor_slots` sets the shared campaign capacity, up to the
+multiplayer limit of 100,000. Each mission must fit its outdoor group caps
+and its reserved house or garrison slots in that capacity. Unused slots
+stay inactive.
+
 ### Density maps
 
 Versions 4 and 5 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
@@ -152,7 +157,7 @@ Each stray starts in the woods and heads toward a randomly chosen yard.
 
 ```toml
 [mission.zombies.strays]
-count = 6
+count = 20
 movement = "travel"
 spawn = [-500, -2000, 500, 2000]
 spawn_density = "density/woodland.png"
@@ -169,23 +174,38 @@ sampling and nearby adjustment. Walkers can enter that area later.
 
 ### Outdoor population
 
-The first mission uses 208 outdoor slots for every team size. It reserves
-another 32 for four residents per starting house. Six walkers choose their
-own endpoints and three columns follow the road network. The northern
-column retraces the divided road between the lakes. The central column
-circles a block of large buildings. The southern column leaves the village
-and gathers by the farm after crossing the wheat fields.
+The first mission starts with **5,000 zombies solo**. All teams share
+4,996 outdoor zombies. Four more appear in each occupied starting house,
+up to 5,028 total for eight survivors.
 
-The three 500 × 2,000 weight maps cover the entire level at 2 m per pixel,
-west on the left and north at the top. They use the [published level](../maps/mariabesnyo/README.md)
-and its navigation, vegetation and water layers. They contain no mission
-markers or timings. Recheck them when roads, forests or banks change.
+Of the 3,496 stationary outdoor zombies, 3,200 gather in ten pockets.
+Their relative weights favour the motorway queue and forecourt. Smaller
+groups collect at junctions, the railway houses and farm entrances.
+The numbers at each location vary between runs. This leaves long stretches
+between crowds where a few hidden stragglers can still hear a player.
+
+Of the 1,500 walkers, 800 patrol the divided road between the lakes and
+280 follow the railway through the valley in both directions. Another 144
+circle a block of large buildings. A one-way column of 256 leaves the
+southern village and crosses the wheat fields to the farm. The remaining
+20 choose their own endpoints.
+
+All images are north up with west on the left. The four full-level maps
+are 500 × 2,000 pixels at 2 m per pixel. The three local images fit
+their spawn rectangles at 1 m per pixel. They use the
+[published level](../maps/mariabesnyo/README.md) and its navigation,
+vegetation and water layers. They contain no mission markers or timings.
+Recheck them when roads, forests or banks change.
 
 | Weight map | Places with high weights | Use |
 | --- | --- | --- |
-| [Yards](../scenarios/campaign/mariabesnyo/density/yards.png) | Open ground near clusters of buildings, road edges and parking | 24 residents and 6 walkers' destinations |
-| [Woodland](../scenarios/campaign/mariabesnyo/density/woodland.png) | Patches inside the trees near trails, water and rail lines | 18 lurkers and 6 walkers' starts |
-| [Lakebed](../scenarios/campaign/mariabesnyo/density/lakebed.png) | Submerged ground just inside the deep margins of both northern lakes | 6 idle zombies with normal underwater perception |
+| [Gatherings](../scenarios/campaign/mariabesnyo/density/gatherings.png) | Ten clusters around roads, crossings and buildings | 3,200 stationary zombies |
+| [Yards](../scenarios/campaign/mariabesnyo/density/yards.png) | Open ground near clusters of buildings, road edges and parking | 160 residents and 20 walkers' destinations |
+| [Woodland](../scenarios/campaign/mariabesnyo/density/woodland.png) | Patches inside the trees near trails, water and rail lines | 112 lurkers and 20 walkers' starts |
+| [Lakebed](../scenarios/campaign/mariabesnyo/density/lakebed.png) | Submerged ground just inside the deep margins of both northern lakes | 24 idle zombies with normal underwater perception |
+| [Carriageway](../scenarios/campaign/mariabesnyo/density/carriageway.png) | Both lanes and shoulders between the lakes | Northern patrol starts |
+| [Rail](../scenarios/campaign/mariabesnyo/density/rail.png) | The curve of the tracks on the wooded hillside | Railway patrol starts |
+| [Lane](../scenarios/campaign/mariabesnyo/density/lane.png) | The street between the southern houses | Farm column starts |
 
 All outdoor groups start with the mission. Groups set to `idle` have no
 route. Groups set to `travel` immediately follow the standard scenario
@@ -198,9 +218,9 @@ between endpoints. Ordinary perception can interrupt travel.
 
 | Encounter | Solo | Extra per survivor | Cap |
 | --- | ---: | ---: | ---: |
-| Divided road, block and farm lane | 48 + 32 + 28 | 0 | 108 |
-| Forecourt and railway houses | 38 + 8 | 0 | 46 |
-| Residents, woodland, lakebed and strays | 24 + 18 + 6 + 6 | 0 | 54 |
+| Divided road, rail, block and farm lane | 800 + 280 + 144 + 256 | 0 | 1,480 |
+| Stationary crowds | 3,200 | 0 | 3,200 |
+| Residents, woodland, lakebed and strays | 160 + 112 + 24 + 20 | 0 | 316 |
 | Asphalt crossing | 9 | 2 | 19 |
 | Cache lookouts | 4 | 1 | 8 |
 | Southern group | 10 | 3 | 25 |

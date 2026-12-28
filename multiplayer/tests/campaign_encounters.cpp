@@ -141,7 +141,9 @@ destination = [37, -437, 57, -412]
     reject("version = 4","version = 3");
     reject("version = 4","version = 6");
     reject("movement = \"travel\"","movement = \"travel\"\nroute_mode = \"patrol\"");
-    reject("actor_slots = 256","actor_slots = 42");
+    const auto slots="actor_slots = "+std::to_string(campaignConfig().slots);
+    reject(slots,"actor_slots = 42");
+    reject(slots,"actor_slots = "+std::to_string(maxOutdoorZombies+1));
     reject("garrison_cap = 40","garrison_cap = 4");
     reject("cap = 16","cap = 5");
     reject("id = \"supply\"","id = \"escape\"");
@@ -291,8 +293,8 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     session.prepare(0,1);
     auto first=session.spawn(0);
     const auto layout=escapeLayout(scene,actualMap);
-    constexpr std::size_t outdoors=208, walkers=114;
-    check(layout.size()==outdoors && living(scene)==outdoors+4 && traveling(scene)==walkers,
+    constexpr std::size_t outdoors=4996, walkers=1500;
+    check(layout.size()==outdoors && living(scene)==5000 && traveling(scene)==walkers,
         "Solo escape lost outdoor groups, house residents or traveling columns");
     const auto* graph=scene.floorplans->navigationGraph(session.buildings().front());
     check(graph && graph->roomAt(first),"Escape did not start in a room");

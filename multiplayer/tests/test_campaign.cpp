@@ -622,7 +622,8 @@ int main(int argc,char** argv) {
         rejects([&] { saves.complete(run.id,0); });
         run=saves.create("Mission integration");
         Options options; options.map=argc>3?argv[3]:argv[1]; options.campaignMode=true;
-        options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0; options.zombieCount=256;
+        options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
+        options.zombieCount=campaignConfig().slots;
         {
             Scene scene(options);
             if (argc<=3) fixture(scene);

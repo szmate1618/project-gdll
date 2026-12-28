@@ -151,7 +151,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     require(c.level == "mariabesnyo/mariabesnyo.glb","level");
     const auto& d = table(root,"defaults");
     keys(d,{"actor_slots","retry_layout","extraction_radius_m","extraction_height_m","min_hostile_spawn_from_checkpoint_m"});
-    c.slots = count(d,"actor_slots");
+    c.slots = count(d,"actor_slots",1,maxOutdoorZombies);
     expect(d,"retry_layout","same");
     c.radius = positive(d,"extraction_radius_m");
     c.height = positive(d,"extraction_height_m");
