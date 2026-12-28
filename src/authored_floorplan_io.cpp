@@ -86,7 +86,7 @@ HouseRoom::Kind kind(const Value& value) {
 }
 std::shared_ptr<const AuthoredFloorplan> readAuthoredFloorplan(const Value& value, const glm::mat4& transform) {
     const auto version = number(field(value, "version"));
-    if (version != 1 && version != 2) invalid();
+    if (version != 1 && version != 2 && version != 3) invalid();
     auto result = std::make_shared<AuthoredFloorplan>();
     result->version = static_cast<int>(version);
     const auto local = vector(field(value, "origin"));
@@ -110,10 +110,12 @@ std::shared_ptr<const AuthoredFloorplan> readAuthoredFloorplan(const Value& valu
     if (result->ceiling - previous < 2.4f) invalid();
     result->footprint = polygon(field(value, "footprint"));
     float doorHeight = 2.7f;
-    if (version == 2) {
+    if (version >= 2) {
         doorHeight = number(field(value, "door_height"));
-        if (doorHeight < 1.9f || doorHeight > 3.5f || string(field(value, "finish")) != "institutional") invalid();
-        result->institutional = true;
+        if (doorHeight < 1.9f || doorHeight > 3.5f) invalid();
+        result->institutional = version == 2;
+        if (string(field(value, "finish")) != (result->institutional ? "institutional" : "limestone")) invalid();
+        result->layout.slabsFromRooms = version == 3;
         for (const auto& court : array(field(value, "courtyards"), 64)) result->courtyards.push_back(polygon(court));
         for (const auto& region : array(field(value, "floor_regions"), 2048))
             result->layout.floorRegions.push_back(polygon(region));
@@ -124,6 +126,9 @@ std::shared_ptr<const AuthoredFloorplan> readAuthoredFloorplan(const Value& valu
         result->layout.rooms.push_back({kind(field(room, "kind")), bounds(p), {},
             index(field(room, "storey"), result->upperFloors.size() + 1), std::move(p)});
         result->labels.push_back(string(field(room, "label")));
+        if (version == 3 && room.Has("fixtures"))
+            for (const auto& fixture : array(room.Get("fixtures"), 128))
+                result->layout.rooms.back().fixtures.push_back(rectangle(fixture));
     }
     for (const auto& wall : array(field(value, "partitions"), 8192)) {
         const auto axis = static_cast<int>(index(field(wall, "axis"), 2));

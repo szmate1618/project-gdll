@@ -45,8 +45,12 @@ void buildGeometry(HouseFloorplan& result, const HouseSource& source, const Layo
     const auto appendTriangles = [&](const std::vector<glm::vec2>& region) {
         for (const auto index : house_polygon::triangles(region)) shellVertices.push_back(region[index]);
     };
-    if (layout.floorRegions.empty()) appendTriangles(outline);
-    else for (const auto& region : layout.floorRegions) appendTriangles(region);
+    const auto fullSlab = [&] {
+        shellVertices.clear();
+        if (layout.floorRegions.empty()) appendTriangles(outline);
+        else for (const auto& region : layout.floorRegions) appendTriangles(region);
+    };
+    if (!layout.slabsFromRooms) fullSlab();
     const auto plane = [&](Rectangle r, float y) {
         if (r.high.x <= r.low.x || r.high.y <= r.low.y) return;
         if (!outline.empty()) {
@@ -99,6 +103,7 @@ void buildGeometry(HouseFloorplan& result, const HouseSource& source, const Layo
             room.kind == HouseRoom::Kind::StairArea, room.storey});
         result.rooms.back().purpose = room.purpose;
         result.rooms.back().apartment = room.apartment;
+        for (const auto& bounds : room.fixtures) result.rooms.back().fixtures.push_back(polygon(bounds));
         if (room.storey == 0 && !layout.wholeGroundFloor) floorPlane(room.bounds, result.floor + .01f);
     }
     for (const auto& apartment : layout.apartments) {
@@ -109,7 +114,17 @@ void buildGeometry(HouseFloorplan& result, const HouseSource& source, const Layo
         for (const auto p : apartment.polygon) { const auto q = world(p,0); unit.polygon.push_back({q.x,q.z}); }
         result.apartments.push_back(std::move(unit));
     }
-    if (layout.wholeGroundFloor) floorPlane(footprint, result.floor + .01f);
+    if (layout.slabsFromRooms) {
+        // The entrance and gallery can occupy only a fraction of the footprint.
+        // Cut the incoming stairs from each level, then restore the full ceiling.
+        for (std::size_t level = 0; level <= result.upperFloors.size(); ++level) {
+            shellVertices.clear();
+            for (const auto& room : layout.rooms)
+                if (room.storey == level) appendTriangles(room.polygon);
+            floorPlane(footprint, result.floorHeight(level));
+        }
+        fullSlab();
+    } else if (layout.wholeGroundFloor) floorPlane(footprint, result.floor + .01f);
     if (result.basementFloor) plane(footprint, *result.basementFloor + .01f);
     for (const auto& wall : layout.partitions) {
         const float floor = result.floorHeight(wall.storey) - (wall.storey == 0 ? .01f : 0.f);
@@ -157,7 +172,8 @@ void buildGeometry(HouseFloorplan& result, const HouseSource& source, const Layo
     for (const auto& unit : result.apartments)
         if (unit.entryDoor==std::numeric_limits<std::size_t>::max())
             throw std::logic_error("Apartment has no public entrance");
-    for (const auto y : result.upperFloors) floorPlane(footprint, y);
+    if (!layout.slabsFromRooms)
+        for (const auto y : result.upperFloors) floorPlane(footprint, y);
     plane(footprint, result.ceiling);
     for (const auto& stair : layout.stairs) {
         const auto height = [&](glm::vec2 p) {

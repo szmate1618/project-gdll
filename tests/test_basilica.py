@@ -1,18 +1,17 @@
-"""Offline exterior, campaign entrance and asset-pack checks for Máriabesnyő."""
+"""Offline exterior, interior, campaign entrance and asset-pack checks for Máriabesnyő."""
 from pathlib import Path
 import tempfile
 import unittest
 
 import numpy as np
-from PIL import Image
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
+from shapely.ops import unary_union
 import trimesh
 
-from src.basilica import basilica_exterior, definition
-from src.buildings import add_buildings
-from src.config import ROOT, coordinate_frame, load_config
+from basilica_fixture import BasilicaFixture
+from src.basilica import basilica_exterior
+from src.config import ROOT, load_config
 from src.palace_roof import roof_details
-from src.terrain import Terrain
 from src.verify import inspect_glb
 from tools.package_multiplayer_assets import RuntimeAssets, collect_level_assets
 
@@ -28,30 +27,11 @@ class BasilicaTests(unittest.TestCase):
         cls.root = Path(cls.directory.name)
         cls.path = cls.root / "output/mariabesnyo/mariabesnyo.glb"
         cls.path.parent.mkdir(parents=True)
-        cls.config = load_config(ROOT / "maps/mariabesnyo/config.json")
-        frame = coordinate_frame(cls.config)
-
-        def project(ring):
-            return np.array([frame["transformer"].transform(*p) for p in ring]) - frame["origin"]
-
-        outer = project(definition()["outline_lonlat"])
-        cls.court = Polygon(project(definition()["courtyard_lonlat"]))
-        cls.polygon = Polygon(outer[::-1], [cls.court.exterior])
-        cls.feature = {"id": "relation/4124682", "geometry": cls.polygon,
-                       "tags": {"building": "basilica", "amenity": "place_of_worship"}}
-        cls.front = outer[[12, 13]].mean(axis=0)
-        cls.rear = outer[[20, 21]].mean(axis=0)
-        # Hill rising toward the north side. Both entrances are below the
-        # main floor, as on the campaign map. No map/cache or GPU is needed.
-        x0, y0, x1, y1 = cls.polygon.buffer(15).bounds
-        x, y = np.meshgrid(np.linspace(x0, x1, 21), np.linspace(y1, y0, 21))
-        cls.ground = Terrain(.05*(x-x0) + .12*(y-y0), (x0, y0, x1, y1), datum=165)
-        scene = trimesh.Scene()
-        scene.add_geometry(cls.ground.mesh(Image.new("RGB", (4, 4))), node_name="terrain", geom_name="terrain")
-        cls.stats = add_buildings(scene, [cls.feature], cls.ground, cls.config)
-        scene.apply_transform(np.array([[1., 0., 0., 0.], [0., 0., 1., 0.],
-                                        [0., -1., 0., 0.], [0., 0., 0., 1.]]))
-        scene.export(str(cls.path))
+        fixture = BasilicaFixture()
+        cls.feature, cls.config, cls.ground = fixture.feature, fixture.config, fixture.ground
+        cls.front, cls.rear = fixture.front, fixture.rear
+        cls.court, cls.polygon = fixture.court, fixture.polygon
+        cls.stats = fixture.write(cls.path)
         cls.scene = trimesh.load_scene(cls.path, process=False)
         cls.meshes = cls.scene.geometry
 
@@ -79,10 +59,12 @@ class BasilicaTests(unittest.TestCase):
         for triangle in self.meshes[NAME+"basilica_tiles"].triangles:
             self.assertFalse(clear.intersects(Polygon(triangle[:, :2])))
         for name, mesh in self.meshes.items():
-            if name.startswith(NAME+"basilica_"):
+            if name.startswith((NAME+"basilica_", NAME+"inside_")):
                 solid = mesh.copy()
                 solid.merge_vertices(merge_tex=True, merge_norm=True)
                 self.assertTrue(solid.is_volume, name)
+            if name.startswith(NAME+"inside_"):
+                self.assertTrue(self.polygon.buffer(.001).covers(MultiPoint(mesh.vertices[:, :2])), name)
 
     def test_tower_stands_above_the_street_portal_in_runtime_coordinates(self):
         draw = NAME+"basilica_metal"
@@ -109,10 +91,9 @@ class BasilicaTests(unittest.TestCase):
             np.testing.assert_array_equal(mesh.visual.material.baseColorFactor,
                                           palace[name].visual.material.baseColorFactor)
 
-    def test_two_stacked_hinged_pairs_and_no_authored_interior(self):
+    def test_two_stacked_hinged_pairs(self):
         wall = self.meshes[NAME+"walls"].metadata
         self.assertEqual(wall["osm_building"]["type"], "basilica")
-        self.assertNotIn("authored_floorplan", wall)
         self.assertEqual(self.stats["doors"], 4)
         doors = self.meshes[NAME+"doors"].split(only_watertight=False, repair=False)
         self.assertEqual(len(doors), 4)
@@ -126,6 +107,38 @@ class BasilicaTests(unittest.TestCase):
         self.assertEqual(len(windows.faces), 2*self.stats["windows"])
         self.assertGreater(np.linalg.norm(windows.vertices[:, :2]-self.front, axis=1).min(), 30.)
 
+    def test_split_levels_courtyard_gallery_and_church_furnishings(self):
+        plan = self.meshes[NAME+"walls"].metadata["authored_floorplan"]
+        self.assertEqual(plan["version"], 3)
+        self.assertEqual(len(plan["stairs"]), 8)
+        levels = [unary_union([Polygon(r["polygon"]) for r in plan["rooms"] if r["storey"] == i])
+                  for i in range(4)]
+        self.assertTrue(levels[0].contains(Point(0, .75)))
+        self.assertTrue(levels[1].contains(Point(0, 33)))
+        self.assertFalse(levels[1].contains(Point(-19, 52)))
+        self.assertAlmostEqual(levels[2].area, self.polygon.area, delta=.01)
+        self.assertTrue(levels[3].contains(Point(0, 5)))
+        self.assertFalse(levels[3].contains(Point(0, 17)))
+        self.assertTrue(all(not region.covers(Point(-12, 52)) for region in levels))
+        rooms = {r["label"]: r for r in plan["rooms"]}
+        self.assertTrue({"Lower church", "Grassalkovich crypt", "Sanctuary", "Loreto chapel",
+                         "Nave", "Organ loft", "Sacristy", "Refectory"} <= rooms.keys())
+        for label in ("Nave", "Lower church"):
+            blocked = [box(*bounds) for bounds in rooms[label]["fixtures"]]
+            self.assertTrue(any(shape.contains(Point(1.7, 18)) for shape in blocked))
+            self.assertFalse(any(shape.contains(Point(0, 18)) for shape in blocked))
+
+    def test_interior_door_clearance(self):
+        plan = self.meshes[NAME+"walls"].metadata["authored_floorplan"]
+        for wall in plan["partitions"]:
+            for opening in wall["openings"]:
+                segment = LineString([(along, wall["position"]) if wall["axis"] == 1
+                                      else (wall["position"], along) for along in opening])
+                for room in plan["rooms"]:
+                    if room["storey"] == wall["storey"]:
+                        for bounds in room.get("fixtures", []):
+                            self.assertGreater(segment.distance(box(*bounds)), .35, room["label"])
+
     def test_campaign_pack_collects_self_contained_model(self):
         assets = RuntimeAssets(self.root)
         collect_level_assets(assets, self.path, trees=False, forests=False, vegetation="none")
@@ -135,6 +148,9 @@ class BasilicaTests(unittest.TestCase):
         names = {m["name"] for m in materials}
         self.assertTrue({"basilica_roof_plaster", "basilica_terracotta_roof",
                          "building_door_brown", "building_window_blue"} <= names)
+        wall = next(m for m in document["meshes"] if m["name"] == NAME+"walls")
+        self.assertEqual(wall["extras"]["authored_floorplan"]["version"], 3)
+        self.assertTrue({"basilica_interior_oak", "basilica_interior_brass", "basilica_interior_wine"} <= names)
         # Only the standard balcony guard needs an alpha mask.
         used = {p["material"] for m in document["meshes"] if m["name"].startswith(NAME)
                 for p in m["primitives"]}

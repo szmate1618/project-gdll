@@ -15,6 +15,7 @@ struct Room {
     std::vector<glm::vec2> polygon{}; // Optional pre-clipped boundary for apartment/common-space regions.
     HouseRoom::Purpose purpose = HouseRoom::Purpose::Unspecified;
     std::optional<std::size_t> apartment{};
+    std::vector<Rectangle> fixtures{}; // Fixed furniture footprints in room coordinates.
 };
 struct Opening {
     float low, high;
@@ -51,6 +52,7 @@ struct Layout {
     // Slabs use these regions instead of triangulating the outer boundary alone.
     std::vector<std::vector<glm::vec2>> floorRegions;
     std::vector<Apartment> apartments;
+    bool slabsFromRooms = false; // Partial storeys, e.g. a gallery above a tall nave.
 };
 struct Window { Rectangle bounds; float bottom, top; };
 inline constexpr std::size_t maxUpperRoomsPerSide = 4;

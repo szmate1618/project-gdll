@@ -114,7 +114,9 @@ truck or walk. Head north to the main road, then east to the Basilica.
 The patrol heads toward the return road as soon as the mission starts.
 You can avoid the patrol and leave the truck behind.
 
-Both street-level doors lead to the sloping lower interior. Only the original
+The front street stair leads to the lower church. The rear entrance takes
+you through the monastery to the upper church. Descend either side stair
+near the organ loft to reach the lower church from there. Only the original
 garrison counts, including infected that chase someone outside. With three
 or fewer left and no new kill for 20 seconds, F4 marks approximate search
 areas. These refresh every 20 seconds and clear on a kill. Bring everyone
@@ -155,10 +157,10 @@ The authority resolves height and checks the driving corridor with a padded
 truck box and four wheel support samples every 25 cm. Versions 4 and 5
 use all eligible houses and reverse the entire route.
 
-The Basilica
-has stacked door pairs on a hillside. Its high floor opens onto balconies.
-The server traces standing clearance from the two lower doors to place the
-garrison on connected ground beneath the slab.
+The Basilica has stacked door pairs on a hillside. The two street doors open at different
+heights and the upper pair lead to balconies. The server checks each street
+approach at its own threshold and places the garrison on the lower church
+level using reachable rooms, fixture clearance and physical support.
 
 Campaign version 4 uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
 for each `[mission.zombies.NAME]` table. Set the campaign's top-level

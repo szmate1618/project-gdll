@@ -1427,6 +1427,24 @@ if(BUILD_TESTING AND GD_VIEWER)
     add_dependencies(test_authored_floorplan palace_fixture)
     viewer_warnings(test_authored_floorplan)
     add_test(NAME viewer_authored_floorplan COMMAND test_authored_floorplan)
+    set(BASILICA_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/basilica-fixture.glb")
+    add_custom_command(OUTPUT "${BASILICA_FIXTURE}"
+        COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}"
+            "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/basilica_fixture.py" "${BASILICA_FIXTURE}"
+        DEPENDS tests/basilica_fixture.py maps/mariabesnyo/config.json
+            assets/buildings/mariabesnyo-basilica/exterior.json assets/buildings/mariabesnyo-basilica/layout.json
+            src/basilica.py src/basilica_facade.py src/basilica_roof.py src/architectural_solids.py
+            src/basilica_floorplan.py src/basilica_fittings.py src/authored_building_layout.py
+            src/buildings.py src/building_details.py src/wall_openings.py src/building_caps.py
+            src/facade_surface.py src/building_entrances.py
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_custom_target(basilica_fixture DEPENDS "${BASILICA_FIXTURE}")
+    add_executable(test_basilica_floorplan tests/test_basilica_floorplan.cpp)
+    target_link_libraries(test_basilica_floorplan PRIVATE viewer_objects viewer_fps)
+    target_compile_definitions(test_basilica_floorplan PRIVATE BASILICA_FIXTURE="${BASILICA_FIXTURE}")
+    add_dependencies(test_basilica_floorplan basilica_fixture)
+    viewer_warnings(test_basilica_floorplan)
+    add_test(NAME viewer_basilica_floorplan COMMAND test_basilica_floorplan)
     add_executable(test_palace_zombies tests/test_palace_zombies.cpp)
     target_link_libraries(test_palace_zombies PRIVATE viewer_zombies)
     target_compile_definitions(test_palace_zombies PRIVATE PALACE_FIXTURE="${PALACE_FIXTURE}")

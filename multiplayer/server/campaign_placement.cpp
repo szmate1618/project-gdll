@@ -35,7 +35,11 @@ Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
     Interior result;
     const auto* graph = scene.floorplans->navigationGraph(plan.name);
     if (!graph) return result;
+    // The street vestibule and the lower church are on different datums.
+    // Keep the garrison on the lower church level, away from the gallery.
     const bool house = plan.osmBuildingType!="basilica";
+    const bool hillside = !house && plan.kind==viewer::HouseFloorplan::Kind::AuthoredBuilding && !plan.upperFloors.empty();
+    const float deployment = hillside ? plan.floorHeight(1) : plan.floor;
     std::vector<bool> reached(graph->nodes().size());
     std::vector<std::size_t> queue;
     for (std::size_t i=0; i<graph->nodes().size(); ++i) {
@@ -48,9 +52,10 @@ Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
         if (house && (node.storey!=0 || viewer::streetDoorwayApproach(*scene.collision,
                 panel.center,panel.outward,panel.center.y-panel.halfExtents.y)==viewer::DoorwayApproach::blocked)) continue;
         const auto outside = panel.center + panel.outward * (house ? .65f : 1.25f);
+        const auto threshold = hillside ? node.point.y : plan.floor;
         const auto floor = house ?
-            scene.collision->walkingGroundAt(outside.x,outside.z,plan.floor-.35f,plan.floor+.35f) :
-            scene.collision->groundAt(outside.x,outside.z,plan.floor-.65f,plan.floor+.45f,true);
+            scene.collision->walkingGroundAt(outside.x,outside.z,threshold-.35f,threshold+.35f) :
+            scene.collision->groundAt(outside.x,outside.z,threshold-.65f,threshold+.45f,true);
         if (!floor || floor->normal.y < .8f ||
             !scene.collision->contacts({outside.x,floor->height+.05f,outside.z},.3f,1.8f).empty()) continue;
         reached[i] = true;
@@ -66,11 +71,12 @@ Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
     for (float z=plan.minimum.z+.8f; z<plan.maximum.z-.8f; z+=.85f)
         for (float x=plan.minimum.x+.8f; x<plan.maximum.x-.8f; x+=.85f) {
             if (!plan.contains({x,z})) continue;
-            const auto floor=scene.collision->groundAt(x,z,plan.floor-.15f,plan.floor+.15f);
+            const auto floor=scene.collision->groundAt(x,z,deployment-.15f,deployment+.15f);
             if (!floor || floor->normal.y<.8f) continue;
             const glm::vec3 feet{x,floor->height+.025f,z};
             const auto room = graph->roomAt(feet);
             if (!room || !reached[graph->roomCenterNode(*room)] ||
+                (hillside && (plan.rooms[*room].storey!=1 || !graph->walkable(*room,{x,z}))) ||
                 !scene.collision->contacts(feet,.32f,1.85f).empty()) continue;
             if (std::any_of(result.doors.begin(), result.doors.end(), [&](auto door) {
                 return glm::distance(xz(door),xz(feet)) < 1.8f;
@@ -207,7 +213,8 @@ void CampaignSession::resolveMap() {
         const auto center=(plan.minimum+plan.maximum)*.5f;
         if (name!=config_.church && (!startingHouse(plan) || !inside(xz(center),config_.houses))) continue;
         auto layout=inspect(scene_,plan);
-        if (name==config_.church && layout.doors.empty()) layout=lowerSanctuary(scene_,plan);
+        if (name==config_.church && layout.doors.empty() && plan.kind!=viewer::HouseFloorplan::Kind::AuthoredBuilding)
+            layout=lowerSanctuary(scene_,plan); // Older maps used the terrain beneath a generated slab.
         std::mt19937 rng(seed(name));
         std::vector<std::size_t> rooms;
         for (auto& [room,points] : layout.rooms) {

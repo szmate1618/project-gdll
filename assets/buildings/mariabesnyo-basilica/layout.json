@@ -1,0 +1,73 @@
+{
+  "gallery_rise_m": 3.35,
+  "entrance": [
+    ["Pilgrims' entrance", "stair_area", -1.2, -1, 1.2, 1.7]
+  ],
+  "lower": [
+    ["Lower church", "lobby", -9, 12.6, 9, 29.5],
+    ["Grassalkovich crypt", "small_rooms", -5.3, 29.5, 5.3, 36.2],
+    ["Monastery street entrance", "stair_area", -16, 68.7, -4.4, 73]
+  ],
+  "church": [
+    ["Vestibule", "lobby", -9, -1, 9, 6.35],
+    ["Nave", "lobby", -9, 6.35, 9, 25.8],
+    ["Sanctuary", "lobby", -9, 25.8, 9, 34.25],
+    ["Loreto chapel", "living", -5.65, 34.25, 4.65, 43.8]
+  ],
+  "gallery": [
+    ["Organ loft", "lobby", -9, -1, 9, 6.35],
+    ["Oratory", "living", -5.65, 34.25, 4.65, 43.8]
+  ],
+  "cloister": [
+    ["Front walk", "corridor", -21.15, 40.95, -3.1, 46],
+    ["West walk", "corridor", -21.15, 46, -18, 61],
+    ["East walk", "corridor", -6, 43.8, -3.1, 61],
+    ["Rear walk", "corridor", -21.15, 61, -3.1, 64.55],
+    ["Guest passage", "corridor", -8.6, 34, -5.65, 40.95],
+    ["West stairs", "stair_area", -29, 45, -21.15, 55.8],
+    ["East stairs", "stair_area", -3.1, 51, 5.3, 61],
+    ["North passage", "corridor", -42, 65.5, -21.15, 68.55]
+  ],
+  "monastery": [
+    ["Refectory", "living", -28.3, 34, -15.75, 40.95],
+    ["Kitchen", "small_rooms", -15.75, 34, -8.6, 40.95],
+    ["Pantry", "small_rooms", -29, 40.95, -21.15, 45],
+    ["Chapter room", "living", -29, 55.8, -21.15, 65.5],
+    ["Vestry", "living", -3.1, 43.8, 5.3, 51],
+    ["Sacristy", "living", 4.65, 34.25, 12.5, 55],
+    ["Sacristy store", "small_rooms", 12.5, 41, 18, 55],
+    ["Rear stair hall", "stair_area", -17, 64.55, -3.1, 73],
+    ["Gatekeeper", "small_rooms", -21.15, 64.55, -17, 73],
+    ["Community room", "living", -3.1, 61, 12, 73]
+  ],
+  "residence": [
+    ["Library", "living", -28.3, 34, -15.75, 40.95],
+    ["Reading room", "small_rooms", -15.75, 34, -8.6, 40.95],
+    ["Cell 1", "small_rooms", -29, 40.95, -21.15, 45],
+    ["Cell 2", "small_rooms", -29, 55.8, -21.15, 60.8],
+    ["Cell 3", "small_rooms", -29, 60.8, -21.15, 65.5],
+    ["Novitiate", "living", -3.1, 43.8, 5.3, 51],
+    ["Robing room", "small_rooms", 4.65, 34.25, 12.5, 55],
+    ["Linen store", "small_rooms", 12.5, 41, 18, 55],
+    ["Cell 4", "small_rooms", -21.15, 64.55, -16.7, 73],
+    ["Cell 5", "small_rooms", -16.7, 64.55, -12.15, 73],
+    ["Cell 6", "small_rooms", -12.15, 64.55, -7.65, 73],
+    ["Cell 7", "small_rooms", -7.65, 64.55, -3.1, 73],
+    ["Brothers' hall", "living", -3.1, 61, 12, 73]
+  ],
+  "north_wing": [
+    ["North range", "living", -42, 34, -35, 65.5],
+    ["Archive", "small_rooms", -42, 68.55, -31, 73],
+    ["Store", "small_rooms", -31, 68.55, -21.15, 73]
+  ],
+  "stairs": [
+    [0, "Pilgrims' entrance", 1, true, -1.2, 1.7, 1.2, 12.6],
+    [1, "Lower church", 1, false, -7.8, 7.65, -5.85, 15.6],
+    [1, "Lower church", 1, false, 5.85, 7.65, 7.8, 15.6],
+    [1, "Monastery street entrance", 0, true, -12.95, 69.45, -5.9, 71.4],
+    [2, "Vestibule", 0, true, 1.25, 2.45, 6.95, 4.3],
+    [2, "Vestibule", 0, false, -6.95, 2.45, -1.25, 4.3],
+    [2, "West stairs", 1, true, -26.6, 46.7, -24.55, 54.05],
+    [2, "East stairs", 1, false, 1.25, 52.75, 3.25, 59.15]
+  ]
+}

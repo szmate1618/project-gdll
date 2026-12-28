@@ -3,12 +3,22 @@
 The standalone viewer, multiplayer client and server generate these interiors
 from the map geometry they already load. Procedural houses need no town
 regeneration, sidecar, serialized floorplan, network geometry payload or random
-seed. The Gödöllő palace and police station instead carry authored layouts inside
-their map GLB; see [the palace source and approximations](../assets/buildings/godollo-palace/README.md)
-and [the fictional station interior](../assets/buildings/godollo-police-station/README.md).
+seed. The map GLB carries authored layouts for the
+[Gödöllő palace](../assets/buildings/godollo-palace/README.md),
+[police station](../assets/buildings/godollo-police-station/README.md) and
+[Máriabesnyő basilica](../assets/buildings/mariabesnyo-basilica/README.md).
 Each override replaces generic rules only for its recorded OSM building identity.
 Authored metadata version 2 adds courtyard rings and a floor tiling that preserves
 those voids, while version 1 palace maps remain supported.
+
+Version 3 builds the walking surface of each storey from the union of its
+room polygons and cuts out the stairs that arrive there. Only the ceiling
+uses the full `floor_regions` tiling. This leaves open space over the basilica
+nave and limits the lower floors to the occupied parts of the hillside.
+Optional room `fixtures` are rectangles in local plan metres, ordered
+`[minX, minY, maxX, maxY]`. They keep navigation paths clear of fixed
+furnishings such as pews. The exported solids provide physical collision.
+
 `building_shell` reads the shared wall axes, footprint and roof heights.
 `house_floorplan` handles family houses; `prefab_floorplan` classifies apartment
 blocks and fits their storeys, and `apartment_layout` builds their common areas

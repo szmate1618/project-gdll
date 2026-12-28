@@ -15,6 +15,8 @@ import trimesh
 from trimesh.visual.material import PBRMaterial
 
 from .basilica import basilica_exterior
+from .basilica_floorplan import prepare_interior
+from .basilica_fittings import interior_meshes
 from .building_details import CRAWL_OPENING_MATERIAL, DOOR_MATERIAL, WINDOW_MATERIAL, RoadIndex, facade_details
 from .building_use import building_use_metadata
 from .palace_floorplan import palace_frame, palace_tags, palace_facade_details
@@ -268,10 +270,14 @@ def add_buildings(scene: trimesh.Scene, features: list, elevation, config: dict,
                                                              "group": name, "level": "near"}
             if basilica:
                 basilica.finish_shell(wall, detailed_wall, roof)
-                for suffix, mesh in basilica.ornaments(polygon, roof, elevation).items():
-                    part = f"{name}_basilica_{suffix}"
-                    scene.add_geometry(mesh, node_name=part, geom_name=part)
-                    stats["building_detail_meshes"] += 1
+                layout = prepare_interior(basilica, polygon, doors, roof)
+                wall.metadata["authored_floorplan"] = layout
+                for group, meshes in (("basilica", basilica.ornaments(polygon, roof, elevation)),
+                                      ("inside", interior_meshes(layout))):
+                    for suffix, mesh in meshes.items():
+                        part = f"{name}_{group}_{suffix}"
+                        scene.add_geometry(mesh, node_name=part, geom_name=part)
+                        stats["building_detail_meshes"] += 1
             scene.add_geometry(wall, node_name=f"{name}_walls", geom_name=f"{name}_walls")
             scene.add_geometry(roof, node_name=f"{name}_roof", geom_name=f"{name}_roof")
             if station:

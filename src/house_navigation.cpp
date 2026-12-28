@@ -70,6 +70,7 @@ void HouseNavigationGraph::build(const HouseFloorplan& plan, const CollisionWorl
     for (std::size_t room = 0; room < rooms_.size(); ++room) {
         auto& geometry = rooms_[room].geometry;
         geometry.polygon = plan.rooms[room].polygon; geometry.floor = plan.roomFloor(plan.rooms[room]);
+        geometry.blocked = plan.rooms[room].fixtures;
         geometry.space = spaces.at(room);
         if (!geometry.space) for (const auto& stair : plan.stairs) {
             if (std::abs(stair.bottom.y - geometry.floor) < .08f) geometry.blocked.push_back(stair.ramp);

@@ -28,6 +28,7 @@ struct HouseRoom {
     std::optional<float> floorElevation{}; // Runtime Y; complex wings may have distinct basement datums.
     Purpose purpose = Purpose::Unspecified; // Explicit semantic role, independent of shell/layout kind.
     std::optional<std::size_t> apartment{}; // Index in HouseFloorplan::apartments; common space has no owner.
+    std::vector<std::vector<glm::vec2>> fixtures{}; // Fixed obstacles for navigation, in world X/Z.
     const char* name() const {
         return kind == Kind::Anteroom ? "anteroom" : kind == Kind::SmallRoom ? "small_rooms" :
             kind == Kind::StairArea ? "stair_area" : kind == Kind::Apartment ? "apartment" :

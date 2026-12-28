@@ -34,8 +34,9 @@ files tied to their previous map fingerprint.
 ## What gets placed
 
 - The [basilica and monastery](../../assets/buildings/mariabesnyo-basilica/README.md)
-  have an authored exterior. The campaign keeps both street-level entrances
-  and the generated interior. The model notes include the historical floor plan.
+  have an authored exterior and a walkable interior based on the historical
+  plan. The front entrance leads to the lower church and the uphill entrance
+  to the monastery. See the [game floor plan](../../assets/buildings/mariabesnyo-basilica/floorplan.png).
 - The road and rail meshes divide overlapping pavement and ballast. Marked
   pedestrian crossings use the shared zebra paint. Water preparation cuts
   beds for lakes and streams and fits decks, paving and handrails to crossings.

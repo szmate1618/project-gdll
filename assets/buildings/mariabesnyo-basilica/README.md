@@ -1,6 +1,7 @@
 # Máriabesnyő Basilica of the Assumption
 
-[Street façade](front.png) · [Tower, nave and monastery](preview.png)
+[Street façade](front.png) · [Tower, nave and monastery](preview.png) ·
+[Interior views](interior.png) · [Game floor plan](floorplan.png)
 
 The church and the attached Capuchin monastery share one footprint on the
 [Máriabesnyő level](../../../maps/mariabesnyo/README.md). The clock tower,
@@ -9,10 +10,21 @@ The [Grassalkovich Palace](../godollo-palace/README.md) sets the level of detail
 Both buildings use plain walls, simple doors and windows, and the same four
 roof finishes. A single ramp represents the stairs to the north terrace.
 
-The existing interior generator still supplies the rooms. The front and rear
-entrances each retain an upper and a lower hinged door. The campaign uses
-the two lower doors. The monastery windows retain their glass openings.
-The arched church windows, north portal and clock hands are fixed details.
+## Finding your way inside
+
+The front street door opens onto a long stair up to the **lower church**.
+Pass the six piers and go through either door beside the altar to reach the
+Grassalkovich crypt. The two side stairs near the entrance rise back towards
+the **upper church**. From the vestibule, climb either short flight for a
+view down the nave from the organ loft.
+
+The Loreto chapel sits behind the high altar. The adjoining monastery wraps
+around an open courtyard. Its rear street entrance lies uphill from the front
+portal and has its own stair to the cloister. Both upper exterior doors open
+onto balconies. The monastery windows retain their glass openings. The arched
+church windows, north portal and clock hands are fixed details.
+
+![Upper and lower churches, organ loft and family tomb in the viewer](interior.png)
 
 ## Editing and rebuilding
 
@@ -28,7 +40,16 @@ The origin is the centre of the street façade at eave height. Looking at the
 entrance, +X runs right, +Y goes towards the sanctuary and +Z goes up, in metres.
 Each hip is `[left, front, right, back, rise]`. Each spire ring is
 `[height, half_width]`. The flat cap underneath the roofs closes the original
-building shell and keeps the tower out of the generated storey count.
+building shell and keeps the tower out of the occupied floors.
+
+[layout.json](layout.json) uses the same horizontal axes. Room rows give the
+label, room type and rectangle `[left, front, right, back]` in metres. Earlier
+rows claim their area first. The fitted boundaries follow the exterior and
+leave the courtyard open. Stair rows give the starting level, room, axis
+(`0` for X or `1` for Y), whether the flight rises along that axis and the
+rectangle. Level 0 is the front landing, 1 the lower church and rear entry,
+2 the principal floor and 3 the gallery and residence. The door sills and
+eaves set the elevations. An opening over the nave preserves both vaults.
 
 - [basilica.py](../../../src/basilica.py) projects the anchors into the
   configured map and groups the exterior solids by material.
@@ -36,6 +57,11 @@ building shell and keeps the tower out of the generated storey count.
   panes and north terrace to the masonry and terrain.
 - [basilica_roof.py](../../../src/basilica_roof.py) builds the belfry,
   domes, hips, chimneys and ridge turret.
+- [basilica_floorplan.py](../../../src/basilica_floorplan.py) fits the
+  different floor areas, partitions, doorways and stairs to the shell.
+- [basilica_fittings.py](../../../src/basilica_fittings.py) builds the
+  vaults, piers, altars, pews, organ and furniture. The map contains their
+  solid geometry and the room boundaries used for navigation.
 - [architectural_solids.py](../../../src/architectural_solids.py) provides
   the roof materials and curved profiles shared with the palace.
 
@@ -46,6 +72,9 @@ checks from the repository root with
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -p 'test_basilica.py' -v
+cmake -S . -B build
+cmake --build build -j4 --target test_basilica_floorplan
+ctest --test-dir build -R '^viewer_basilica_floorplan$' --output-on-failure
 ```
 
 ## Photo references
@@ -61,7 +90,7 @@ smaller turret. The model uses original geometry and materials.
 [flight]: https://commons.wikimedia.org/wiki/File:Mariabesnyocivertanlegifoto2.jpg
 [gallery]: https://szallas.hu/programok/mariabesnyoi-nagyboldogasszony-bazilika-godollo-p6979
 
-## Historical floor plan for the interior pass
+## Historical plan and interpretation
 
 **Figure 351, printed page 406** in Dezső Dercsényi (ed.),
 [*Pest megye műemlékei*, vol. I](https://real-eod.mtak.hu/18046/)
@@ -70,11 +99,33 @@ smaller turret. The model uses original geometry and materials.
 (722 MB) and look below the photograph. The caption dates Gyula Wälder’s
 copy of the plan to 1925.
 
-The entrance is on the left. The drawing shows the two spiral stairs by
-the choir, the two vaulted nave bays and the sanctuary. The monastery rooms
-surround the courtyard at the top of the drawing. Start by aligning the
-entrance, outer walls and courtyard to the mapped footprint. Verify dimensions
-independently before using the scale bar or assigning modern room uses.
+The [game plan](floorplan.png) uses the same orientation as the drawing.
+The entrance is on the left and the monastery courtyard above the church.
+The vestibule, paired choir stairs, two vaulted bays, narrower sanctuary
+and cloister follow the drawing, fitted to the mapped footprint. Straight
+flights replace the tight spirals so a player can climb them.
 
-Printed pages 404–408 describe the building, including the lower church
-and crypt. A separate complete floor plan for those spaces is still missing.
+The [written survey on page 408][survey] describes the lower church, its
+three aisles, six piers, six pews and two side altars on the left.
+The available plan omits that level.
+The dimensions of the lower church and crypt, their stair
+connections, the gallery height, individual monastery room uses and furniture
+placement are estimates. This is a playable interpretation of the site.
+
+The [nave photograph][nave] and [upper church gallery][upper] informed the
+paired pews, red runner, pulpit and side altars. [Tamás Thaler’s photograph
+of the high altar][shrine] shows the gilded surround of the central shrine.
+The [lower vaults][vaults]
+and [altar][altar] informed the blue ceiling, ribs and gold backdrop.
+[Photographs of the restored crypt][crypt] informed the central tomb and
+coffins along the walls. Plain coloured panels suggest painted surfaces.
+All game geometry is original. The photographs and survey scan stay outside
+the asset pack.
+
+[survey]: https://real-eod.mtak.hu/18046/1/AkademiaiKiado_002803.pdf#page=414
+[shrine]: https://commons.wikimedia.org/wiki/File:Besnyo7FotoThalerTamas.JPG
+[nave]: https://commons.wikimedia.org/wiki/File:Capuchin_church._Listed_ID_7063._Nave._-_M%C3%A1riabesny%C5%91-G%C3%B6d%C3%B6ll%C5%91%2C_Hungary.JPG
+[upper]: https://commons.wikimedia.org/wiki/Category:Interior_of_Our_Lady_of_Assumption_basilica_in_G%C3%B6d%C3%B6ll%C5%91,_M%C3%A1riabesny%C5%91
+[vaults]: https://baratsagklub.hu/m%C3%A1riabesny%C5%91-l%C3%A1z%C3%A1r-lovaspark-g%C3%B6d%C3%B6ll%C5%91i-kir%C3%A1lyi-kast%C3%A9ly
+[altar]: https://commons.wikimedia.org/wiki/File:G%C3%B6d%C3%B6ll%C5%91%2C_m%C3%A1riabesny%C5%91i_r%C3%B3mai_katolikus_kegytemplom_altemploma_2024_01.jpg
+[crypt]: https://www.magyarkurir.hu/hazai/megujult-grassalkovich-sirbolt-mariabesnyoi-bazilikaban

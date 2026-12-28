@@ -91,6 +91,10 @@ std::optional<HouseFloorplan> generateAuthoredFloorplan(const AuthoredFloorplan&
         result.structure.materials[1].baseColor = {.46f, .51f, .52f, 1};
         result.structure.materials[2].baseColor = {.35f, .43f, .48f, 1};
     }
+    if (prepared.version == 3) {
+        result.structure.materials[1].baseColor = {.56f, .49f, .39f, 1};
+        result.structure.materials[2].baseColor = {.27f, .12f, .055f, 1};
+    }
     finishes(result, prepared);
     for (std::size_t i = 0; i < result.rooms.size(); ++i) result.rooms[i].label = prepared.labels.at(i);
     for (const auto id : source.doors) {
