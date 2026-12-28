@@ -80,6 +80,7 @@ class GpuBuildings;
 class SurfaceBuffer;
 class WorldShadingCache;
 enum class CrowdShading { Standard, TriangleIds, OpaqueForward };
+class BirdRenderer;
 class RainRenderer;
 class SkyRenderer;
 class StreetlightRenderer;
@@ -354,7 +355,7 @@ public:
     // Pass the validated pole manifest. An empty path disables night lighting.
     void setStreetlights(const std::filesystem::path& poles);
     // Hidden startup draws only, before applying the saved graphics settings.
-    const StreetlightRenderer* warmMaterials(const Camera& camera, const Model& model);
+    const StreetlightRenderer* warmMaterials(const Camera& camera, const Model& model, BirdRenderer* birds = nullptr);
     // Borrow only during render's drawOpaque callback, while the field is bound.
     const StreetlightRenderer* streetlightFrame() const { return streetlightFrame_; }
     void setRain(bool enabled, RainEffects effects = {});

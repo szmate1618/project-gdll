@@ -61,12 +61,12 @@ void applyRendererSettings(Renderer& renderer, const Model& model, const Graphic
     updateRenderer(renderer, model, next, nullptr);
 }
 const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const Model& model,
-    const GraphicsSettings& settings, const Camera& camera, const VehicleLayer& vehicles) {
+    const GraphicsSettings& settings, const Camera& camera, const VehicleLayer& vehicles, BirdRenderer* birds) {
     renderer.resize(128, 72);
     renderer.updateVehicles(vehicles);
     // Include the flashlight's detailed actor silhouettes in the loading draws.
     renderer.setShadowCasters(settings.shadowCasters);
-    const auto* lamps = renderer.warmMaterials(camera, model);
+    const auto* lamps = renderer.warmMaterials(camera, model, birds);
     applyRendererSettings(renderer, model, settings);
     return lamps;
 }

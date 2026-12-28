@@ -656,7 +656,9 @@ struct Graphics {
         renderer->setAtmosphere(atmosphere);
         renderer->setVehicleAssets(multiplayer::resourceRoot() / "assets/vehicles/models", scene.collision.get());
         renderer->setGroundItems(*scene.groundItems, scene.groundModels);
-        const auto* lamps = viewer::initializeRendererSettings(*renderer, scene.model, options.graphics, in.camera, *scene.vehicles);
+        birds = std::make_unique<viewer::BirdRenderer>(shaders, multiplayer::resourceRoot() / "assets/pigeon/flock.json");
+        const auto* lamps = viewer::initializeRendererSettings(*renderer, scene.model, options.graphics, in.camera,
+                                                               *scene.vehicles, birds.get());
         in.distantSceneCache = renderer->distantSceneCacheEnabled();
         settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.display.fullscreen,
             options.display.renderSize());
@@ -687,7 +689,6 @@ struct Graphics {
             body->prepareStreetlights(*lamps);
         }
         players->loadLocalRig(body.get(), outfit);
-        birds = std::make_unique<viewer::BirdRenderer>(shaders, multiplayer::resourceRoot() / "assets/pigeon/flock.json");
         viewer::AudioOptions audioOptions;
         audioOptions.directory = multiplayer::audioDirectory();
         audioOptions.enabled = options.audio;

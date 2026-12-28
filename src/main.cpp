@@ -2677,7 +2677,8 @@ int run(const Options& options) {
     renderer.configureWeather(options.weather, collision, options.sky, options.rainEffects);
     renderer.setFlashlightDust(options.flashlightDust);
     if (!streetlightPoles.empty()) renderer.setStreetlights(streetlightPoles);
-    if (const auto* lamps = viewer::initializeRendererSettings(renderer, model, options.graphics, app.rig.camera(), cars))
+    if (const auto* lamps = viewer::initializeRendererSettings(renderer, model, options.graphics, app.rig.camera(),
+                                                               cars, birdRenderer.get()))
         bodyRenderer.prepareStreetlights(*lamps);
     app.distantSceneCache = renderer.distantSceneCacheEnabled();
     renderer.setVegetationCacheDistance(options.vegetationCacheDistance);

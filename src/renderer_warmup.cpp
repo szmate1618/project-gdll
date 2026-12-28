@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "boid/bird_renderer.hpp"
 #include "ground_detail.hpp"
 #include "streetlight_renderer.hpp"
 #include "world_shading.hpp"
@@ -34,18 +35,21 @@ void Renderer::warmInteriorDraws() {
     glBindVertexArray(0);
 }
 
-const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const Model& model) {
+const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const Model& model, BirdRenderer* birds) {
     // The driver can defer work until a draw uses actual geometry and
     // textures. These hidden views never advance simulation or presentation.
-    const auto draw = [&](const Camera& view, CosmeticDetail detail, const std::function<void()>& opaque = {}) {
+    const auto draw = [&](const Camera& view, CosmeticDetail detail, const std::function<void()>& opaque = {},
+                          const std::function<void(const glm::mat4&)>& npcShadows = {}) {
         setCosmeticDetail(detail, model);
-        render(view, 0., opaque, 0.);
+        render(view, 0., opaque, 0., npcShadows);
     };
     const auto saved = dayNight_;
     dayNight_ = dayNightLighting(12);
     // Off has its own program. The other three detail levels share one.
     const auto interiors = [this] { warmInteriorDraws(); };
-    draw(camera, CosmeticDetail::Off, interiors);
+    draw(camera, CosmeticDetail::Off, interiors, [birds](const glm::mat4&) {
+        if (birds) birds->warmDiveShadows();
+    });
     draw(camera, CosmeticDetail::Low, interiors);
 
     // In particular, a forest start may not submit any close cars. Use

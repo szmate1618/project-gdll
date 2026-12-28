@@ -41,12 +41,15 @@ public:
                        const std::vector<FlockBird>& birds, const glm::vec3& tint = glm::vec3(1.0f),
                        const Atmosphere* atmosphere = nullptr);
 
+    // Called once in the loading scene's NPC sun pass, with its depth target bound.
+    void warmDiveShadows();
     std::size_t drawDiveShadows(const glm::mat4& projectionView, double seconds,
                                 const std::vector<FlockBird>& poses, const boid::Checkpoint& state);
 
 private:
     void bindAnimation(const glm::mat4& projectionView, double seconds);
     void drawBatch(std::size_t level, const std::vector<FlockBird>& list);
+    void drawShadowBatch(const glm::mat4& projectionView, double seconds, const std::vector<FlockBird>& list);
     void release() noexcept;
     struct Batch {
         GLuint vao = 0, uv = 0, indices = 0, instances = 0, samples = 0, animation = 0;

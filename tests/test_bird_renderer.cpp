@@ -212,6 +212,21 @@ void checkDive(const std::string& prefix) {
     const auto& state = birds.simulation().state();
     const auto light = glm::ortho(-6.f,6.f,-6.f,6.f,.1f,50.f) *
         glm::lookAt(glm::vec3(0,30,0), glm::vec3(0), glm::vec3(0,0,-1));
+    // The loading draw must exercise the actual dive mesh and leave every
+    // sample untouched, even before the first flock has started a dive.
+    target.clear();
+    GLuint queries[2], triangles = 0, samples = 0;
+    glGenQueries(2, queries);
+    glBeginQuery(GL_PRIMITIVES_GENERATED, queries[0]);
+    glBeginQuery(GL_SAMPLES_PASSED, queries[1]);
+    renderer.warmDiveShadows();
+    glEndQuery(GL_SAMPLES_PASSED);
+    glEndQuery(GL_PRIMITIVES_GENERATED);
+    glGetQueryObjectuiv(queries[0], GL_QUERY_RESULT, &triangles);
+    glGetQueryObjectuiv(queries[1], GL_QUERY_RESULT, &samples);
+    glDeleteQueries(2, queries);
+    require(triangles == loadBirdAssets(VIEWER_BIRD_ASSET).meshes[1].indices.size()/3 && samples == 0,
+            "Bird shadow warm-up must submit one fully clipped dive mesh");
     require(!renderer.drawDiveShadows(light,0,birds.birds(),state), "Idle birds should skip the shadow pass");
     for (int tick = 0; tick < 600; ++tick) {
         birds.update(1.f/60,{});
@@ -262,6 +277,7 @@ void checkState() {
     glEnable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     renderer.draw(camera, 1, 0, {bird});
+    renderer.warmDiveShadows();
     GLint actual = -1;
     GLboolean depthWrite = GL_TRUE;
     glGetIntegerv(GL_CURRENT_PROGRAM, &actual);

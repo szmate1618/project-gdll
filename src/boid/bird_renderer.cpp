@@ -12,6 +12,13 @@
 
 namespace viewer {
 namespace {
+// Put every vertex beyond the far plane, independent of the animated pose.
+glm::mat4 clippedProjection() {
+    glm::mat4 matrix(0);
+    matrix[3] = {0, 0, 2, 1};
+    return matrix;
+}
+
 // Element-buffer binding belongs to each VAO and is restored with it.
 struct State {
     GLint program = 0, vao = 0, buffer = 0, active = 0, animation = 0, atlas = 0, sampler0 = 0, sampler1 = 0;
@@ -155,8 +162,7 @@ BirdDrawStats BirdRenderer::draw(const Camera& camera, float aspect, double seco
         // Warm the actual scene target and blend state before a turn reveals
         // the first flock. Clip one low-detail bird beyond the far plane.
         visible_.back().push_back(birds.front());
-        gpuProjectionView = glm::mat4(0);
-        gpuProjectionView[3] = {0, 0, 2, 1};
+        gpuProjectionView = clippedProjection();
     }
     bindAnimation(gpuProjectionView, seconds);
     glUniform3fv(dayNightTintLocation_, 1, glm::value_ptr(tint));
@@ -207,6 +213,22 @@ void BirdRenderer::drawBatch(std::size_t level, const std::vector<FlockBird>& li
     glDrawElementsInstanced(GL_TRIANGLES, batch.indexCount, GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(list.size()));
 }
 
+void BirdRenderer::drawShadowBatch(const glm::mat4& projectionView, double seconds,
+                                   const std::vector<FlockBird>& list) {
+    const State restore;
+    bindAnimation(projectionView, seconds);
+    glUniform1i(eyesightEnabledLocation_, GL_FALSE);
+    glUniform1f(hazeDensityLocation_, 0.f);
+    glDisable(GL_BLEND);
+    drawBatch(1, list);
+}
+
+void BirdRenderer::warmDiveShadows() {
+    // The driver can specialize the depth-only draw separately from the
+    // camera pass. Use the real dive mesh without needing a live flock.
+    drawShadowBatch(clippedProjection(), 0., {FlockBird{}});
+}
+
 std::size_t BirdRenderer::drawDiveShadows(const glm::mat4& projectionView, double seconds,
                                            const std::vector<FlockBird>& poses, const boid::Checkpoint& state) {
     if (poses.size() != state.birds.size()) return 0;
@@ -222,13 +244,7 @@ std::size_t BirdRenderer::drawDiveShadows(const glm::mat4& projectionView, doubl
             if (frustum.intersects(bird.position - extent, bird.position + extent)) list.push_back(bird);
         }
     }
-    if (list.empty()) return 0;
-    const State restore;
-    bindAnimation(projectionView, seconds);
-    glUniform1i(eyesightEnabledLocation_, GL_FALSE);
-    glUniform1f(hazeDensityLocation_, 0.f);
-    glDisable(GL_BLEND);
-    drawBatch(1, list);
+    if (!list.empty()) drawShadowBatch(projectionView, seconds, list);
     return list.size();
 }
 }

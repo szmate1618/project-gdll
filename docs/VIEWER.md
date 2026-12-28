@@ -1989,7 +1989,10 @@ at dusk and retain their daytime palette at noon.
 The tracked `assets/pigeon/flock.json` contains all runtime geometry, animation
 and texture data; see the [pigeon asset guide](../assets/pigeon/README.md).
 With NPC sun shadows enabled, only diving birds cast moving shadows, in one
-additional instanced draw. Birds need no rigid bodies or individual navigation queries.
+additional instanced draw. During loading, the viewer and multiplayer client
+submit one fully clipped pigeon to the sun shadow map. This prepares the
+same mesh and depth-only draw state before the first dive without adding a
+visible shadow or advancing the flock. Birds need no rigid bodies or individual navigation queries.
 Collision avoidance uses a shared approximate corridor; individual birds can
 clip obstacles at formation edges. Multiplayer servers can enable the same
 simulation with `--birds`. Clients replay integer flock commands, with an
