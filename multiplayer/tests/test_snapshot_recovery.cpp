@@ -33,9 +33,10 @@ Message intercept(Network& sender, HSteamNetConnection destination, bool reliabl
     throw std::runtime_error("Expected snapshot or recovery request never arrived");
 }
 
-Message receive(Network& peer) {
+Message receive(Network& peer, Network* sender = nullptr) {
     const auto deadline = Clock::now() + std::chrono::seconds(3);
     while (Clock::now() < deadline) {
+        if (sender) sender->receive(); // Pump any remaining fragments.
         auto messages = peer.receive();
         if (!messages.empty()) {
             require(messages.size() == 1, "Recovery control reached the application");
@@ -46,9 +47,11 @@ Message receive(Network& peer) {
     throw std::runtime_error("No application message after recovery");
 }
 
-void recovery() {
-    Network server(10), client(10);
-    server.listen(0, true);
+struct Connection {
+    HSteamNetConnection local, peer;
+};
+
+Connection connectPeer(Network& server, Network& client) {
     const auto local = client.connect("127.0.0.1:" + std::to_string(server.listeningPort()));
     HSteamNetConnection peer = k_HSteamNetConnection_Invalid;
     const auto deadline = Clock::now() + std::chrono::seconds(5);
@@ -60,15 +63,29 @@ void recovery() {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     require(peer != k_HSteamNetConnection_Invalid, "Recovery test failed to connect");
+    return {local, peer};
+}
+
+Snapshot crowd() {
     Snapshot state;
     for (std::uint32_t id = 0; id < 64; ++id) state.zombies.emplace_back().id = id;
+    return state;
+}
+
+void recovery() {
+    Network server(10), client(10);
+    server.listen(0, true);
+    const auto connection = connectPeer(server, client);
+    const auto local = connection.local, peer = connection.peer;
+    auto state = crowd();
     const auto sendUpdate = [&] {
         state.tick += 3;
         require(server.send(peer, state, false), "Snapshot send failed");
     };
-    const auto acknowledge = [&](std::uint64_t tick) {
+    const auto acknowledge = [&](std::uint64_t tick, std::uint32_t attempt = 0) {
         Commands commands;
         commands.snapshotTick = tick;
+        commands.missionAttempt = attempt;
         require(client.send(local, commands, true), "Cannot send receipt");
         require(std::get<Commands>(receive(server)).snapshotTick == tick, "Wrong snapshot receipt");
     };
@@ -96,13 +113,124 @@ void recovery() {
     sendUpdate();
     require(std::get<CompressedSnapshot>(intercept(server, local)).referenceTick == restored.tick,
             "Compression did not resume after recovery");
+
+    // The world ignores commands from a different mission attempt. Even a
+    // matching tick in one of those commands must not establish a dictionary.
+    state.missionAttempt = 2;
+    sendUpdate();
+    const auto restart = std::get<Snapshot>(receive(client));
+    acknowledge(restart.tick, 1);
+    sendUpdate();
+    require(!std::get<CompressedSnapshot>(intercept(server, local)).referenceTick,
+            "A receipt from the wrong mission attempt enabled dictionary compression");
+    acknowledge(restart.tick, 2);
+    sendUpdate();
+    require(std::get<CompressedSnapshot>(intercept(server, local)).referenceTick == restart.tick,
+            "A valid mission receipt did not enable dictionary compression");
+}
+
+void recoveryBursts() {
+    Network server(10), client(10), other(10);
+    server.listen(0, true);
+    const auto a = connectPeer(server, client);
+    const auto b = connectPeer(server, other);
+    auto state = crowd();
+    state.tick = 3;
+    require(server.send(b.peer, state, false), "Cannot seed second client");
+    Commands receipt;
+    receipt.snapshotTick = std::get<Snapshot>(receive(other)).tick;
+    require(other.send(b.local, receipt, true), "Cannot confirm second client's state");
+    require(std::get<Commands>(receive(server)).snapshotTick == 3, "Missing second client's receipt");
+
+    // Both clients use the same tick numbers with different world contents.
+    // Lose the first client's dictionary twice on the same connection.
+    state.zombies.front().root[3].x = 20;
+    for (int round = 0; round < 2; ++round) {
+        require(server.send(a.peer, state, false), "Cannot seed first client");
+        const auto initial = std::get<CompressedSnapshot>(intercept(server, a.local));
+        require(!initial.referenceTick, "First client inherited an unconfirmed dictionary");
+        receipt.snapshotTick = SnapshotCompression{}.unpack(initial).value().tick;
+        require(client.send(a.local, receipt, true), "Cannot confirm discarded state");
+        require(std::get<Commands>(receive(server)).snapshotTick == receipt.snapshotTick,
+                "Missing receipt for the discarded update");
+        state.tick += 3;
+        require(server.send(a.peer, state, false), "Cannot send dependent update");
+        const auto missing = std::get<CompressedSnapshot>(intercept(server, a.local));
+        require(missing.referenceTick == receipt.snapshotTick, "Expected dependency on discarded state");
+
+        // Replay the missing update on the ordered lane. Markers in each
+        // direction delimit the burst without a timing-based silence check.
+        for (int i = 0; i < 3; ++i)
+            require(server.send(a.peer, missing, true), "Cannot replay a dependent update");
+        require(server.send(a.peer, Welcome{1}, true), "Cannot finish recovery burst");
+        require(std::holds_alternative<Welcome>(receive(client)), "Dependent update reached gameplay");
+        require(client.send(a.local, receipt, true), "Cannot mark end of recovery requests");
+        const auto request = intercept(client, a.peer, true);
+        require(std::holds_alternative<SnapshotResync>(request), "New reference failure was suppressed");
+        require(std::holds_alternative<Commands>(intercept(client, a.peer, true)), "Duplicate recovery request");
+        require(client.send(a.local, request, true) && client.send(a.local, receipt, true), "Cannot relay resync");
+        require(std::holds_alternative<Commands>(receive(server)), "Recovery request reached gameplay");
+        state.tick += 3;
+        require(server.send(a.peer, state, false), "Cannot send independent recovery");
+        require(encode(receive(client)) == encode(state), "Independent recovery changed world state");
+        state.tick += 3;
+    }
+
+    auto unaffected = crowd();
+    unaffected.tick = state.tick;
+    require(server.send(b.peer, unaffected, false), "Cannot update second client");
+    const auto packet = std::get<CompressedSnapshot>(intercept(server, b.local));
+    require(packet.referenceTick == 3, "One client's recovery cleared another client's dictionary");
+    require(server.send(b.peer, packet, false), "Cannot forward second client's update");
+    require(encode(receive(other)) == encode(unaffected), "Second client's world changed during recovery");
+}
+
+void expectRejection(Network& receiver, HSteamNetConnection connection) {
+    const auto deadline = Clock::now() + std::chrono::seconds(3);
+    while (Clock::now() < deadline) {
+        require(receiver.receive().empty(), "Invalid snapshot traffic reached gameplay");
+        for (const auto& event : receiver.events)
+            if (event.connection == connection && event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally &&
+                event.endReason == k_ESteamNetConnectionEnd_App_Generic) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    throw std::runtime_error("Invalid snapshot traffic was not rejected");
+}
+
+void transportValidation() {
+    Network server(10), client(10), other(10);
+    server.listen(0, true);
+    const auto a = connectPeer(server, client);
+    const auto b = connectPeer(server, other);
+
+    Snapshot state;
+    state.tick = 3;
+    for (std::uint32_t i = 0; i < maxZombieUpdatesPerSnapshot; ++i) {
+        auto& zombie = state.zombies.emplace_back();
+        zombie.id = i;
+        zombie.root[3].x = float(i % 97);
+    }
+    require(SnapshotCompression{}.pack(state).size() > fragmentBytes, "Expected multiple datagrams");
+    require(server.send(a.peer, state, false), "Cannot send fragmented snapshot");
+    require(encode(receive(client, &server)) == encode(state), "Fragmented snapshot changed on the wire");
+
+    // Both messages are valid in the opposite direction. Reject the
+    // offending endpoint while the other connection remains usable.
+    require(client.send(a.local, crowd(), false), "Cannot send unauthorized snapshot");
+    expectRejection(server, a.peer);
+    require(server.send(b.peer, state, false), "First rejection closed the other connection");
+    require(encode(receive(other, &server)) == encode(state), "Other connection lost world state");
+    require(server.send(b.peer, SnapshotResync{}, true), "Cannot send unexpected resync");
+    expectRejection(other, b.local);
 }
 } // namespace
 
 int main() {
     try {
         recovery();
-        std::cout << "Recovered missing snapshot reference and lost replacement over UDP\n";
+        recoveryBursts();
+        transportValidation();
+        std::cout << "Snapshot recovery, peer isolation and transport validation passed over UDP\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

@@ -1,4 +1,5 @@
 #include "snapshot_compression.hpp"
+#define ZSTD_STATIC_LINKING_ONLY // Read the checksum flag from the frame header.
 #include <zstd.h>
 #include <memory>
 #include <stdexcept>
@@ -10,7 +11,9 @@ constexpr std::uint64_t maxAgeTicks = 3 * 60;
 constexpr std::size_t envelopeBytes = 9 + sizeof(std::uint64_t); // Protocol header and reference tick.
 }
 
-void SnapshotCompression::acknowledge(std::uint64_t tick) {
+void SnapshotCompression::acknowledge(std::uint64_t tick, std::uint32_t missionAttempt) {
+    // Match World::submit. A zero attempt is an unscoped receipt.
+    if (missionAttempt && missionAttempt != missionAttempt_) return;
     // Partial updates have different contents. A later receipt says nothing
     // about which intervening snapshots survived loss or queue replacement.
     const auto it = frames_.find(tick);
@@ -79,7 +82,10 @@ std::vector<std::uint8_t> SnapshotCompression::pack(const Message& message) {
 
 std::optional<Snapshot> SnapshotCompression::unpack(const CompressedSnapshot& packet) {
     const auto& frame = packet.frame;
-    const auto size = ZSTD_getFrameContentSize(frame.data(), frame.size());
+    ZSTD_frameHeader header{};
+    if (ZSTD_getFrameHeader(&header, frame.data(), frame.size()) != 0 || !header.checksumFlag)
+        throw std::runtime_error("Invalid compressed snapshot header or missing checksum");
+    const auto size = header.frameContentSize;
     if (size > maxMessageBytes || size <= envelopeBytes + frame.size() ||
         ZSTD_findFrameCompressedSize(frame.data(), frame.size()) != frame.size())
         throw std::runtime_error("Invalid compressed snapshot size");

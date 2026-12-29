@@ -1389,11 +1389,14 @@ complete ones.
 Before fragmentation, the [snapshot encoder](snapshot_compression.cpp) tries
 lossless Zstandard compression at level 1 with a checksum. It sends the original
 bytes for updates under 256 bytes or whenever compression would save no space.
-On receipt, the client restores the encoded snapshot before normal validation.
+The client rejects compressed frames with a missing or invalid checksum.
+It restores the encoded snapshot before normal validation.
 The same records, precision and update schedule apply in either format.
 
 The server can reuse a previous snapshot as a compression dictionary only
-after the client acknowledges its exact tick in `Commands`. It prefers ticks
+after the client acknowledges its exact tick in `Commands`. A receipt tagged
+with a different mission attempt is ignored. Zero retains compatibility with
+clients that omit the attempt number. The server prefers ticks
 with the same distant or middle zombie groups, then the newest acknowledged
 tick. Each endpoint keeps at most 64 snapshots and 2 MiB of encoded payload
 per connection, restricted to the same mission attempt and 180 simulation ticks.
@@ -1743,9 +1746,11 @@ stale snapshots. Focused checks cover startup rejection of external GLB resource
 and oversized rigs, the 128-node boundary, rigid turning through a 500 ms gap,
 bounded/fair corpse transfers, reordered pose/state arrival, and interrupted
 fragment sends. [Compression checks](tests/test_snapshot_compression.cpp)
-cover byte-for-byte reconstruction, history limits and malformed frames.
-A [UDP recovery test](tests/test_snapshot_recovery.cpp) discards a confirmed
-reference and the first replacement, then checks that dictionary reuse resumes.
+cover byte-for-byte reconstruction, exact history limits, delayed mission
+updates and malformed frames. The [UDP recovery tests](tests/test_snapshot_recovery.cpp)
+discard a confirmed reference and the first replacement, then check that
+dictionary reuse resumes. They also verify that repeated failures produce a
+single request per burst and leave other clients' histories intact.
 A real transport regression exercises large snapshots without
 packet loss and continuous bulk transfers with 5% loss in both directions. A GPU
 regression checks remote players behind and in front of transparent glass.

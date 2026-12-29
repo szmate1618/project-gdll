@@ -2,7 +2,9 @@
 #include "fragments.hpp"
 #include "outgoing_snapshots.hpp"
 #include <zstd.h>
+#include <algorithm>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 
 namespace {
@@ -31,6 +33,20 @@ CompressedSnapshot pack(SnapshotCompression& sender, const Snapshot& state) {
     const auto bytes = sender.pack(state);
     require(bytes.size() < encode(state).size(), "Compression increased the wire size");
     return std::get<CompressedSnapshot>(decode(bytes.data(), bytes.size()));
+}
+
+// Build a wire frame independently of the sender so malformed inner messages
+// still have valid framing and reach the normal protocol checks.
+CompressedSnapshot frameOf(const std::vector<std::uint8_t>& bytes, bool checksum = true) {
+    std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context(ZSTD_createCCtx(), ZSTD_freeCCtx);
+    require(context && !ZSTD_isError(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_checksumFlag, checksum)),
+            "Cannot configure validation fixture");
+    CompressedSnapshot packet;
+    packet.frame.resize(ZSTD_compressBound(bytes.size()));
+    const auto n = ZSTD_compress2(context.get(), packet.frame.data(), packet.frame.size(), bytes.data(), bytes.size());
+    require(!ZSTD_isError(n), "Cannot construct validation fixture");
+    packet.frame.resize(n);
+    return packet;
 }
 
 void schedulesAndLoss() {
@@ -95,27 +111,123 @@ void schedulesAndLoss() {
     require(!pack(sender, state).referenceTick, "Stale dictionary survived a long gap");
 }
 
-void boundsAndValidation() {
+void historyLimits() {
+    SnapshotCompression sender, receiver;
+    auto state = crowd(0);
+    state.zombies.resize(32);
+    const auto deliver = [&](std::uint64_t tick) {
+        state.tick = tick;
+        auto packet = pack(sender, state);
+        require(encode(receiver.unpack(packet).value()) == encode(state), "History boundary changed state");
+        return packet;
+    };
+    deliver(0);
+    sender.acknowledge(0);
+    require(!deliver(3).referenceTick, "Tick zero became a dictionary");
+    constexpr std::uint64_t start = (1ULL << 32) + 1;
+    deliver(start);
+    sender.acknowledge(start);
+    const auto oldest = deliver(start + 180);
+    require(oldest.referenceTick == start, "Full-width reference expired at the age limit");
+    require(!deliver(start + 181).referenceTick && !receiver.unpack(oldest),
+            "Reference survived past the age limit");
+
+    // A burst of small updates reaches the frame limit before either other limit.
+    const auto first = start + 400;
+    deliver(first);
+    sender.acknowledge(first);
+    for (auto tick = first + 1; tick < first + 64; ++tick) deliver(tick);
+    const auto last = deliver(first + 64);
+    require(last.referenceTick == first, "Oldest of 64 frames was evicted early");
+    sender.acknowledge(first);
+    require(!deliver(first + 65).referenceTick && !receiver.unpack(last),
+            "A delayed receipt revived an evicted frame");
+}
+
+void delayedAndInvalidReferences() {
+    SnapshotCompression sender, receiver;
+    auto state = crowd(60);
+    state.missionAttempt = 1;
+    const auto delayed = pack(sender, state);
+    state.missionAttempt = 2;
+    state.tick = 63;
+    const auto current = pack(sender, state);
+    require(receiver.unpack(current).value().tick == 63, "Mission restart failed");
+    sender.acknowledge(63, 2);
+
+    // An old independent update can arrive after a retry. Neither it nor a
+    // duplicate of the new frame should displace the acknowledged dictionary.
+    receiver.unpack(delayed);
+    receiver.unpack(current);
+    receiver.unpack(delayed);
+    const auto invalid = [&](std::uint64_t tick, std::uint32_t attempt, const char* message) {
+        auto wrong = crowd(tick);
+        wrong.missionAttempt = attempt;
+        auto packet = frameOf(encode(wrong));
+        packet.referenceTick = 63;
+        rejects([&] { receiver.unpack(packet); }, message);
+    };
+    invalid(63, 2, "Self-reference accepted");
+    invalid(62, 2, "Forward reference accepted");
+    invalid(244, 2, "Reference older than 180 ticks accepted");
+    invalid(66, 1, "Cross-mission reference accepted");
+
+    state.tick = 66;
+    const auto next = pack(sender, state);
+    require(next.referenceTick == 63 && encode(receiver.unpack(next).value()) == encode(state),
+            "Reordered or invalid data poisoned the current dictionary");
+
+    // A reference tick alone cannot establish that the receiver has the
+    // right bytes. Use a second peer with different actor IDs at that tick.
+    SnapshotCompression other;
+    state.tick = 63;
+    for (auto& zombie : state.zombies) ++zombie.id;
+    require(other.unpack(frameOf(encode(state))).has_value(), "Cannot seed alternate dictionary");
+    rejects([&] { other.unpack(next); }, "Mismatched dictionary silently changed a snapshot");
+}
+
+void byteLimits() {
+    SnapshotCompression sender, receiver;
+    auto state = crowd(1);
+    for (std::uint32_t id : {1u, 2u}) {
+        auto& player = state.players.emplace_back();
+        player.id = id;
+        player.inventoryPlacements.resize(1024);
+    }
+    // Fill the last bytes with storage names, using the real wire size so
+    // other player fields can change without shifting the test boundary.
+    auto remaining = maxMessageBytes - encode(state).size();
+    for (auto& player : state.players)
+        for (auto& item : player.inventoryPlacements) {
+            item.storage.assign(std::min<std::size_t>(remaining, 192), 'x');
+            remaining -= item.storage.size();
+        }
+    require(encode(state).size() == maxMessageBytes, "Fixture must fill the 256 KiB message limit");
+    auto packet = pack(sender, state);
+    require(encode(receiver.unpack(packet).value()) == encode(state), "Maximum snapshot changed in transit");
+    sender.acknowledge(1);
+    // Exactly eight maximum-sized payloads fit the 2 MiB history.
+    for (state.tick = 2; state.tick <= 9; ++state.tick) {
+        packet = pack(sender, state);
+        require(packet.referenceTick == 1 && receiver.unpack(packet).value().tick == state.tick,
+                "Reference evicted before exceeding the byte budget");
+    }
+    require(!receiver.unpack(packet) && !pack(sender, state).referenceTick,
+            "Reference retained beyond the byte budget");
+    state.players.back().inventoryPlacements.back().storage.push_back('x');
+    rejects([&] { sender.pack(state); }, "One excess byte bypassed the uncompressed limit");
+}
+
+void validation() {
     SnapshotCompression sender, receiver;
     Snapshot tiny;
     require(sender.pack(tiny) == encode(tiny), "Small standalone snapshot unnecessarily wrapped");
-    auto state = crowd(1);
-    auto& p = state.players.emplace_back();
-    p.id = 1;
-    p.inventoryPlacements.resize(1024, viewer::ItemPlacement{std::string(192, 'x')});
-    receiver.unpack(pack(sender, state)).value();
-    sender.acknowledge(1);
-    state.tick = 2;
-    const auto dependent = pack(sender, state);
-    require(dependent.referenceTick == 1, "Large snapshot did not use a reference");
-    for (state.tick = 3; state.tick <= 15; ++state.tick)
-        receiver.unpack(pack(sender, state)).value();
-    require(!receiver.unpack(dependent) && !pack(sender, state).referenceTick,
-            "Byte budget did not evict an old reference");
-    state.players.push_back(state.players.front());
-    state.players.back().id = 2;
-    rejects([&] { sender.pack(state); }, "Compressible state bypassed the full message limit");
-
+    auto empty = encode(CompressedSnapshot{0, {1}});
+    empty.pop_back();
+    rejects([&] { decode(empty.data(), empty.size()); }, "Empty snapshot envelope accepted");
+    auto request = encode(SnapshotResync{});
+    request.push_back(1);
+    rejects([&] { decode(request.data(), request.size()); }, "Trailing resync data accepted");
     auto packet = pack(sender, crowd(101));
     packet.frame.back() ^= 1;
     rejects([&] { receiver.unpack(packet); }, "Corrupt frame checksum accepted");
@@ -124,24 +236,34 @@ void boundsAndValidation() {
     rejects([&] { receiver.unpack(packet); }, "Trailing compressed data accepted");
     packet.frame.resize(5);
     rejects([&] { receiver.unpack(packet); }, "Truncated frame accepted");
-    const auto invalid = [&](const std::vector<std::uint8_t>& raw) {
-        CompressedSnapshot bad;
-        bad.frame.resize(ZSTD_compressBound(raw.size()));
-        const auto n = ZSTD_compress(bad.frame.data(), bad.frame.size(), raw.data(), raw.size(), 1);
-        require(!ZSTD_isError(n), "Cannot construct validation fixture");
-        bad.frame.resize(n);
-        rejects([&] { receiver.unpack(bad); }, "Invalid compressed payload accepted");
-    };
-    invalid(std::vector<std::uint8_t>(maxMessageBytes + 1));
-    invalid(encode(Fragment{1, 1800, 0, std::vector<std::uint8_t>(900)}));
-    invalid(encode(pack(sender, crowd(102))));
+    const auto raw = encode(crowd(102));
+    const auto unchecked = frameOf(raw, false);
+    rejects([&] { receiver.unpack(unchecked); }, "Snapshot without a content checksum accepted");
+    auto checked = frameOf(raw);
+    require(encode(receiver.unpack(checked).value()) == raw, "Valid checked frame rejected");
+    const auto extra = frameOf(raw);
+    checked.frame.insert(checked.frame.end(), extra.frame.begin(), extra.frame.end());
+    rejects([&] { receiver.unpack(checked); }, "Concatenated frames accepted");
+    auto malformed = raw;
+    malformed.pop_back();
+    const auto truncated = frameOf(malformed);
+    rejects([&] { receiver.unpack(truncated); }, "Truncated snapshot inside a valid frame accepted");
+    const auto oversized = frameOf(std::vector<std::uint8_t>(maxMessageBytes + 1));
+    rejects([&] { receiver.unpack(oversized); }, "Oversized compressed payload accepted");
+    const auto fragment = frameOf(encode(Fragment{1, 1800, 0, std::vector<std::uint8_t>(900)}));
+    rejects([&] { receiver.unpack(fragment); }, "Compressed fragment accepted");
+    const auto nested = frameOf(encode(pack(sender, crowd(102))));
+    rejects([&] { receiver.unpack(nested); }, "Nested compression accepted");
 }
 } // namespace
 
 int main() {
     try {
         schedulesAndLoss();
-        boundsAndValidation();
+        historyLimits();
+        delayedAndInvalidReferences();
+        byteLimits();
+        validation();
         std::cout << "Snapshot compression, receipt selection, recovery and wire limits passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

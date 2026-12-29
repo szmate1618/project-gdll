@@ -15,7 +15,10 @@ server, client, asset = sys.argv[1:]
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
-base = [asset, "--no-trees", "--zombie-count", "0"]
+# The open strip south of the checker map's cubes gives both eastbound
+# bots room to move even when the second handshake needs a retry.
+spawn_x, spawn_z = 115, -71
+base = [asset, "--no-trees", "--zombie-count", "0", "--spawn", str(spawn_x), str(spawn_z)]
 processes = []
 with tempfile.TemporaryDirectory(prefix="gdll-multiplayer-") as tmp:
     profiles = []
@@ -36,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="gdll-multiplayer-") as tmp:
                     raise RuntimeError("Server startup failed:\n" + log.read_text())
                 time.sleep(.05)
             args = [client, *base, "--connect", f"127.0.0.1:{port}", "--headless", "--bot",
-                    "--seconds", "4", "--lag-ms", "30", "--loss-percent", "5"]
+                    "--seconds", "6", "--lag-ms", "30", "--loss-percent", "5"]
             first = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                      env=dict(os.environ, GD_CHARACTER_PROFILE=str(profiles[0])))
             processes.append(first)
@@ -53,11 +56,15 @@ with tempfile.TemporaryDirectory(prefix="gdll-multiplayer-") as tmp:
                 if child.returncode:
                     raise RuntimeError(text + "\n" + log.read_text())
                 match = re.search(r"CLIENT player=(\d+) snapshots=(\d+) max_players=(\d+) resolved=(\d+).*feet=([^,]+),([^,]+),(\S+)", text)
-                if not match or int(match[2]) < 10 or int(match[3]) != 2 or int(match[4]) < 30 or float(match[5]) < 3:
+                if not match or int(match[2]) < 10 or int(match[3]) != 2 or int(match[4]) < 30:
                     raise RuntimeError("Clients did not share moving state:\n" + text)
                 # Both packaged and development clients walk east across the
                 # translated, yawed checker floor in create_test_asset.py.
                 x, y, z = map(float, match.groups()[4:])
+                # The server offsets each successive spawn one metre east.
+                start_x = spawn_x + int(match[1]) - 1
+                if x - start_x < 3:
+                    raise RuntimeError("Local player did not walk three metres east:\n" + text)
                 c, s = math.cos(math.radians(15)), math.sin(math.radians(15))
                 local_x = c * (x - 120) - s * (z + 75)
                 local_z = s * (x - 120) + c * (z + 75)
@@ -85,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="gdll-multiplayer-") as tmp:
             chunks = struct.pack("<II", len(encoded), 0x4E4F534A) + encoded + original[20 + json_size:]
             mismatch = pathlib.Path(tmp) / "mismatch.glb"
             mismatch.write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(chunks)) + chunks)
-            bad = subprocess.run([client, str(mismatch), "--no-trees", "--zombie-count", "0", "--connect", f"127.0.0.1:{port}",
+            bad = subprocess.run([client, str(mismatch), *base[1:], "--connect", f"127.0.0.1:{port}",
                                   "--headless", "--seconds", "3"], capture_output=True, text=True, timeout=10)
             if bad.returncode == 0 or "Content mismatch" not in bad.stdout + bad.stderr:
                 raise RuntimeError("Mismatched content accepted:\n" + bad.stdout + bad.stderr)

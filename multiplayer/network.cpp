@@ -159,7 +159,8 @@ bool Network::receiveMessage(HSteamNetConnection c, Message& message) {
         }
         if (const auto* commands = std::get_if<Commands>(&message)) {
             const auto it = snapshots_.find(c);
-            if (it != snapshots_.end()) it->second.codec.acknowledge(commands->snapshotTick);
+            if (it != snapshots_.end())
+                it->second.codec.acknowledge(commands->snapshotTick, commands->missionAttempt);
         }
     } else if (const auto* packet = std::get_if<CompressedSnapshot>(&message)) {
         auto& channel = snapshots_[c];

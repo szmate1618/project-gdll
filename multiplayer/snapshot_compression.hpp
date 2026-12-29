@@ -9,7 +9,7 @@ class SnapshotCompression {
 public:
     // Server. The result is a complete wire message, ready for fragmentation.
     std::vector<std::uint8_t> pack(const Message& snapshot);
-    void acknowledge(std::uint64_t tick);
+    void acknowledge(std::uint64_t tick, std::uint32_t missionAttempt = 0);
 
     // Client. A missing reference is recoverable. Malformed input throws.
     std::optional<Snapshot> unpack(const CompressedSnapshot& packet);
