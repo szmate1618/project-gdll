@@ -1103,15 +1103,15 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         drawCachedVegetation(projectionView, reuseCaptureSelection);
     // Both light passes have finished with the item instance buffers. Keep
     // the camera batches intact through the normal colour draw below.
-    std::optional<ItemBatches> indoorItems;
+    std::optional<ItemBatches> cameraItems;
     const bool checkItems = insideSunShell_ && groundSource_ && groundSource_->count() &&
         (beams.flashlightFar > 0.f || beams.headlightNear < nightLighting_.flashlightRange);
     if (!surfaces && (cameraInCabin_ || checkItems)) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
         if (checkItems) {
-            indoorItems = prepareDroppedWeapons(projectionView, true);
+            cameraItems = prepareDroppedWeapons(projectionView, true);
             // A screen's worth of projected box faces justifies a second draw.
-            sceneStats_.earlyItemDepth = indoorItems->projectedArea * projection[0][0] * projection[1][1] >= 1.f;
+            sceneStats_.earlyItemDepth = cameraItems->projectedArea * projection[0][0] * projection[1][1] >= 1.f;
         }
         // Only opaque cabin trim and the steering wheel can hide scenery here.
         // Bias depth away so the original order still decides coplanar ties.
@@ -1122,7 +1122,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             glEnable(GL_POLYGON_OFFSET_FILL);
             glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
             if (cameraInCabin_) drawCockpit(nullptr);
-            if (sceneStats_.earlyItemDepth) drawDroppedWeapons(*indoorItems, true);
+            if (sceneStats_.earlyItemDepth) drawDroppedWeapons(*cameraItems, true);
             glDisable(GL_POLYGON_OFFSET_FILL);
             glPolygonOffset(0, 0);
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1355,11 +1355,12 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
         puddleMap.reset();
         if (groundFieldEnabled() && groundDetail_->nearbyTerrain) {
+            if (!cameraItems) cameraItems=prepareDroppedWeapons(projectionView);
             bindBasicProgram(groundDetail_->tufts, groundDetail_->tuftUniforms);
             prepareCameraProgram();
             glDisable(GL_CULL_FACE);
             AmbientOcclusion::FoliagePass tufts(ambientOcclusion_.get());
-            groundDetail_->drawTufts();
+            groundDetail_->drawTufts(cameraItems->crateBases);
             ++sceneStats_.drawCalls;
         }
     }
@@ -1410,7 +1411,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         glUniform1i(materials_->propHighlights, GL_TRUE);
         drawBoxes(projectionView);
         drawDoodads(projectionView);
-        if (indoorItems) drawDroppedWeapons(*indoorItems);
+        if (cameraItems) drawDroppedWeapons(*cameraItems);
         else drawDroppedWeapons(prepareDroppedWeapons(projectionView));
         glUniform1i(materials_->propHighlights, GL_FALSE);
         drawWoundContents(projectionView);

@@ -780,6 +780,9 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         name = "scenarios/campaign/mariabesnyo/scenario.toml"
         source = Path(__file__).resolve().parents[1] / name
         scenario = self.write(name, source.read_bytes())
+        # The host builds the open crates from the shipping crate prototype.
+        crate = "storage/furniture/furniture_shipping_crate.acoustics.toml"
+        acoustics = self.write(crate, (Path(__file__).resolve().parents[1] / crate).read_bytes())
         images = [self.write(Path(name).parent / "density" / path.name, path.read_bytes())
                   for path in (source.parent / "density").glob("*.png")]
         self.assertTrue(images)
@@ -800,11 +803,12 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.assertEqual(escape["houses"]["pool_size"], 50)
             self.assertEqual({mission["finish"] for mission in installed["mission"]}, {"checkpoint"})
             self.assertEqual(supply["start"], escape["finish"])
+            self.assertEqual(supply["truck"]["cargo_layout"], "three_racks")
             self.assertEqual(basilica["start"], escape["finish"])
             route = installed["route"][supply["truck"]["route"]]
             self.assertEqual((route["from"], route["to"]), (supply["target"], supply["finish"]))
             self.assertIn(basilica["sanctuary"]["reverse_until"], route["via"])
-            for path in (scenario, level, *navigation, *images):
+            for path in (scenario, level, acoustics, *navigation, *images):
                 entry = path.relative_to(self.root).as_posix()
                 self.assertEqual(archive.read(entry), path.read_bytes())
                 self.assertEqual(manifest["files"][entry], self.digest(path))

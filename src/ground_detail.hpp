@@ -22,6 +22,7 @@ struct GroundDetail {
     GLuint edges = 0, edgeFramebuffer = 0, edgeProgram = 0;
     GLuint vergeRoots = 0, vergeFramebuffer = 0, vergeProgram = 0;
     GLint vergeOrigin = -1, vergeSampler = -1;
+    GLint crateCount = -1, crateBases = -1;
     GLuint gravel = 0, foundation = 0, patternProgram = 0;
     GLuint rootsVao = 0, rootsBuffer = 0, tuftVao = 0, tuftBuffer = 0;
     GLsizei tuftCount = 0;
@@ -39,7 +40,7 @@ struct GroundDetail {
     void uploadTexture(GroundSurface surface, const std::filesystem::path& directory);
     void bindField(const BasicShaderUniforms& uniforms) const;
     void updateEdges(glm::vec3 origin);
-    void drawTufts() const;
+    void drawTufts(const std::vector<glm::vec4>& bases) const;
 private:
     void initTufts(const std::filesystem::path& directory);
 };

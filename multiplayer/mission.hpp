@@ -1,15 +1,14 @@
 #pragma once
 #include "map_mark.hpp"
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 #include <glm/vec3.hpp>
 
 namespace multiplayer {
-// 4 and 5 are retired wire values. Abandon remains exclusive to non-campaign games.
+// 3–5 are retired wire values. Abandon remains exclusive to non-campaign games.
 enum class MissionAction : std::uint8_t {
-    Ready, Start, Abandon, TakeSupplies, Retreat = 6, AcceptVictory, KeepPlaying,
+    Ready, Start, Abandon, Retreat = 6, AcceptVictory, KeepPlaying,
     Recall, CancelRecall, Reset, ChooseOperator, RetrySave, ReturnToField
 };
 struct MissionControl {
@@ -44,7 +43,6 @@ struct MissionStatus {
     std::string operatorId, missionName, progress;
     std::vector<OperatorCondition> operators; // Observer's run records only.
     std::vector<viewer::MapObjective> locations;
-    std::optional<MissionAction> interaction; // One server-authorized action at the observer’s position.
     std::string hint; // Field guidance during play, shared failure debriefing while on hold.
     glm::vec3 extraction{0}, target{0};
 };

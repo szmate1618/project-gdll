@@ -12,6 +12,9 @@
 #include <string>
 
 namespace viewer {
+namespace {
+constexpr std::size_t maxCrateBases = 8;
+}
 
 void GroundDetail::uploadTexture(GroundSurface surface, const std::filesystem::path& directory) {
     const auto [size, pixels] = makeGroundTexture(surface, directory);
@@ -33,10 +36,13 @@ void GroundDetail::initTufts(const std::filesystem::path& directory) {
     tufts = createShaderProgram(directory/"grass_tuft.vert", directory/"basic.frag",
         "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define GRASS_TUFTS 1"
         "\n#define TUFT_RADIUS " + std::to_string(radius) +
+        "\n#define MAX_CRATE_BASES " + std::to_string(maxCrateBases) +
         "\n#define FIELD_RESOLUTION " + std::to_string(resolution) +
         "\n#define TEXELS_PER_METRE " + std::to_string(texelsPerMetre));
     tuftUniforms = BasicShaderUniforms(tufts);
     vergeSampler = glGetUniformLocation(tufts, "uVergeRoots");
+    crateCount = glGetUniformLocation(tufts, "uCrateCount");
+    crateBases = glGetUniformLocation(tufts, "uCrateBases[0]");
     vergeProgram = createShaderProgram(directory/"ambient_occlusion.vert", directory/"verge_roots.frag");
     vergeOrigin = glGetUniformLocation(vergeProgram, "uOrigin");
 
@@ -157,7 +163,11 @@ void GroundDetail::updateEdges(glm::vec3 origin) {
     }
 }
 
-void GroundDetail::drawTufts() const {
+void GroundDetail::drawTufts(const std::vector<glm::vec4>& bases) const {
+    // Unlike the cached terrain field, boxes and loose covers can move each frame.
+    const auto count=static_cast<GLsizei>(std::min(bases.size(),maxCrateBases));
+    glUniform1i(crateCount,count);
+    if (count) glUniform4fv(crateBases,count,glm::value_ptr(bases.front()));
     // Unit 5's buffer texture belongs to actors. Its 2D binding is free.
     glUniform1i(vergeSampler, 5);
     glActiveTexture(GL_TEXTURE5);

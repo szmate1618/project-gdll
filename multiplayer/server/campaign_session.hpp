@@ -24,8 +24,6 @@ public:
     glm::vec3 spawn(std::size_t slot);
     bool update(const std::vector<CampaignParticipant>& players);
     void describe(MissionStatus& result, glm::vec3 feet, bool onFoot) const;
-    void interact(MissionAction action, glm::vec3 feet, bool onFoot,
-                  viewer::PlayerInventory& inventory, viewer::Weapons& weapons);
     const std::vector<std::string>& buildings() const { return buildings_; }
     glm::vec3 extraction() const { return extraction_; }
     glm::vec3 target() const { return target_; }
@@ -51,9 +49,9 @@ private:
     void prepareTruck();
     void spawnGroups(std::size_t deployed, std::size_t first);
     void updateGarrison();
-    void placeSupplies();
-    void addItem(const std::string& id, const char* directory, int quantity, glm::vec3 feet,
-                 std::optional<viewer::WeaponItem> weapon = {});
+    void placeSupplies(const CampaignCheckpoint* saved);
+    glm::vec3 rackPosition(std::size_t rack) const;
+    viewer::Item makeItem(const std::string& id);
     bool atExtraction(glm::vec3 feet) const;
     std::optional<std::size_t> nearbyRack(glm::vec3 feet, bool onFoot) const;
     std::string missing(std::optional<std::size_t> rack = {}) const;
@@ -73,7 +71,11 @@ private:
 
     std::size_t home_ = 0, team_ = 0, teamAtStart_ = 0;
     std::vector<Supply> supplies_;
-    std::array<glm::vec3,3> racks_{};
+    struct Rack {
+        glm::vec3 origin;
+        std::uint64_t crate;
+    };
+    std::array<Rack,3> racks_{};
     std::map<std::string, std::size_t> itemCounts_;
     std::set<std::string> collected_;
     bool truckHome_ = false;

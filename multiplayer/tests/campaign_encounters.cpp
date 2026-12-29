@@ -1,5 +1,6 @@
 #include "server/campaign_session.hpp"
 #include "house_navigation.hpp"
+#include "inventory_state.hpp"
 #include "physics_scene.hpp"
 #include "scenario_density.hpp"
 #include "vehicle_player.hpp"
@@ -314,6 +315,61 @@ void retryTruck(CampaignSession& session,viewer::VehicleLayer& cars) {
         "Retry carried the previous driver's reverse shift into the new truck");
     check(!cars.simulating(0) && cars.simulatedCars().empty(),"Retry left the parked truck in the active physics list");
 }
+
+void settleCrates(Scene& scene) {
+    viewer::PhysicsScene physics(scene.physics,*scene.collision,scene.model.boundsMin,scene.model.boundsMax);
+    for (int tick=0;tick<150;++tick)
+        scene.physics->step(tickSeconds,[&](float) { scene.groundItems->prepare(physics); });
+}
+
+void checkCrates(Scene& scene,const MissionStatus& status) {
+    const auto initial=scene.groundItems->poses();
+    settleCrates(scene);
+    const auto poses=scene.groundItems->poses();
+    int covered=0,beside=0;
+    for (const auto* name:{"Firearms","Ammunition","Grenades and knives"}) {
+        const auto marker=location(status,name);
+        const auto crate=std::find_if(poses.begin(),poses.end(),[&](const auto& pose) {
+            return pose.entry.item.inventory().model.parts.size()==5 && glm::distance(pose.body.center,marker)<.1f;
+        });
+        check(crate!=poses.end(),"Supply marker has no five-panel crate");
+        const auto& body=crate->body;
+        const auto half=body.halfExtents;
+        check(half.x<=.5f && half.y<=.2f && half.z<=.35f,"Supply box is oversized");
+        int contents=0,lids=0;
+        for (const auto& pose:poses) {
+            const auto local=glm::inverse(body.rotation)*(pose.body.center-body.center);
+            if (pose.entry.item.hasTag("furniture")) {
+                if (pose.entry.item.inventory().model.parts.size()!=1) continue;
+                const auto offset=glm::length(xz(local));
+                if (offset>1.4f) continue;
+                ++lids;
+                if (offset>.7f && local.y<0) ++beside;
+                else if (offset>.05f && offset<.35f && std::abs(local.y-half.y)<.05f) ++covered;
+                continue;
+            }
+            if (std::abs(local.x)>half.x || std::abs(local.z)>half.z) continue;
+            const auto start=std::find_if(initial.begin(),initial.end(),[&](const auto& item) {
+                return item.entry.id==pose.entry.id;
+            });
+            check(start!=initial.end() && start->body.center.y>marker.y+half.y,
+                "Supplies must fall into the box from above");
+            check(local.y>-half.y+.02f && local.y<half.y,"Supply failed to settle inside the box");
+            ++contents;
+        }
+        check(lids==1 && contents==(std::string(name)=="Grenades and knives"?4:6),"Crate lost its lid or cargo");
+    }
+    check(covered==2 && beside==1,"Expected two loose lids askew and one on the ground");
+}
+
+bool takeItem(Scene& scene,const viewer::GroundItem& item,viewer::PlayerInventory& inventory,
+              viewer::Weapons& weapons,glm::vec3 feet) {
+    for (const auto& [reference,container]:inventory.layout())
+        for (int y=0;y<container.grid.height;++y)
+            for (int x=0;x<container.grid.width;++x)
+                if (scene.groundItems->take(item.id,inventory,weapons,{reference,x,y,0},feet)) return true;
+    return false;
+}
 }
 
 void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& directory,bool actualMap) {
@@ -330,7 +386,6 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         const auto bytes=encode(result);
         return std::get<MissionStatus>(decode(bytes.data(),bytes.size()));
     };
-    const auto use=[&](MissionAction action) { session.interact(action,survivor.feet,true,inventory,weapons); };
     const auto wait=[&](int ticks) {
         for (int i=0; i<ticks; ++i) check(!session.update(team),"Campaign completed with missing objectives");
     };
@@ -382,27 +437,64 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(living(scene)==23 && traveling(scene)==19,"All supply patrols must depart at deployment");
     truckSupport(scene);
     survivor.feet=session.spawn(0);
-    use(MissionAction::TakeSupplies);
-    check(scene.groundItems->count()==16,"A remote supply pickup was accepted");
+    check(scene.groundItems->count()==22 && scene.groundItems->nearby(survivor.feet).empty(),
+        "Supplies should be at the truck, beyond reach from HQ");
     check(location(status(),"Kei truck")==scene.vehicles->pose(0).chassis.center &&
         location(status(),"Supply cache")==session.target(),"Incorrect truck or supply cache marker");
     retryTruck(session,*scene.vehicles);
     check(traveling(scene)==19 && living(scene)==23,"Retry failed to restore supply patrols");
-    survivor.feet=location(status(),"Firearms");
-    session.interact(MissionAction::TakeSupplies,survivor.feet,false,inventory,weapons);
-    check(scene.groundItems->count()==16 && inventory.items().empty(),"A seated player collected supplies");
-    viewer::PlayerInventory noPack({inventory.storage().equipment,std::nullopt},{});
-    session.interact(MissionAction::TakeSupplies,survivor.feet,true,noPack,weapons);
-    check(scene.groundItems->count()==16 && noPack.items().empty(),"Rejected rack pickup consumed supplies");
+    checkCrates(scene,status());
+    const auto besideCrate=[&](const char* name) {
+        const auto p=location(status(),name)+glm::vec3(0,0,1);
+        const auto floor=scene.collision->groundAt(p.x,p.z,p.y-2,p.y+1,true);
+        check(bool(floor),"Missing supply crate footing");
+        return glm::vec3(p.x,floor->height+.04f,p.z);
+    };
     for (const auto* rack : {"Firearms","Ammunition","Grenades and knives"}) {
-        survivor.feet=location(status(),rack);
-        check(status().interaction==MissionAction::TakeSupplies,"Rack interaction unavailable");
-        use(MissionAction::TakeSupplies);
-        wait(1);
+        survivor.feet=besideCrate(rack);
+        const auto center=location(status(),rack);
+        check(status().hint.find(rack)!=std::string::npos,"Missing nearby supply list");
+        for (const auto& entry:scene.groundItems->poses()) {
+            if (entry.entry.item.hasTag("furniture") || glm::distance(entry.body.center,center)>1.f) continue;
+            const auto before=scene.groundItems->count();
+            check(takeItem(scene,entry.entry,inventory,weapons,survivor.feet) &&
+                scene.groundItems->count()==before-1,"Individual pickup failed or took extra items");
+            wait(1);
+        }
+        const auto progress=status();
+        check(std::none_of(progress.locations.begin(),progress.locations.end(),[&](const auto& marker) {
+            return marker.label==rack;
+        }),"An emptied crate continued to offer supplies");
+        if (std::string(rack)=="Firearms") {
+            CampaignCheckpoint held;
+            session.capture(held);
+            held.ground=captureAllGround(*scene.groundItems);
+            check(held.collected==63 && held.ground.size()==16,"Incorrect saved firearm tags or crate count");
+            const auto ammo=location(status(),"Ammunition");
+            const auto shifted=ammo+glm::vec3(.5f,0,0);
+            for (auto& entry:held.ground)
+                if (entry.prototype=="furniture_shipping_crate" && glm::distance(entry.center,ammo)<.1f)
+                    entry.center=shifted;
+            session.prepare(1,1,&held);
+            check(scene.groundItems->count()==16,"Reload duplicated a crate or its contents");
+            check(glm::distance(location(status(),"Ammunition"),shifted)<.01f,"Marker ignored the saved crate position");
+            // Pre-crate checkpoints stored the remaining ten items loose on the shoulder.
+            held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
+                return entry.prototype=="furniture_shipping_crate";
+            }),held.ground.end());
+            for (auto& entry:held.ground) entry.center.y-=.05f;
+            session.prepare(1,1,&held);
+            check(scene.groundItems->count()==16,"Upgrading a loose cache reissued weapons");
+            for (const auto& entry:held.ground) {
+                const auto item=scene.groundItems->rootBody(entry.id);
+                check(item && item->pose.center.y>entry.center.y+.1f,"Loose supplies were left beneath a crate");
+            }
+            settleCrates(scene);
+        }
     }
-    check(inventory.items().size()==16 && scene.groundItems->count()==0 && status().objective.find("16/16")!=std::string::npos,
-        "Take what fits failed to count all independent items");
-    check(!status().interaction && status().hint.find("back to field HQ")!=std::string::npos,
+    check(inventory.items().size()==16 && scene.groundItems->count()==6 && status().objective.find("16/16")!=std::string::npos,
+        "Individual pickups failed to count all supplies");
+    check(status().hint.find("back to field HQ")!=std::string::npos,
         "Collecting the last supply should immediately direct the team home");
     survivor.feet=session.extraction();
     check(!session.update(team),"Returning all supplies without the truck completed the run");

@@ -981,6 +981,7 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_compile_definitions(test_ground_item_renderer PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
         VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}" VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}")
     viewer_warnings(test_ground_item_renderer)
+    add_dependencies(test_ground_item_renderer viewer_weapon_assets)
     add_test(NAME viewer_ground_item_renderer COMMAND test_ground_item_renderer)
     set_tests_properties(viewer_ground_item_renderer PROPERTIES SKIP_RETURN_CODE 77)
     add_executable(test_hud tests/test_hud.cpp)

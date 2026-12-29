@@ -92,7 +92,6 @@ struct Input {
     std::size_t equippedSlot = 0; // Authoritative slot, independent of requested slot.
 
     viewer::VehiclePlayer driver;
-    std::optional<multiplayer::MissionControl> missionAction, requestedMissionAction;
     bool contextAction = false, toggleDrivingCamera = false, punchWindow = false, toggleRadio = false;
     bool hornPressed = false;
     bool capture = true, firstMouse = true, prone = false, reload = false;
@@ -335,11 +334,6 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
     if (in.wheelOpen && code != GLFW_KEY_HOME) return;
     if (code == GLFW_KEY_ESCAPE && in.actionSelection.open()) { in.actionSelection.close(); return; }
     if (code == GLFW_KEY_ESCAPE) { showHudScreen(window, in, viewer::HudScreen::MissionMenu); return; }
-    if (code == GLFW_KEY_J && in.capture && !in.driver.busy() && !in.actionSelection.open() &&
-        !in.weaponSwitching && !in.weaponReloading && in.hudScreen==viewer::HudScreen::Gameplay) {
-        in.requestedMissionAction=in.missionAction;
-        return;
-    }
     if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) {
         if (in.capture && !in.driver.busy() && !in.actionSelection.open() && !in.arenaMode)
             in.contextAction = true;
@@ -1379,8 +1373,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.audio->setCarRadios({}, now);
                 graphics.audio->setHorns({}); graphics.audio->setSprayers({});
             }
-            in.missionAction.reset();
-            in.requestedMissionAction.reset();
             in.leftHeld=in.rightHeld=in.leftPressed=in.rightPressed=false;
             in.throwHeld=in.throwPressed=false; in.drag={}; in.altHeld.fill(false);
             in.cancelSignal(); in.actionSelection.close(); in.cancelInteraction=true;
@@ -1405,9 +1397,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             return network.send(connection,chunk,true);
         });
 #ifdef MP_GRAPHICS
-        if (const auto request=std::exchange(in.requestedMissionAction,std::nullopt);
-            request && !in.briefing && request->revision==missionStatus.revision)
-            network.send(connection,*request,true);
         if (graphics.voice) {
             const bool focused = glfwGetWindowAttrib(graphics.window, GLFW_FOCUSED) != 0;
             const auto packets = graphics.voice->update(graphics.preferences.audio.voice, now, self != 0,
@@ -1897,7 +1886,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         hudState.reserve = static_cast<int>(ownState.reserve);
                     }
                 }
-                in.missionAction.reset();
                 if (missionStatus.campaign && scene.campaignMode) {
                     hudState.mode="CAMPAIGN";
                     hudState.missionObjective=missionStatus.objective;
@@ -1926,8 +1914,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         hudState.missionNotice=in.wonBeforeDeath?"Victory stands. Your equipment was left where you fell. Choose another operator in briefing.":
                             "Mission on hold. Your equipment was left where you fell. Choose another operator to retry.";
                     }
-                    if (missionStatus.interaction)
-                        in.missionAction=MissionControl{*missionStatus.interaction,missionStatus.revision,false};
                     if (in.hudScreen==viewer::HudScreen::Map) {
                         hudState.mapObjectives=missionStatus.locations;
                         if (missionStatus.completed==1 || missionStatus.completed==2) {

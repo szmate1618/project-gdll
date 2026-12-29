@@ -7,6 +7,7 @@
 #include "vehicle_layer.hpp"
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
@@ -17,6 +18,39 @@ std::vector<unsigned char> pixels() {
     glPixelStorei(GL_PACK_ALIGNMENT,1);
     glReadPixels(0,0,800,600,GL_RGB,GL_UNSIGNED_BYTE,data.data());
     return data;
+}
+void verifyFirearmFinish(const std::filesystem::path& root, const viewer::Model& floor,
+                          const std::array<viewer::Model,viewer::weaponIds.size()>& models) {
+    viewer::Renderer renderer(floor,root/"shaders");
+    renderer.resize(800,600);
+    renderer.setShadows(false);
+    renderer.setNight(true);
+    renderer.setFlashlight(true);
+    viewer::GroundItems source(std::make_shared<viewer::PhysicsWorld>());
+    source.setModels(models);
+    renderer.setGroundItems(source,models);
+    // Shine the centre of the beam onto the flat side of the receiver.
+    viewer::Camera camera;
+    camera.setPosition({1,.7f,0});
+    camera=camera.aimed({-1,0,0});
+    renderer.render(camera);
+    const auto background=pixels();
+    for (std::size_t slot : {0,1}) {
+        const auto item=viewer::loadItem(root/"storage/weapons",viewer::weaponIds[slot]);
+        const auto id=source.add(item,0,viewer::WeaponItem{slot,1,0},{0,.7f,0});
+        renderer.render(camera);
+        const auto image=pixels();
+        int steel=0, white=0;
+        for (std::size_t i=0;i<image.size();i+=3) {
+            if (std::abs(int(image[i+1])-background[i+1])<20) continue;
+            if (image[i+1]>80 && image[i+2]>image[i]) ++steel;
+            if (std::min({image[i],image[i+1],image[i+2]})>225) ++white;
+        }
+        std::cout << item.id() << " flashlight pixels: steel=" << steel << " white=" << white << '\n';
+        require(steel>500 && white<steel/100,"Flashlight washed out the ground firearm finish");
+        source.erase(id);
+    }
+    require(glGetError()==GL_NO_ERROR,"Ground firearm lighting generated an OpenGL error");
 }
 // Race scenes have no forest or crowd draws to initialize prop state.
 // Measure only item pixels so a lit floor cannot hide an unlit item.
@@ -99,6 +133,7 @@ int main(int argc, char** argv) {
         std::array<viewer::Model,viewer::weaponIds.size()> models;
         for (std::size_t i=0; i<models.size(); ++i)
             models[i]=viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
+        verifyFirearmFinish(root,floor,models);
         for (const auto mode : {viewer::SceneDepthMode::Conventional24,viewer::SceneDepthMode::Reversed32})
             for (const bool shadows : {false,true})
                 for (const auto* id : {"broom","gasoline_can"})

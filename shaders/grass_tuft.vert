@@ -6,6 +6,8 @@ uniform vec3 uEye;
 uniform sampler2D uGroundField;
 uniform usampler2D uVergeRoots;
 uniform vec4 uGroundCenter;
+uniform int uCrateCount;
+uniform vec4 uCrateBases[MAX_CRATE_BASES];
 out vec3 vNormal;
 out vec2 vUV;
 out vec4 vColor;
@@ -51,6 +53,10 @@ void main() {
     float distanceToEye = length(vec3(root.x, y, root.y) - uEye);
     if (distanceToEye >= float(TUFT_RADIUS) || ground.g > .9 || ground.b > 0. || ground.a > .45) return;
     if (clump == 0u && ground.g <= 0.) return;
+    for (int i=0; i<uCrateCount; ++i) {
+        vec4 base = uCrateBases[i];
+        if (abs(base.y - y) < .20 && distance(base.xz, root) < base.w + .08) return;
+    }
     float fade = 1.0 - smoothstep(10.0, float(TUFT_RADIUS), distanceToEye);
     float dry = float((seed >> 16) & 255u) / 255.0;
     uint blade = hash(seed + uint(gl_VertexID) % 15u / 3u);

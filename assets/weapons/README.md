@@ -21,6 +21,11 @@ source tessellation sliver is removed from the M14 during preparation; the
 asset builder still rejects degenerate triangles. Flat steel, polymer, wood
 and lens colors are added locally. The meshes have no external textures.
 
+The four firearm palettes use display RGB for the held weapon shader.
+`src/dropped_weapon_renderer.cpp` converts its own copy of those colors to
+linear RGB before applying world lighting. This keeps the gray steel visible
+under a close flashlight beam. The held and preview models stay unchanged.
+
 `models.json` is the tracked, editable mesh source, including separate named
 parts. Coordinates are camera-local meters: X right, Y up, muzzle toward -Z.
 Source display-grid offsets are removed and each weapon is scaled uniformly;

@@ -1,6 +1,5 @@
 #include "campaign_session.hpp"
 #include "inventory_state.hpp"
-#include "inventory/item_config.hpp"
 #include "melee_grip.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -13,39 +12,13 @@ std::string fraction(std::size_t n,std::size_t total) {
     return std::to_string(n)+"/"+std::to_string(total);
 }
 }
-void CampaignSession::addItem(const std::string& id,const char* directory,int quantity,glm::vec3 feet,
-                              std::optional<viewer::WeaponItem> weapon) {
-    auto item=viewer::loadItem(resourceRoot()/directory,id);
+viewer::Item CampaignSession::makeItem(const std::string& id) {
+    const auto* definition=scene_.initialInventory.definition(id);
+    if (!definition) throw std::runtime_error("Missing campaign item: "+id);
+    auto item=*definition;
     if (id=="hunting_knife") item=item.withCrafting(item.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})});
     const auto copy=++itemCounts_[id];
-    if (copy>1) item=item.renamed(id+"_"+std::to_string(copy));
-    if (mission_==1) {
-        const auto tag="campaign_supply_"+std::to_string(supplies_.size());
-        item=item.withTag(tag);
-        const auto rack = id=="smg_rounds" || id=="pistol_rounds" ? 1u :
-                          id=="submachine_gun" || id=="pistol" ? 0u : 2u;
-        const auto name = id=="submachine_gun" ? "SMG" : id=="pistol" ? "pistol" :
-            id=="smg_rounds" ? "SMG ammo" : id=="pistol_rounds" ? "pistol ammo" :
-            id=="hunting_knife" ? "knife" : id=="he_grenade" ? "grenade" : "grenade stack";
-        supplies_.push_back({tag,name,rack});
-    }
-    scene_.groundItems->add(item,item.inventory().stackable?quantity:0,weapon,feet+glm::vec3(0,.3f,0));
-}
-void CampaignSession::placeSupplies() {
-    // Three separated rows on the shoulder. Keep the vehicle doors clear.
-    for (std::size_t i=0; i<racks_.size(); ++i)
-        racks_[i]=ground(config_.cache+glm::vec2((float(i)-1)*3.6f,-3.6f));
-    const auto place=[&](std::size_t rack,int index) {
-        const auto center=racks_[rack];
-        return ground({center.x+(index%3-1)*.65f,center.z+(index/3-.5f)*.85f},.12f);
-    };
-    for (int i=0;i<2;++i) addItem("submachine_gun","storage/weapons",1,place(0,i),viewer::WeaponItem{1,30,0});
-    for (int i=0;i<4;++i) addItem("pistol","storage/weapons",1,place(0,i+2),viewer::WeaponItem{0,12,0});
-    addItem("he_grenade","storage/weapons",1,place(2,0),viewer::WeaponItem{4,1,0});
-    addItem("he_grenades","storage/ammo",5,place(2,1));
-    for (int i=0;i<2;++i) addItem("hunting_knife","storage/items",1,place(2,i+3));
-    for (int i=0;i<4;++i) addItem("smg_rounds","storage/ammo",60,place(1,i));
-    for (int i=0;i<2;++i) addItem("pistol_rounds","storage/ammo",60,place(1,i+4));
+    return copy==1 ? item : item.renamed(id+"_"+std::to_string(copy));
 }
 
 void CampaignSession::capture(CampaignCheckpoint& state) const {
@@ -105,7 +78,8 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     scene_.floorplans->update({});
     target_=mission==0 ? extraction_ : mission==1 ? cache_ : church_;
     if (mission && (!live || !truck_)) prepareTruck();
-    if (mission==1) placeSupplies();
+    if (resume) applyGround(*scene_.groundItems,scene_.initialInventory,prior->ground);
+    if (mission==1) placeSupplies(resume ? prior : nullptr);
     if (mission==2) {
         remaining_=garrison_=config_.garrison.countFor(config_.garrisonSolo,players);
         if (!resume) for (std::size_t id=0; id<garrison_; ++id)
@@ -115,22 +89,24 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     else {
         for (std::size_t i=0;i<maxPlayers;++i) if (prior->issued&(1u<<i)) deployed_.insert(i);
         for (std::size_t i=0;i<supplies_.size();++i) if (prior->collected&(1u<<i)) collected_.insert(supplies_[i].tag);
-        applyGround(*scene_.groundItems,scene_.initialInventory,prior->ground);
         if (mission==2) updateGarrison();
     }
 }
 glm::vec3 CampaignSession::spawn(std::size_t slot) {
     const auto feet=mission_==0 ? houses_.at(slot).feet : spawns_.at(slot);
     if (!deployed_.insert(slot).second) return feet;
+    const auto drop=[&](const char* id,glm::vec3 at,int quantity=0,std::optional<viewer::WeaponItem> weapon={}) {
+        scene_.groundItems->add(makeItem(id),quantity,weapon,at+glm::vec3(0,.3f,0));
+    };
     if (mission_==0) {
         const auto& house=houses_.at(slot);
-        addItem("hunting_knife","storage/items",1,house.knife);
+        drop("hunting_knife",house.knife);
         for (std::size_t i=0; i<house.enemies.size(); ++i)
             scene_.zombies.respawnZombie(slot*config_.perHouse+i,glm::translate(glm::mat4(1),house.enemies[i]));
     } else if (mission_==2) {
-        addItem("submachine_gun","storage/weapons",1,feet+glm::vec3(0,0,.7f),viewer::WeaponItem{1,30,0});
-        addItem("smg_rounds","storage/ammo",60,feet+glm::vec3(.4f,0,.7f));
-        addItem("hunting_knife","storage/items",1,feet+glm::vec3(-.4f,0,.7f));
+        drop("submachine_gun",feet+glm::vec3(0,0,.7f),0,viewer::WeaponItem{1,30,0});
+        drop("smg_rounds",feet+glm::vec3(.4f,0,.7f),60);
+        drop("hunting_knife",feet+glm::vec3(-.4f,0,.7f));
     }
     return feet;
 }
@@ -150,24 +126,10 @@ std::string CampaignSession::missing(std::optional<std::size_t> rack) const {
 std::optional<std::size_t> CampaignSession::nearbyRack(glm::vec3 feet,bool onFoot) const {
     if (mission_!=1 || !onFoot) return {};
     for (std::size_t i=0; i<racks_.size(); ++i)
-        if (glm::distance(feet,racks_[i])<1.75f && !missing(i).empty()) return i;
+        if (glm::distance(feet,rackPosition(i))<1.75f && !missing(i).empty()) return i;
     return {};
 }
-void CampaignSession::interact(MissionAction action,glm::vec3 feet,bool onFoot,
-                               viewer::PlayerInventory& inventory,viewer::Weapons& weapons) {
-    if (action!=MissionAction::TakeSupplies) return;
-    const auto rack=nearbyRack(feet,onFoot);
-    if (!rack) return;
-    for (const auto& item : scene_.groundItems->nearby(feet)) {
-        const auto found=std::find_if(supplies_.begin(),supplies_.end(),[&](const auto& s) {
-            return s.rack==*rack && !collected_.count(s.tag) && item.item.hasTag(s.tag);
-        });
-        if (found!=supplies_.end() && scene_.groundItems->takeToBackpack(item.id,inventory,weapons,feet))
-            collected_.insert(found->tag);
-    }
-}
 void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot) const {
-    result.interaction.reset();
     result.locations.push_back({extraction_,mission_==0 ? "Extraction" : config_.checkpointLabel,config_.radius});
     const auto home=fraction(home_,team_)+" home";
     if (mission_==0) {
@@ -184,14 +146,13 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
             result.locations.push_back({cache_,config_.cacheLabel});
             result.locations.push_back({truck,"Kei truck"});
             for (std::size_t i=0; i<racks_.size(); ++i)
-                if (!missing(i).empty()) result.locations.push_back({racks_[i],rackNames[i]});
+                if (!missing(i).empty()) result.locations.push_back({rackPosition(i),rackNames[i]});
             if (const auto rack=nearbyRack(feet,onFoot)) {
-                result.interaction=MissionAction::TakeSupplies;
-                result.hint=std::string(rackNames[*rack])+"   /   J  Take what fits   /   "+missing(*rack);
+                result.hint=std::string(rackNames[*rack])+"   /   "+missing(*rack);
             } else if (collected_.size()<supplies_.size()) {
                 if (glm::distance(feet,cache_)<10.f)
-                    result.hint=onFoot ? "Collect supplies from the three racks on the north shoulder." :
-                        "Get out to collect the remaining supplies on the north shoulder.";
+                    result.hint=onFoot ? "Check the three wooden crates on the north side of the road." :
+                        "Get out to collect the supplies from the crates.";
                 else result.hint=collected_.empty() ? "Find the agents' truck on the northwest ridge. F4 shows the driving route." : "Missing "+missing();
             }
             else if (truckHome_) result.hint="Gather everyone inside the field HQ circle.";

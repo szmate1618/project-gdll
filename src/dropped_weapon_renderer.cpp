@@ -1,15 +1,29 @@
 #include "renderer.hpp"
 #include "affine_transform.hpp"
 #include "item_model_geometry.hpp"
+#include <glm/gtc/color_space.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace viewer {
+namespace {
+void prepareFirearmColors(std::size_t slot, std::vector<Material>& materials) {
+    // The four firearm palettes feed display RGB directly to weapon.vert.
+    // World lights multiply linear reflectance, then basic.frag encodes sRGB.
+    // Decode the palette once, on the ground renderer's private copy.
+    if (slot >= 4) return;
+    for (auto& material : materials) {
+        auto& color = material.baseColor;
+        color = glm::vec4(glm::convertSRGBToLinear(glm::vec3(color)), color.a);
+    }
+}
+}
 void Renderer::setDroppedWeapons(const DroppedWeapons& weapons, const std::array<Model,weaponIds.size()>& models) {
     for (std::size_t i=0; i<models.size(); ++i) {
         auto& gpu = droppedModels_[i];
         if (!gpu.model.meshes.empty()) continue;
         uploadModel(models[i],gpu.model);
+        prepareFirearmColors(i,gpu.model.materials);
         gpu.draws = models[i].draws;
         setupInstanceMatrices(gpu.model,gpu.instances);
     }
@@ -25,6 +39,7 @@ void Renderer::setGroundItems(const GroundItems& items, const std::array<Model,w
             model.draws.push_back(DrawInstance{});
         }
         uploadModel(model, gpu.model);
+        prepareFirearmColors(i,gpu.model.materials);
         gpu.draws = model.draws;
         setupInstanceMatrices(gpu.model, gpu.instances);
     }
@@ -52,6 +67,11 @@ Renderer::ItemBatches Renderer::prepareDroppedWeapons(const glm::mat4& projectio
         }
         const auto half = glm::vec3(glm::length(pose.body.halfExtents));
         if (!frustum.intersects(pose.body.center - half, pose.body.center + half)) continue;
+        if (pose.entry.item.prototype()=="furniture_shipping_crate") {
+            const auto h=pose.body.halfExtents;
+            const auto base=pose.body.center-pose.body.rotation*glm::vec3(0,h.y,0);
+            batches.crateBases.emplace_back(base,glm::length(glm::vec2(h.x,h.z)));
+        }
         const auto& definition = pose.entry.item.inventory().model;
         if (!definition.parts.empty()) {
             if (estimateArea) {

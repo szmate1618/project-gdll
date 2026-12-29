@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "furniture.hpp"
 #include "crop_layer.hpp"
 #include "file_fingerprint.hpp"
 #include <GLFW/glfw3.h>
@@ -278,6 +279,39 @@ void checkScrubDepth(const std::filesystem::path& output) {
         camera.setPosition({0,10,50});
         compare(1);
     }
+}
+
+void checkLooseLid() {
+    auto model=scene();
+    model.materials[0]=viewer::Material{};
+    model.materials[0].baseColor={.08f,.18f,.05f,1};
+    viewer::GroundItems items(std::make_shared<viewer::PhysicsWorld>());
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    renderer.resize(width,height);
+    renderer.setShadows(false);
+    renderer.setGroundItems(items,{});
+    // The first meadow cell has a tuft at its first texel. Fill the view with
+    // a loose wooden cover, then lift it without moving the camera.
+    viewer::Camera camera;
+    camera.setPosition({.0625f,.30f,.0625f}); camera.setOrientation(-90,-89);
+    const auto surface=[&](bool detail) {
+        renderer.setTerrainGrass(detail);
+        renderer.render(camera);
+        return depth();
+    };
+    const auto flat=surface(false), grass=surface(true);
+    require(flat!=grass,"Lid fixture needs visible grass");
+    viewer::ItemModelConfig lid;
+    lid.massKg=5;
+    auto& part=lid.parts.emplace_back();
+    part.name="lid"; part.material="wood"; part.size={.98f,.032f,.68f};
+    const auto id=items.add(viewer::furnitureItem(viewer::FurnitureKind::ShippingCrate).withModel(lid),
+                            0,{},{.0625f,.016f,.0625f});
+    const auto covered=surface(false);
+    require(covered!=flat && surface(true)==covered,"Grass pierced the loose crate lid");
+    items.erase(id);
+    require(surface(true)==grass,"Removing the lid left a bare patch");
+    viewer::Renderer::checkErrors("loose lid grass coverage");
 }
 
 void checkGround(const std::filesystem::path& output) {
@@ -737,6 +771,7 @@ int main(int argc, char** argv) {
         const std::filesystem::path output = argc > 1 ? argv[1] : "";
         if (!output.empty()) std::filesystem::create_directories(output);
         check(output);
+        checkLooseLid();
         checkGround(output);
         checkVergeRoots();
         checkFoundationRoots();

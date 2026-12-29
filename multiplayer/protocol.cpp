@@ -502,7 +502,7 @@ void payload(Wire& w, Welcome& welcome) {
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, MissionControl& control) {
     auto action=static_cast<std::uint8_t>(control.action); w.integer(action);
-    if (action==4 || action==5 || action>static_cast<std::uint8_t>(MissionAction::ReturnToField))
+    if ((action>=3 && action<=5) || action>static_cast<std::uint8_t>(MissionAction::ReturnToField))
         throw std::runtime_error("Invalid mission action");
     control.action=static_cast<MissionAction>(action);
     w.integer(control.revision); w.flag(control.ready);
@@ -532,12 +532,10 @@ void payload(Wire& w, MissionStatus& status) {
             throw std::runtime_error("Invalid operator condition");
     });
     w.vector(status.extraction); w.vector(status.target);
-    std::uint8_t action = status.interaction ? static_cast<std::uint8_t>(*status.interaction) : 0;
-    w.integer(action);
-    if (action && action != static_cast<std::uint8_t>(MissionAction::TakeSupplies))
-        throw std::runtime_error("Invalid campaign interaction");
-    if (action) status.interaction = static_cast<MissionAction>(action);
-    else status.interaction.reset();
+    // Keep the retired interaction byte so existing mission packets retain their layout.
+    std::uint8_t reserved = 0;
+    w.integer(reserved);
+    if (reserved) throw std::runtime_error("Invalid campaign interaction");
     w.text(status.hint,256);
     w.list(status.locations,12,[&](viewer::MapObjective& marker) {
         w.vector(marker.position); w.text(marker.label,64); w.number(marker.radius);

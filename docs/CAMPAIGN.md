@@ -142,11 +142,15 @@ straight line. Watch for infected crossing Szabadság út, patrolling the
 fence on the western shortcut and moving along the forest trail. A small
 group stays near the truck.
 
-Look for three racks on the north shoulder. Approach each and press **J**
-to take what fits in the backpack. Individual pickups still work. Leave
-the remainder for a teammate or free up space and try again.
+Look north from the truck for three small wooden crates scattered along
+the shoulder. These are the racks in the briefing. Two loose lids rest
+askew on the boxes and the third lies on the ground. Move a lid aside
+with Object handling to see inside. Aim at an item and press **G** to put
+it in your backpack, or use the ground grid in **F1** to pick up items
+individually. Each map marker disappears when its supplies have been
+collected. The boxes and lids don't count toward the objective.
 
-| Rack | Tagged entries | Contents |
+| Crate | Tagged entries | Contents |
 | --- | ---: | --- |
 | Firearms | 6 | Two SMGs with 30 rounds each and four pistols with 12 rounds each |
 | Ammunition | 6 | Four stacks of 60 SMG rounds and two stacks of 60 pistol rounds |
@@ -345,9 +349,13 @@ between endpoints. Ordinary perception can interrupt travel.
 The loader lives in `multiplayer/campaign_config.*` and shares outdoor group
 parsing with `src/zombie_scenario_config.cpp`. Saves live in `multiplayer/campaign.*`.
 Under `multiplayer/server/`, `campaign_placement.cpp` resolves the level,
-`campaign_encounters.cpp` manages routes and objectives, `campaign_session.cpp`
-handles kits, interactions and guidance, and `world_mission.cpp` owns the
-briefing lifecycle. `world_campaign.cpp` handles deployment records, transfers
+`campaign_encounters.cpp` manages routes and objectives, and `campaign_session.cpp`
+handles kits, pickup progress and guidance. `campaign_supplies.cpp` builds
+each crate from five panels and spawns the supplies and lids as separate
+physics objects. A run-specific seed varies the positions and orientations.
+Field saves retain the resulting poses. In compatible older saves, loose
+supplies still at the cache drop into the crates with their existing IDs.
+`world_mission.cpp` owns the briefing lifecycle. `world_campaign.cpp` handles deployment records, transfers
 and saves. `operator_bodies.cpp` manages fallen operators in the physics world. Mission revisions reject stale controls. Attempt changes
 clear interpolation history while retaining acknowledged asset metadata and
 monotonic actor revisions. Visibility starts from the new spawn camera. A restored truck uses its saved position and damage.
@@ -379,7 +387,7 @@ from the previous attempt never appears and a retransmitted prone toggle takes
 effect once.
 
 The fixtures also cover legacy saves, late arrivals, team extraction,
-individual pickups, rack collection, patrol movement from deployment and
+crate and lid placement, cargo settling, individual pickups, patrol movement from deployment and
 during sleep, last-known positions and the distinction between patrol and
 garrison.
 

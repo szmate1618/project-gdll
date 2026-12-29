@@ -1269,6 +1269,7 @@ private:
     struct ItemBatches {
         struct Batch { const DroppedModelGPU* model; GLsizei count; };
         std::vector<Batch> draws;
+        std::vector<glm::vec4> crateBases; // World base centre and footprint radius in metres.
         std::size_t firstOpaqueItem = 0;
         float projectedArea = 0;
     };

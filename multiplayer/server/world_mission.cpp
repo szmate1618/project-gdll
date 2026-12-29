@@ -46,7 +46,7 @@ MissionStatus World::missionStatus(std::uint32_t observer) const {
         }
         if (missionRunning_ && (!won_ || viewer.deployed)) {
             campaign_->describe(result,viewer.controller.feet(),vehicleSeats_.car(observer)==noVehicle);
-            if (won_) { result.objective="Mission complete"; result.interaction.reset(); }
+            if (won_) result.objective="Mission complete";
         } else {
             result.objective="Progress: "+std::to_string(campaignRun_->completed)+" / "+
                 std::to_string(campaignMissionCount)+" missions completed";
@@ -293,10 +293,6 @@ void World::missionControl(std::uint32_t id,const MissionControl& control) {
         }
         return;
     }
-    if (action==MissionAction::TakeSupplies && campaign_ && missionRunning_ && player.playing() &&
-        player.vitals.health()>0 && !player.weaponSwitch.pending() && !player.weaponReload.pending() &&
-        !player.inventoryDrag.held() && !player.handInventory.active())
-        campaign_->interact(action,player.controller.feet(),vehicleSeats_.car(id)==noVehicle,player.inventory,player.weapons);
     if (action!=MissionAction::Start || missionRunning_ || id!=players_.begin()->first ||
         std::any_of(players_.begin(),players_.end(),[](const auto& p) { return !p.second.missionReady; })) return;
     try {

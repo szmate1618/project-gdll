@@ -170,6 +170,22 @@ const PlayerState& survivorIn(const Snapshot& snapshot, std::uint32_t id) {
     for (const auto& player : snapshot.players) if (player.id == id) return player;
     throw std::runtime_error("Missing campaign survivor");
 }
+void checkLootedSnapshot(Snapshot source, std::uint32_t id) {
+    const auto bytes=encode(source);
+    auto received=std::get<Snapshot>(decode(bytes.data(),bytes.size()));
+    const auto& inventory=survivorIn(received,id).inventoryState;
+    require(inventory && inventory->items.size()==6,"Missing individually collected firearms");
+    // Stepping through pickups animates the hands. The wire decomposes body
+    // matrices into sizes and quaternions, so compare those before re-encoding.
+    for (auto& player:received.players) if (player.melee.enabled) {
+        const auto& parts=survivorIn(source,player.id).melee.parts;
+        for (std::size_t i=0;i<parts.size();++i)
+            for (int col=0;col<4;++col)
+                require(glm::distance(parts[i][col],player.melee.parts[i][col])<1e-5f,"Body pose changed in transit");
+        player.melee.parts=parts;
+    }
+    require(encode(received)==bytes,"Looted campaign snapshot changed in transit");
+}
 PlayerState observed(World& world, std::uint32_t id) {
     const auto bytes = encode(world.snapshot(id));
     const auto snapshot = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
@@ -217,7 +233,17 @@ void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
     strike(viewer::kickSlot);
     strike(viewer::punchSlot);
 }
-void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player, const Scene& scene) {
+glm::vec3 besideCrate(const Scene& scene,glm::vec3 position) {
+    position.z+=1.15f; // Approach from the truck, clear of the loose lid.
+    const auto floor=scene.collision->groundAt(position.x,position.z,position.y-2,position.y+1,true);
+    require(bool(floor),"No ground by supply crate");
+    position.y=floor->height+.04f;
+    require(scene.collision->contacts(position,.32f,1.8f).empty(),"Supply crate approach is blocked");
+    return position;
+}
+
+void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player, const Scene& scene,
+                           bool firearmsOnly=false) {
     using Kind = viewer::InventoryDragActionKind;
     auto inventory = scene.initialInventory;
     auto weapons = scene.initialWeapons;
@@ -238,10 +264,16 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
         applyCarriedWeapons(weapons, inventory, state);
         return state;
     };
-    for (int i = 0; i < 12; ++i) world.step();
+    for (int i = 0; i < 60; ++i) world.step(); // Let the supplies and lids fall.
+    const auto cache=world.missionStatus(id);
     for (const auto& pose : scene.groundItems->poses()) {
-        if (glm::distance(pose.body.center,world.missionStatus(id).target)>16) continue;
-        player.controller.teleport(pose.body.center - glm::vec3(0, .3f, 0));
+        if (glm::distance(pose.body.center,cache.target)>16 || pose.entry.item.hasTag("furniture")) continue;
+        const auto crate=std::find_if(cache.locations.begin(),cache.locations.end(),[&](const auto& marker) {
+            return glm::distance(pose.body.center,marker.position)<1.f;
+        });
+        require(crate!=cache.locations.end(),"A loose supply was outside its marked crate");
+        if (firearmsOnly && crate->label!="Firearms") continue;
+        player.controller.teleport(besideCrate(scene,crate->position));
         const auto& entry = pose.entry;
         const auto placement = [&]() -> viewer::InventoryDragAction {
             auto candidate = inventory;
@@ -260,6 +292,7 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
         if (!inventory.owns(entry.item.id()) || scene.groundItems->prop(entry.id))
             throw std::runtime_error("Could not collect " + entry.item.id());
     }
+    if (firearmsOnly) return;
     Command shortcuts;
     shortcuts.slot = viewer::punchSlot;
     shortcuts.preserveEquippedSlot = true;
@@ -774,23 +807,35 @@ int main(int argc,char** argv) {
             const auto prior=scene.groundItems->count();
             start();
             require(scene.vehicles->count()==1 && scene.vehicles->config(0).id=="japanese_kei_truck_1990s","Supply mission did not create kei truck");
-            require(scene.groundItems->count()==prior+16,"Supply mission has wrong cache contents");
-            viewer::GroundItems replica(scene.physics,true);
-            applyGround(replica,scene.initialInventory,captureGround(*scene.groundItems,world.missionStatus(a).target));
-            require(replica.count()==16,"An empty-inventory replica could not receive campaign supplies");
+            require(scene.groundItems->count()==prior+22,"Supply mission needs three crates, loose lids and sixteen supplies");
+            viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(),true);
+            Snapshot cache;
+            cache.groundItems=captureGround(*scene.groundItems,world.missionStatus(a).target);
+            const auto packet=encode(cache);
+            applyGround(replica,scene.initialInventory,std::get<Snapshot>(decode(packet.data(),packet.size())).groundItems);
+            const auto received=replica.poses();
+            const auto furniture=[&](std::size_t parts) {
+                return std::count_if(received.begin(),received.end(),[&](const auto& pose) {
+                    const auto& item=pose.entry.item;
+                    return item.hasTag("furniture") && item.prototype()=="furniture_shipping_crate" &&
+                        item.inventory().model.parts.size()==parts;
+                });
+            };
+            require(received.size()==22 && furniture(5)==3 && furniture(1)==3,
+                    "Replica must receive five-panel crates and three independently movable lids");
             require(world.missionStatus(a).running,"Supply mission completed before collection");
             const auto supply=world.missionStatus(a);
             for (const auto& rack : supply.locations) if (rack.label=="Firearms")
-                players.at(a).controller.teleport(rack.position);
-            world.missionControl(a,{MissionAction::TakeSupplies,supply.revision-1,false});
-            world.missionControl(b,{MissionAction::TakeSupplies,supply.revision,false});
-            require(scene.groundItems->count()==prior+16,"Remote or stale rack action succeeded");
-            world.missionControl(a,{MissionAction::TakeSupplies,supply.revision,false});
-            require(scene.groundItems->count()==prior+10,"The server did not collect one tagged rack");
+                players.at(a).controller.teleport(besideCrate(scene,rack.position));
+            world.missionControl(a,{static_cast<MissionAction>(3),supply.revision,false});
+            require(scene.groundItems->count()==prior+22,"The retired shortcut collected supplies");
             roundtrip(world.snapshot(a));
+            collectAndUseSupplies(world,a,players.at(a),scene,true);
+            require(scene.groundItems->count()==prior+16,"The server did not collect six individual firearms");
+            checkLootedSnapshot(world.snapshot(a),a);
             retreat();
             start();
-            require(scene.vehicles->count()==1 && scene.groundItems->count()==prior+10 &&
+            require(scene.vehicles->count()==1 && scene.groundItems->count()==prior+16 &&
                 players.at(a).inventory.items().size()==6,"Retry duplicated supply equipment");
             retreat();
             send(a,MissionAction::Reset);
@@ -798,7 +843,7 @@ int main(int argc,char** argv) {
                 players.at(a).vitals.health()<1 && saves.read(run.id).completed==1,
                 "Reset did not roll back to mission start");
             start();
-            require(scene.groundItems->count()==prior+16,"Reset did not restore the looted rack");
+            require(scene.groundItems->count()==prior+22,"Reset did not restore the looted crate");
             collectAndUseSupplies(world, a, players.at(a), scene);
             auto truck=scene.vehicles->pose(0);
             const auto displacement=extract+glm::vec3(0,1,0)-truck.chassis.center;
@@ -902,7 +947,6 @@ int main(int argc,char** argv) {
             retryBasilicaDrive(scene,world,id);
             auto& player=const_cast<ServerPlayer&>(world.players().at(id));
             const auto basilica=world.missionStatus(id);
-            require(!basilica.interaction,"Unexpected mission action at Basilica deployment");
             player.controller.teleport(basilica.extraction);
             world.step();
             require(scene.zombies.scenarioDestination(patrolStart),"Basilica retry lost the patrol route");
@@ -919,11 +963,12 @@ int main(int argc,char** argv) {
         }
         Scene plain(options); if (argc<=3) fixture(plain); lobby(plain);
         roundtrip(MissionControl{MissionAction::Ready,4,true});
-        roundtrip(MissionControl{MissionAction::TakeSupplies,5,false});
-        for (auto retired : {static_cast<MissionAction>(4),static_cast<MissionAction>(5)}) {
-            rejects([&] { encode(MissionControl{retired,5,false}); });
-            MissionStatus status; status.interaction=retired;
-            rejects([&] { encode(status); });
+        for (std::uint8_t retired : {3,4,5}) {
+            rejects([&] { encode(MissionControl{static_cast<MissionAction>(retired),5,false}); });
+            auto bytes=encode(MissionStatus{});
+            // Reserved byte before the empty hint (u16) and location list (u32).
+            bytes.at(bytes.size()-7)=retired;
+            rejects([&] { decode(bytes.data(),bytes.size()); });
         }
         Snapshots playback;
         Snapshot first; first.tick=10; first.missionRevision=1; first.missionAttempt=1;
