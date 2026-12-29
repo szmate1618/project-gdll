@@ -37,8 +37,6 @@ namespace multiplayer {
 void applySettingsDefaults(Options& options, const viewer::Settings& settings) {
     options.graphics = settings.graphics;
     options.audioSettings = settings.audio;
-    options.display.fullscreen = settings.graphics.fullscreen;
-    options.display.resolution = viewer::renderResolutions.at(settings.graphics.resolution);
 }
 Options parseOptions(int argc, char** argv, bool server, const std::optional<viewer::Settings>& settingsDefaults) {
     Options o;
@@ -110,15 +108,11 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
             if (n < 0 || n > 50) throw std::runtime_error("Invalid artificial loss");
             o.fakeLossPercent = static_cast<float>(n);
         } else if (arg == "--headless" && !server) o.headless = true;
-        else if (arg == "--fullscreen" && !server) o.display.fullscreen = true;
-        else if (arg == "--windowed" && !server) o.display.fullscreen = false;
-        else if (arg == "--resolution" && !server) {
-            const auto value = next(i);
-            if (value == "960x540") o.display.resolution = glm::ivec2(960, 540);
-            else if (value == "1280x720") o.display.resolution = glm::ivec2(1280, 720);
-            else if (value == "1920x1080") o.display.resolution = glm::ivec2(1920, 1080);
-            else throw std::runtime_error("--resolution requires 960x540, 1280x720 or 1920x1080");
-        }
+        else if (arg == "--fullscreen" && !server) o.graphics.windowMode = viewer::WindowMode::Fullscreen;
+        else if (arg == "--maximized" && !server) o.graphics.windowMode = viewer::WindowMode::Maximized;
+        else if (arg == "--windowed" && !server) o.graphics.windowMode = viewer::WindowMode::Windowed;
+        else if (arg == "--opengl-version" && !server) o.openGLOverride = viewer::parseOpenGLVersion(next(i));
+        else if (arg == "--resolution" && !server) o.graphics.resolution = viewer::parseRenderResolution(next(i));
         else if (arg == "--replay" && !server) o.replay.enabled = true;
         else if (arg == "--no-replay" && !server) o.replay.enabled = false;
         else if (arg == "--replay-fps" && !server) o.replay.setRate(next(i));
@@ -157,7 +151,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         else if (arg == "--screenshot" && !server) o.screenshot = next(i);
         else if (arg == "--help") {
             std::cout << (server ? "godollo_server" : "godollo_client") << " [map.glb.gdmap|map.glb|map.glb.zst] "
-                << (server ? "[--port 27020] [--no-zombie-perception]" : "[--connect 127.0.0.1:27020] [--fullscreen|--windowed] [--resolution WxH] [--headless] [--hidden] [--bot] [--no-audio] [--look YAW PITCH] [--screenshot FILE]")
+                << (server ? "[--port 27020] [--no-zombie-perception]" : "[--connect 127.0.0.1:27020] [--fullscreen|--maximized|--windowed] [--opengl-version auto|3.3|4.3] [--resolution WxH] [--headless] [--hidden] [--bot] [--no-audio] [--look YAW PITCH] [--screenshot FILE]")
                 << "\nShared: --dogs PATH --dog-count N (0.." << viewer::maxDogs << ") --no-dogs --spawn X Z --zombies PATH --zombie-count N --zombie-radius METERS\n"
                    "        --vegetation osm-tuned2|orthophoto|osm|sentinel-astra|none\n"
                    "        --no-trees --no-forests --no-cars --seconds N --lag-ms N --loss-percent N\n"
@@ -190,9 +184,6 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
         throw std::runtime_error("--save-replay needs a graphical client with recording enabled");
     if (o.arenaMode) configureArenaSession(o);
     if (viewer::logicalMapPath(o.map).extension() != ".glb") throw std::runtime_error("Multiplayer requires a self-contained GLB or prepared map");
-    o.graphics.fullscreen = o.display.fullscreen;
-    for (std::size_t i = 0; i < viewer::renderResolutions.size(); ++i)
-        if (viewer::renderResolutions[i] == o.display.renderSize()) o.graphics.resolution = static_cast<int>(i);
     return o;
 }
 

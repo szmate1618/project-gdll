@@ -1,10 +1,12 @@
 #pragma once
 
 #include "sun_lighting.hpp"
+#include "window_mode.hpp"
 #include <array>
 #include <cstdint>
 #include <glm/vec2.hpp>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 struct GLFWwindow;
@@ -35,6 +37,15 @@ inline CosmeticDetail parseCosmeticDetail(std::string_view value) {
     throw std::invalid_argument("Cosmetic detail must be off, low, cached or full");
 }
 inline constexpr std::array<glm::ivec2, 3> renderResolutions{{{960, 540}, {1280, 720}, {1920, 1080}}};
+inline std::string resolutionName(int index) {
+    const auto size = renderResolutions.at(index);
+    return std::to_string(size.x) + "x" + std::to_string(size.y);
+}
+inline int parseRenderResolution(std::string_view value) {
+    for (int i = 0; i < static_cast<int>(renderResolutions.size()); ++i)
+        if (value == resolutionName(i)) return i;
+    throw std::runtime_error("--resolution requires 960x540, 1280x720 or 1920x1080");
+}
 inline constexpr std::array<float, 5> distantSceneryDistances{{250, 500, 750, 1000, 0}}; // Metres; zero disables.
 inline constexpr int distantSceneryDisabledIndex = static_cast<int>(distantSceneryDistances.size()) - 1;
 inline constexpr int distantSceneryShortcutIndex = distantSceneryDisabledIndex - 1; // 1000 m.
@@ -50,8 +61,10 @@ inline int parseGpuQueueLimit(std::string_view value) {
     return value[0] - '0';
 }
 struct GraphicsSettings {
-    bool fullscreen = true; // Maximized window with its title bar visible.
+    WindowMode windowMode = WindowMode::Maximized;
+    OpenGLVersion openGLVersion = OpenGLVersion::Auto; // Startup only. Never save a detected hardware version here.
     int resolution = 1, distantScenery = distantSceneryShortcutIndex;
+    glm::ivec2 renderSize() const { return renderResolutions.at(resolution); }
     ShadowCasters shadowCasters = ShadowCasters::Objects;
     bool skipHighestDetail = false;
     AmbientOcclusionQuality ambientOcclusion = AmbientOcclusionQuality::BakedOnly;
@@ -77,15 +90,13 @@ const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const 
 // size across fullscreen changes. GUI pixels always follow the framebuffer.
 class RuntimeGraphicsSettings {
 public:
-    RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, const Model& model, bool fullscreen,
-                            glm::ivec2 resolution = {1280, 720});
+    RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, const Model& model, const GraphicsSettings& startup);
     const GraphicsSettings& settings() const { return settings_; }
     glm::ivec2 renderSize() const;
     void apply(const GraphicsSettings& settings);
     void syncDistantScenery(bool enabled); // Existing F7 shortcut.
 private:
-    void setFullscreen(bool enabled);
-    GLFWwindow* window_;
+    WindowModeController window_;
     Renderer& renderer_;
     const Model& model_; // The uploaded scene, used to index walls when enabling the cache.
     GraphicsSettings settings_;

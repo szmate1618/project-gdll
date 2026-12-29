@@ -106,21 +106,25 @@ void parser() {
     require(defaults.graphics.predictiveScenery && defaults.graphics.gpuQueueLimit == 0,
             "New clients must enable prediction and leave queue scheduling to the driver");
     require(parse({"game"}).mode == GameMode::Menu, "Default must open menu");
-    require(parse({"game"}).scene.display.fullscreen && parse({"game"}).scene.graphics.fullscreen,
-            "Default startup must use fullscreen");
-    require(!parse({"game", "--windowed"}).scene.display.fullscreen,
+    using viewer::WindowMode;
+    using viewer::OpenGLVersion;
+    require(defaults.graphics.windowMode == WindowMode::Maximized && !defaults.openGLOverride &&
+            defaults.graphics.openGLVersion == OpenGLVersion::Auto,
+            "Default startup must use a maximized window with automatic OpenGL selection");
+    require(parse({"game", "--windowed"}).scene.graphics.windowMode == WindowMode::Windowed,
             "Windowed override must disable fullscreen");
     require(parse({"game", "--single-player"}).mode == GameMode::SinglePlayer, "Missing single-player flag");
     require(!parse({"game", "--single-player", "--no-cars"}).scene.cars, "Single-player lost --no-cars");
     const auto display = parse({"game", "--single-player", "--fullscreen", "--resolution", "960x540"});
-    require(display.scene.display.fullscreen && display.scene.display.renderSize() == glm::ivec2(960, 540),
+    require(display.scene.graphics.windowMode == WindowMode::Fullscreen && display.scene.graphics.renderSize() == glm::ivec2(960, 540),
             "Display options were lost in the game-mode parser");
-    require(parse({"game"}).scene.display.renderSize() == glm::ivec2(1280, 720),
+    require(defaults.graphics.renderSize() == glm::ivec2(1280, 720),
             "Default window rendering must use a separate fixed 720p target");
-    require(parse({"game", "--fullscreen"}).scene.display.renderSize() == glm::ivec2(1280, 720),
+    require(parse({"game", "--fullscreen"}).scene.graphics.renderSize() == glm::ivec2(1280, 720),
             "Fullscreen must default to a separate 720p render target");
     viewer::Settings saved;
-    saved.graphics.fullscreen = false;
+    saved.graphics.windowMode = WindowMode::Windowed;
+    saved.graphics.openGLVersion = OpenGLVersion::GL43;
     saved.audio.volume = .27f;
     saved.graphics.resolution = 2; saved.graphics.distantScenery = 0; saved.graphics.shadowCasters = viewer::ShadowCasters::Trees;
     saved.graphics.sunShadowResolution = 2048;
@@ -131,7 +135,8 @@ void parser() {
     saved.graphics.predictiveScenery = false;
     saved.graphics.gpuQueueLimit = 3;
     const auto restored = parse({"game"}, saved).scene;
-    require(!restored.display.fullscreen && restored.display.renderSize() == glm::ivec2(1920,1080) &&
+    require(restored.graphics.windowMode == WindowMode::Windowed && restored.graphics.openGLVersion == OpenGLVersion::GL43 &&
+            restored.graphics.renderSize() == glm::ivec2(1920,1080) &&
             restored.graphics.distantScenery == 0 && restored.graphics.sceneryAtlas && restored.graphics.shadowCasters == viewer::ShadowCasters::Trees &&
             restored.graphics.sunShadowResolution == 2048 &&
             restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion == viewer::AmbientOcclusionQuality::Balanced &&
@@ -139,8 +144,10 @@ void parser() {
             !restored.graphics.vehicleLighting && !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
             restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache",
-                                   "--predictive-scenery", "--gpu-queue-limit", "1"}, saved).scene;
-    require(overridden.display.fullscreen && overridden.display.renderSize() == glm::ivec2(960,540) &&
+                                   "--predictive-scenery", "--gpu-queue-limit", "1", "--opengl-version", "3.3"}, saved).scene;
+    require(overridden.graphics.windowMode == WindowMode::Fullscreen && overridden.openGLOverride == OpenGLVersion::GL33 &&
+            overridden.graphics.openGLVersion == saved.graphics.openGLVersion &&
+            overridden.graphics.renderSize() == glm::ivec2(960,540) &&
             viewer::distantSceneryDistances.at(overridden.graphics.distantScenery) == 1000 &&
             overridden.graphics.sunShadowResolution == 2048 &&
             overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion == viewer::AmbientOcclusionQuality::Balanced &&
@@ -148,9 +155,18 @@ void parser() {
             !overridden.graphics.vehicleLighting && overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
             overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");
-    saved.graphics.fullscreen = true;
-    require(!parse({"game", "--windowed"}, saved).scene.display.fullscreen,
+    saved.graphics.windowMode = WindowMode::Fullscreen;
+    require(parse({"game", "--windowed"}, saved).scene.graphics.windowMode == WindowMode::Windowed,
             "Explicit windowed option must override saved fullscreen");
+    require(parse({"game", "--maximized"}, saved).scene.graphics.windowMode == WindowMode::Maximized &&
+            parse({"game", "--opengl-version", "4.3"}).scene.openGLOverride == OpenGLVersion::GL43 &&
+            parse({"game", "--opengl-version", "auto"}, saved).scene.openGLOverride == OpenGLVersion::Auto,
+            "Explicit maximized and OpenGL choices must override startup preferences");
+    for (const char* value : {"3", "4.2", "4.3x", "--host"}) {
+        bool rejected = false;
+        try { parse({"game", "--opengl-version", value}); } catch (const std::exception&) { rejected = true; }
+        require(rejected, "Invalid OpenGL version accepted");
+    }
     bool badResolution = false;
     try { parse({"game", "--resolution", "--host"}); } catch (const std::exception&) { badResolution = true; }
     require(badResolution, "A resolution value was interpreted as a game-mode flag");

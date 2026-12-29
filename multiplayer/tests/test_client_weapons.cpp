@@ -39,6 +39,9 @@ void checkSavedSettings(const Input& in, int meters, int queueLimit) {
             "The live scenery shortcut and saved distance disagree");
     require(saved->graphics.gpuQueueLimit == queueLimit && saved->audio.volume == .35f,
             "Changing scenery lost the frame queue or audio setting");
+    require(saved->graphics.windowMode == (scaledDisplay ? viewer::WindowMode::Fullscreen : viewer::WindowMode::Windowed) &&
+            saved->graphics.openGLVersion == viewer::OpenGLVersion::Auto,
+            "A live edit lost the display mode or saved a hardware-specific OpenGL version");
 }
 void selectionAcknowledgements(GLFWwindow* window) {
     auto& in = input(window);
@@ -1116,19 +1119,28 @@ int main(int argc, char** argv) {
         require(clientOptions.audio != scaledDisplay, "Client audio option did not match its test variant");
         clientOptions.settingsFile = fixture / "live-settings.toml";
         clientOptions.audioSettings.volume = .35f;
-        viewer::saveSettings(clientOptions.settingsFile, {clientOptions.graphics, clientOptions.audioSettings});
-        clientOptions.display.fullscreen = false; // Unscaled captures assume a fixed 1280x720 window.
+        clientOptions.graphics.windowMode = viewer::WindowMode::Windowed; // Fixed 1280x720 for unscaled captures.
         const auto releaseWindow = [](GLFWwindow* window) { if (window) { glfwDestroyWindow(window); glfwTerminate(); } };
         std::unique_ptr<GLFWwindow, decltype(releaseWindow)> sharedWindow(nullptr, releaseWindow);
+        int expectedGLSL = 330;
         if (scaledDisplay) {
-            clientOptions.display.fullscreen = true;
-            clientOptions.display.resolution = glm::ivec2(960, 540);
-            sharedWindow.reset(multiplayer::createClientWindow(clientOptions.display, true));
+            clientOptions.graphics.windowMode = viewer::WindowMode::Fullscreen;
+            clientOptions.graphics.resolution = 0;
+            sharedWindow.reset(multiplayer::createClientWindow(clientOptions));
             require(glfwGetWindowMonitor(sharedWindow.get()) == nullptr, "Hidden fullscreen capture occupied the monitor");
+            const int major = glfwGetWindowAttrib(sharedWindow.get(), GLFW_CONTEXT_VERSION_MAJOR);
+            const int minor = glfwGetWindowAttrib(sharedWindow.get(), GLFW_CONTEXT_VERSION_MINOR);
+            const auto* glsl = reinterpret_cast<const char*>(glGetString(GL_SHADING_LANGUAGE_VERSION));
+            if ((major > 4 || (major == 4 && minor >= 3)) && glsl && std::stof(glsl) >= 4.30f) expectedGLSL = 430;
             glfwSetWindowSize(sharedWindow.get(), frameWidth, frameHeight);
             glfwPollEvents();
             clientOptions.screenshot = fixture / "scaled-window.ppm";
-        }
+        } else clientOptions.openGLOverride = viewer::OpenGLVersion::GL33;
+        // Check what the driver actually compiles for auto and the 3.3 override,
+        // even on drivers that supply a newer Core context for both requests.
+        std::ofstream(fixture / "ui/hud.vert", std::ios::app)
+            << "\n#if __VERSION__ != " << expectedGLSL << "\n#error Wrong HUD shader target\n#endif\n";
+        viewer::saveSettings(clientOptions.settingsFile, {clientOptions.graphics, clientOptions.audioSettings});
         require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 69 && stakeClickSent,
                 "Graphical client did not finish all weapon, command wheel, page-tab and live settings checks");
         if (scaledDisplay) {

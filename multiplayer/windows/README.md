@@ -87,10 +87,17 @@ OpenAL DLL supplies audio (`--no-audio` to mute). Existing multiplayer gameplay
 and audio limitations are documented in `multiplayer/README.md` in the source
 repository.
 
-Use `--fullscreen --resolution 960x540` for a maximized window with its title bar visible, an upscaled scene and
-native-resolution HUD. Supported 3D presets are `960x540`, `1280x720` and
-`1920x1080`; the override also works in a resizable window. Maximized mode defaults
-to a 1280x720 scene when no resolution is supplied. Display settings are local.
+**F12 → Graphics** switches between Windowed, Maximized (default) and
+Fullscreen. Press **Home** to release or capture the mouse. Use `--fullscreen`
+to cover the monitor without a title bar, `--maximized` to keep the title bar
+or `--windowed` for a resizable window. `--resolution` selects `960x540`,
+`1280x720` (default) or `1920x1080` for the 3D scene. The HUD stays sharp at
+the window's native resolution.
+
+OpenGL selection is automatic at startup. The client uses the 4.3 target
+when the driver provides OpenGL 4.3 and GLSL 4.30 or newer, otherwise 3.3.
+Use `--opengl-version 3.3` for the baseline shaders or `--opengl-version 4.3`
+to request a 4.3 context with a 3.3 fallback.
 
 The RmlUi gameplay HUD uses bundled Game-icons.net icons; see
 `credits/assets/HUD_ICONS.txt`. Menus retain their artwork placeholders.

@@ -25,6 +25,7 @@
 #graphics-reset:hover, #audio-reset:hover { background-color: #f5f6f21a; color: #f5f6f2; border-color: #ec6962; }
 .graphics-mode { display: flex; }
 #graphics-queue-label { margin-left: 18dp; width: 144dp; line-height: 32dp; font-size: 14dp; }
+#graphics-windowed, #graphics-maximized, #graphics-fullscreen { width: 96dp; }
 #graphics-queue-driver { width: 74dp; }
 #graphics-display-row .queue-limit { width: 38dp; }
 .graphics-mode button { width: 150dp; height: 32dp; line-height: 32dp; margin-right: 8dp; border: 1dp #f5f6f24d; background-color: #2b2d2f; color: #f5f6f299; font-size: 12dp; text-align: center; cursor: pointer; }

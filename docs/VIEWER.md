@@ -4,7 +4,8 @@ Windows multiplayer client builds are described in
 [the multiplayer documentation](../multiplayer/README.md#windows-game).
 
 `godollo_viewer` is a small C++17 desktop viewer for glTF 2.0 scenes. It opens a
-maximized GLFW window with its title bar visible by default, requests an OpenGL 3.3 Core context, and draws
+maximized GLFW window with its title bar visible by default, [selects the OpenGL
+target at startup](#settings), and draws
 the scene with a perspective free-fly or first-person walking camera and directional lighting. Startup
 prints the OpenGL version, renderer, vendor, and GLSL version. The Python scene
 generator remains a separate program.
@@ -29,16 +30,17 @@ sets the distance and offers a texture atlas. Both modes bypass caching in
 scopes. See [implementation, tradeoffs and benchmarks](DISTANT_SCENE_CACHE.md).
 
 The default maximized mode keeps the title bar and window controls visible on Linux and Windows.
-Use `--windowed` for a smaller resizable window, `--fullscreen` to maximize despite a saved
-windowed preference, and `--resolution` to select
-`960x540`, `1280x720` (default), or `1920x1080`:
+Use `--windowed` for a resizable window, `--maximized` to keep the title bar
+or `--fullscreen` to cover the monitor without window controls.
+`--resolution` selects `960x540`, `1280x720` (default) or `1920x1080` for the
+3D scene.
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --fullscreen --resolution 960x540
 ```
 
-The maximized window respects the desktop work area, including its panels and title bar.
-It retains the desktop display mode and renders the 3D scene and held
+Maximized respects the desktop work area. Fullscreen uses the monitor's
+current resolution and refresh rate. Both render the 3D scene and held
 weapon at the selected resolution before scaling to the window. The reticle
 and GUI are then drawn at the full window framebuffer resolution, keeping text,
 inventory, and minimap sharp even at `960x540`. Black bars preserve the scene's
@@ -75,8 +77,8 @@ window framebuffer resolution, and appears in screenshots. Inventory input
 follows the full-window GUI, independently of any scene letterboxing; HiDPI
 input remains in window fractions. The multiplayer client defaults to drawing
 the scene at a fixed 1280 × 720 resolution and HUD at its window framebuffer resolution.
-Its `--fullscreen`, `--windowed` and `--resolution` controls use the same scene upscaling
-and native-resolution HUD; see [client display controls](../multiplayer/README.md#display-controls).
+Its `--fullscreen`, `--maximized`, `--windowed` and `--resolution` controls use the same scene upscaling
+and native-resolution HUD. See [client display controls](../multiplayer/README.md#display-controls).
 
 Gameplay labels and status groups gain a charcoal backing over bright
 scenery, using the menu backdrop color `#2b2d2f` from `palette.rcss`
@@ -599,10 +601,24 @@ threshold of four design pixels prevents panning from adding measurement points.
 in-game header. **Home** releases/captures the mouse; the standalone viewer's
 frame-scene shortcut is **End**. Gameplay continues while this page is open. The **Graphics** tab contains display and rendering controls; the **Audio** tab contains game volume.
 
-Display mode switches between Windowed and Maximized (the default) without recreating the
-OpenGL context. Render resolution selects 960x540, 1280x720 or 1920x1080 for the
-world and held weapon; menus, HUD and pointer coordinates retain native window
-resolution. Windowed size and position are restored when leaving fullscreen.
+**Display mode** switches live between **Windowed**, **Maximized** (the default)
+and **Fullscreen**. Fullscreen attaches the existing GLFW window to the monitor
+and hides the title bar. Returning to Windowed restores the window size and
+position. **Render resolution** selects 960x540, 1280x720 or 1920x1080 for the
+world and held weapon. Menus, HUD and pointer coordinates retain native window
+resolution.
+
+**OpenGL** is selected once at startup. The default `--opengl-version auto`
+requests a 3.3 Core context. If the driver supplies OpenGL 4.3 or newer and
+GLSL 4.30 or newer, the renderer uses the 4.3 target and compiles the shared
+shaders as GLSL 430. Otherwise it uses the 3.3 target and GLSL 330. Startup
+prints both the selected target and the actual context version.
+
+Use `--opengl-version 3.3` to stay on the baseline shaders. On a driver that
+returns exactly the requested version, `--opengl-version 4.3` asks for the
+newer context explicitly. If creation fails the application retries with 3.3.
+Both overrides apply only to that launch. OpenGL 3.3 Core is the minimum.
+The experimental viewer-only `--gpu-trees` option remains independent.
 
 **GPU queue (frames)** defaults to **Driver** (`--gpu-queue-limit 0`).
 The game adds no limit in this mode. Select **1**, **2** or **3** to limit
@@ -738,7 +754,11 @@ executable: `build/userdata/settings.toml` for the development viewer, or
 `build/multiplayer/userdata/settings.toml` for the client. Installed games use
 `userdata` in their own executable directory, regardless of the working directory.
 Character-profile overrides do not relocate this shared settings file.
-Under `[graphics]`, older files default to `predictive_scenery = true`,
+Under `[graphics]`, `window_mode` accepts `"windowed"`, `"maximized"` or
+`"fullscreen"`. Older files with only `fullscreen = true` keep Maximized,
+and `false` keeps Windowed. The startup preference `opengl_version` accepts
+`"auto"` (default), `"3.3"` or `"4.3"`. Automatic selection runs on every
+launch. Older files default to `predictive_scenery = true`,
 `gpu_queue_limit = 0` and `sun_shadow_resolution = 3072` for missing fields.
 The slider saves `cosmetic_detail` as `"off"`, `"low"`, `"cached"` or `"full"`.
 If absent, the old `world_shading_cache = false` selects Full. An enabled or
@@ -755,7 +775,8 @@ from the menu. Missing saves use defaults; malformed or unsupported saves are re
 and left untouched until a setting is changed or defaults are reset. Writes validate
 a temporary file and replace the previous save atomically.
 
-**Reset Graphics** applies and saves Maximized, 1280x720, driver-managed GPU queue,
+**Reset Graphics** preserves the startup OpenGL preference and restores Maximized,
+1280x720, driver-managed GPU queue,
 single-image caching at 1000 m with turn prediction,
 +Objects shadow casters, 3072 sun shadow resolution, highest mesh detail allowed,
 Cached cosmetic detail, vehicle lighting on and Baked Only ambient occlusion.
@@ -1192,7 +1213,7 @@ placement data remain unchanged. Use
 `--no-tree-depth-ordering` to compare CPU and GPU time with ordering disabled.
 
 The standalone viewer has an experimental `--gpu-trees` option for dense
-daylight forests. The default OpenGL 3.3 path selects trees on the CPU.
+daylight forests. Both OpenGL targets select trees on the CPU by default.
 With a 4.3 or newer context, the option allocates extra buffers at startup.
 The GPU selects and orders individual cards and writes indirect draw counts
 for the camera, sun shadows and optional flashlight shadows. The title

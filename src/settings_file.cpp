@@ -21,14 +21,12 @@ template<class T> T required(const toml::table& table, const char* key) {
     if (!value) throw std::runtime_error(std::string("Missing or invalid setting: ") + key);
     return *value;
 }
-std::string resolutionName(int index) {
-    const auto size = renderResolutions.at(index);
-    return std::to_string(size.x) + "x" + std::to_string(size.y);
-}
 }
 std::filesystem::path settingsPath() { return userDataDirectory() / "settings.toml"; }
 void validateGraphicsSettings(const GraphicsSettings& settings) {
-    if (settings.resolution < 0 || settings.resolution >= static_cast<int>(renderResolutions.size()) ||
+    if (settings.windowMode < WindowMode::Windowed || settings.windowMode > WindowMode::Fullscreen ||
+        settings.openGLVersion < OpenGLVersion::Auto || settings.openGLVersion > OpenGLVersion::GL43 ||
+        settings.resolution < 0 || settings.resolution >= static_cast<int>(renderResolutions.size()) ||
         !validSunShadowResolution(settings.sunShadowResolution) ||
         settings.cosmeticDetail < CosmeticDetail::Off || settings.cosmeticDetail > CosmeticDetail::Full ||
         settings.ambientOcclusion < AmbientOcclusionQuality::BakedOnly || settings.ambientOcclusion > AmbientOcclusionQuality::Full ||
@@ -40,7 +38,17 @@ void validateGraphicsSettings(const GraphicsSettings& settings) {
 namespace {
 GraphicsSettings parseGraphics(const toml::table& table) {
     GraphicsSettings result;
-    result.fullscreen = required<bool>(table, "fullscreen");
+    if (table.contains("window_mode")) {
+        const auto mode = required<std::string>(table, "window_mode");
+        const auto found = std::find(windowModeNames.begin(), windowModeNames.end(), mode);
+        if (found == windowModeNames.end()) throw std::runtime_error("Invalid window mode");
+        result.windowMode = static_cast<WindowMode>(found - windowModeNames.begin());
+    } else {
+        // The old two-button menu saved Maximized as fullscreen = true.
+        result.windowMode = required<bool>(table, "fullscreen") ? WindowMode::Maximized : WindowMode::Windowed;
+    }
+    if (table.contains("opengl_version"))
+        result.openGLVersion = parseOpenGLVersion(required<std::string>(table, "opengl_version"));
     result.skipHighestDetail = required<bool>(table, "skip_highest_detail");
     if (table.contains("sun_shadow_resolution")) {
         const auto pixels = required<std::int64_t>(table, "sun_shadow_resolution");
@@ -63,13 +71,11 @@ GraphicsSettings parseGraphics(const toml::table& table) {
     else if (table.contains("ambient_occlusion"))
         result.ambientOcclusion = required<bool>(table, "ambient_occlusion") ? AmbientOcclusionQuality::Full : AmbientOcclusionQuality::BakedOnly;
     if (table.contains("vehicle_lighting")) result.vehicleLighting = required<bool>(table, "vehicle_lighting");
-    const auto resolution = required<std::string>(table, "render_resolution");
+    result.resolution = parseRenderResolution(required<std::string>(table, "render_resolution"));
     const auto distance = required<std::int64_t>(table, "distant_scenery_meters");
     const auto casters = required<std::string>(table, "shadow_casters");
-    result.resolution = -1; result.distantScenery = -1;
+    result.distantScenery = -1;
     result.shadowCasters = static_cast<ShadowCasters>(-1);
-    for (std::size_t i = 0; i < renderResolutions.size(); ++i)
-        if (resolution == resolutionName(static_cast<int>(i))) result.resolution = static_cast<int>(i);
     for (std::size_t i = 0; i < distantSceneryDistances.size(); ++i)
         if (distance == distantSceneryDistances[i]) result.distantScenery = static_cast<int>(i);
     for (std::size_t i = 0; i < casterNames.size(); ++i)
@@ -118,7 +124,7 @@ std::optional<Settings> readSettings(const std::filesystem::path& path) {
         auto graphics = parseGraphics(table);
         // The legacy file predates maximized windows as the startup default.
         // Import render preferences without retaining its old windowed default.
-        graphics.fullscreen = GraphicsSettings{}.fullscreen;
+        graphics.windowMode = GraphicsSettings{}.windowMode;
         return Settings{graphics, {}};
     } catch (const std::exception& error) {
         std::cerr << "Settings: " << error.what() << "; using startup defaults (" << path.u8string() << ")\n";
@@ -146,7 +152,10 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
     try {
         {
             std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-            output << "schema_version = 1\n\n[graphics]\nfullscreen = " << (settings.fullscreen ? "true" : "false")
+            // Older clients still require the two-state field in schema 1.
+            output << "schema_version = 1\n\n[graphics]\nfullscreen = " << (settings.windowMode == WindowMode::Windowed ? "false" : "true")
+                   << "\nwindow_mode = \"" << windowModeNames.at(static_cast<int>(settings.windowMode)) << '"'
+                   << "\nopengl_version = \"" << openGLVersionNames.at(static_cast<int>(settings.openGLVersion)) << '"'
                    << "\nrender_resolution = \"" << resolutionName(settings.resolution)
                    << "\"\ndistant_scenery_meters = " << static_cast<int>(distantSceneryDistances[settings.distantScenery])
                    << "\nshadow_casters = \"" << casterNames[static_cast<int>(settings.shadowCasters)]

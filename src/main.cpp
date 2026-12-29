@@ -134,9 +134,8 @@ struct Options {
     std::filesystem::path scenario;
     bool fullScenarioMovement = false, fixedStep = false;
     int frames = 0;
-    int width = 1280, height = 720;
-    bool fullscreen = true;
     viewer::GraphicsSettings graphics;
+    std::optional<viewer::OpenGLVersion> openGLOverride;
     std::filesystem::path settingsFile;
     bool hidden = false, allowSoftware = false, selfTest = false, help = false;
     bool fps = false, collisionDebug = false, selfTestFPS = false;
@@ -212,9 +211,6 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
         options.graphics = saved->graphics;
         options.audio.gain = saved->audio.volume;
         options.voice = saved->audio.voice;
-        options.fullscreen = saved->graphics.fullscreen;
-        const auto size = viewer::renderResolutions[saved->graphics.resolution];
-        options.width = size.x; options.height = size.y;
         options.shadows = saved->graphics.shadowCasters != viewer::ShadowCasters::None;
         options.treeShadows = saved->graphics.shadowCasters >= viewer::ShadowCasters::Trees;
         options.zombieShadows = saved->graphics.shadowCasters >= viewer::ShadowCasters::Npcs;
@@ -325,15 +321,11 @@ Options parseOptions(int argc, char** argv, const std::optional<viewer::Settings
             options.zombieDrawDistance = meters;
         }
         else if (argument == "--hidden") options.hidden = true;
-        else if (argument == "--fullscreen") options.fullscreen = true;
-        else if (argument == "--windowed") options.fullscreen = false;
-        else if (argument == "--resolution") {
-            const auto size = value();
-            if (size == "960x540") { options.width = 960; options.height = 540; }
-            else if (size == "1280x720") { options.width = 1280; options.height = 720; }
-            else if (size == "1920x1080") { options.width = 1920; options.height = 1080; }
-            else throw std::runtime_error("--resolution requires 960x540, 1280x720 or 1920x1080");
-        }
+        else if (argument == "--fullscreen") options.graphics.windowMode = viewer::WindowMode::Fullscreen;
+        else if (argument == "--maximized") options.graphics.windowMode = viewer::WindowMode::Maximized;
+        else if (argument == "--windowed") options.graphics.windowMode = viewer::WindowMode::Windowed;
+        else if (argument == "--opengl-version") options.openGLOverride = viewer::parseOpenGLVersion(value());
+        else if (argument == "--resolution") options.graphics.resolution = viewer::parseRenderResolution(value());
         else if (argument == "--allow-software") options.allowSoftware = true;
         else if (argument == "--self-test-input") options.selfTest = true;
         else if (argument == "--fps") options.fps = true;
@@ -616,8 +608,10 @@ void printHelp() {
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
               << "  --renderer MODE     opengl (default) or vulkan (experimental map viewer, build with -DGD_VULKAN=ON)\n"
-              << "  --fullscreen        Maximize the window with its title bar visible (default)\n"
+              << "  --fullscreen        Fill the monitor at its current video mode without a title bar\n"
+              << "  --maximized         Maximize the window with its title bar visible (default)\n"
               << "  --windowed          Start in a resizable decorated window\n"
+              << "  --opengl-version V  auto (default), 3.3 or 4.3 Core, with fallback to 3.3\n"
               << "  --resolution WxH    960x540, 1280x720 (default) or 1920x1080\n"
               << "  --time-of-day H     Starting hour in [0, 24), default 12 (noon)\n"
               << "  --day-length S      Seconds per full day, default 1200; 0 freezes the hour\n"
@@ -2314,7 +2308,7 @@ int run(const Options& options) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         const auto title = "Gödöllő Viewer — Vulkan (experimental) — " + options.model.filename().string();
         std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> window(
-            viewer::createApplicationWindow({options.width, options.height}, title.c_str(), options.fullscreen, options.hidden),
+            viewer::createApplicationWindow(options.graphics.renderSize(), title.c_str(), options.graphics.windowMode, options.hidden),
             glfwDestroyWindow);
         if (!window) throw std::runtime_error("Cannot create a window for Vulkan");
         int width, height;
@@ -2467,20 +2461,16 @@ int run(const Options& options) {
         viewer::configureDogHunting(dogs,mapSource,floorplans.footprints(),
             zombies && zombies->navigation() ? zombies->navigation()->sharedMesh() : nullptr);
     GLFWLifetime lifetime;
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
     glfwWindowHint(GLFW_DEPTH_BITS, 24);
 #ifndef NDEBUG
     glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GLFW_TRUE);
 #endif
     const auto title = "Gödöllő Viewer — " + options.model.filename().string();
+    const auto initialSize = options.graphics.renderSize();
     std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> window(
-        viewer::createApplicationWindow({options.width, options.height}, title.c_str(), options.fullscreen, options.hidden), glfwDestroyWindow);
-    if (!window) throw std::runtime_error("Cannot create an OpenGL 3.3 Core window. Check display access and the graphics driver.");
-    glfwMakeContextCurrent(window.get());
-    viewer::initializeOpenGL();
+        viewer::createOpenGLWindow(initialSize, title.c_str(), options.graphics.windowMode, options.hidden,
+                                   options.openGLOverride.value_or(options.graphics.openGLVersion)), glfwDestroyWindow);
     glfwSwapInterval(options.frames > 0 ? 0 : 1);
     initializeGraphics(options.allowSoftware);
     AppState app(collision, model);
@@ -2489,12 +2479,10 @@ int run(const Options& options) {
     app.hidden = options.hidden;
     app.collisionDebug = options.collisionDebug;
     glfwGetFramebufferSize(window.get(), &app.width, &app.height);
-    const auto renderAspect = options.fullscreen ? float(options.width)/options.height :
-        static_cast<float>(std::max(app.width, 1))/static_cast<float>(std::max(app.height, 1));
+    const auto renderAspect = float(initialSize.x) / initialSize.y;
     app.rig.frame(renderAspect);
-    std::cout << (options.fullscreen ? "Fullscreen" : "Windowed") << "; render resolution "
-              << (options.fullscreen ? options.width : app.width) << 'x'
-              << (options.fullscreen ? options.height : app.height)
+    std::cout << viewer::windowModeNames.at(static_cast<int>(options.graphics.windowMode)) << "; render resolution "
+              << initialSize.x << 'x' << initialSize.y
               << "; GUI resolution " << app.width << 'x' << app.height << '\n';
     if (options.fps || scenarioPlayer) {
         auto preferred = (model.boundsMin + model.boundsMax) * 0.5f;
@@ -2773,8 +2761,7 @@ int run(const Options& options) {
         viewer::Renderer::checkErrors("sleep blackout self-test");
         viewer::Renderer::checkErrors("resized render target and reticle modes");
     }
-    viewer::RuntimeGraphicsSettings graphics(window.get(), renderer, model, options.fullscreen,
-        glm::ivec2(options.width, options.height));
+    viewer::RuntimeGraphicsSettings graphics(window.get(), renderer, model, options.graphics);
     viewer::Settings preferences{graphics.settings(), {options.audio.gain, options.voice}};
     renderer.resize(graphics.renderSize().x, graphics.renderSize().y);
     viewer::releaseSceneUploadMemory(model, trees ? &*trees : nullptr, zombies ? &*zombies : nullptr,

@@ -111,7 +111,7 @@ void check(GLFWwindow* window) {
     camera.setOrientation(-90, -15);
     require(!renderer.ambientOcclusionEnabled(), "Ambient occlusion must default off");
     renderer.setAmbientOcclusion(true);
-    RuntimeGraphicsSettings graphics(window, renderer, model, false);
+    RuntimeGraphicsSettings graphics(window, renderer, model, {WindowMode::Windowed});
     require(graphics.settings().ambientOcclusion == AO::Full, "Graphics must reflect a saved startup preference");
     renderer.resize(640, 360);
     renderer.render(camera);

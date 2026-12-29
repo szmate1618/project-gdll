@@ -1,17 +1,12 @@
 #include "graphics_settings.hpp"
 #include "settings_file.hpp"
-#include "window_mode.hpp"
 #include "renderer.hpp"
-#include <GLFW/glfw3.h>
 
 namespace viewer {
-RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, const Model& model, bool fullscreen,
-                                                glm::ivec2 resolution)
-    : window_(window), renderer_(renderer), model_(model) {
-    settings_.fullscreen = glfwGetWindowAttrib(window_, GLFW_VISIBLE) ? bool(glfwGetWindowAttrib(window_, GLFW_MAXIMIZED)) : fullscreen;
-    const auto selected = resolution;
-    for (std::size_t i = 0; i < renderResolutions.size(); ++i)
-        if (renderResolutions[i] == selected) settings_.resolution = static_cast<int>(i);
+RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& renderer, const Model& model,
+                                                const GraphicsSettings& startup)
+    : window_(window, startup.windowMode, startup.renderSize()), renderer_(renderer), model_(model), settings_(startup) {
+    settings_.windowMode = window_.mode();
     settings_.shadowCasters = renderer.shadowCasters();
     settings_.sunShadowResolution = renderer.sunShadowResolution();
     settings_.skipHighestDetail = renderer.skipHighestDetail();
@@ -27,13 +22,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
             if (distantSceneryDistances[i] == renderer.distantSceneDistance()) settings_.distantScenery = static_cast<int>(i);
 }
 glm::ivec2 RuntimeGraphicsSettings::renderSize() const {
-    return renderResolutions[settings_.resolution];
-}
-void RuntimeGraphicsSettings::setFullscreen(bool enabled) {
-    // Hidden captures never occupy a monitor or change its desktop mode.
-    if (!glfwGetWindowAttrib(window_, GLFW_VISIBLE)) return;
-    if (enabled) maximizeApplicationWindow(window_);
-    else glfwRestoreWindow(window_);
+    return settings_.renderSize();
 }
 namespace {
 void updateRenderer(Renderer& renderer, const Model& model, const GraphicsSettings& next,
@@ -73,7 +62,7 @@ const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const 
 
 void RuntimeGraphicsSettings::apply(const GraphicsSettings& next) {
     updateRenderer(renderer_, model_, next, &settings_);
-    if (next.fullscreen != settings_.fullscreen) setFullscreen(next.fullscreen);
+    window_.setMode(next.windowMode);
     settings_ = next;
 }
 void RuntimeGraphicsSettings::syncDistantScenery(bool enabled) {

@@ -12,7 +12,9 @@
                 <div class="settings-row" id="graphics-display-row">
                     <div class="settings-label">Display mode</div>
                     <div class="settings-control graphics-mode">
-                        <button id="graphics-windowed">WINDOWED</button><button id="graphics-fullscreen">MAXIMIZED</button>
+                        <button id="graphics-windowed">WINDOWED</button>
+                        <button id="graphics-maximized">MAXIMIZED</button>
+                        <button id="graphics-fullscreen">FULLSCREEN</button>
                         <div id="graphics-queue-label">GPU queue (frames)</div>
                         <button id="graphics-queue-driver">DRIVER</button>
                         <button class="queue-limit" id="graphics-queue-1">1</button>

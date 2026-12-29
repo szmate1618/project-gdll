@@ -16,9 +16,9 @@ namespace {
 GameMenu& menu(GLFWwindow* window) { return *static_cast<GameMenu*>(glfwGetWindowUserPointer(window)); }
 }
 GameMenu::GameMenu(const Options& defaults) {
-    window_ = createClientWindow(defaults.display, defaults.hidden);
+    window_ = createClientWindow(defaults);
     try {
-        glfwMakeContextCurrent(window_); glfwSwapInterval(1); viewer::initializeOpenGL();
+        glfwSwapInterval(1);
         view_ = std::make_unique<MenuView>(resourceRoot() / "ui");
         view_->configureHost(defaults, {resourceRoot() / "scenarios", defaults.map.parent_path() / "scenarios",
             defaults.map.parent_path().parent_path() / "scenarios"});

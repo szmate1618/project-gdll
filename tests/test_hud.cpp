@@ -1072,13 +1072,16 @@ int main(int argc, char** argv) {
             };
             const auto graphicsClick = [&](float x, float y) { return settingsClick(x, y).graphics; };
             using AO = viewer::AmbientOcclusionQuality;
-            auto graphics = graphicsClick(640, 187);
-            require(graphics.fullscreen, "Fullscreen button must select fullscreen");
+            using viewer::WindowMode;
+            auto graphics = graphicsClick(680, 187);
+            require(graphics.windowMode == WindowMode::Fullscreen, "Fullscreen button must select fullscreen");
+            graphics = graphicsClick(575, 187);
+            require(graphics.windowMode == WindowMode::Maximized, "Maximized button must restore the title bar");
             graphics = graphicsClick(480, 187);
-            require(!graphics.fullscreen, "Windowed button must restore windowed selection");
+            require(graphics.windowMode == WindowMode::Windowed, "Windowed button must restore windowed selection");
             require(graphics.gpuQueueLimit == 0 && graphics.predictiveScenery, "Incorrect initial queue or prediction");
             graphics = graphicsClick(1082, 187);
-            require(graphics.gpuQueueLimit == 3 && !graphics.fullscreen, "Queue limit must preserve the display mode");
+            require(graphics.gpuQueueLimit == 3 && graphics.windowMode == WindowMode::Windowed, "Queue limit must preserve the display mode");
             graphics = graphicsClick(932, 187);
             require(graphics.gpuQueueLimit == 0, "Driver button must remove the queue limit");
             hud.pointerMove(640.f / 1280, 187.f / 720); hud.pointerButton(0, true);
@@ -1140,7 +1143,8 @@ int main(int argc, char** argv) {
             graphics = graphicsClick(420, 590);
             require(graphics.ambientOcclusion == AO::BakedOnly, "Ambient occlusion must switch off again");
             viewer::GraphicsSettings nondefault;
-            nondefault.fullscreen = false; nondefault.resolution = 2; nondefault.distantScenery = 1;
+            nondefault.windowMode = WindowMode::Windowed; nondefault.openGLVersion = viewer::OpenGLVersion::GL33;
+            nondefault.resolution = 2; nondefault.distantScenery = 1;
             nondefault.shadowCasters = viewer::ShadowCasters::Npcs; nondefault.skipHighestDetail = true;
             nondefault.sunShadowResolution = 1024;
             nondefault.ambientOcclusion = AO::BakedCars; nondefault.sceneryAtlas = true;
@@ -1151,7 +1155,9 @@ int main(int argc, char** argv) {
             const auto graphicsReset = settingsClick(1130, 655);
             graphics = graphicsReset.graphics;
             require(graphicsReset.audio.volume == .35f, "Reset Graphics must preserve the audio volume");
-            require(graphics.fullscreen && graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
+            require(graphics.openGLVersion == nondefault.openGLVersion, "Reset Graphics must preserve the startup OpenGL preference");
+            require(graphics.windowMode == WindowMode::Maximized &&
+                    graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
                     graphics.shadowCasters == viewer::ShadowCasters::Objects && graphics.sunShadowResolution == 3072 &&
                     !graphics.skipHighestDetail &&
                     graphics.ambientOcclusion == AO::BakedOnly && graphics.vehicleLighting && graphics.cosmeticDetail == viewer::CosmeticDetail::Cached &&

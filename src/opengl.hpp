@@ -1,5 +1,7 @@
 #pragma once
 
+#include "opengl_version.hpp"
+
 #ifdef _WIN32
 #include <GL/glew.h>
 #include <stdexcept>
@@ -9,7 +11,9 @@
 #endif
 
 namespace viewer {
-// Call once after making a window's OpenGL context current.
+// The menu and all sessions share one context on the application thread.
+// Other contexts (tools and tests) use the baseline shaders.
+inline thread_local OpenGLVersion currentOpenGLTarget = OpenGLVersion::GL33;
 inline void initializeOpenGL() {
 #ifdef _WIN32
     glewExperimental = GL_TRUE;
@@ -20,5 +24,6 @@ inline void initializeOpenGL() {
     glGetError();
     if (!GLEW_VERSION_3_3) throw std::runtime_error("OpenGL 3.3 or newer is required");
 #endif
+    currentOpenGLTarget = OpenGLVersion::GL33;
 }
 }

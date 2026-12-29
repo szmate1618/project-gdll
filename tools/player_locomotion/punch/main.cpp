@@ -434,7 +434,7 @@ int main(int argc, char** argv) try {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_SAMPLES, 4);
-    auto* w = viewer::createApplicationWindow({1280, 720}, "Punch study", false, movie);
+    auto* w = viewer::createApplicationWindow({1280, 720}, "Punch study", viewer::WindowMode::Windowed, movie);
     if (!w) throw std::runtime_error("window creation");
     glfwMakeContextCurrent(w);
     viewer::initializeOpenGL();

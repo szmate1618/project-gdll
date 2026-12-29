@@ -341,7 +341,7 @@ int main(int argc, char** argv) try {
     const char* title = "Player locomotion   |   F3 debug   F4 pause   F5 step   WASD move   Shift run   Alt slow   Space jump   Ctrl crouch   C prone   "
                         "Q/E lean   G reach   F contacts   P course   T directions   Y curves   U transitions   K diagonals   I interruptions   "
                         "O turns   J stairs   M stops   V stances   B vault   N traversal   L ledge   H terrain   Z carry   R reset";
-    auto* window = viewer::createApplicationWindow({1280, 720}, title, false, options.record);
+    auto* window = viewer::createApplicationWindow({1280, 720}, title, viewer::WindowMode::Windowed, options.record);
     if (!window) throw std::runtime_error("Cannot create OpenGL window");
     glfwMakeContextCurrent(window);
     viewer::initializeOpenGL();

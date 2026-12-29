@@ -26,6 +26,11 @@ def check_contents(package):
         if f'id="layer-{layer}"' not in map_ui:
             raise RuntimeError(f"Missing packaged map layer control for {layer}")
     settings = (package / "ui/settings.rml").read_text(encoding="utf-8")
+    if "graphics-opengl" in settings:
+        raise RuntimeError("Startup-only OpenGL controls in the in-game menu")
+    for control in ("windowed", "maximized", "fullscreen"):
+        if f'id="graphics-{control}"' not in settings:
+            raise RuntimeError(f"Missing packaged display control for {control}")
     if 'id="graphics-cosmetic" type="range"' not in settings:
         raise RuntimeError("Missing packaged cosmetic detail slider")
     if 'id="graphics-ao" type="range"' not in settings:

@@ -25,7 +25,6 @@
 #include "day_night.hpp"
 #include "rain_effects.hpp"
 #include "weather.hpp"
-#include "client/display.hpp"
 #include "settings.hpp"
 #include "replay/options.hpp"
 #include <filesystem>
@@ -71,8 +70,8 @@ struct Options {
     viewer::RainEffects rainEffects;
     bool lightning = true; // Storms in changing weather only.
     bool streetlights = true; // Local night visuals only.
-    ClientDisplay display; // Client presentation only; excluded from scene identity.
     viewer::GraphicsSettings graphics; // Local preferences, never negotiated with the host.
+    std::optional<viewer::OpenGLVersion> openGLOverride; // This launch only.
     viewer::AudioSettings audioSettings;
     std::filesystem::path settingsFile; // Empty for headless clients and isolated tests.
     bool birds = false; // Server opt-in during the deterministic flock experiment.

@@ -47,6 +47,11 @@ def check_credits(package):
         if f'id="layer-{layer}"' not in map_ui:
             raise RuntimeError(f"Missing packaged map layer control for {layer}")
     settings = (package / "ui/settings.rml").read_text(encoding="utf-8")
+    if "graphics-opengl" in settings:
+        raise RuntimeError("Startup-only OpenGL controls in the in-game menu")
+    for control in ("windowed", "maximized", "fullscreen"):
+        if f'id="graphics-{control}"' not in settings:
+            raise RuntimeError(f"Missing packaged display control for {control}")
     if 'id="graphics-cosmetic" type="range"' not in settings:
         raise RuntimeError("Missing packaged cosmetic detail slider")
     if 'id="graphics-ao" type="range"' not in settings:
@@ -251,7 +256,8 @@ def main():
                     preferences = package / "userdata/settings.toml"
                     preferences.parent.mkdir(exist_ok=True)
                     preferences.write_text(
-                        'schema_version = 1\n[graphics]\nfullscreen = false\nrender_resolution = "1280x720"\n'
+                        'schema_version = 1\n[graphics]\nwindow_mode = "fullscreen"\nopengl_version = "4.3"\n'
+                        'render_resolution = "1280x720"\n'
                         'distant_scenery_meters = 0\nshadow_casters = "objects"\nskip_highest_detail = false\n'
                         'ambient_occlusion_quality = "balanced"\n[audio]\nvolume = 0.6\n', encoding="utf-8")
                     # The complete outfit must be available from the installed
@@ -269,6 +275,10 @@ def main():
                     if (rendered.returncode or not screenshot.is_file() or "OpenGL renderer:" not in rendered.stdout
                             or "Settings: " in rendered.stderr):
                         raise RuntimeError("Packaged graphical client failed:\n" + rendered.stdout + rendered.stderr)
+                    fallback = "OpenGL 4.3 Core unavailable" in rendered.stderr and "OpenGL target: 3.3 Core" in rendered.stdout
+                    if ("fullscreen; render resolution 1280x720" not in rendered.stdout or
+                            ("OpenGL target: 4.3 Core" not in rendered.stdout and not fallback)):
+                        raise RuntimeError("Packaged client ignored display preferences:\n" + rendered.stdout + rendered.stderr)
                     if "Using the standard player body" in rendered.stderr:
                         raise RuntimeError("Packaged player model failed to load:\n" + rendered.stderr)
                     if "Player outfit: " + outfit not in rendered.stderr:

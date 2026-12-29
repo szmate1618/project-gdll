@@ -172,8 +172,9 @@ int main(int argc, char** argv) {
         changed.terrainHorizon = false;
         changed.sceneryOcclusion = changed.scalarScenery = true;
         changed.sunReceiverCulling = false;
-        changed.display.fullscreen = false;
-        changed.display.resolution = glm::ivec2(960, 540);
+        changed.graphics.windowMode = viewer::WindowMode::Fullscreen;
+        changed.graphics.openGLVersion = viewer::OpenGLVersion::GL43;
+        changed.graphics.resolution = 0;
         changed.graphics.shadowCasters = viewer::ShadowCasters::Trees;
         changed.graphics.sunShadowResolution = 1024;
         changed.graphics.distantScenery = 1; changed.graphics.skipHighestDetail = true;
@@ -188,8 +189,8 @@ int main(int argc, char** argv) {
                 "Local display/audio settings changed the shared scene fingerprint");
         for (const char* value : {"960x540", "1280x720", "1920x1080"}) {
             const char* args[] = {"client", "--fullscreen", "--resolution", value};
-            require(multiplayer::parseOptions(4, const_cast<char**>(args), false).display.resolution.has_value(),
-                    "A supported resolution was rejected");
+            const auto size = multiplayer::parseOptions(4, const_cast<char**>(args), false).graphics.renderSize();
+            require(std::to_string(size.x) + "x" + std::to_string(size.y) == value, "Incorrect render resolution");
         }
         for (const char* value : {"", "0x0", "960X540", "1280x720junk", "800x600"}) {
             const char* args[] = {"client", "--resolution", value};

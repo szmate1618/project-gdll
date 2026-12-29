@@ -10,7 +10,8 @@ namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
 bool same(const viewer::Settings& first, const viewer::Settings& second) {
     const auto& a = first.graphics; const auto& b = second.graphics;
-    return a.fullscreen == b.fullscreen && a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
+    return a.windowMode == b.windowMode && a.openGLVersion == b.openGLVersion &&
+        a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
         a.shadowCasters == b.shadowCasters && a.sunShadowResolution == b.sunShadowResolution &&
         a.skipHighestDetail == b.skipHighestDetail &&
         a.ambientOcclusion == b.ambientOcclusion && a.vehicleLighting == b.vehicleLighting && a.sceneryAtlas == b.sceneryAtlas &&
@@ -42,7 +43,13 @@ int main() {
         chosen.graphics.sunShadowResolution = 1536; // Custom viewer override.
         require(chosen.graphics.vehicleLighting, "Vehicle lighting must default to on");
         chosen.graphics.vehicleLighting = false;
-        chosen.graphics.fullscreen = true; chosen.graphics.resolution = 2; chosen.graphics.distantScenery = 0;
+        using viewer::WindowMode;
+        using viewer::OpenGLVersion;
+        require(chosen.graphics.windowMode == WindowMode::Maximized && chosen.graphics.openGLVersion == OpenGLVersion::Auto,
+                "Default display must use a maximized window and automatic OpenGL selection");
+        chosen.graphics.windowMode = WindowMode::Fullscreen;
+        chosen.graphics.openGLVersion = OpenGLVersion::GL43;
+        chosen.graphics.resolution = 2; chosen.graphics.distantScenery = 0;
         chosen.graphics.shadowCasters = viewer::ShadowCasters::Npcs; chosen.graphics.skipHighestDetail = true;
         using AO = viewer::AmbientOcclusionQuality;
         chosen.graphics.ambientOcclusion = AO::Balanced;
@@ -85,6 +92,15 @@ int main() {
         try { viewer::saveSettings(path, invalid); } catch (const std::exception&) { rejected = true; }
         require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
                 "Invalid writes must preserve the last good preferences");
+        for (auto bad : {0, 1}) {
+            invalid = chosen;
+            if (bad == 0) invalid.graphics.windowMode = static_cast<WindowMode>(3);
+            else invalid.graphics.openGLVersion = static_cast<OpenGLVersion>(3);
+            rejected = false;
+            try { viewer::saveSettings(path, invalid); } catch (const std::invalid_argument&) { rejected = true; }
+            require(rejected && same(*viewer::loadSettings(path), viewer::Settings{}),
+                    "Invalid display options must preserve the last good save");
+        }
         invalid = chosen;
         invalid.graphics.cosmeticDetail = static_cast<viewer::CosmeticDetail>(4);
         rejected = false;
@@ -130,6 +146,13 @@ int main() {
         const auto malformed = scratch.path / "invalid.toml";
         std::ofstream(malformed, std::ios::binary) << valid;
         const auto oldSettings = viewer::loadSettings(malformed);
+        require(oldSettings && oldSettings->graphics.windowMode == WindowMode::Windowed &&
+                oldSettings->graphics.openGLVersion == OpenGLVersion::Auto, "Older settings must use automatic OpenGL selection");
+        auto maximized = valid;
+        maximized.replace(maximized.find("false"), 5, "true");
+        std::ofstream(malformed, std::ios::binary) << maximized;
+        require(viewer::loadSettings(malformed)->graphics.windowMode == WindowMode::Maximized,
+                "Older maximized preferences must not take over a monitor");
         require(oldSettings && !oldSettings->graphics.sceneryAtlas &&
                 oldSettings->graphics.distantScenery == viewer::distantSceneryDisabledIndex,
                 "Preserve an older disabled cache and default to the single image");
@@ -143,6 +166,8 @@ int main() {
             std::ofstream(malformed, std::ios::binary) << text;
             return viewer::loadSettings(malformed)->graphics;
         };
+        require(readGraphics("window_mode = 'fullscreen'").windowMode == WindowMode::Fullscreen,
+                "Explicit window mode must take precedence over the old boolean");
         require(readGraphics("world_shading_cache = true").cosmeticDetail == viewer::CosmeticDetail::Cached &&
                 readGraphics("world_shading_cache = false").cosmeticDetail == viewer::CosmeticDetail::Full &&
                 readGraphics("world_shading_cache = false\ncosmetic_detail = 'off'").cosmeticDetail == viewer::CosmeticDetail::Off,
@@ -169,6 +194,10 @@ int main() {
         }
         for (const auto& replacement : {std::pair<std::string, std::string>{"schema_version = 1", "schema_version = 9"},
                 {"fullscreen = false", "fullscreen = 1"}, {"1280x720", "800x600"},
+                {"[audio]", "window_mode = 'bordered'\n[audio]"},
+                {"[audio]", "window_mode = true\n[audio]"},
+                {"[audio]", "opengl_version = '4.0'\n[audio]"},
+                {"[audio]", "opengl_version = 4.3\n[audio]"},
                 {"distant_scenery_meters = 0", "distant_scenery_meters = 501"}, {"objects", "anything"},
                 {"skip_highest_detail = false", "skip_highest_detail = 'false'"},
                 {"[audio]", "sun_shadow_resolution = 0\n[audio]"},
@@ -209,15 +238,15 @@ int main() {
         legacyText.erase(legacyText.find("[graphics]"), std::string("[graphics]\n").size());
         std::ofstream(legacy, std::ios::binary) << legacyText;
         auto migrated = viewer::readSettings(shared);
-        require(migrated && migrated->graphics.fullscreen && migrated->graphics.resolution == 0 &&
+        require(migrated && migrated->graphics.windowMode == WindowMode::Maximized && migrated->graphics.resolution == 0 &&
                 migrated->graphics.distantScenery == viewer::distantSceneryDisabledIndex && migrated->audio.volume == .6f,
-                "Legacy graphics must adopt fullscreen startup and preserve render preferences");
+                "Legacy graphics must adopt maximized startup and preserve render preferences");
         require(!std::filesystem::exists(shared), "Reading legacy preferences must not write a shared save");
         migrated->audio.volume = .21f;
-        migrated->graphics.fullscreen = false;
+        migrated->graphics.windowMode = WindowMode::Windowed;
         viewer::saveSettings(shared, *migrated);
         const auto restored = viewer::readSettings(shared);
-        require(restored && !restored->graphics.fullscreen && restored->audio.volume == .21f,
+        require(restored && restored->graphics.windowMode == WindowMode::Windowed && restored->audio.volume == .21f,
                 "Explicit windowed preferences in the shared save must take precedence over legacy graphics");
         std::ifstream legacyInput(legacy, std::ios::binary);
         const std::string remainingLegacy((std::istreambuf_iterator<char>(legacyInput)), {});

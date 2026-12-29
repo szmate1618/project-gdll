@@ -18,6 +18,11 @@ std::string readShader(const std::filesystem::path& path) {
 
 GLuint compileShader(GLenum type, const std::filesystem::path& path, std::string_view definitions) {
     std::string text = readShader(path);
+    // Both targets use the same source. Select the language explicitly even
+    // when the driver returns the same newer context for both requests.
+    constexpr std::string_view baseline = "#version 330 core";
+    if (currentOpenGLTarget == OpenGLVersion::GL43 && text.compare(0, baseline.size(), baseline) == 0)
+        text.replace(0, baseline.size(), "#version 430 core");
     // GLSL 330 has no native includes. Expand top-level, sibling snippets
     // once so surface and particle passes can use the same light profile.
     constexpr std::string_view prefix = "\n#include \"";

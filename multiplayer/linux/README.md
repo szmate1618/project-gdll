@@ -56,11 +56,17 @@ retired characters stay in `userdata/characters/retired/`. Set
 `GD_CHARACTER_PROFILE` to another `character.json` path to override the save base.
 See the [Characters guide](../README.md#characters) for carrying over older saves.
 
-Use `--fullscreen --resolution 960x540` for a maximized window with its title bar
-visible, an upscaled 3D scene and sharp native-resolution HUD. Resolution
-presets are `960x540`, `1280x720` and `1920x1080`; the flag also fixes the 3D
-resolution in a resizable window. Both display modes default to a fixed 1280x720 render target. F12 opens
-Graphics settings; Home releases/captures the mouse. Display settings are client-only.
+**F12 → Graphics** switches between Windowed, Maximized (default) and
+Fullscreen. Press **Home** to release or capture the mouse. Use `--fullscreen`
+to cover the monitor without a title bar, `--maximized` to keep the title bar
+or `--windowed` for a resizable window. `--resolution` selects `960x540`,
+`1280x720` (default) or `1920x1080` for the 3D scene. The HUD stays sharp at
+the window's native resolution.
+
+OpenGL selection is automatic at startup. The client uses the 4.3 target
+when the driver provides OpenGL 4.3 and GLSL 4.30 or newer, otherwise 3.3.
+Use `--opengl-version 3.3` for the baseline shaders or `--opengl-version 4.3`
+to request a 4.3 context with a 3.3 fallback.
 
 The RmlUi HUD and Modern menu use bundled IBM Plex Sans for content, Plex Sans
 Condensed Medium for headings, and Plex Mono for numeric readouts. No system

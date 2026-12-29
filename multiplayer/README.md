@@ -422,20 +422,33 @@ Client display controls work in Single Player, Host Game and Join Game:
 
 On Linux and Windows, the menu and game start maximized by default, with the title
 bar and window controls visible. The window respects the desktop work area and
-keeps its display mode. Saved display preferences still apply. Use
-`--windowed` for a smaller resizable window, or `--fullscreen` to maximize despite a saved
-windowed preference. `--resolution` selects a fixed 3D target: `960x540`, `1280x720` or
+keeps its display mode. Switch live in **F12 → Graphics → Display mode**.
+Use `--windowed` for a resizable window, `--maximized` to maximize with a title
+bar or `--fullscreen` for the whole monitor at its current resolution and
+refresh rate without a title bar. `--resolution` selects a fixed 3D target of `960x540`, `1280x720` or
 `1920x1080`. The world and held weapon are scaled to fit without stretching;
 different aspect ratios have black bars. The HUD, inventory/map screens and
 crosshair are drawn at the window framebuffer resolution. Mouse input stays in
 window coordinates. Screenshots include the final native-resolution GUI.
-The 3D target defaults to 1280x720 in both display modes and stays fixed when
+The 3D target defaults to 1280x720 in all three modes and stays fixed when
 the window is resized. F12 opens the shared [Settings page](../docs/VIEWER.md#settings)
 with Graphics and Audio tabs for live display, render resolution, distant scenery,
 shadow-caster, LoD and master game-volume controls. An explicit resolution also works in
 a resizable window. These are local settings and do not need to match the server.
 `--hidden --fullscreen` uses a hidden desktop-sized window without occupying the
 monitor, for captures and checks.
+
+**OpenGL** is selected at launch, before the title menu. The default
+`--opengl-version auto` requests the minimum 3.3 Core context. The client
+uses the 4.3 target only when the driver supplies OpenGL 4.3 or newer and
+GLSL 4.30 or newer. Otherwise it stays on 3.3. The title menu and all game
+sessions share this context. The startup log shows both versions.
+
+Use `--opengl-version 3.3` for the baseline shaders or `--opengl-version 4.3`
+to ask for 4.3 explicitly with a 3.3 fallback. These options override the
+[saved startup preference](../docs/VIEWER.md#settings) for one launch and
+leave the multiplayer handshake unchanged.
+
 New profiles leave the GPU queue to the driver. **F12 → Graphics → GPU queue**
 or `--gpu-queue-limit 0|1|2|3` chooses driver scheduling (0) or a limit in frames.
 New profiles cache distant scenery at 1000 m in a single image with

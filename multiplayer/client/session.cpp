@@ -612,16 +612,15 @@ struct Graphics {
         in.actions = viewer::actionShortcuts(inventory);
         window = sharedWindow;
         if (!window) {
-            window = multiplayer::createClientWindow(options.display, options.hidden);
+            window = multiplayer::createClientWindow(options);
             ownsWindow = true;
         }
         glfwMakeContextCurrent(window); glfwSwapInterval(1);
-        viewer::initializeOpenGL();
         std::cout << "OpenGL renderer: " << glGetString(GL_RENDERER) << std::endl;
         int width = 0, height = 0; glfwGetFramebufferSize(window, &width, &height);
-        const auto renderSize = options.display.renderSize();
+        const auto renderSize = options.graphics.renderSize();
         in.renderSize = renderSize;
-        std::cout << (options.display.fullscreen ? "Fullscreen" : "Windowed") << "; render resolution "
+        std::cout << viewer::windowModeNames.at(static_cast<int>(options.graphics.windowMode)) << "; render resolution "
                   << renderSize.x << 'x' << renderSize.y << "; GUI resolution " << width << 'x' << height << '\n';
         bindInput(in);
         if (!options.hidden) viewer::enableRawMouseMotion(window);
@@ -674,8 +673,7 @@ struct Graphics {
         const auto* lamps = viewer::initializeRendererSettings(*renderer, scene.model, options.graphics, in.camera,
                                                                *scene.vehicles, birds.get());
         in.distantSceneCache = renderer->distantSceneCacheEnabled();
-        settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.display.fullscreen,
-            options.display.renderSize());
+        settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.graphics);
         renderer->setGripModel(viewer::loadModel(multiplayer::gripModelPath()));
         gpuTimer = std::make_unique<viewer::GpuTimer>();
         reticle = std::make_unique<viewer::ReticleOverlay>(shaders);

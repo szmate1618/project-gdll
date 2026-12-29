@@ -33,7 +33,8 @@ Rml::Element& SettingsView::element(const char* id) const {
     return *result;
 }
 void SettingsView::setSettings(const Settings& settings) {
-    if (settings_.graphics.fullscreen == settings.graphics.fullscreen && settings_.graphics.resolution == settings.graphics.resolution &&
+    if (settings_.graphics.windowMode == settings.graphics.windowMode && settings_.graphics.resolution == settings.graphics.resolution &&
+        settings_.graphics.openGLVersion == settings.graphics.openGLVersion &&
         settings_.graphics.distantScenery == settings.graphics.distantScenery && settings_.graphics.shadowCasters == settings.graphics.shadowCasters &&
         settings_.graphics.sunShadowResolution == settings.graphics.sunShadowResolution &&
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
@@ -81,12 +82,14 @@ void SettingsView::refresh() {
     slider("voice-release", voice.releaseMs);
     text("voice-release-value", std::to_string(voice.releaseMs) + " ms / Keep speech active through short pauses");
     text("voice-test", testingMicrophone_ ? "STOP TEST" : "TEST MICROPHONE");
-    element("graphics-windowed").SetClass("selected", !settings_.graphics.fullscreen);
-    element("graphics-fullscreen").SetClass("selected", settings_.graphics.fullscreen);
+    const auto mode = settings_.graphics.windowMode;
+    element("graphics-windowed").SetClass("selected", mode == WindowMode::Windowed);
+    element("graphics-maximized").SetClass("selected", mode == WindowMode::Maximized);
+    element("graphics-fullscreen").SetClass("selected", mode == WindowMode::Fullscreen);
     for (int i = 0; i <= maxGpuQueueLimit; ++i)
         element(queueButtons[i]).SetClass("selected", i == settings_.graphics.gpuQueueLimit);
     slider("graphics-resolution", settings_.graphics.resolution);
-    const auto size = renderResolutions.at(settings_.graphics.resolution);
+    const auto size = settings_.graphics.renderSize();
     text("graphics-resolution-value", std::to_string(size.x) + " x " + std::to_string(size.y));
     slider("graphics-distant", settings_.graphics.distantScenery);
     text("graphics-distant-value", settings_.graphics.distantScenery == distantSceneryDisabledIndex ? "Disabled" :
@@ -170,9 +173,14 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
             [&](const SunShadowButton& button) { return button.id == id; });
         if (queue != queueButtons.end()) settings_.graphics.gpuQueueLimit = static_cast<int>(queue - queueButtons.begin());
         else if (sun != sunShadowButtons.end()) settings_.graphics.sunShadowResolution = sun->pixels;
-        else if (id == "graphics-windowed") settings_.graphics.fullscreen = false;
-        else if (id == "graphics-fullscreen") settings_.graphics.fullscreen = true;
-        else if (id == "graphics-reset") settings_.graphics = GraphicsSettings{};
+        else if (id == "graphics-windowed") settings_.graphics.windowMode = WindowMode::Windowed;
+        else if (id == "graphics-maximized") settings_.graphics.windowMode = WindowMode::Maximized;
+        else if (id == "graphics-fullscreen") settings_.graphics.windowMode = WindowMode::Fullscreen;
+        else if (id == "graphics-reset") {
+            GraphicsSettings defaults;
+            defaults.openGLVersion = settings_.graphics.openGLVersion; // Startup preferences are outside this menu.
+            settings_.graphics = defaults;
+        }
         else if (id == "audio-reset") { settings_.audio = AudioSettings{}; testingMicrophone_ = false; }
         else if (id == "voice-ptt") settings_.audio.voice.mode = VoiceMode::PushToTalk;
         else if (id == "voice-activation") settings_.audio.voice.mode = VoiceMode::Activation;

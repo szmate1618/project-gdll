@@ -88,7 +88,7 @@ void daylightBeams() {
     };
     renderer.setVehicleLighting(false);
     const auto unlit = driving(1);
-    viewer::RuntimeGraphicsSettings graphics(glfwGetCurrentContext(), renderer, model, false);
+    viewer::RuntimeGraphicsSettings graphics(glfwGetCurrentContext(), renderer, model, {viewer::WindowMode::Windowed});
     auto options = graphics.settings();
     require(!options.vehicleLighting, "Graphics menu must reflect the current vehicle lighting state");
     options.vehicleLighting = true;

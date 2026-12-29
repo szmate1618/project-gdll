@@ -36,12 +36,41 @@ void requireWindowSize(GLFWwindow* window, int width, int height, const char* me
 
 void requireMaximized(GLFWwindow* window) {
     const auto deadline = glfwGetTime() + 1;
-    while (!glfwGetWindowAttrib(window, GLFW_MAXIMIZED) && glfwGetTime() < deadline)
+    int top = 0;
+    do {
+        glfwGetWindowFrameSize(window, nullptr, &top, nullptr, nullptr);
+        if (glfwGetWindowAttrib(window, GLFW_MAXIMIZED) && top > 0) return;
         glfwWaitEventsTimeout(.01);
+    } while (glfwGetTime() < deadline);
     require(glfwGetWindowAttrib(window, GLFW_MAXIMIZED), "Desktop must maximize the application window");
+    require(top > 0, "Maximized window must retain its visible title bar");
+}
+
+void requireWindowed(GLFWwindow* window, int width, int height) {
+    // On X11 the requested dimensions can be transiently correct until the
+    // window manager restores the title bar. Check the decorated client area.
+    int top = 0;
+    const auto deadline = glfwGetTime() + 1;
+    do {
+        glfwGetWindowFrameSize(window, nullptr, &top, nullptr, nullptr);
+        if (top > 0 && !glfwGetWindowAttrib(window, GLFW_MAXIMIZED)) break;
+        glfwWaitEventsTimeout(.01);
+    } while (glfwGetTime() < deadline);
+    require(top > 0 && !glfwGetWindowAttrib(window, GLFW_MAXIMIZED) && !glfwGetWindowMonitor(window) &&
+            glfwGetWindowAttrib(window, GLFW_DECORATED), "Windowed mode must restore the title bar and release the monitor");
+    requireWindowSize(window, width, height, "Windowed mode must restore the original client area");
+}
+
+void requireFullscreen(GLFWwindow* window, const GLFWvidmode& desktop) {
+    auto* monitor = glfwGetWindowMonitor(window);
+    require(monitor != nullptr, "Fullscreen must be a monitor-attached GLFW window");
+    requireWindowSize(window, desktop.width, desktop.height, "Fullscreen must cover the desktop");
+    const auto* video = glfwGetVideoMode(monitor);
+    require(video && video->width == desktop.width && video->height == desktop.height &&
+            video->refreshRate == desktop.refreshRate, "Fullscreen must keep the desktop video mode");
     int left, top, right, bottom;
     glfwGetWindowFrameSize(window, &left, &top, &right, &bottom);
-    require(top > 0, "Maximized window must retain its visible title bar");
+    require(!left && !top && !right && !bottom, "Fullscreen must hide all window decorations");
 }
 
 viewer::Primitive quad(const std::array<glm::vec3, 4>& positions, glm::vec3 normal, int material) {
@@ -258,7 +287,9 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     // --no-tree-shadows leaves the box casting. No menu preset describes
     // that combination, so an unrelated edit must not reapply the slider.
     renderer.setTreeShadows(false);
-    viewer::RuntimeGraphicsSettings overrides(window, renderer, model, false);
+    using viewer::WindowMode;
+    using viewer::OpenGLVersion;
+    viewer::RuntimeGraphicsSettings overrides(window, renderer, model, {WindowMode::Windowed});
     auto edit = overrides.settings();
     edit.sunShadowResolution = 2048;
     overrides.apply(edit);
@@ -269,11 +300,13 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     renderer.render(view);
     require(std::abs(clear - brightness(view, {0, 0, 0})) < 3, "Changing the caster preset must replace individual overrides");
     viewer::GraphicsSettings startup;
+    startup.windowMode = WindowMode::Windowed;
+    startup.openGLVersion = OpenGLVersion::GL33;
     startup.distantScenery = viewer::distantSceneryDisabledIndex;
     startup.shadowCasters = viewer::ShadowCasters::Trees;
     startup.sunShadowResolution = 1024;
     viewer::applyRendererSettings(renderer, model, startup);
-    viewer::RuntimeGraphicsSettings graphics(window, renderer, model, false, {1280, 720});
+    viewer::RuntimeGraphicsSettings graphics(window, renderer, model, startup);
     auto settings = graphics.settings();
     require(settings.distantScenery == viewer::distantSceneryDisabledIndex &&
             settings.shadowCasters == viewer::ShadowCasters::Trees && settings.sunShadowResolution == 1024,
@@ -294,9 +327,11 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
         int currentWidth, currentHeight; glfwGetWindowSize(window, &currentWidth, &currentHeight);
         require(currentWidth == originalWidth && currentHeight == originalHeight, "Render resolution must not resize the native GUI window");
     }
-    settings.fullscreen = true; graphics.apply(settings);
-    require(graphics.settings().fullscreen && !glfwGetWindowMonitor(window), "Hidden fullscreen must not occupy a monitor");
-    settings.fullscreen = false; graphics.apply(settings);
+    settings.windowMode = WindowMode::Fullscreen;
+    graphics.apply(settings);
+    require(graphics.settings().windowMode == WindowMode::Fullscreen && !glfwGetWindowMonitor(window),
+            "Hidden fullscreen must not occupy a monitor");
+    settings.windowMode = WindowMode::Windowed; graphics.apply(settings);
     require(glfwGetCurrentContext() == window, "Changing display settings must preserve the GL context");
     auto& queue = renderer.frameQueue();
     require(settings.gpuQueueLimit == 0 && settings.predictiveScenery, "Unexpected scenery or queue defaults");
@@ -319,6 +354,8 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     graphics.apply(settings);
     require(renderer.sceneryAtlasEnabled() && renderer.distantSceneDistance() == 250, "Atlas selection must apply live");
     graphics.syncDistantScenery(false);
+    require(graphics.settings().openGLVersion == startup.openGLVersion && viewer::currentOpenGLTarget == OpenGLVersion::GL33,
+            "F7 must preserve the startup preference and shader target");
     require(!renderer.distantSceneCacheEnabled() && renderer.sceneryAtlasEnabled(), "F7 must preserve the cache type");
     require(renderer.worldShadingCacheEnabled(), "F7 must leave nearby shading enabled");
     graphics.syncDistantScenery(true);
@@ -334,48 +371,64 @@ void checkObjectPresets(GLFWwindow* window, bool switchDisplay) {
     }
     graphics.apply(viewer::GraphicsSettings{});
     const auto restored = graphics.settings();
-    require(restored.fullscreen && restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryShortcutIndex &&
+    require(restored.windowMode == WindowMode::Maximized &&
+            restored.resolution == 1 && restored.distantScenery == viewer::distantSceneryShortcutIndex &&
             renderer.distantSceneCacheEnabled() && !renderer.sceneryAtlasEnabled() && renderer.worldShadingCacheEnabled() &&
             renderer.predictiveSceneryEnabled() && queue.limit() == 0 &&
             restored.shadowCasters == viewer::ShadowCasters::Objects && !restored.skipHighestDetail &&
             restored.sunShadowResolution == 3072 && renderer.sunShadowResolution() == 3072,
             "Reset must apply every graphics default");
+    const auto desktop = *glfwGetVideoMode(glfwGetPrimaryMonitor());
     if (switchDisplay) {
-        settings.fullscreen = false; graphics.apply(settings);
+        settings.windowMode = WindowMode::Windowed; graphics.apply(settings);
         glfwShowWindow(window); glfwPollEvents();
-        settings.fullscreen = true; graphics.apply(settings);
+        settings.windowMode = WindowMode::Maximized; graphics.apply(settings);
         glfwPollEvents();
         require(!glfwGetWindowMonitor(window) && glfwGetWindowAttrib(window, GLFW_DECORATED),
                 "Maximized mode must keep the window decorations without owning the monitor");
         requireMaximized(window);
-        settings.fullscreen = false; graphics.apply(settings);
+        settings.windowMode = WindowMode::Windowed; graphics.apply(settings);
+        requireWindowed(window, originalWidth, originalHeight);
+        int x, y;
+        glfwGetWindowPos(window, &x, &y);
+        settings.windowMode = WindowMode::Fullscreen; graphics.apply(settings);
+        requireFullscreen(window, desktop);
+        settings.windowMode = WindowMode::Maximized; graphics.apply(settings);
+        requireMaximized(window);
+        settings.windowMode = WindowMode::Fullscreen; graphics.apply(settings);
+        requireFullscreen(window, desktop);
+        settings.windowMode = WindowMode::Windowed; graphics.apply(settings);
         glfwPollEvents();
-        requireWindowSize(window, originalWidth, originalHeight, "Leaving fullscreen must restore the original window size");
-        require(!glfwGetWindowMonitor(window) && glfwGetWindowAttrib(window, GLFW_DECORATED),
-                "Leaving fullscreen must restore window decorations");
+        requireWindowed(window, originalWidth, originalHeight);
+        int restoredX, restoredY;
+        glfwGetWindowPos(window, &restoredX, &restoredY);
+        require(restoredX == x && restoredY == y, "Fullscreen lost the original window position");
         require(glfwGetCurrentContext() == window, "Fullscreen changes must preserve the graphics context");
         glfwHideWindow(window);
     }
-    std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> startupWindow(
-        viewer::createApplicationWindow({960, 540}, "Maximized startup regression", true, !switchDisplay), glfwDestroyWindow);
-    require(startupWindow != nullptr, "Cannot create the fullscreen startup window");
-    require(!glfwGetWindowMonitor(startupWindow.get()) && glfwGetWindowAttrib(startupWindow.get(), GLFW_DECORATED),
-            "Maximized startup must keep the window decorations without owning the monitor");
-    require(bool(glfwGetWindowAttrib(startupWindow.get(), GLFW_VISIBLE)) == switchDisplay,
-            "Hidden fullscreen startup must remain hidden");
-    if (switchDisplay) requireMaximized(startupWindow.get());
-    else {
-        const auto* mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
-        requireWindowSize(startupWindow.get(), mode->width, mode->height,
-                          "Hidden maximized startup must retain desktop-sized captures");
-    }
-    viewer::RuntimeGraphicsSettings startupGraphics(startupWindow.get(), renderer, model, true, {960, 540});
-    require(startupGraphics.settings().fullscreen, "Runtime settings must recognize maximized startup");
-    if (switchDisplay) {
-        auto startupSettings = startupGraphics.settings();
-        startupSettings.fullscreen = false; startupGraphics.apply(startupSettings);
-        requireWindowSize(startupWindow.get(), 960, 540, "Leaving fullscreen after startup must restore the selected window size");
-        require(glfwGetWindowAttrib(startupWindow.get(), GLFW_DECORATED), "Leaving fullscreen must restore window decorations");
+    for (auto mode : {WindowMode::Maximized, WindowMode::Fullscreen}) {
+        std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)> startupWindow(
+            viewer::createApplicationWindow({960, 540}, "Display startup regression", mode, !switchDisplay), glfwDestroyWindow);
+        auto* handle = startupWindow.get();
+        require(handle != nullptr, "Cannot create startup window");
+        require(bool(glfwGetWindowAttrib(handle, GLFW_VISIBLE)) == switchDisplay, "Hidden startup must remain hidden");
+        if (!switchDisplay) {
+            require(!glfwGetWindowMonitor(handle), "Hidden startup must not occupy a monitor");
+            requireWindowSize(handle, desktop.width, desktop.height, "Hidden startup must retain desktop-sized captures");
+        } else if (mode == WindowMode::Maximized) {
+            require(!glfwGetWindowMonitor(handle) && glfwGetWindowAttrib(handle, GLFW_DECORATED),
+                    "Maximized startup must keep window decorations without owning the monitor");
+            requireMaximized(handle);
+        } else requireFullscreen(handle, desktop);
+        startup.windowMode = mode;
+        startup.resolution = 0;
+        viewer::RuntimeGraphicsSettings startupGraphics(handle, renderer, model, startup);
+        require(startupGraphics.settings().windowMode == mode, "Runtime settings must recognize the startup display mode");
+        if (switchDisplay) {
+            auto startupSettings = startupGraphics.settings();
+            startupSettings.windowMode = WindowMode::Windowed; startupGraphics.apply(startupSettings);
+            requireWindowed(handle, 960, 540);
+        }
     }
 }
 
@@ -750,7 +803,7 @@ void checkFlashlight(FlashlightCaster kind, bool unlit = false, const std::strin
     const auto clear = brightness(camera, opaque), clearHole = brightness(camera, hole);
     if (!capture.empty()) renderer.writeScreenshot(capture + ".off.ppm");
     if (kind == FlashlightCaster::Opaque && !unlit) {
-        viewer::RuntimeGraphicsSettings graphics(glfwGetCurrentContext(), renderer, model, false);
+        viewer::RuntimeGraphicsSettings graphics(glfwGetCurrentContext(), renderer, model, {viewer::WindowMode::Windowed});
         graphics.syncDistantScenery(true);
         renderer.render(camera);
         if (!capture.empty()) renderer.writeScreenshot(capture + ".scenery.ppm");
