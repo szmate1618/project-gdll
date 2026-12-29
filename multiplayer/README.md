@@ -357,7 +357,7 @@ capture, and `--no-audio` disables both voice playback and capture.
 Voice uses pinned Opus 1.5.2 and the existing game connection, without Steam or
 another chat app. It currently uses the default system microphone and volume-based
 activation, without echo cancellation or noise suppression. Headsets are advised
-for voice activation. Client and server must both use protocol version 87.
+for voice activation.
 See [implementation and limits](../docs/AUDIO.md#multiplayer-voice-chat).
 
 ## Build
@@ -862,7 +862,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 127. Rebuild both client and server together.
+The current wire protocol is version 134. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
@@ -1086,8 +1086,8 @@ membership still counts after arrival or a switch to pursuit. Ordinary/idle
 zombies and dogs do not cause distance-only wake-ups; guard sightings and damage
 remain independent triggers. Distant travellers use coarse path progress with no obstacle checks;
 normal movement and terrain placement resume on waking. Stamina and strain
-recover, and sleepers heal injuries at twice the base rate. Clients and servers must both use
-protocol version 58. The handshake includes the selected character's name for
+recover, and sleepers heal injuries at twice the base rate.
+The handshake includes the selected character's name for
 guard alerts. Each guard checks the nearest 20 living zombies every five simulated
 seconds, within 50 m at night and 100 m by day with a twilight blend. A visible
 head and movement roughly toward the guard wake the group. The spotting guard
@@ -1345,7 +1345,7 @@ On joining or approaching an area, a client can catch up on up to the 128
 newest eligible marks within 60 m. The server also sends distant impacts to
 the shooter during the first two seconds for scope feedback. The hit stays
 in history after that delivery window closes. Spray drawings keep their
-independent ordered replay. Clients and servers must both use protocol 133.
+independent ordered replay.
 
 ### Snapshot delivery
 
@@ -1385,6 +1385,26 @@ send failure resumes the active fragment; it never starts another incomplete
 prefix. Queued essential data is bounded to roughly 10 ms of estimated link
 capacity, capped at 16 KiB. Incomplete received snapshots do not block newer
 complete ones.
+
+Before fragmentation, the [snapshot encoder](snapshot_compression.cpp) tries
+lossless Zstandard compression at level 1 with a checksum. It sends the original
+bytes for updates under 256 bytes or whenever compression would save no space.
+On receipt, the client restores the encoded snapshot before normal validation.
+The same records, precision and update schedule apply in either format.
+
+The server can reuse a previous snapshot as a compression dictionary only
+after the client acknowledges its exact tick in `Commands`. It prefers ticks
+with the same distant or middle zombie groups, then the newest acknowledged
+tick. Each endpoint keeps at most 64 snapshots and 2 MiB of encoded payload
+per connection, restricted to the same mission attempt and 180 simulation ticks.
+Losing an unacknowledged update leaves the earlier reference usable.
+
+If a reference is missing, the client skips that update and requests a fresh
+one over the reliable channel. The server clears that peer's compression
+history and sends independently decodable updates until a new acknowledgement
+arrives. Losing the first replacement can extend the gap. A prolonged outage
+can still trigger the normal reconnect path. See the [100,000-zombie
+measurements](../docs/benchmarks/zombie-loopback-2026-12-29.md).
 
 The encoder enforces a 256 KiB limit while writing each message. If a player's
 world snapshot exceeds that limit, the server logs the first occurrence and
@@ -1722,7 +1742,11 @@ replication, late-join corpses, command deduplication, fragment loss/reordering 
 stale snapshots. Focused checks cover startup rejection of external GLB resources
 and oversized rigs, the 128-node boundary, rigid turning through a 500 ms gap,
 bounded/fair corpse transfers, reordered pose/state arrival, and interrupted
-fragment sends. A real transport regression exercises large snapshots without
+fragment sends. [Compression checks](tests/test_snapshot_compression.cpp)
+cover byte-for-byte reconstruction, history limits and malformed frames.
+A [UDP recovery test](tests/test_snapshot_recovery.cpp) discards a confirmed
+reference and the first replacement, then checks that dictionary reuse resumes.
+A real transport regression exercises large snapshots without
 packet loss and continuous bulk transfers with 5% loss in both directions. A GPU
 regression checks remote players behind and in front of transparent glass.
 A scripted transport check covers Hello arriving before the
@@ -1768,7 +1792,7 @@ their packing and update frequency need profiling before scaling up. Essential
 snapshots still use unreliable fragments, so loss can drop a complete world
 update; the next complete snapshot supersedes it.
 
-Implementation lives in `protocol.*`, `network.*`, `outgoing_snapshots.*`,
+Implementation lives in `protocol.*`, `network.*`, `snapshot_compression.*`, `outgoing_snapshots.*`,
 `asset_validation.*` and `scene.*` at this directory root. `server/replication.*`
 owns per-peer interest and corpse transfers; `server/world.*` owns simulation.
 `server/vehicle_seats.*` owns exclusive seat admission and driver-only controls;

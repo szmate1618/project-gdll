@@ -174,6 +174,11 @@ recurring updates, the groups contain 256, 768 and 8,976 actors. That is
 transport headers, initial metadata, membership, wounds, ragdoll poses and
 float32 position fallbacks. Idle actors are included in this recurring cost.
 
+The [two-client loopback investigation](../docs/benchmarks/zombie-loopback-2026-12-29.md)
+measures how much of that traffic reaches a late joiner. It covers the
+transport's initial send rate, repeated inventory data and experiments with
+lossless compression against acknowledged snapshots.
+
 Loose ragdolls and spring-held melee ragdolls retain the separate complete,
 versioned full-3D pose channel. A one-byte yaw cannot describe their independent
 limb motion. Protocol 27 uses three-byte joint rotations and sparse millimetre

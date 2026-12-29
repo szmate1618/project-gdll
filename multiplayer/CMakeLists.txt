@@ -39,7 +39,7 @@ target_link_libraries(multiplayer_paths PUBLIC viewer_application_paths)
 viewer_warnings(multiplayer_paths)
 
 add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playback.cpp client/flashlights.cpp protocol.cpp session_settings.cpp procedural_race_session.cpp race_level.cpp race_progress.cpp server/race_session.cpp client/session_setup.cpp client/host_setup.cpp inventory_state.cpp ragdoll_pose_codec.cpp character_appearance_data.cpp character_appearances.cpp scene.cpp resources.cpp asset_validation.cpp network.cpp fragments.cpp
-    outgoing_snapshots.cpp signals.cpp server/birds.cpp server/world.cpp server/vehicle_seats.cpp server/replication.cpp server/zombie_selection.cpp
+    outgoing_snapshots.cpp snapshot_compression.cpp signals.cpp server/birds.cpp server/world.cpp server/vehicle_seats.cpp server/replication.cpp server/zombie_selection.cpp
     server/wound_replication.cpp wound_codec.cpp server/bullet_replication.cpp
     server/sounds.cpp server/vehicle_replication.cpp client/prediction.cpp client/snapshots.cpp client/player_playback.cpp client/vehicle_playback.cpp client/ragdoll_interpolation.cpp
     client/blood_playback.cpp client/ragdoll_playback.cpp client/zombie_prediction.cpp client/zombie_presentation_clock.cpp client/firearm_hits.cpp client/weapon_feedback.cpp client/weapon_audio.cpp client/sound_cues.cpp client/remote_weapon_playback.cpp)
@@ -48,7 +48,7 @@ target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
 target_sources(multiplayer_core PRIVATE scene_preload.cpp arena.cpp server/arena_session.cpp server/voice_relay.cpp)
 target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp
     client/punch_prediction.cpp)
-target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto tomlplusplus::tomlplusplus)
+target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto tomlplusplus::tomlplusplus ${GD_ZSTD})
 target_sources(multiplayer_core PRIVATE campaign.cpp campaign_config.cpp server/campaign_placement.cpp
     server/campaign_encounters.cpp server/campaign_session.cpp server/world_mission.cpp server/world_campaign.cpp server/operator_bodies.cpp)
 target_link_libraries(multiplayer_core PUBLIC viewer_arena)
@@ -376,6 +376,15 @@ if(BUILD_TESTING)
     target_link_libraries(test_procedural_race_codec PRIVATE multiplayer_core)
     viewer_warnings(test_procedural_race_codec)
     add_test(NAME multiplayer_procedural_race_codec COMMAND test_procedural_race_codec)
+    add_executable(test_snapshot_compression tests/test_snapshot_compression.cpp)
+    target_link_libraries(test_snapshot_compression PRIVATE multiplayer_core ${GD_ZSTD})
+    viewer_warnings(test_snapshot_compression)
+    add_test(NAME multiplayer_snapshot_compression COMMAND test_snapshot_compression)
+    add_executable(test_snapshot_recovery tests/test_snapshot_recovery.cpp)
+    target_link_libraries(test_snapshot_recovery PRIVATE multiplayer_core)
+    viewer_warnings(test_snapshot_recovery)
+    add_test(NAME multiplayer_snapshot_recovery COMMAND test_snapshot_recovery)
+    set_tests_properties(multiplayer_snapshot_recovery PROPERTIES TIMEOUT 30)
     add_executable(test_multiplayer_transport tests/test_transport.cpp)
     target_link_libraries(test_multiplayer_transport PRIVATE multiplayer_core)
     viewer_warnings(test_multiplayer_transport)

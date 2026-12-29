@@ -133,13 +133,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
         try {
             if (connections_.count(c)) {
                 auto message = decode(raw->m_pData, raw->m_cbSize);
-                if (const auto* fragment = std::get_if<Fragment>(&message)) {
-                    if (const auto bytes = fragments_[c].add(*fragment)) {
-                        auto complete = decode(bytes->data(), bytes->size());
-                        if (std::holds_alternative<Fragment>(complete)) throw std::runtime_error("Nested fragments");
-                        result.emplace_back(c, std::move(complete));
-                    }
-                } else result.emplace_back(c, std::move(message));
+                if (receiveMessage(c, message)) result.emplace_back(c, std::move(message));
             }
         }
         catch (const std::exception&) { close(c, "Malformed or incompatible message"); }
@@ -147,6 +141,41 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
     }
     events.clear(); events.swap(pendingEvents_);
     return result;
+}
+bool Network::receiveMessage(HSteamNetConnection c, Message& message) {
+    if (const auto* fragment = std::get_if<Fragment>(&message)) {
+        const auto bytes = fragments_[c].add(*fragment);
+        if (!bytes) return false;
+        message = decode(bytes->data(), bytes->size());
+        if (std::holds_alternative<Fragment>(message)) throw std::runtime_error("Nested fragments");
+    }
+    if (listener_ != k_HSteamListenSocket_Invalid) {
+        if (std::holds_alternative<CompressedSnapshot>(message))
+            throw std::runtime_error("Clients cannot send compressed world state");
+        if (std::holds_alternative<SnapshotResync>(message)) {
+            // Future updates stay independent until a new receipt arrives.
+            snapshots_.erase(c);
+            return false;
+        }
+        if (const auto* commands = std::get_if<Commands>(&message)) {
+            const auto it = snapshots_.find(c);
+            if (it != snapshots_.end()) it->second.codec.acknowledge(commands->snapshotTick);
+        }
+    } else if (const auto* packet = std::get_if<CompressedSnapshot>(&message)) {
+        auto& channel = snapshots_[c];
+        auto snapshot = channel.codec.unpack(*packet);
+        if (!snapshot) {
+            // Only suppress retries once the reliable lane accepts the request.
+            if (!channel.resyncPending && send(c, SnapshotResync{}, true))
+                channel.resyncPending = true;
+            return false;
+        }
+        if (!packet->referenceTick) channel.resyncPending = false;
+        message = std::move(*snapshot);
+    } else if (std::holds_alternative<SnapshotResync>(message)) {
+        throw std::runtime_error("Unexpected snapshot resync");
+    }
+    return true;
 }
 double Network::estimatedOneWaySeconds(HSteamNetConnection c) const {
     std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
@@ -183,7 +212,8 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
     if (!connections_.count(c)) return false;
     if (std::holds_alternative<BirdFrame>(message) && !reliable)
         throw std::invalid_argument("Boid commands require ordered reliable delivery");
-    auto bytes = encode(message);
+    const bool snapshot = !reliable && std::holds_alternative<Snapshot>(message);
+    auto bytes = snapshot ? snapshots_[c].codec.pack(message) : encode(message);
     if (std::holds_alternative<VoicePacket>(message)) {
         if (reliable) throw std::invalid_argument("Voice requires unreliable delivery");
         SteamNetConnectionRealTimeStatus_t status{};
@@ -202,7 +232,7 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
         if (!reliable) throw std::invalid_argument("Appearance, zombie setup and physics poses require reliable bulk delivery");
         return sendBulk(c, bytes);
     }
-    if (!reliable && (bytes.size() > fragmentBytes || std::holds_alternative<Snapshot>(message))) {
+    if (!reliable && (bytes.size() > fragmentBytes || snapshot)) {
         outgoing_[c].enqueue(std::move(bytes)); pump(c); return true;
     }
     const auto result = sockets_->SendMessageToConnection(c, bytes.data(), static_cast<std::uint32_t>(bytes.size()),
@@ -240,6 +270,7 @@ void Network::close(HSteamNetConnection c, const std::string& reason, int endRea
         owners.erase(c);
         fragments_.erase(c);
         outgoing_.erase(c);
+        snapshots_.erase(c);
         sockets_->CloseConnection(c, endReason, reason.c_str(), false);
         pendingEvents_.push_back({c, k_ESteamNetworkingConnectionState_ProblemDetectedLocally, reason, endReason});
     }

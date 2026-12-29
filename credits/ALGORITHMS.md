@@ -168,6 +168,15 @@ single buffer for upload without holding the other poses in RAM.
 The [map reader](../src/compressed_map.cpp) preserves the original GLB
 fingerprint across storage formats.
 
+## Multiplayer snapshot compression
+
+The [snapshot codec](../multiplayer/snapshot_compression.cpp) links Yann
+Collet's [Zstandard](https://github.com/facebook/zstd) library under its
+[BSD license](software/zstd.txt). We use its raw dictionary support with the
+bytes of a previously acknowledged update. Our selection policy follows the
+[zombie replication schedule](../multiplayer/server/replication.cpp) so the
+same groups of actors tend to appear together.
+
 ## Optimization experiments
 
 ### Rendering studies

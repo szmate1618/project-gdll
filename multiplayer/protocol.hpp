@@ -60,7 +60,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 133; // Living knockdown phase accompanies the pose revision.
+constexpr std::uint32_t protocolVersion = 134; // Lossless snapshot compression and reference recovery.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -124,6 +124,12 @@ struct Fragment {
     std::uint16_t index = 0;
     std::vector<std::uint8_t> bytes;
 };
+// Transport only. A single Zstandard frame restores the complete encoded Snapshot.
+struct CompressedSnapshot {
+    std::uint64_t referenceTick = 0; // Zero means no dictionary.
+    std::vector<std::uint8_t> frame;
+};
+struct SnapshotResync {};
 struct FirearmHit {
     std::uint8_t pellet = 0;
     viewer::ZombieHitClaim hit;
@@ -392,7 +398,7 @@ struct Snapshot {
 };
 using Message = std::variant<Hello, Welcome, Commands, Snapshot, Goodbye, Fragment, CorpsePose, PoseAck, BirdFrame, BirdResync,
                              ZombieSetups, ZombieSetupAck, CharacterAppearanceChunk, RequestSessionSettings, SessionSettings, DogFrame, VoicePacket, VoiceRoster,
-                             MissionControl, MissionStatus>;
+                             MissionControl, MissionStatus, CompressedSnapshot, SnapshotResync>;
 class OutgoingMessageTooLarge : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;

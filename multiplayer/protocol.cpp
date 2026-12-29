@@ -689,6 +689,20 @@ void payload(Wire& w, BirdFrame& frame) {
     }
 }
 void payload(Wire&, Goodbye&) {}
+void payload(Wire&, SnapshotResync&) {}
+void payload(Wire& w, CompressedSnapshot& snapshot) {
+    w.integer(snapshot.referenceTick);
+    // The rest of the message is exactly one frame. Its decoded size is
+    // checked before allocation by the receiving connection's decoder.
+    if (w.reading) {
+        snapshot.frame.assign(w.input + w.offset, w.input + w.size);
+        w.offset = w.size;
+    } else {
+        w.requireWriteSpace(snapshot.frame.size());
+        w.bytes.insert(w.bytes.end(), snapshot.frame.begin(), snapshot.frame.end());
+    }
+    if (snapshot.frame.empty()) throw std::runtime_error("Empty compressed snapshot");
+}
 void payload(Wire& w, Fragment& fragment) {
     w.integer(fragment.message); w.integer(fragment.totalBytes); w.integer(fragment.index);
     w.list(fragment.bytes, fragmentBytes, [&](std::uint8_t& b) { w.integer(b); });
@@ -1709,7 +1723,8 @@ Message decode(const void* data, std::size_t bytes) {
     Wire w; w.input = static_cast<const std::uint8_t*>(data); w.size = bytes; w.reading = true;
     std::uint32_t magic = 0, version = 0; std::uint8_t type = 0;
     w.integer(magic); w.integer(version); w.integer(type);
-    if (magic != 0x4c4c4447 || version != protocolVersion || type > 19) throw std::runtime_error("Incompatible multiplayer protocol");
+    if (magic != 0x4c4c4447 || version != protocolVersion || type >= std::variant_size_v<Message>)
+        throw std::runtime_error("Incompatible multiplayer protocol");
     Message result;
     switch (type) { case 0: result = Hello{}; break; case 1: result = Welcome{}; break;
         case 2: result = Commands{}; break; case 3: result = Snapshot{}; break;
@@ -1720,7 +1735,8 @@ Message decode(const void* data, std::size_t bytes) {
         case 12: result = CharacterAppearanceChunk{}; break;
         case 13: result = RequestSessionSettings{}; break; case 14: result = SessionSettings{}; break; case 15: result = DogFrame{}; break;
         case 16: result = VoicePacket{}; break; case 17: result = VoiceRoster{}; break;
-        case 18: result = MissionControl{}; break; case 19: result = MissionStatus{}; break; }
+        case 18: result = MissionControl{}; break; case 19: result = MissionStatus{}; break;
+        case 20: result = CompressedSnapshot{}; break; case 21: result = SnapshotResync{}; break; }
     std::visit([&](auto& value) { payload(w, value); }, result);
     if (w.offset != bytes) throw std::runtime_error("Trailing multiplayer message data");
     return result;

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iostream>
+#include <random>
 #include <thread>
 
 int main(int argc, char** argv) {
@@ -66,6 +67,8 @@ int main(int argc, char** argv) {
         std::uint64_t latest = 0;
         std::uint32_t nextPose = 0;
         std::map<std::uint32_t, std::uint64_t> inFlight;
+        std::mt19937 motion(123);
+        std::uniform_real_distribution<float> position(-1000.f, 1000.f);
         while (Clock::now() - start < std::chrono::milliseconds(server ? 6000 : 4000)) {
             const auto messages = network.receive();
             for (const auto& event : network.events)
@@ -79,6 +82,9 @@ int main(int argc, char** argv) {
                 }
                 if (const auto* snapshot = std::get_if<multiplayer::Snapshot>(&message)) {
                     ++snapshots; latest = std::max(latest, snapshot->tick);
+                    multiplayer::Commands receipt;
+                    receipt.snapshotTick = latest;
+                    network.send(connection, receipt, false);
                     if (snapshot->signals.size() != 2 || snapshot->signals[0].kind != multiplayer::SignalKind::Danger ||
                         snapshot->signals[1].id != snapshot->signals[0].id)
                         throw std::runtime_error("Transport lost concurrent team signals");
@@ -104,6 +110,13 @@ int main(int argc, char** argv) {
             const auto now = Clock::now();
             if (server && peer != k_HSteamNetConnection_Invalid && now >= next) {
                 ++state.tick;
+                // Keep the large-message test fragmented after compression,
+                // including when the client acknowledges the previous tick.
+                if (large) {
+                    for (auto& door : state.doors) door.angle = position(motion) * .003f;
+                    for (auto& box : state.boxes) box.center = {position(motion), position(motion), position(motion)};
+                    for (auto& z : state.zombies) z.root[3] = {position(motion), 0.f, position(motion), 1.f};
+                }
                 state.signals = {{1, multiplayer::SignalKind::Danger, {1,2,3}, state.tick + 360},
                                  {1, multiplayer::SignalKind::Backup, {3,2,1}, state.tick + 300}};
                 network.send(peer, state, false);

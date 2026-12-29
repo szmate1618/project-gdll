@@ -84,6 +84,8 @@ def check_credits(package):
             raise RuntimeError("Package is missing main menu resource " + name)
     if "Dominic Szablewski" not in (package / "licenses/pl_mpeg.txt").read_text(encoding="utf-8"):
         raise RuntimeError("Missing PL_MPEG attribution")
+    if "Zstandard" not in (package / "licenses/zstd.txt").read_text(encoding="utf-8"):
+        raise RuntimeError("Missing Zstandard attribution")
     for name in ("rain.wav", "wind.wav", "thunder_distant.wav", "thunder_distant2.wav"):
         if not (package / "assets/audio" / name).is_file():
             raise RuntimeError("Package is missing title ambience " + name)

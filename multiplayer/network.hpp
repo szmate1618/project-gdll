@@ -2,6 +2,7 @@
 #include "protocol.hpp"
 #include "fragments.hpp"
 #include "outgoing_snapshots.hpp"
+#include "snapshot_compression.hpp"
 #include <steam/steamnetworkingsockets.h>
 #include <set>
 #include <utility>
@@ -42,6 +43,7 @@ private:
     bool sendBulk(HSteamNetConnection connection, const std::vector<std::uint8_t>& bytes);
     static void status(SteamNetConnectionStatusChangedCallback_t* info);
     bool configureLanes(HSteamNetConnection connection);
+    bool receiveMessage(HSteamNetConnection connection, Message& message);
     void pump(HSteamNetConnection connection);
     ISteamNetworkingSockets* sockets_ = nullptr;
     HSteamListenSocket listener_ = k_HSteamListenSocket_Invalid;
@@ -50,6 +52,11 @@ private:
     std::vector<Event> pendingEvents_;
     std::map<HSteamNetConnection, Fragments> fragments_;
     std::map<HSteamNetConnection, OutgoingSnapshots> outgoing_;
+    struct SnapshotChannel {
+        SnapshotCompression codec;
+        bool resyncPending = false;
+    };
+    std::map<HSteamNetConnection, SnapshotChannel> snapshots_;
     std::size_t capacity_ = maxPlayers;
 };
 } // namespace multiplayer
