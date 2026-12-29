@@ -36,7 +36,7 @@ void terrainLane(viewer::Primitive& mesh) {
         {3.8f,.41f,.41f}, {5.4f,1.53f,1.53f}, {6,1.53f,1.53f},
         {7.6f,.41f,.41f}, {8.15f,.23f,.31f}, {8.6f,.17f,.17f}, {9.25f,.17f,.17f}
     };
-    constexpr float x = terrainSpawn.x, width = 1.04f;
+    static constexpr float x = terrainSpawn.x, width = 1.04f;
     const auto left = [](Section s) { return vec3{x - width, s.left, -s.along}; };
     const auto right = [](Section s) { return vec3{x + width, s.right, -s.along}; };
     const auto base = [](vec3 p) { return vec3(p.x, -.04f, p.z); };
