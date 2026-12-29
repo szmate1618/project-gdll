@@ -133,6 +133,7 @@ void World::prepareMission() {
             campaign_->prepare(campaignRun_->completed,retry ? checkpoint_.deployedCount : players_.size(),
                                inherit ? &checkpoint_ : nullptr,keep);
             if (inherit && !keep) restoreEnvironment();
+            interiors_.setHouseClearance(campaign_->spawnClearance());
         }
         liveWorld_=true;
         held_=false;

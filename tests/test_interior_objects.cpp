@@ -122,6 +122,23 @@ void furnitureLifecycle() {
     floorplans.update({{0,1,0}});
     require(approach({0,1,0}) == 0 && items.count() == 0,
         "Regenerating a floorplan must not respawn furniture that was removed");
+    // A teammate approaching from outside can furnish an unoccupied start.
+    // Reserve a spot known to receive furniture with this building and seed.
+    interiors.resetFurniture();
+    const auto& original=poses.front().body;
+    const viewer::CollisionBox start{{original.center.x,.9f,original.center.z},{.3f,.9f,.3f}};
+    interiors.setHouseClearance({{"building_test",start}});
+    require(approach({0,1,9})>0,"A reserved start must still allow furniture elsewhere in the house");
+    for (const auto& pose:items.poses()) {
+        require(!viewer::collisionBoxContact({pose.body.center,pose.body.halfExtents,pose.body.rotation},start),
+            "Furniture blocked a reserved start before the player arrived");
+        require(items.erase(pose.entry.id),"Could not clear the furnished house");
+    }
+    // Force the generic crate fallback by leaving no room for any furniture.
+    interiors.resetFurniture();
+    interiors.setHouseClearance({{"building_test",{{0,1,0},{8,4,7}}}});
+    require(interiors.furnish(floorplans,collision,scene,boxes,items,36,{{0,1,9}})==0 &&
+            !items.count() && !boxes.count(),"Fallback crates ignored the reserved space");
     interiors.resetFurniture();
     require(approach({0,1,0}) > 0,
         "Mission resets must allow cleared furniture to repopulate resident houses");

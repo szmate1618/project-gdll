@@ -163,6 +163,42 @@ void fixture(Scene& scene) {
         std::vector<Triangle>{{{0,1,2},{noTriangle,noTriangle,1}},{{0,2,3},{0,noTriangle,noTriangle}}});
     scene.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),scene.zombies.instances.size()));
 }
+void furnishedStarts(const Options& options,const std::filesystem::path& directory,bool actualMap) {
+    // The run ID seeds house selection. These layouts put a sink over the
+    // leader in the fixture and a sofa under a late arrival on the real map.
+    const std::string run=actualMap ? "1798568441096934350-3516041327" : "1798568441097502538-1863539248";
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory/(run+".json")) << nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},
+        {"campaign","mariabesnyo"},{"id",run},{"name","Furnished starts"},{"completed",0}};
+    Scene scene(options);
+    if (!actualMap) fixture(scene);
+    World world(scene,{true,"Campaign","",run,directory});
+    const auto host=world.join("Leader","host","one",true);
+    const auto revision=world.missionStatus(host).revision;
+    world.missionControl(host,{MissionAction::Ready,revision,true});
+    world.missionControl(host,{MissionAction::Start,revision});
+    require(world.missionStatus(host).running,"Could not start the furnishing regression");
+    for (std::size_t i=1;i<maxPlayers;++i) {
+        const auto id=world.join("Guest "+std::to_string(i));
+        world.missionControl(id,{MissionAction::Ready,world.missionStatus(id).revision,true});
+        require(world.players().at(id).deployed,"Could not deploy a late arrival");
+    }
+    for (std::size_t i=0;i<scene.zombies.instances.size();++i) scene.zombies.setInteriorSleeping(i,true);
+    std::map<std::uint32_t,glm::vec3> starts;
+    for (const auto& [id,p]:world.players()) starts.emplace(id,p.controller.feet());
+    require(scene.groundItems->count()==maxPlayers,"Pinned houses should initially have only the knives");
+    for (int tick=0;tick<12;++tick) world.step();
+    require(scene.groundItems->count()>maxPlayers,"Starting houses were never furnished");
+    for (const auto& [id,p]:world.players()) {
+        const auto feet=p.controller.feet();
+        require(p.controller.grounded() && glm::distance(feet,starts.at(id))<.06f,
+            "Furnishing displaced a campaign player from the starting floor");
+        const auto nearby=scene.groundItems->nearby(feet);
+        require(std::any_of(nearby.begin(),nearby.end(),[](const auto& item) {
+            return item.item.prototype()=="hunting_knife";
+        }),"Furnishing put the starting knife out of reach");
+    }
+}
 void roundtrip(const Message& message) {
     const auto bytes=encode(message); require(encode(decode(bytes.data(),bytes.size()))==bytes,"Mission wire roundtrip changed");
 }
@@ -684,6 +720,7 @@ int main(int argc,char** argv) {
         Options options; options.map=argc>3?argv[3]:argv[1]; options.campaignMode=true;
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
         options.zombieCount=campaignConfig().slots;
+        furnishedStarts(options,std::filesystem::path(argv[2])/"furnished-starts",argc>3);
         CharacterAppearance look;
         look.rgb.assign(characterTextureBytes,123);
         look.base=viewer::dye(0x10acbf);

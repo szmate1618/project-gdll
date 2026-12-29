@@ -2,6 +2,7 @@
 #include "building_footprints.hpp"
 #include "collision_box.hpp"
 #include "doorway_guidance.hpp"
+#include "fps_controller.hpp"
 #include "house_navigation.hpp"
 #include "vehicle_placement.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -305,6 +306,20 @@ void CampaignSession::reserveHouses(std::vector<House>& options) {
     };
     if (!choose(choose,0))
         throw std::runtime_error("Insufficient connected starting houses in cluster ("+std::to_string(options.size())+" eligible)");
+}
+
+std::map<std::string,viewer::CollisionBox> CampaignSession::spawnClearance() const {
+    std::map<std::string,viewer::CollisionBox> result;
+    if (mission_!=0) return result;
+    // Another player can trigger furnishing before the assigned survivor joins.
+    // Keep a standing player's width clear all the way to the knife drop.
+    const viewer::FPSConfig player;
+    const glm::vec3 half{player.radius,player.height*.5f,player.radius};
+    for (const auto& house : houses_) {
+        const auto center=(house.feet+house.knife)*.5f+glm::vec3(0,half.y,0);
+        result.emplace(house.name,viewer::CollisionBox{center,half+glm::abs(house.knife-house.feet)*.5f});
+    }
+    return result;
 }
 
 void CampaignSession::prepareTruck() {

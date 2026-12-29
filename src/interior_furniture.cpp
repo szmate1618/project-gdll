@@ -189,9 +189,10 @@ RoomRectangle roomRectangle(const HouseRoom& room) {
 class Furnisher {
 public:
     Furnisher(const HouseFloorplan& plan, const DoorLayer& doors, const CollisionWorld& collision,
-              PhysicsScene& scene, GroundItems& items, std::uint32_t seed, const HouseApartment* apartment = nullptr)
+              PhysicsScene& scene, GroundItems& items, std::uint32_t seed, const HouseApartment* apartment = nullptr,
+              const CollisionBox* clearance = nullptr)
         : plan_(plan), doors_(doors), collision_(collision), scene_(scene), items_(items),
-          apartment_(apartment), identity_(buildingHash(apartment ? apartment->id : plan.name)),
+          apartment_(apartment), clearance_(clearance), identity_(buildingHash(apartment ? apartment->id : plan.name)),
           random_(seed ^ std::uint32_t(identity_) ^ 0x9e3779b9U) {
         if (apartment) for (const auto i : apartment->rooms) {
             if (i>=plan.rooms.size()) continue;
@@ -331,6 +332,7 @@ private:
             box.center.y = highest+(item.kind == FurnitureKind::Rug ? .002f : floorGap)+box.halfExtents.y;
         }
         if (box.center.y+box.halfExtents.y > plan_.ceilingHeight(room.storey)-.10f) return false;
+        if (clearance_ && collisionBoxContact(box,*clearance_,footprintMargin)) return false;
         if (apartment_ && item.kind!=FurnitureKind::Rug) {
             const auto roomIndex=static_cast<std::size_t>(&room-plan_.rooms.data());
             const auto routes=routes_.find(roomIndex);
@@ -590,6 +592,7 @@ private:
     PhysicsScene& scene_;
     GroundItems& items_;
     const HouseApartment* apartment_;
+    const CollisionBox* clearance_;
     std::vector<std::size_t> rooms_;
     std::uint64_t identity_;
     std::uint32_t random_;
@@ -601,8 +604,10 @@ private:
 }
 
 std::size_t populateInteriorFurniture(const HouseFloorplan& plan, const DoorLayer& doors,
-    const CollisionWorld& collision, PhysicsScene& scene, GroundItems& items, std::uint32_t seed) {
-    return residential(plan) && plan.apartments.empty() ? Furnisher(plan,doors,collision,scene,items,seed).populate() : 0;
+    const CollisionWorld& collision, PhysicsScene& scene, GroundItems& items, std::uint32_t seed,
+    const CollisionBox* clearance) {
+    return residential(plan) && plan.apartments.empty() ?
+        Furnisher(plan,doors,collision,scene,items,seed,nullptr,clearance).populate() : 0;
 }
 std::size_t populateApartmentFurniture(const HouseFloorplan& plan, const HouseApartment& apartment,
     const DoorLayer& doors, const CollisionWorld& collision, PhysicsScene& scene, GroundItems& items, std::uint32_t seed) {

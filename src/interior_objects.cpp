@@ -85,6 +85,7 @@ struct InteriorObjects::Impl {
     const Model* model;
     const DoorLayer* doors;
     std::map<std::string, Building> buildings;
+    std::map<std::string, CollisionBox> houseClearance;
     std::vector<std::string> doorBuildings;
     std::mt19937 random;
     std::uint32_t furnitureSeed = 0;
@@ -118,11 +119,15 @@ InteriorObjects::InteriorObjects(const Model& model, const DoorLayer& doors, std
     }
 }
 InteriorObjects::~InteriorObjects() = default;
+void InteriorObjects::setHouseClearance(std::map<std::string,CollisionBox> clearance) {
+    impl_->houseClearance=std::move(clearance);
+}
 std::size_t InteriorObjects::populate(std::size_t door, const CollisionWorld& collision, PhysicsScene& scene, BoxLayer& boxes) {
     if (door >= impl_->doorBuildings.size()) return 0;
     const auto found = impl_->buildings.find(impl_->doorBuildings[door]);
     if (found == impl_->buildings.end() || found->second.populated) return 0;
     auto& building = found->second;
+    const auto clearance = impl_->houseClearance.find(found->first);
     std::vector<Face> roof, walls;
     glm::vec3 minimum(std::numeric_limits<float>::max()), maximum(-minimum);
     for (const auto drawIndex : building.draws) {
@@ -178,6 +183,8 @@ std::size_t InteriorObjects::populate(std::size_t door, const CollisionWorld& co
             }
             if (!clear || floor - lowestFloor > .12f || floor + size.y + .12f > ceiling) continue;
             const glm::vec3 center(position.x, floor + size.y * .5f + .02f, position.y);
+            if (clearance != impl_->houseClearance.end() &&
+                collisionBoxContact({center,size*.5f},clearance->second,.05f)) continue;
             if (!boxes.query(center - size * .5f - glm::vec3(.05f), center + size * .5f + glm::vec3(.05f)).empty()) continue;
             scene.ensureNear(center - size * .5f - glm::vec3(2), center + size * .5f + glm::vec3(2));
             boxes.add(center, size);
@@ -230,7 +237,9 @@ std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const Col
             found->second.furnished=true;
             continue;
         }
-        const auto furniture = populateInteriorFurniture(plan, *impl_->doors, collision, scene, items, impl_->furnitureSeed);
+        const auto clearance = impl_->houseClearance.find(name);
+        const auto furniture = populateInteriorFurniture(plan, *impl_->doors, collision, scene, items, impl_->furnitureSeed,
+            clearance == impl_->houseClearance.end() ? nullptr : &clearance->second);
         added += furniture;
         if (!furniture && !found->second.doors.empty() && maximumBoxes >= 36 && boxes.count() <= maximumBoxes - 36)
             added += populate(found->second.doors.front(), collision, scene, boxes);
@@ -250,6 +259,7 @@ void InteriorObjects::restoreFurniture(const std::vector<std::string>& buildings
     impl_->furnishedApartments.insert(apartments.begin(),apartments.end());
 }
 void InteriorObjects::resetFurniture() {
+    impl_->houseClearance.clear();
     for (auto& entry : impl_->buildings) entry.second.populated = entry.second.furnished = false;
     impl_->furnishedApartments.clear();
 }

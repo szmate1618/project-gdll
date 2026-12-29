@@ -215,6 +215,9 @@ including side ramps to raised landings. Two of the mapped houses use
 low-rise interiors. The server tries alternative positions for the knife
 and infected before ruling out a house. It shuffles the pool and reserves
 eight clustered homes. Only those eight are pinned during the escape.
+When a player first approaches a house, [furniture and fallback crates](FURNITURE.md)
+leave a standing player's width clear from the starting point to the knife.
+This also protects a late arrival if a teammate visits their house first.
 
 `mission.sanctuary.reverse_until` names a point on `route.home`. The Basilica
 route follows the return drive in reverse from HQ through that point.

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "collision_box.hpp"
 #include "model.hpp"
+#include <map>
 #include <memory>
 #include <limits>
 
@@ -22,6 +24,9 @@ public:
     InteriorObjects& operator=(const InteriorObjects&) = delete;
     std::size_t populate(std::size_t door, const CollisionWorld& collision,
                          PhysicsScene& scene, BoxLayer& boxes);
+    // Reserve world-space room for future arrivals without triggering furnishing.
+    // Replaces the previous mission's reservations, keyed by house name.
+    void setHouseClearance(std::map<std::string,CollisionBox> clearance);
     // Call after streaming, including on steps with no floorplan changes.
     // Only approaching players request contents. A pin or a support point
     // can keep the structure resident without spawning any physical objects.

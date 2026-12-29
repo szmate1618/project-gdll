@@ -1,6 +1,7 @@
 #pragma once
 #include "campaign.hpp"
 #include "campaign_checkpoint.hpp"
+#include "collision_box.hpp"
 #include <map>
 #include <random>
 #include <set>
@@ -25,6 +26,7 @@ public:
     bool update(const std::vector<CampaignParticipant>& players);
     void describe(MissionStatus& result, glm::vec3 feet, bool onFoot) const;
     const std::vector<std::string>& buildings() const { return buildings_; }
+    std::map<std::string,viewer::CollisionBox> spawnClearance() const;
     glm::vec3 extraction() const { return extraction_; }
     glm::vec3 target() const { return target_; }
 private:
