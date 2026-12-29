@@ -62,10 +62,11 @@ void ZombieLayer::updateSpatialMembership(std::size_t id) {
         crowd_.erase(id);
         return;
     }
-    const auto feet = glm::vec3(instance.restRoot[3]);
+    const auto feet = livingPosition(id);
     if (behaviors.contains(id)) behaviors.hearingIndex_.update(id, feet);
     spatialIndex_.update(id, feet);
-    crowd_.update(id, feet);
+    if (instance.downed()) crowd_.erase(id);
+    else crowd_.update(id, feet);
     auto& bounds = shotBounds_[id];
     bounds = zombieShotBounds(instance, hitGeometry_[instance.asset]);
     if (instance.activeRagdoll) {

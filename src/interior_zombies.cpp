@@ -54,7 +54,7 @@ void InteriorZombies::update(const FloorplanLayer& floors, ZombieLayer& zombies,
             const auto& instance = zombies.instances.at(actor.id);
             // Corpses retain their ordinary cleanup lifecycle. Escaped survivors
             // become ordinary outdoor actors rather than vanishing with the house.
-            if (instance.ragdoll || instance.removed || !encounter.contains(glm::vec3(instance.restRoot[3]))) return true;
+            if (instance.ragdoll || instance.downed() || instance.removed || !encounter.contains(glm::vec3(instance.restRoot[3]))) return true;
             zombies.setInteriorSleeping(actor.id, true);
             actor.sleeping = true;
             return false;

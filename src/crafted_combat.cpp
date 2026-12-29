@@ -130,9 +130,10 @@ void CraftedCombat::update(SwordMelee& swing,const Item& item,const ItemGrip& gr
             const float damage=item.inventory().meleeDamage.value_or(impact.damage);
             const auto incoming=glm::length(velocity-targetVelocity)>1e-6f ?
                 glm::normalize(velocity-targetVelocity) : hit.direction;
-            if (hit.type==ContactType::Zombie && hit.body && !zombies->instances[hit.id].ragdoll)
-                zombies->applyBluntHit(*hit.body,hit.point,incoming,damage,animationSeconds,world);
-            else if (hit.type==ContactType::Dog) dogs->damage(hit.id,damage);
+            if (hit.type==ContactType::Zombie && hit.body && !zombies->instances[hit.id].ragdoll) {
+                if (zombies->applyBluntHit(*hit.body,hit.point,incoming,damage,animationSeconds,world))
+                    zombies->applyImpact(hit.id, {impact.impulse, hit.point}, animationSeconds);
+            } else if (hit.type==ContactType::Dog) dogs->damage(hit.id,damage);
             swing.stopAt(sampled_); stopped_=true;
             return;
         }

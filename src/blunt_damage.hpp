@@ -11,6 +11,7 @@ struct BluntImpact {
     float effectiveMassKg = 0;
     float energyJoules = 0;
     float damage = 0; // Base health loss: 1 is full health; uncapped, before body-region modifiers.
+    glm::vec3 impulse{0}; // Normal impulse into the target in N s, independent of damage overrides.
 };
 
 // Shared collision-energy calibration for rotating and translating melee.

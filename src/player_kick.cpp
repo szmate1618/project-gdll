@@ -31,9 +31,13 @@ std::optional<Strike> kickTarget(ZombieLayer& zombies, const CollisionWorld& sce
     const glm::vec3 up(0, 1, 0), across(-forward.z, 0, forward.x);
     const auto origin = feet + up;
     std::vector<std::size_t> ids;
-    zombies.queryLivingNear(feet, 1.65f, ids);
+    zombies.queryLivingNear(feet, 2.7f, ids);
     ids.erase(std::remove_if(ids.begin(), ids.end(), [&](std::size_t id) {
+        // A fallen limb can be in reach with the pelvis outside the
+        // standing cone. The actual boot sweep still decides contact.
+        if (zombies.instances[id].downed()) return false;
         const auto d = glm::vec3(zombies.instances[id].restRoot[3]) - feet;
+        if (glm::length(d) > 1.65f) return true;
         const float distance = glm::length(glm::vec2(d.x, d.z));
         // Only the original push needs room at waist height. A raised
         // boot can clear a low barrier, so check the path to its contact.
@@ -88,8 +92,9 @@ bool applyStrike(ZombieLayer& zombies, const Strike& strike, const KickProfile& 
     if (!zombies.applyBluntHit(*target.body, point, direction, profile.damage, seconds, scene)) return false;
     const auto& instance = zombies.instances[target.id];
     if (!instance.ragdoll) {
-        const auto away = (glm::vec3(instance.restRoot[3]) - feet) * glm::vec3(1,0,1);
-        const auto push = glm::normalize(away) * profile.pushMeters * (1 - weight);
+        const auto away = (zombies.livingPosition(target.id) - feet) * glm::vec3(1,0,1);
+        const auto push = (glm::length(away) > .001f ? glm::normalize(away) : forward) *
+            profile.pushMeters * (1 - weight);
         zombies.meleeHit(target.id, push * 10.f + impulse, point, seconds, attacker, push);
     }
     return true;

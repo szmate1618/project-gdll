@@ -37,6 +37,11 @@ int limbEnd(const AnimatedModel& asset, int bone, const char* name) {
 
 } // namespace
 
+glm::mat4 zombieContactRoot(const ZombieInstance& instance) {
+    if (!instance.downed()) return instance.restRoot;
+    return instance.transform * (glm::inverse(instance.restTransform) * instance.restRoot);
+}
+
 bool makeZombieRagdollPoses(const ZombieInstance& instance, const AnimatedModel& asset,
                            RagdollPose& reference, RagdollPose& current) {
     if (instance.activationPose.size() != asset.skeleton.size())

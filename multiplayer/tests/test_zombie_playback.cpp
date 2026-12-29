@@ -475,14 +475,16 @@ void attackAfterDeath(Scene& scene) {
     const auto& actor = scene.zombies.instances.front();
     auto attack = motion(63, 0, 2);
     attack.zombies.front().activeAttackRevision = 7;
+    attack.zombies.front().fallPhase = viewer::ZombieFallPhase::falling;
     playback.push(attack, .05); playback.apply(scene, .05);
     require(!actor.removed && !actor.hasPhysicalPose() && actor.severedJoint == -1,
         "Living attack fallback inherited the old severed mesh");
+    require(actor.downed(), "Pending living pose restored a standing blocker");
     auto rig = corpse(63, 2);
     rig.activeAttackRevision = 7;
     rig.transform[3].x = 3;
     playback.pushPose(scene, rig, .06); playback.apply(scene, .06);
-    require(actor.activeRagdoll && !actor.ragdoll && actor.transform[3].x == 3 && !scene.zombies.ragdollCount(),
+    require(actor.activeRagdoll && actor.downed() && !actor.ragdoll && actor.transform[3].x == 3 && !scene.zombies.ragdollCount(),
         "A living physical attack became a corpse");
     auto invalid = corpse(66, 3, 0);
     invalid.activeAttackRevision = 7;
@@ -497,7 +499,7 @@ void attackAfterDeath(Scene& scene) {
     require(actor.activeRagdoll && actor.severedJoint == -1 && actor.transform[3].x == 3,
         "Rejected pose modified the last valid attack");
     playback.push(motion(69, 0, 5), .15); playback.apply(scene, .15);
-    require(!actor.removed && !actor.hasPhysicalPose() && actor.severedJoint == -1 && actor.transform[3].x == 5,
+    require(!actor.removed && !actor.downed() && !actor.hasPhysicalPose() && actor.severedJoint == -1 && actor.transform[3].x == 5,
         "Attack recovery published an invalid living mesh");
 }
 void independentCorpseSlots(Scene& scene) {

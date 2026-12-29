@@ -15,7 +15,13 @@ void ZombieLayer::prepareScenePhysics(PhysicsScene& scene) {
 std::vector<glm::vec3> ZombieLayer::physicsSupportPositions() const {
     std::vector<glm::vec3> positions;
     if (!physics_) return positions;
-    positions.reserve(ragdollIds_.size() * ragdollPartCount);
+    positions.reserve((ragdollIds_.size() + physics_->livingRigs.size()) * ragdollPartCount);
+    for (const auto& [id, rig] : physics_->livingRigs) {
+        const auto& instance = instances[id];
+        if (!instance.downed()) continue;
+        const auto parts = physics_->world.bodyPositions(instance.ragdollHandle);
+        positions.insert(positions.end(), parts.begin(), parts.end());
+    }
     for (const auto id : ragdollIds_) {
         const auto& instance = instances[id];
         if (instance.removed || !instance.physicsRagdoll) continue;

@@ -166,7 +166,8 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
         if (!interested_[id]) state.sentMotion = false;
         if (!state.acknowledged || s.zombies.size() == sampleLimit) continue;
         const auto period = static_cast<std::uint8_t>(rank < 256 ? 3 : rank < 1024 ? 12 : 60);
-        const auto mode = static_cast<std::uint8_t>(instance.walking | (instance.running << 1) | (instance.ragdoll << 2) | (instance.attackClip << 3) | (instance.activeRagdoll << 5));
+        const auto mode = static_cast<std::uint8_t>(instance.walking | (instance.running << 1) | (instance.ragdoll << 2) | (instance.attackClip << 3) | (instance.activeRagdoll << 5) |
+            (static_cast<std::uint8_t>(instance.fallPhase) << 6));
         const bool urgent = !state.sentMotion || state.lastMode != mode || period < state.lastPeriod;
         const auto passes = std::uint64_t(period / 3);
         // Rank balances every cadence bucket even for adversarial stable IDs
@@ -185,6 +186,7 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
         sample.attackClip = instance.ragdoll ? 0 : instance.attackClip;
         sample.attackSeconds = static_cast<float>(instance.attackSeconds);
         sample.activeAttackRevision = instance.activeRagdoll ? instance.attackRevision : 0;
+        sample.fallPhase = instance.fallPhase;
         sample.updatePeriodTicks = period;
         s.zombies.push_back(std::move(sample));
         state.sentMotion = true; state.lastMotionTick = s.tick; state.lastMode = mode; state.lastPeriod = period;

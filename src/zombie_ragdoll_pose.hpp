@@ -10,6 +10,10 @@ struct ZombieInstance;
 struct RagdollPose;
 class ZombieRagdollWorld;
 
+// For contacts on custom models without anatomical colliders. Physical
+// motion changes the display root while the rig's handoff basis stays fixed.
+glm::mat4 zombieContactRoot(const ZombieInstance& instance);
+
 // Convert a character's reference and captured poses to physical bone/endpoints
 // in world meters. False means the asset lacks the required humanoid bones.
 bool makeZombieRagdollPoses(const ZombieInstance& instance, const AnimatedModel& asset,

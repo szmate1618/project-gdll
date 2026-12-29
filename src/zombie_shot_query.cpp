@@ -1,4 +1,5 @@
 #include "zombie_layer.hpp"
+#include "zombie_ragdoll_pose.hpp"
 #include "zombie_animation.hpp"
 #include "skinning_palette.hpp"
 
@@ -82,7 +83,7 @@ std::optional<ZombieShotHit> ZombieLayer::traceShotInstance(std::size_t id, cons
         }
     } else {
         // Custom rigs retain the body proxy; prepared head surfaces honor openings.
-        const auto center = glm::vec3(instance.restRoot * glm::vec4(0, .9f, 0, 1));
+        const auto center = glm::vec3(zombieContactRoot(instance) * glm::vec4(0, .9f, 0, 1));
         const bool bodyHit = raySphere(origin, direction, center, .62f, distance);
         float headDistance = 0;
         const auto& headGeometry = woundGeometry_[instance.asset][std::size_t(ZombieWoundRegion::head)];
@@ -150,7 +151,7 @@ std::optional<ZombieShotTrace> ZombieLayer::traceShot(std::size_t id, const Zomb
     int bone = -1;
     const auto hit = traceShotInstance(id, displayed, origin, direction, seconds, pose, bone, displayedWound, nullptr, includeJoints);
     if (!hit || bone > INT16_MAX || hit->joint > INT16_MAX) return std::nullopt;
-    const auto frame = bone < 0 ? glm::dmat4(displayed.restRoot) :
+    const auto frame = bone < 0 ? glm::dmat4(zombieContactRoot(displayed)) :
         glm::dmat4(displayed.transform) * glm::dmat4(pose.at(std::size_t(bone)));
     const auto determinant = glm::determinant(frame);
     if (!std::isfinite(determinant) || determinant == 0) return std::nullopt;

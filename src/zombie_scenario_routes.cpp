@@ -140,7 +140,7 @@ void ZombieLayer::setSleepTravel(bool enabled, const CollisionWorld& world) {
     sleepTravel_ = enabled; sleepTravelSeconds_ = 0; sleepTravelThreat_ = false;
     for (auto& [id, route] : scenarioRoutes_) {
         route.travel = {}; route.groundCache = {}; route.contactCache = {};
-        if (enabled || route.overridden || instances[id].removed || instances[id].ragdoll || instances[id].falling) continue;
+        if (enabled || route.overridden || instances[id].removed || instances[id].ragdoll || instances[id].falling || instances[id].downed()) continue;
         auto& instance = instances[id];
         auto feet = glm::vec3(instance.restRoot[3]);
         // A sleeper's route may finish under a bridge. Retain the lower

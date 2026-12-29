@@ -1,6 +1,7 @@
 #pragma once
 #include "window_state.hpp"
 #include "zombie_skeleton.hpp"
+#include "zombie_impact.hpp"
 #include "inventory/inventory_action.hpp"
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
@@ -59,7 +60,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 132; // Kicks carry the locked height and heading.
+constexpr std::uint32_t protocolVersion = 133; // Living knockdown phase accompanies the pose revision.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -273,12 +274,13 @@ struct ZombieState {
     bool walking = false, running = false, dead = false;
     std::vector<std::uint8_t> woundMask{};
     // The wire carries only ID, packed flags/cadence, root position/yaw and
-    // walkSeconds, plus a revision for staggers or clock/revision for attacks. Asset, phase,
+    // walkSeconds, plus a revision and fall phase for staggers or clock/revision for attacks. Asset, phase,
     // normalization and wounds arrive via setup.
     std::uint8_t updatePeriodTicks = 3; // 3/12/60 authoritative ticks: 20/5/1 Hz.
     std::uint8_t attackClip = 0; // 0 none, 1 left, 2 right.
     float attackSeconds = 0;
-    std::uint32_t activeAttackRevision = 0; // Nonzero with no attack clip denotes a living stagger.
+    std::uint32_t activeAttackRevision = 0; // Nonzero with no clip denotes stagger or knockdown.
+    viewer::ZombieFallPhase fallPhase = viewer::ZombieFallPhase::upright;
 };
 struct ZombieSetup {
     std::uint32_t id = 0, asset = 0;

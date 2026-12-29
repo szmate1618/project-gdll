@@ -30,9 +30,11 @@ struct VehicleCollision {
     Hull tire;
     float radius = 0;
 
+    std::optional<Contact> capsuleImpact(const BoxPose& pose, glm::vec3 a, glm::vec3 b, float radius,
+                                         glm::vec3* impactCenter = nullptr) const;
     // Deepest horizontal contact against the body at an intermediate pose.
     std::optional<Contact> impact(const BoxPose& pose, glm::vec3 feet, float radius,
-                                  float height, float skin) const;
+                                  float height, float skin, glm::vec3* impactCenter = nullptr) const;
 };
 
 // Narrow phase for walking, prone and placement queries against native vehicle

@@ -74,11 +74,11 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         return eyeToWorld * swordTransform(pose);
     };
     const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
-    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, modelYMeleeGrip());
-    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, glm::vec3 normal, float elapsed) {
-        if (explicitDamage) return *explicitDamage;
+    const auto properties = item && !item->inventory().model.parts.empty() ?
+        craftedSwingProperties(item->inventory().model, modelYMeleeGrip()) : CraftedSwingProperties{};
+    const auto impactAt = [&](glm::vec3 point, glm::vec3 targetVelocity, glm::vec3 normal, float elapsed) {
         const auto motion = sampleMeleeSwing(axe.pose(startedAt_).direction, elapsed, axe.playbackRate()).transformed(eyeToWorld);
-        return meleeSwingImpact(motion, properties, point, playerVelocity - targetVelocity, normal).damage;
+        return meleeSwingImpact(motion, properties, point, playerVelocity - targetVelocity, normal);
     };
     const auto contacts = [&](const MeleeSweep& shape, bool cutting, float start, float finish) {
         std::vector<AxeContact> found;
@@ -139,12 +139,13 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
             if (!notified_) { ++hitEvents_; notified_ = true; }
             const auto& hit = main.front();
             if (hit.body && !zombies->instances[hit.id].ragdoll) {
-                const float damage = damageAt(hit.point, zombies->instances[hit.id].locomotionVelocity, hit.normal, hit.elapsed);
-                if (damage > 0 && explicitDamage)
+                const auto impact = impactAt(hit.point, zombies->instances[hit.id].locomotionVelocity, hit.normal, hit.elapsed);
+                const float damage = explicitDamage.value_or(impact.damage);
+                const bool applied = damage > 0 && (explicitDamage ?
                     zombies->applyReportedShot(*hit.body, hit.point - hit.direction * .02f, hit.direction,
-                        animationSeconds, world, ShotCaliber::high, 0, damage);
-                else if (damage > 0)
-                    zombies->applyBluntHit(*hit.body, hit.point, hit.direction, damage, animationSeconds, world);
+                        animationSeconds, world, ShotCaliber::high, 0, damage) :
+                    zombies->applyBluntHit(*hit.body, hit.point, hit.direction, damage, animationSeconds, world));
+                if (applied) zombies->applyImpact(hit.id, {impact.impulse, hit.point}, animationSeconds);
             }
             axe.stopAt(stop); stopped_ = true; sampled_ = stop;
             return;
@@ -155,8 +156,9 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
                 const auto origin = hit.hit.point - direction * .02f;
                 if (!hitDogs_.count(hit.dog) && world.lineOfSight(origin, hit.hit.point) &&
                     world.lineOfSight(camera.position(), hit.hit.point)) {
-                    dogs->damage(hit.dog, damageAt(hit.hit.point, dogs->instances[hit.dog].locomotionVelocity, hit.hit.normal,
-                        glm::mix(sampled_, next, hit.hit.fraction)));
+                    const auto impact = impactAt(hit.hit.point, dogs->instances[hit.dog].locomotionVelocity, hit.hit.normal,
+                        glm::mix(sampled_, next, hit.hit.fraction));
+                    dogs->damage(hit.dog, explicitDamage.value_or(impact.damage));
                     hitDogs_.insert(hit.dog);
                 }
             }

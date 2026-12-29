@@ -367,6 +367,7 @@ void Snapshots::applyZombies(Scene& scene, double now, double estimatedServerTic
         instance.walking = z.walking; instance.running = z.running; instance.ragdoll = z.dead;
         instance.activeRagdoll = false;
         instance.attackRevision = z.activeAttackRevision;
+        instance.fallPhase = z.fallPhase;
         instance.attackClip = z.dead ? 0 : z.attackClip;
         instance.attackSeconds = z.attackSeconds;
         if (instance.attackClip) {

@@ -38,7 +38,7 @@ std::optional<Contact> boxCylinder(const CollisionBox& box, glm::vec3 feet,
 bool living(const ZombieLayer& zombies, std::size_t id) {
     if (id >= zombies.instances.size()) return false;
     const auto& instance = zombies.instances[id];
-    return !instance.removed && !instance.ragdoll && instance.asset < zombies.assets.size();
+    return !instance.removed && !instance.ragdoll && !instance.downed() && instance.asset < zombies.assets.size();
 }
 }
 CharacterContactSource ZombiePlayerCollision::source() {

@@ -1029,7 +1029,7 @@ void parkedRadioLure(const Options& o) {
             "The observer did not receive the zombie's approach");
 }
 void zombieImpacts(const Options& o) {
-    for (float speed : {1.f, 9.f}) {
+    for (float speed : {1.f, 2.5f, 9.f}) {
         Scene scene(o); openGround(scene); scene.vehicles->add({0, .8f, 0});
         World world(scene); const auto observer = world.join();
         for (int i = 0; i < 120; ++i) world.step();
@@ -1049,7 +1049,13 @@ void zombieImpacts(const Options& o) {
         world.step();
         const auto snapshot = wire(test_replication::readySnapshot(world, observer));
         require(snapshot.zombies.size() == 1, "Observer lost the impacted zombie");
-        if (speed < 5) {
+        if (speed == 2.5f) {
+            const auto pose = world.nextPose(observer);
+            const auto& motion = snapshot.zombies[0];
+            require(!motion.dead && motion.fallPhase == viewer::ZombieFallPhase::falling &&
+                motion.activeAttackRevision && pose && pose->activeAttackRevision == motion.activeAttackRevision &&
+                !scene.zombies.ragdollCount(), "A surviving car victim lost its matching living pose");
+        } else if (speed < 5) {
             require(!snapshot.zombies[0].dead && scene.zombies.instances[0].restRoot[3].z < contactFeet.z-.01f,
                     "Slow server car impacts must push living zombies");
             require(!scene.zombies.instances[0].vehicleImpactRagdoll, "Slow car pushes must not request faster corpse updates");

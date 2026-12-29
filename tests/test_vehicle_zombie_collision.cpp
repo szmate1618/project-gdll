@@ -1,6 +1,8 @@
 #include "vehicle_zombie_collision.hpp"
 #include "vehicle_player.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_active_attack_fixture.hpp"
+#include "zombie_movement.hpp"
 #include "zombie_navigation.hpp"
 #include "simulation_clock.hpp"
 #include "physics_world.hpp"
@@ -47,13 +49,22 @@ struct Fixture {
     }
 };
 void thresholdAndPublication() {
-    for(float speed:{4.9f,5.1f}) {
+    for(float speed:{.6f,1.f,2.f,4.99f,5.f,5.1f}) {
         Fixture f; f.add({0,0,-2.12f}); f.zombies.rebuildSpatialIndex();
-        f.impacts.capture(f.cars); f.move({0,0,-.08f},{0,0,-speed});
+        f.impacts.capture(f.cars); f.move({0,0,-speed/60},{0,0,-speed});
         f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
         std::vector<std::size_t> ids;
-        if(speed<5) {
-            require(!f.zombies.instances[0].ragdoll && f.zombies.instances[0].restRoot[3].z<-2.2f,
+        if (speed >= 2 && speed < 5) {
+            const auto& z = f.zombies.instances[0];
+            require(z.downed() && z.activeRagdoll && !z.ragdoll && !z.vehicleImpactRagdoll &&
+                    !f.zombies.ragdollCount(), "A nonlethal car hit must start a living knockdown");
+            require(f.cars.velocity(0).z > -speed, "A knockdown did not slow the car");
+            const auto revision = z.attackRevision;
+            f.impacts.capture(f.cars);
+            f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
+            require(z.attackRevision == revision, "Sustained bumper contact retriggered a standing collision");
+        } else if(speed<5) {
+            require(!f.zombies.instances[0].hasPhysicalPose() && f.zombies.instances[0].restRoot[3].z<-2.12f,
                     "A slow chassis impact must push the living zombie");
             require(!f.zombies.instances[0].vehicleImpactRagdoll, "A slow push must not mark a vehicle ragdoll");
             f.zombies.queryLivingNear(glm::vec3(f.zombies.instances[0].restRoot[3]),.01f,ids);
@@ -70,6 +81,54 @@ void thresholdAndPublication() {
         }
     }
 }
+void carRecovery() {
+    Fixture f;
+    f.zombies.assets[0] = zombie_attack_fixture::humanoid();
+    f.add({0,0,-2.12f});
+    f.zombies.rebuildSpatialIndex();
+    require(!viewer::zombieStandingFeet({0,.17f,0}, f.world), "Standing clearance ignored the chassis");
+    f.impacts.capture(f.cars);
+    f.move({0,0,-.04f},{0,0,-2.4f});
+    f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
+    const auto& z = f.zombies.instances[0];
+    require(z.downed(), "Moderate car impact was not a knockdown");
+    f.move({0,0,8},{});
+    bool rising = false;
+    for (int tick = 0; tick < 420; ++tick) {
+        f.zombies.updateBehaviorForPlayers(1.f/60, {}, f.world, tick/60.);
+        f.zombies.prepareAttackPhysics(f.scene);
+        f.tick(1);
+        f.zombies.synchronizePhysics();
+        rising |= z.fallPhase == viewer::ZombieFallPhase::rising;
+    }
+    require(rising && !z.hasPhysicalPose() && !z.downed() && z.restRoot[3].z < -2.22f,
+            "Car victim failed to get up at the landing site");
+}
+
+void closingSpeedAndSecondHit() {
+    Fixture f;
+    f.add({0,0,-2.12f});
+    auto& z = f.zombies.instances[0];
+    z.locomotionVelocity = {0,0,-2.5f};
+    f.zombies.rebuildSpatialIndex();
+    f.impacts.capture(f.cars);
+    f.move({0,0,-.045f},{0,0,-2.7f});
+    f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
+    require(!z.hasPhysicalPose(), "A target moving with the car fell from a gentle relative contact");
+
+    z.locomotionVelocity = {};
+    f.impacts.capture(f.cars);
+    f.move({0,0,-.08f},{0,0,-3.f});
+    f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
+    require(z.downed(), "A second, faster contact did not topple the survivor");
+    const auto handle = z.ragdollHandle;
+    f.impacts.capture(f.cars);
+    f.move({0,0,-.55f},{0,0,-8.f});
+    f.impacts.resolve(f.cars,f.zombies,f.world,1.f/60,0);
+    require(z.ragdoll && z.vehicleImpactRagdoll && !z.downed() && z.ragdollHandle == handle &&
+            f.zombies.ragdollCount() == 1, "A lethal bumper follow-up missed or duplicated the fallen body");
+}
+
 void normalDrivingKnocksDown() {
     for (float direction : {-1.f,1.f}) {
         Fixture f; f.tick(120); f.add({0,0,-12*direction}); f.zombies.rebuildSpatialIndex();
@@ -86,15 +145,15 @@ void reverseKeiTruck() {
         f.add({x,0,distance});
         f.zombies.rebuildSpatialIndex();
         f.cars.drive(0,-1,0,false);
-        for (int i=0;i<360 && !f.zombies.instances[0].ragdoll;++i) {
+        for (int i=0;i<360 && !f.zombies.instances[0].hasPhysicalPose();++i) {
             f.tick(1);
             const auto body=f.cars.pose(0).chassis;
             const auto feet=glm::vec3(f.zombies.instances[0].restRoot[3]);
             const auto local=glm::conjugate(body.rotation)*(feet-body.center);
-            if (!f.zombies.instances[0].ragdoll && std::abs(local.x)<.69f)
+            if (!f.zombies.instances[0].hasPhysicalPose() && std::abs(local.x)<.69f)
                 require(local.z>type.dimensions.z*.5f+.18f,"Kei truck backed through a living zombie");
         }
-        require(f.zombies.instances[0].ragdoll || f.zombies.instances[0].restRoot[3].z>distance+.1f,
+        require(f.zombies.instances[0].hasPhysicalPose() || f.zombies.instances[0].restRoot[3].z>distance+.1f,
                 "Reversing kei truck produced no response");
     }
 }
@@ -184,7 +243,7 @@ void scenarioKeepsNormalMovement() {
 }
 int main() {
     try {
-        thresholdAndPublication(); normalDrivingKnocksDown(); reverseKeiTruck(); fleetImpacts(); raisedTruckBody(); sweptRotatedAndOccluded();
+        thresholdAndPublication(); carRecovery(); closingSpeedAndSecondHit(); normalDrivingKnocksDown(); reverseKeiTruck(); fleetImpacts(); raisedTruckBody(); sweptRotatedAndOccluded();
         livingCrowdStaysKinematic(); scenarioKeepsNormalMovement();
         std::cout<<"Restored swept vehicle/zombie contacts passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

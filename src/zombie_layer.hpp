@@ -9,6 +9,7 @@
 #include "zombie_travel.hpp"
 #include "zombie_route.hpp"
 #include "zombie_ragdoll.hpp"
+#include "zombie_impact.hpp"
 #include "zombie_hit.hpp"
 #include "zombie_damage.hpp"
 #include "zombie_dismemberment.hpp"
@@ -42,7 +43,7 @@ struct ZombieInstance {
     // keeps the first 96 bytes within two 64-byte cache lines.
     std::size_t asset = 0;
     std::uint8_t attackClip = 0; // 0 none, 1 left, 2 right; simulation-owned presentation.
-    bool activeRagdoll = false; // Living physical attack or stagger.
+    bool activeRagdoll = false; // Living attack, stagger or knockdown.
     bool walking = false;
     bool running = false; // Select the authored run clip during pursuit.
     std::uint32_t attackRevision = 0; // Distinguishes successive living physical poses on the wire.
@@ -77,6 +78,7 @@ struct ZombieInstance {
     bool ragdoll = false;
     bool removed = false; // Hidden dormant/sleeping slot or corpse tombstone; IDs stay stable.
     bool falling = false; // Living body in flight, with momentum in locomotionVelocity.
+    ZombieFallPhase fallPhase = ZombieFallPhase::upright;
     std::size_t ragdollHandle = 0;
     bool physicsRagdoll = false;
     bool ragdollSleeping = false; // Replicated stop marker, including sleep-only transitions.
@@ -92,7 +94,8 @@ struct ZombieInstance {
     // layer's owning API so bounds and persistent GPU palettes are invalidated.
     std::vector<glm::mat4> ragdollBones;
     bool hasPhysicalPose() const { return ragdoll || activeRagdoll; }
-    bool staggered() const { return activeRagdoll && !attackClip; }
+    bool downed() const { return fallPhase != ZombieFallPhase::upright; }
+    bool staggered() const { return downed() || (activeRagdoll && !attackClip); }
 };
 
 struct ZombieBehaviorStats {
@@ -175,7 +178,7 @@ struct ZombieLayer {
     // Sparse wounded actors only. Call before advancing the shared physics world.
     void prepareWoundPhysics(float seconds, double animationSeconds, PhysicsScene* scene = nullptr);
     // Stream contacts for living attacks and staggers. Standalone fixtures keep fallback floors.
-    void prepareAttackPhysics(PhysicsScene& scene);
+    void prepareAttackPhysics(PhysicsScene& scene, DoorLayer* doors = nullptr);
     // Prepare shared ground/building contacts for corpses before each fixed step.
     void prepareScenePhysics(PhysicsScene& scene);
     // Current physical part centers, including sleeping and detached parts, for
@@ -197,7 +200,9 @@ struct ZombieLayer {
     // Bounded presentation notifications, independent of AI noise propagation.
     // A consumer drains these; an absent consumer retains at most 256 events.
     std::vector<ZombieReactionEvent> takeReactionEvents();
-    // Exact 3D feet query using the living-body index, independent of camera
+    // Feet while upright, solved pelvis during a knockdown.
+    glm::vec3 livingPosition(std::size_t id) const;
+    // Exact 3D position query using the living-body index, independent of camera
     // visibility and behavior activation. Reuses the caller's output storage.
     void queryLivingNear(glm::vec3 center, float radius, std::vector<std::size_t>& ids);
     // Living members configured with scenario movement = "travel", including
@@ -286,10 +291,15 @@ struct ZombieLayer {
     void setRagdollCleanupHeight(float cutoffY);
     void synchronizePhysics();
     void synchronizePhysics(std::size_t zombie);
+    // One world-space impact (N s at a point in meters). Returns true if the
+    // living rig takes over. Weaker contacts keep their usual push response.
+    bool applyImpact(std::size_t id, const ZombieImpact& impact, double animationSeconds);
+    // Current physical shapes for a second vehicle hit. No standing proxy.
+    std::array<ZombieRagdollWorld::Capsule, ragdollPartCount> downedCapsules(std::size_t id) const;
     // An unarmed hit interrupts locomotion and attacks without removing the living actor.
     // Impulse deflects the rig. Optional horizontal push travels over terrain in metres.
     bool meleeHit(std::size_t zombie, glm::vec3 impulse, glm::vec3 point, double animationSeconds,
-                  std::uint32_t attacker = 0, glm::vec3 pushMeters = {});
+                  std::uint32_t attacker = 0, glm::vec3 pushMeters = {}, glm::vec3 solvedImpulse = {});
     void translateRagdoll(std::size_t zombie, glm::vec3 displacement);
     bool knockDown(std::size_t zombie, glm::vec3 velocity, double animationSeconds);
     // Scene/crowd-constrained push; publishes spatial and render changes.
@@ -322,8 +332,10 @@ private:
     void updateActiveAttacks(float seconds);
     void startLivingPose(std::size_t id);
     void stopLivingRig(std::size_t id);
-    void advanceStaggers(float seconds, const CollisionWorld& world);
-    void interruptForStagger(std::size_t id, std::uint32_t attacker, glm::vec3 impulse);
+    void advanceStaggers(float seconds, const CollisionWorld& world, double animationSeconds);
+    void advanceKnockdown(std::size_t id, float seconds, const CollisionWorld& world, double animationSeconds);
+    bool canStand(std::size_t id, glm::vec3 feet) const;
+    void interruptForStagger(std::size_t id, std::optional<std::uint32_t> attacker, glm::vec3 impulse);
     void recordReaction(std::size_t id, double now, bool chase);
     void reactToNoise(std::size_t id, double now);
     void listenForCarRadios(const VehicleLayer& cars, double now);

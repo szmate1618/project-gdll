@@ -1314,12 +1314,13 @@ tick regardless of input traffic. Input timeout applies brakes while preserving
 the driver's seat; disconnect releases the seat and applies brakes. Parked cars
 remain available, including to late joiners.
 Living zombies retain the normal indexed crowd and scene movement. The server
-sweeps each actively simulated car's fitted body hulls between fixed-step poses, pushes
-living zombies at low speed, and creates loose ragdolls on approach speeds of
-at least 5 m/s. Pushes respect scene/crowd constraints and apply a reaction impulse
-to the car. Parked fleets never activate native living-zombie capsules. The same
-collision module runs in the standalone viewer; clients only consume the
-authoritative movement and corpse poses.
+sweeps each actively simulated car's fitted body hulls between fixed-step poses.
+A normal approach speed of at least **5 m/s** still kills immediately. Below
+that, the server estimates transferred momentum at the contact point. The
+[shared balance test](../docs/VIEWER.md#living-zombie-knockdowns) determines
+whether the zombie falls or stays upright for a scene-constrained push.
+Parked fleets do not activate upright zombie proxies. The standalone viewer
+runs the same simulation. Clients receive authoritative movement and poses.
 
 ### Building bullet holes
 
@@ -1344,7 +1345,7 @@ On joining or approaching an area, a client can catch up on up to the 128
 newest eligible marks within 60 m. The server also sends distant impacts to
 the shooter during the first two seconds for scope feedback. The hit stays
 in history after that delivery window closes. Spray drawings keep their
-independent ordered replay. Clients and servers must both use protocol 132.
+independent ordered replay. Clients and servers must both use protocol 133.
 
 ### Snapshot delivery
 
@@ -1571,19 +1572,22 @@ changes to its motion wire fields or server movement simulation.
 Authored zombie attacks replicate a left/right variant and elapsed clip time in
 ordinary motion samples. Clients advance that non-looping clock on the estimated
 server timeline; only the server resolves swept hand contacts and health damage.
-Attack and stagger mode changes are urgent updates. A stagger uses the fourth
-mode in the two high flag bits and adds a four-byte living pose revision to the
-ordinary record. It has no attack clip or clock. Assets without authored
-attacks retain the lunge fallback.
+Attack, stagger and knockdown phase changes are urgent updates. The fourth
+mode in the two high flag bits adds a four-byte living pose revision and a
+one-byte phase to the ordinary record. Phase zero identifies a planted stagger.
+Phases 1–3 indicate falling, down and rising. Clients release the standing
+blocker on the motion update even while waiting for a matching pose. These
+modes have no attack clip or clock. Assets without authored attacks retain
+the lunge fallback.
 
 Corpse poses carry independently versioned roots and palettes on a separate
 reliable transport lane. All ragdoll poses update uniformly at **20 Hz**,
 including ordinary corpses, explosion and car knockdowns, and living
-attacks and punch staggers, at every observer distance. Palettes remain compressed
+attacks, staggers and knockdowns, at every observer distance. Palettes remain compressed
 and immediate prediction for living physical poses is limited to 100 ms.
 Acknowledgements and the existing bulk budget still bound delivery.
 A shared revision in motion and pose messages prevents delayed poses from
-replacing a later swing, stagger or corpse. Playback history resets
+replacing a later swing, stagger, knockdown or corpse. Playback history resets
 on revision changes. Clients render these authoritative physical poses without
 creating another local attack rig; baked playback covers the initial wait for a
 matching pose. Recovery returns to ordinary animation. Damage stays server-owned.
@@ -1662,8 +1666,8 @@ Positions, quaternion orientations and dimensions
 keep the maximum fleet, interested zombies, doors, boxes and eight melee players
 inside the existing 256 KiB message limit. Invalid/non-rigid or oversized poses
 are rejected. Remote body rotations interpolate as quaternions without changing
-box dimensions. Punches interrupt attacks and stagger living zombies for
-0.6 seconds. Repeated impacts restart the timer. The server sends the physical
+box dimensions. Punches interrupt attacks and normally stagger living zombies
+for 0.6 seconds. Strong or closely spaced hits can trigger a living knockdown. The server sends the physical
 reaction over the reliable pose channel, including to late joiners. Clients
 preview their own arm movement in isolation. Only the server resolves hits,
 blocks, stamina charges and positional punch sounds.

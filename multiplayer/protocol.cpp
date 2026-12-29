@@ -831,6 +831,13 @@ void zombieMotion(Wire& w, ZombieState& z) {
     if (mode == stagger) {
         w.integer(z.activeAttackRevision);
         if (!z.activeAttackRevision) throw std::runtime_error("Missing zombie stagger revision");
+        auto phase = static_cast<std::uint8_t>(z.fallPhase);
+        w.integer(phase);
+        if (phase > static_cast<std::uint8_t>(viewer::ZombieFallPhase::rising))
+            throw std::runtime_error("Invalid zombie fall phase");
+        z.fallPhase = static_cast<viewer::ZombieFallPhase>(phase);
+    } else if (z.fallPhase != viewer::ZombieFallPhase::upright) {
+        throw std::runtime_error("Knockdown requires a living physical pose");
     } else if (z.attackClip) {
         w.number(z.attackSeconds);
         w.integer(z.activeAttackRevision);

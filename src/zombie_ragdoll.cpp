@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -93,6 +94,8 @@ glm::quat frameFromZ(glm::vec3 axis, glm::vec3 xHint) {
     return glm::normalize(glm::quat_cast(glm::mat3(x, y, axis)));
 }
 
+constexpr std::array<float, partCount> masses{12, 25, 5, 2.2f, 1.6f, 2.2f, 1.6f, 7.5f, 4, 7.5f, 4};
+
 class Ragdoll {
 public:
     Ragdoll(PhysicsWorld& simulation, ZombieDetachedParts& detached, glm::vec3 feet, float yaw, glm::vec3 impulse, int collisionGroup,
@@ -116,7 +119,6 @@ public:
 
         const float hipWidth = glm::distance(position(reference, upperLegLeft), position(reference, upperLegRight));
         const float shoulderWidth = glm::distance(position(reference, upperArmLeft), position(reference, upperArmRight));
-        const std::array<float, partCount> masses{12, 25, 5, 2.2f, 1.6f, 2.2f, 1.6f, 7.5f, 4, 7.5f, 4};
         const std::array<float, partCount> radiusRatios{0.4f, 0.25f, 0.5f, 0.18f, 0.16f,
                                                       0.18f, 0.16f, 0.19f, 0.16f, 0.19f, 0.16f};
         for (int index = 0; index < partCount; ++index) {
@@ -270,6 +272,7 @@ public:
 
     void addLinearVelocity(Part part, glm::vec3 velocity) {
         const auto body = bodies_[part];
+        if (b3Body_GetType(body) != b3_dynamicBody) return;
         simulation_.corpseSettling().invalidate(body);
         const auto current = b3Body_GetLinearVelocity(body);
         b3Body_SetLinearVelocity(body, {current.x + velocity.x, current.y + velocity.y, current.z + velocity.z});
@@ -320,13 +323,6 @@ public:
             simulation_.corpseSettling().setEnabled(body, false);
             simulation_.waterForces().enable(body, false);
         }
-        // Stiffness scales with frequency squared: sqrt(5) times the original
-        // 3 Hz makes these pose springs five times stiffer at the same inertia.
-        const float poseSpringHertz = 3.f * std::sqrt(5.f);
-        // The spine, hips, and knees carry the whole upper-body load. Give those
-        // joints 25 times the limb stiffness (five times the frequency) so
-        // gravity cannot fold the planted rig while arms still yield to hits.
-        const float supportSpringHertz = 5.f * poseSpringHertz;
         for (const auto body : bodies_) {
             b3Body_SetAwake(body, true);
             // Player contacts use the bone-mesh surfaces, not these internal
@@ -348,6 +344,37 @@ public:
             b3Body_SetLinearVelocity(bodies_[part], b3Vec3_zero);
             b3Body_SetAngularVelocity(bodies_[part], b3Vec3_zero);
         }
+        captureJoints();
+    }
+
+    void resistFall(float strength) {
+        if (strength <= 0) {
+            releasePose();
+            return;
+        }
+        // Neither the feet nor the hips are anchored. Reducing the cap as
+        // muscles give way must not recapture a new pose each frame.
+        if (!poseHeld_) {
+            poseHeld_ = true;
+            captureJoints();
+        }
+        for (int child = torso; child < partCount; ++child) {
+            const auto joint = joints_[child];
+            if (!b3Joint_IsValid(joint)) continue;
+            if (b3Joint_GetType(joint) == b3_sphericalJoint)
+                b3SphericalJoint_SetMaxSpringTorque(joint, (child == torso ? 20.f : 6.f) * strength);
+            else b3RevoluteJoint_SetMaxSpringTorque(joint, 5.f * strength);
+        }
+    }
+
+    void captureJoints() {
+        // Stiffness scales with frequency squared: sqrt(5) times the original
+        // 3 Hz makes these pose springs five times stiffer at the same inertia.
+        const float poseSpringHertz = 3.f * std::sqrt(5.f);
+        // The spine, hips, and knees carry the whole upper-body load. Give those
+        // joints 25 times the limb stiffness (five times the frequency) so
+        // gravity cannot fold the planted rig while arms still yield to hits.
+        const float supportSpringHertz = 5.f * poseSpringHertz;
         for (const auto j : joints_) {
             if (!b3Joint_IsValid(j) || b3Joint_GetType(j) != b3_sphericalJoint) continue;
             // A punch may recapture a rig that was using capped attack drives.
@@ -383,7 +410,55 @@ public:
         }
     }
 
-    void drivePose(const RagdollPose& target, float seconds) {
+    void enableAttackContacts() {
+        for (const auto body : bodies_) {
+            std::vector<b3ShapeId> shapes(b3Body_GetShapeCount(body));
+            const int count = b3Body_GetShapes(body, shapes.data(), static_cast<int>(shapes.size()));
+            for (int i = 0; i < count; ++i) {
+                auto filter = b3Shape_GetFilter(shapes[i]);
+                filter.categoryBits = zombieAttackBodyCategory;
+                filter.maskBits |= playerBodyCategory;
+                b3Shape_SetFilter(shapes[i], filter, false);
+            }
+        }
+        for (const auto part : {lowerArmLeft, lowerArmRight}) {
+            auto shape = b3DefaultShapeDef();
+            shape.density = 0;
+            b3ShapeId existing{};
+            b3Body_GetShapes(bodies_[part], &existing, 1);
+            shape.filter = b3Shape_GetFilter(existing);
+            const b3Sphere sphere{handPoints_[part == lowerArmRight], .10f};
+            handShapes_[part == lowerArmRight] = b3CreateSphereShape(bodies_[part], &shape, &sphere);
+            simulation_.impacts().trackZombieImpact(bodies_[part]);
+        }
+    }
+
+    // The leg frames are kinematic during recovery. Lift the whole target
+    // enough to clear the floor with both ends of each supported capsule.
+    float recoveryLift(const RagdollPose& target, float floorY) const {
+        float lift = 0;
+        for (const auto part : {pelvis, upperLegLeft, lowerLegLeft, upperLegRight, lowerLegRight}) {
+            const auto desired = target.bones[part] * boneToBody_[part];
+            const auto rotation = rigidRotation(desired);
+            const auto guard = [&](b3Vec3 local, float radius) {
+                const auto p = glm::vec3(desired[3]) + rotation * glm::vec3(local.x, local.y, local.z);
+                lift = std::max(lift, floorY + .005f + radius - p.y);
+            };
+            b3ShapeId shape{};
+            b3Body_GetShapes(bodies_[part], &shape, 1);
+            if (b3Shape_GetType(shape) == b3_capsuleShape) {
+                const auto c = b3Shape_GetCapsule(shape);
+                guard(c.center1, c.radius);
+                guard(c.center2, c.radius);
+            } else {
+                const auto s = b3Shape_GetSphere(shape);
+                guard(s.center, s.radius);
+            }
+        }
+        return lift;
+    }
+
+    void drivePose(const RagdollPose& target, float seconds, std::optional<float> floorY = {}) {
         if (!driven_) {
             holdPose();
             // Muscle torque caps (N*m); preserve the existing absolute pose
@@ -398,34 +473,16 @@ public:
             // dynamically in an attack; there is no balance controller yet.
             for (const auto part : {pelvis, upperLegLeft, lowerLegLeft, upperLegRight, lowerLegRight})
                 b3Body_SetType(bodies_[part], b3_kinematicBody);
-            for (const auto body : bodies_) {
-                std::vector<b3ShapeId> shapes(b3Body_GetShapeCount(body));
-                const int count = b3Body_GetShapes(body, shapes.data(), static_cast<int>(shapes.size()));
-                for (int i = 0; i < count; ++i) {
-                    auto filter = b3Shape_GetFilter(shapes[i]);
-                    filter.categoryBits = zombieAttackBodyCategory;
-                    filter.maskBits |= playerBodyCategory;
-                    b3Shape_SetFilter(shapes[i], filter, false);
-                }
-            }
-            for (const auto part : {lowerArmLeft, lowerArmRight}) {
-                auto shape = b3DefaultShapeDef();
-                shape.density = 0;
-                b3ShapeId existing{};
-                b3Body_GetShapes(bodies_[part], &existing, 1);
-                shape.filter = b3Shape_GetFilter(existing);
-                const b3Sphere sphere{handPoints_[part == lowerArmRight], .10f};
-                handShapes_[part == lowerArmRight] = b3CreateSphereShape(bodies_[part], &shape, &sphere);
-                simulation_.impacts().trackZombieImpact(bodies_[part]);
-            }
+            if (!floorY) enableAttackContacts();
             driven_ = true;
         }
+        const glm::vec3 lift(0, floorY ? recoveryLift(target, *floorY) : 0, 0);
         std::array<glm::quat, partCount> rotations{};
         for (int part = 0; part < partCount; ++part) {
             const auto desired = target.bones[part] * boneToBody_[part];
             rotations[part] = rigidRotation(desired);
             if (b3Body_GetType(bodies_[part]) == b3_kinematicBody) {
-                const b3WorldTransform transform{toB3Pos(glm::vec3(desired[3])), toB3(rotations[part])};
+                const b3WorldTransform transform{toB3Pos(glm::vec3(desired[3]) + lift), toB3(rotations[part])};
                 b3Body_SetTargetTransform(bodies_[part], transform, seconds, true);
             }
         }
@@ -493,8 +550,20 @@ public:
         return std::any_of(bodies_.begin(), bodies_.end(), [&](b3BodyId id) { return B3_ID_EQUALS(id, body); });
     }
 
+    bool settled() const {
+        // Limbs can twitch after the trunk has come to rest.
+        for (const auto part : {pelvis, torso}) {
+            const auto v = b3Body_GetLinearVelocity(bodies_[part]);
+            const auto w = b3Body_GetAngularVelocity(bodies_[part]);
+            if (b3Dot(v, v) > .12f * .12f || b3Dot(w, w) > .8f * .8f) return false;
+        }
+        return true;
+    }
+
+    glm::vec3 pelvisPosition() const { return fromB3(b3Body_GetPosition(bodies_[pelvis])); }
+
     glm::mat4 rootTransform() const {
-        const auto position = fromB3(b3Body_GetPosition(bodies_[pelvis]));
+        const auto position = pelvisPosition();
         // Preserve the exact instance frame at handoff; the skinning matrices
         // carry every body rotation. No assumed pelvis height or yaw is needed.
         return glm::rotate(glm::translate(glm::mat4(1), feet_ + position - initialPelvis_),
@@ -684,6 +753,12 @@ ZombieRagdollWorld::~ZombieRagdollWorld() = default;
 ZombieRagdollWorld::ZombieRagdollWorld(ZombieRagdollWorld&&) noexcept = default;
 ZombieRagdollWorld& ZombieRagdollWorld::operator=(ZombieRagdollWorld&&) noexcept = default;
 
+float ZombieRagdollWorld::massKg() {
+    float mass = 0;
+    for (const float part : masses) mass += part;
+    return mass;
+}
+
 std::size_t ZombieRagdollWorld::create(glm::vec3 feet, float yaw, glm::vec3 impulse) {
     RagdollPose pose;
     const auto root = glm::rotate(glm::translate(glm::mat4(1), feet), yaw, glm::vec3(0, 1, 0));
@@ -772,6 +847,22 @@ void ZombieRagdollWorld::translateWithRoot(std::size_t handle, glm::vec3 displac
     translate(handle, displacement);
     impl_->entries[handle].ragdoll->shiftReference(displacement);
 }
+void ZombieRagdollWorld::applyBodyImpact(std::size_t handle, glm::vec3 impulse, glm::vec3 point) {
+    if (impulse == glm::vec3(0)) return;
+    const auto parts = bodyPositions(handle);
+    std::size_t nearest = 0;
+    for (std::size_t i = 1; i < parts.size(); ++i)
+        if (glm::distance(parts[i], point) < glm::distance(parts[nearest], point)) nearest = i;
+    // Keep at most 6 m/s of relative recoil on the contacted segment.
+    // Carry the rest as common velocity, conserving total linear impulse.
+    const float fraction = std::min(1.f, 6.f * masses[nearest] / glm::length(impulse));
+    if (fraction < 1.f) {
+        const auto velocity = impulse * ((1.f - fraction) / massKg());
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            addLinearVelocity(handle, static_cast<RagdollPart>(i), velocity);
+    }
+    applyImpulse(handle, static_cast<RagdollPart>(nearest), impulse * fraction);
+}
 void ZombieRagdollWorld::applyImpulse(std::size_t handle, RagdollPart part, glm::vec3 impulse) {
     if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
     if (static_cast<std::size_t>(part) >= ragdollPartCount || !std::isfinite(impulse.x) ||
@@ -806,6 +897,23 @@ void ZombieRagdollWorld::destroy(std::size_t handle) {
 void ZombieRagdollWorld::holdPose(std::size_t handle) {
     if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
     impl_->entries[handle].ragdoll->holdPose();
+}
+void ZombieRagdollWorld::resistFall(std::size_t handle, float strength) {
+    if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
+    impl_->entries[handle].ragdoll->resistFall(std::clamp(strength, 0.f, 1.f));
+}
+bool ZombieRagdollWorld::settled(std::size_t handle) const {
+    return valid(handle) && impl_->entries[handle].ragdoll->settled();
+}
+glm::vec3 ZombieRagdollWorld::pelvisPosition(std::size_t handle) const {
+    if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
+    return impl_->entries[handle].ragdoll->pelvisPosition();
+}
+void ZombieRagdollWorld::driveRecovery(std::size_t handle, const RagdollPose& target, float seconds, float floorY) {
+    if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
+    if (!std::isfinite(seconds) || seconds <= 0 || !std::isfinite(floorY))
+        throw std::invalid_argument("Invalid recovery target");
+    impl_->entries[handle].ragdoll->drivePose(target, seconds, floorY);
 }
 void ZombieRagdollWorld::drivePose(std::size_t handle, const RagdollPose& target, float seconds) {
     if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");

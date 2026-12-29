@@ -43,12 +43,12 @@ void SwordCombat::update(SwordMelee& sword, const Camera& camera, double seconds
         return eyeToWorld * swordTransform(pose);
     };
     const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
-    const auto properties = explicitDamage ? CraftedSwingProperties{} : craftedSwingProperties(item->inventory().model, modelYMeleeGrip());
-    const auto damageAt = [&](glm::vec3 point, glm::vec3 targetVelocity, const MeleeSwingSample& motion) {
-        if (explicitDamage) return *explicitDamage;
+    const auto properties = item && !item->inventory().model.parts.empty() ?
+        craftedSwingProperties(item->inventory().model, modelYMeleeGrip()) : CraftedSwingProperties{};
+    const auto impactAt = [&](glm::vec3 point, glm::vec3 targetVelocity, const MeleeSwingSample& motion) {
         // Blade rays supply a contact point but no surface normal. Treat the
         // cut as square-on, retaining its tangential normal under translation.
-        return meleeSwingImpact(motion, properties, point, playerVelocity - targetVelocity, motion.velocityAt(point)).damage;
+        return meleeSwingImpact(motion, properties, point, playerVelocity - targetVelocity, motion.velocityAt(point));
     };
     const auto segment = [&](glm::vec3 a, glm::vec3 b, const MeleeSwingSample& motion) {
         const float length = glm::distance(a, b);
@@ -77,7 +77,8 @@ void SwordCombat::update(SwordMelee& sword, const Camera& camera, double seconds
             if (body) {
                 const auto point = a + direction * body->distance;
                 if (clear(point)) {
-                    const float damage = damageAt(point, instance.locomotionVelocity, motion);
+                    const auto impact = impactAt(point, instance.locomotionVelocity, motion);
+                    const float damage = explicitDamage.value_or(impact.damage);
                     const auto velocity = playerVelocity + motion.velocityAt(point);
                     const auto incoming = glm::length(velocity) > 1e-6f ? glm::normalize(velocity) : direction;
                     // Configured sword hits retain their wound effects and
@@ -86,6 +87,7 @@ void SwordCombat::update(SwordMelee& sword, const Camera& camera, double seconds
                         zombies->applyReportedShot(body->claim, a, direction, animationSeconds, world, ShotCaliber::high, 0, damage) :
                         zombies->applyBluntHit(body->claim, point, incoming, damage, animationSeconds, world));
                     if (applied) {
+                        if (damage > 0) zombies->applyImpact(id, {impact.impulse, point}, animationSeconds);
                         ++hitEvents_;
                         hitZombies_.insert(id);
                         if (instance.ragdoll) createdCorpses_.emplace(id, instance.ragdollHandle);
@@ -99,7 +101,8 @@ void SwordCombat::update(SwordMelee& sword, const Camera& camera, double seconds
             if (hit && hit->distance <= length && !hitDogs_.count(hit->dog) &&
                 world.lineOfSight(camera.position(), a + direction * hit->distance)) {
                 const auto point = a + direction * hit->distance;
-                dogs->damage(hit->dog, damageAt(point, dogs->instances[hit->dog].locomotionVelocity, motion));
+                const auto impact = impactAt(point, dogs->instances[hit->dog].locomotionVelocity, motion);
+                dogs->damage(hit->dog, explicitDamage.value_or(impact.damage));
                 hitDogs_.insert(hit->dog);
             }
         }

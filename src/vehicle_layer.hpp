@@ -85,6 +85,7 @@ public:
     void applyImpulse(std::size_t car, glm::vec3 impulse, glm::vec3 point);
     // Passive contact reaction, opposite a unit normal. Stops closing motion at
     // the contact point without reversing it, including angular response.
+    float contactInverseMass(std::size_t car, glm::vec3 normal, glm::vec3 point) const;
     void applyContactResistance(std::size_t car, glm::vec3 normal, float impulse, glm::vec3 point);
     // Latest authority-side engine/gearbox state; replica poses do not simulate it.
     VehiclePowertrainState powertrain(std::size_t car) const;

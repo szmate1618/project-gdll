@@ -1,6 +1,7 @@
 #include "zombie_hit.hpp"
 #include "skinning_palette.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_ragdoll_pose.hpp"
 #include "zombie_animation_blend.hpp"
 
 #include <algorithm>
@@ -120,13 +121,14 @@ ZombieHitGeometry prepareZombieHitGeometry(const AnimatedModel& asset, const std
 }
 
 ZombieHitBounds zombieShotBounds(const ZombieInstance& instance, const ZombieHitGeometry& geometry) {
-    const auto body = glm::vec3(instance.restRoot * glm::vec4(0, 0.9f, 0, 1));
+    const auto root = zombieContactRoot(instance);
+    const auto body = glm::vec3(root * glm::vec4(0, 0.9f, 0, 1));
     ZombieHitBounds result{body - glm::vec3(0.62f), body + glm::vec3(0.62f)};
     ZombieHitBounds head;
     if (!geometry.capsules.empty()) {
         head = transformed(geometry.capsulePoints, instance.transform);
     } else if (geometry.head < 0) {
-        const auto center = glm::vec3(instance.restRoot * glm::vec4(0, 1.65f, 0, 1));
+        const auto center = glm::vec3(root * glm::vec4(0, 1.65f, 0, 1));
         head = {center - glm::vec3(0.23f), center + glm::vec3(0.23f)};
     } else {
         head = transformed(geometry.headPoints, instance.transform);
@@ -192,7 +194,7 @@ bool zombieRayIntersectsBounds(glm::vec3 origin, glm::vec3 direction, const Zomb
 
 ZombieHitSphere zombieHeadHitSphere(const AnimatedModel& asset, const ZombieInstance& instance,
                                    const std::vector<glm::mat4>& pose, const ZombieHitGeometry& geometry) {
-    const auto fallback = ZombieHitSphere{glm::vec3(instance.restRoot * glm::vec4(0, 1.65f, 0, 1)), 0.23f};
+    const auto fallback = ZombieHitSphere{glm::vec3(zombieContactRoot(instance) * glm::vec4(0, 1.65f, 0, 1)), 0.23f};
     if (geometry.head < 0 || static_cast<std::size_t>(geometry.head) >= pose.size()) return fallback;
     if (geometry.headVertices.empty())
         return {glm::vec3(instance.transform * pose[static_cast<std::size_t>(geometry.head)][3]) +

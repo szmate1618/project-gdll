@@ -195,7 +195,7 @@ void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLa
     if (!zombies) return;
     auto& d = *impl_;
     struct Hit {
-        glm::vec3 impulse{0}, point{0};
+        glm::vec3 impulse{0}, solved{0}, point{0};
         float weight = 0, strongest = 0;
         std::uint32_t attacker = 0;
     };
@@ -219,8 +219,8 @@ void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLa
                     for (const auto& [id, rig] : d.boneRigs)
                         if (rig.contacts->owns(other)) { zombie = id; break; }
                 }
-                const auto physicalAttack = zombies->activeAttackOwner(other);
-                if (physicalAttack) zombie = *physicalAttack;
+                const auto physical = zombies->activeAttackOwner(other);
+                if (physical) zombie = *physical;
                 if (zombie == zombies->instances.size()) continue;
                 for (int m = 0; m < contact.manifoldCount; ++m) {
                     const auto& manifold = contact.manifolds[m];
@@ -234,10 +234,12 @@ void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLa
                             hit.strongest = point.totalNormalImpulse;
                             hit.attacker = attacker;
                         }
-                        // Dynamic attack bodies already received the impulse.
-                        // Still interrupt the swing after collecting all contacts.
-                        if (!physicalAttack)
-                            hit.impulse += glm::vec3(normal.x, normal.y, normal.z) * (armIsA ? 1.f : -1.f) * point.totalNormalImpulse;
+                        // Measure all contacts for balance. The solver already
+                        // transferred the dynamic share to the actual limb.
+                        const auto impulse = glm::vec3(normal.x, normal.y, normal.z) *
+                            (armIsA ? 1.f : -1.f) * point.totalNormalImpulse;
+                        hit.impulse += impulse;
+                        if (physical && b3Body_GetType(other) == b3_dynamicBody) hit.solved += impulse;
                         const auto center = b3Body_GetWorldCenter(body);
                         const auto anchor = armIsA ? point.anchorA : point.anchorB;
                         hit.point += (glm::vec3(center.x, center.y, center.z) + glm::vec3(anchor.x, anchor.y, anchor.z)) * point.totalNormalImpulse;
@@ -248,7 +250,7 @@ void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLa
         }
     }
     for (const auto& [id, hit] : hits)
-        zombies->meleeHit(id, hit.impulse, hit.point / hit.weight, seconds, hit.attacker);
+        zombies->meleeHit(id, hit.impulse, hit.point / hit.weight, seconds, hit.attacker, {}, hit.solved);
     // Bone proxies survive the handoff; the next prepare only moves their bodies.
     // Replace non-skinned living fallback surfaces before the next solve.
     d.meshes.erase(std::remove_if(d.meshes.begin(), d.meshes.end(), [&](const auto& mesh) {

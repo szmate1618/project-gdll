@@ -84,7 +84,7 @@ Frame frameOf(b3ShapeId shape) {
 }
 
 template<class Collide>
-std::optional<Contact> deepest(const Frame& frame, Collide collide) {
+std::optional<Contact> deepest(const Frame& frame, Collide collide, V* center = nullptr) {
     std::array<b3LocalManifoldPoint,8> points{};
     b3LocalManifold manifold{};
     manifold.points = points.data();
@@ -93,13 +93,25 @@ std::optional<Contact> deepest(const Frame& frame, Collide collide) {
     for (int i=0; i<manifold.pointCount; ++i)
         if (points[i].separation < (hit ? hit->separation : 0.f)) hit = &points[i];
     if (!hit) return {};
+    if (center) {
+        // The end chosen by the deepest point can flip between knee and
+        // waist on a flat bumper. Average the equally loaded contact patch.
+        V sum(0);
+        int count = 0;
+        for (int i = 0; i < manifold.pointCount; ++i) {
+            if (points[i].separation > hit->separation + .01f) continue;
+            sum += vector(points[i].point);
+            ++count;
+        }
+        *center = frame.center + frame.rotation * (sum / float(count));
+    }
     return Contact{frame.rotation*vector(manifold.normal), frame.center+frame.rotation*vector(hit->point), -hit->separation};
 }
-std::optional<Contact> capsuleContact(const Frame& frame, const b3HullData* hull, const b3Capsule& capsule) {
+std::optional<Contact> capsuleContact(const Frame& frame, const b3HullData* hull, const b3Capsule& capsule, V* center = nullptr) {
     return deepest(frame,[&](b3LocalManifold* manifold,int capacity) {
         b3SimplexCache cache{};
         b3CollideHullAndCapsule(manifold,capacity,hull,&capsule,b3Transform_identity,&cache);
-    });
+    }, center);
 }
 } // namespace
 
@@ -203,17 +215,26 @@ std::optional<Contact> vehicleContact(b3ShapeId shape, const CollisionBox& box, 
     });
 }
 
-std::optional<Contact> VehicleCollision::impact(const BoxPose& pose, V feet, float r, float height, float skin) const {
+std::optional<Contact> VehicleCollision::impact(const BoxPose& pose, V feet, float r, float height, float skin, V* impactCenter) const {
+    return capsuleImpact(pose, feet + V(0,r,0), feet + V(0,height-r,0), r + skin, impactCenter);
+}
+
+std::optional<Contact> VehicleCollision::capsuleImpact(const BoxPose& pose, V start, V end, float radius,
+                                                       V* impactCenter) const {
     const Frame frame{pose.center,pose.rotation};
-    const auto capsule = frame.capsule(feet,r,height,skin);
+    const b3Capsule capsule{vector(frame.local(start)), vector(frame.local(end)), radius};
     const auto a = vector(capsule.center1), b = vector(capsule.center2);
     const auto low = glm::min(a,b)-V(capsule.radius), high = glm::max(a,b)+V(capsule.radius);
     std::optional<Contact> best;
     for (const auto& part : body) {
         if (glm::any(glm::greaterThan(low,vector(part.bounds.upperBound))) ||
             glm::any(glm::lessThan(high,vector(part.bounds.lowerBound)))) continue;
-        const auto hit = capsuleContact(frame,part.hull.get(),capsule);
-        if (hit && std::abs(hit->normal.y)<.995f && (!best || hit->depth>best->depth)) best = hit;
+        V center(0);
+        const auto hit = capsuleContact(frame,part.hull.get(),capsule,impactCenter ? &center : nullptr);
+        if (hit && std::abs(hit->normal.y)<.995f && (!best || hit->depth>best->depth)) {
+            best = hit;
+            if (impactCenter) *impactCenter = center;
+        }
     }
     return best;
 }

@@ -2975,7 +2975,7 @@ int run(const Options& options) {
                            float(app.keys[GLFW_KEY_D]) - float(app.keys[GLFW_KEY_A]), app.keys[GLFW_KEY_SPACE]);
             if (zombies) {
                 viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::wounds);
-                zombies->prepareAttackPhysics(physicsScene);
+                zombies->prepareAttackPhysics(physicsScene, &doors);
                 zombies->prepareScenePhysics(physicsScene);
                 zombies->prepareWoundPhysics(step, app.displayedAnimationSeconds, &physicsScene);
             }
@@ -2987,14 +2987,16 @@ int run(const Options& options) {
                 doors.activateNear(cars.pose(i).chassis.center, 10);
             }
             if (zombies) {
-                zombieDoorCollision.prepare(doors, *zombies);
+                zombieDoorCollision.prepare(doors, *zombies, &boxes, &groundItems.collisionBodies());
             }
             vehicleZombies.capture(cars);
         };
         const auto afterPhysics = [&](float step) {
             dogs.updateRagdolls(model.boundsMin.y-10.f);
-            if (zombies) vehicleZombies.resolve(cars, *zombies, collision, step,
-                    app.displayedAnimationSeconds);
+            if (zombies) {
+                vehicleZombies.resolve(cars, *zombies, collision, step, app.displayedAnimationSeconds);
+                zombieDoorCollision.resolve(*zombies, app.displayedAnimationSeconds);
+            }
             melee.finish(playerBody, zombies ? &*zombies : nullptr,
                          app.displayedAnimationSeconds);
             boxes.retireBelow(model.boundsMin.y - 10.f);

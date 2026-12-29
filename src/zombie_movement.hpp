@@ -21,6 +21,9 @@ struct ZombieMovement {
     bool overDrop = false; // The accepted feet have cleared a ledge. Do not snap to the lower floor.
 };
 
+// A supported, unobstructed standing capsule directly below this point.
+std::optional<glm::vec3> zombieStandingFeet(glm::vec3 above, const CollisionWorld& world);
+
 // Scale intentional locomotion, leaving geometric movement probes unchanged.
 float zombieWaterSpeed(glm::vec3 feet, const CollisionWorld& world, glm::vec2 heading = {});
 

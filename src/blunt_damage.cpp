@@ -31,6 +31,7 @@ BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contac
     const double lever = glm::dot(axis, glm::cross(glm::dvec3(contactOffset), normal));
     const double mass = 1 / (lever * lever / inertiaKgM2 + 1 / bluntTargetEffectiveMassKg);
     const double energy = .5 * mass * closingSpeed * closingSpeed;
-    return {static_cast<float>(mass), static_cast<float>(energy), bluntDamageFromEnergy(energy)};
+    return {static_cast<float>(mass), static_cast<float>(energy), bluntDamageFromEnergy(energy),
+            glm::vec3(normal * (mass * closingSpeed))};
 }
 } // namespace viewer

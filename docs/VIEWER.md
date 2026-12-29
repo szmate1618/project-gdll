@@ -2738,7 +2738,8 @@ passive joint-limit and anchor reactions remain independent of the muscle caps.
 Other existing spring-held rigs retain unlimited spring torque. The living attack
 category imports nearby scene collision independently of the unchanged corpse floors.
 
-Attacking and [staggered zombies](#punch-physics) use temporary physical rigs.
+Attacking, [staggered](#punch-physics) and [downed](#living-zombie-knockdowns)
+zombies use temporary physical rigs.
 They stay alive, indexed and shootable, retain behavior and wounds, and release
 the bodies, hand colliders and local floor on cancellation or recovery. Death
 releases the same rig's supports and springs, preserving its solved pose and
@@ -3601,10 +3602,16 @@ collision, independently of foliage visibility. Cars also contact doors, boxes
 and existing ragdolls in the shared physics world. Living zombies use the normal
 indexed crowd controller. After each fixed physics step, the fitted body hulls
 are swept in translation and rotation against nearby living capsules. Vertical
-support alone does not count as a strike. Low-speed contacts request a scene/crowd-constrained push
-and apply resistance to the car; blocked crowds resist more strongly. At least
-5 m/s of approach along the contact normal creates a loose ragdoll and transfers
-an impact impulse back to the car. Approach considers chassis point velocity
+support alone does not count as a strike. At **5 m/s or more** of approach
+along the contact normal the hit kills immediately. Below that, a car can
+[knock a zombie down](#living-zombie-knockdowns) without killing it. The game
+divides the relative closing speed by the sum of the inverse zombie mass
+(72.6 kg body) and the chassis inverse mass at the contact point, including
+rotation. It averages equally deep bumper contacts to estimate the hit height.
+At 0.6 m this usually takes about 1.5 m/s (5.4 km/h) against a stationary
+zombie. A high bumper, glancing approach or moving victim changes the result.
+Weaker contacts push through the usual scene and crowd constraints. Blocked
+crowds resist the car more strongly. Approach considers chassis point velocity
 and the captured movement over the step, preserving a hit if another obstacle
 stops the car during that step. Walls, doors, props and trunks can shield a
 zombie from a chassis through the scene visibility test.
@@ -4294,18 +4301,55 @@ leg returns by 0.65 seconds. You can start another kick after one second.
 Only the striking part of the boot's path can hit. A low obstacle can sit
 below a snap, and a raised tread can catch a stomp early. The first clear
 contact counts, with a 1.35 m limit on the distance to a standing zombie.
-Actual reach depends on the motion. A downward kick can also move a fallen
-zombie's loose limb without dealing damage again.
+Actual reach depends on the motion. A downward kick can injure a fallen
+survivor. On a corpse it only moves the struck limb.
 
 With default attributes and no strain, a kick costs 0.085 stamina even on
 a miss. A torso hit removes 20% of full health, a head hit 40% and a limb hit
 10%. The waist kick pushes a zombie back 1.5 m on open ground over 0.25
 seconds. Terrain, obstacles and other zombies limit its travel. The shove
-fades to zero at a full snap or stomp. A survivor staggers for 0.6 seconds
-from impact before it can chase or attack again.
+fades to zero at a full snap or stomp. A survivor normally staggers for
+0.6 seconds. A knockdown replaces both the stagger and the scripted shove.
 
 The player kicks with the healthier leg. [Leg strength and injuries](PLAYER_ATTRIBUTES.md#front-kicks)
 affect the strike and the effort of balancing on the other foot.
+
+### Living zombie knockdowns
+
+Health and balance are independent. Punches, kicks, melee weapons with mass
+data, moving props, doors and car contacts share the same impact test.
+Lethal damage and severing still take priority. The viewer and server both
+resolve this in simulation time, even without observers.
+
+Each impact contributes a world-space impulse and its moment about the feet.
+The balance score takes the larger of horizontal impulse divided by **100 N·s**
+and the horizontal component of angular impulse divided by **60 N·m·s**.
+A 40 N·s horizontal strike at 1.5 m reaches the threshold. The same strike
+at knee level leaves the zombie standing. Closely timed blows add as vectors
+with a 0.15 s exponential decay time. Opposing impulses can cancel. A sustained
+bumper contact is a single estimate of momentum transfer each step, so the
+same push cannot accumulate at the simulation rate. The numbers are gameplay
+tuning, independent of health damage.
+
+At a score of 1, all body parts become dynamic and the joint springs retain
+80% of their fall torque limits. Resistance decreases linearly to zero at
+twice the threshold and fades out over the first 0.35 s. The feet are free.
+Physics drives the fall and slide. The same body stays vulnerable and indexed
+around the pelvis while AI movement and attacks pause.
+
+After at least three seconds down and 0.2 s of quiet pelvis and torso motion,
+the zombie checks for walkable support and room to stand. If blocked by a
+vehicle, wall, player or another standing or rising zombie, it waits. The
+solved pose blends to an idle sample over 1.5 s, keeping the previous heading
+and placing the new root under the pelvis. The lower body follows the targets
+and the upper body uses limited spring torques. After a half-second hold,
+the zombie returns to AI movement with its injuries intact. A hard hit or
+a new obstruction can interrupt the rise. Death releases the same rig and
+cancels its recovery.
+
+This is an interpolated get-up without a dedicated clip. Feet can slide and
+the mesh can intersect the floor, especially on slopes. The floor constraint
+protects the supported leg colliders, which have no separate foot bodies.
 
 ### Punch physics
 
@@ -4336,7 +4380,7 @@ the same interpolation between solved steps, while mouse aim stays immediate.
 Nearby zombie contact surfaces are refreshed before aiming, and multiplayer
 advances living zombies before contacts so snapshots retain the solved roots.
 
-A punch that makes physical contact staggers a living zombie for **0.6 seconds**
+A punch below the knockdown threshold staggers a living zombie for **0.6 seconds**
 of simulation time. It interrupts a swipe or lunge and pauses movement. The
 zombie keeps its injuries and remains vulnerable to other attacks. On recovery
 it checks sight and range again, pursues the puncher if visible and starts a
@@ -5980,7 +6024,10 @@ meshes, repeat punch impacts, and cleanup/reuse after unequipping or removal.
 `viewer_zombie_ragdoll` also checks recovery toward a captured bent pose,
 torso lean and recovery after impact, planted feet under gravity and impacts,
 and anchor translation and cleanup.
-`viewer_vehicle_zombie_collision` checks slow pushes, the 5 m/s transition,
+`viewer_zombie_knockdown` checks balance, prop contacts, blocked and interrupted
+recovery, injury retention and pursuit. Pass one or more zombie GLBs to
+`./build/test_zombie_knockdown` to exercise the authored skeletons.
+`viewer_vehicle_zombie_collision` checks slow pushes, nonlethal impacts, the 5 m/s transition,
 normal-driving knockdowns, swept and scaled/rotated contacts, shielding by walls,
 spatial publication, parked fleets, and normal scenario movement without native
 living-zombie bodies.

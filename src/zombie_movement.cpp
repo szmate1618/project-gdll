@@ -129,6 +129,15 @@ Footing resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& world,
 }
 }
 
+std::optional<glm::vec3> zombieStandingFeet(glm::vec3 above, const CollisionWorld& world) {
+    // Limit the search to this storey, including a body wedged in a sitting pose.
+    const auto hit = world.walkingGroundAt(above.x, above.z, above.y - 1.15f, above.y + .05f);
+    if (!hit || hit->normal.y < minNormalY) return {};
+    above.y = standingHeight(*hit);
+    if (!clear(above, world, skin)) return {};
+    return above;
+}
+
 float zombieWaterSpeed(glm::vec3 feet, const CollisionWorld& world, glm::vec2 heading) {
     const auto sample = world.water().surface(feet.x,feet.z);
     if (!sample) return 1;

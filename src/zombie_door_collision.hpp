@@ -6,9 +6,10 @@
 namespace viewer {
 class PhysicsWorld;
 class DoorLayer;
+class BoxLayer;
 struct ZombieLayer;
 
-// Door-only kinematic capsules for living zombies near activated door sweeps.
+// Sparse upright contacts around activated doors and moving props.
 // Feet remain authoritative in ZombieLayer; doors react through shared Box3D
 // contacts. Prepare after door activation and before each shared physics step.
 class ZombieDoorCollision {
@@ -17,7 +18,9 @@ public:
     ~ZombieDoorCollision();
     ZombieDoorCollision(const ZombieDoorCollision&) = delete;
     ZombieDoorCollision& operator=(const ZombieDoorCollision&) = delete;
-    void prepare(const DoorLayer& doors, ZombieLayer& zombies);
+    void prepare(const DoorLayer& doors, ZombieLayer& zombies,
+                 const BoxLayer* boxes = nullptr, const BoxLayer* items = nullptr);
+    void resolve(ZombieLayer& zombies, double animationSeconds);
     std::size_t count() const;
 private:
     struct Impl;

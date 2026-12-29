@@ -58,6 +58,7 @@ BluntImpact meleeThrustImpact(const MeleeSwingSample& motion, float massKg,
     if (closingSpeed <= 0) return {};
     const double mass = 1 / (1 / double(massKg) + 1 / bluntTargetEffectiveMassKg);
     const double energy = .5 * mass * closingSpeed * closingSpeed;
-    return {static_cast<float>(mass), static_cast<float>(energy), bluntDamageFromEnergy(energy)};
+    return {static_cast<float>(mass), static_cast<float>(energy), bluntDamageFromEnergy(energy),
+            glm::vec3(glm::dvec3(normalIntoTarget) * (mass * closingSpeed / normalLength))};
 }
 } // namespace viewer

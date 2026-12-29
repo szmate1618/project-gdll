@@ -12,6 +12,8 @@ import tarfile
 import tempfile
 import time
 
+from zombie_loopback import write_glb
+
 from vehicle_package import check_vehicle_package
 
 
@@ -203,12 +205,19 @@ def main():
         subprocess.run([client, "--help"], cwd=destination, env=environment, check=True, capture_output=True)
         subprocess.run([sys.executable, Path(__file__).resolve().with_name("loopback.py"), args.server.resolve(), client, asset],
                        cwd=destination, env=environment, check=True)
+        # The packaged checker level above is too small for zombie placement.
+        # Use the network fixtures to test playback in the installed client.
+        ground, character = destination / "ground.glb", destination / "test-zombie.glb"
+        write_glb(ground, False)
+        write_glb(character, True)
+        zombies = ["--zombies", str(character), "--zombie-count", "1", "--zombie-radius", "32"]
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         log = destination / "server.log"
         with log.open("w") as output:
-            server = subprocess.Popen([args.server.resolve(), asset, "--no-trees", "--zombie-count", "0", "--port", str(port)],
+            server = subprocess.Popen([args.server.resolve(), ground, "--no-trees", *zombies,
+                                       "--no-zombie-perception", "--port", str(port)],
                                       stdout=output, stderr=subprocess.STDOUT, env=environment)
             try:
                 deadline = time.monotonic() + 10
@@ -216,7 +225,11 @@ def main():
                     if server.poll() is not None or time.monotonic() > deadline:
                         raise RuntimeError("Server startup failed:\n" + log.read_text())
                     time.sleep(.05)
-                common = ["assets/test.glb", "--connect", f"127.0.0.1:{port}", "--no-trees", "--zombie-count", "0"]
+                common = [str(ground), "--connect", f"127.0.0.1:{port}", "--no-trees", *zombies]
+                playback = subprocess.run([client, *common, "--headless", "--no-audio", "--seconds", "2"],
+                                          cwd=destination, capture_output=True, text=True, timeout=15, env=environment)
+                if playback.returncode or "zombies=1" not in playback.stdout.split():
+                    raise RuntimeError("Packaged client lost the replicated zombie:\n" + playback.stdout + playback.stderr)
                 for resource in ("inventory.toml", "assets/player/locomotion.json"):
                     path = package / resource
                     original = path.read_bytes()

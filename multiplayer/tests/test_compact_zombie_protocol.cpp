@@ -73,8 +73,19 @@ void compactMotion() {
     held.activeAttackRevision = 42;
     const auto reaction = roundTrip(stagger).zombies[0];
     require(!reaction.dead && !reaction.attackClip && reaction.activeAttackRevision == 42 &&
-            encode(stagger).size() == emptySize + 23,
+            encode(stagger).size() == emptySize + 24,
             "Stagger must carry a living pose revision without a swing clock");
+    for (const auto phase : {viewer::ZombieFallPhase::falling, viewer::ZombieFallPhase::down, viewer::ZombieFallPhase::rising}) {
+        held.fallPhase = phase;
+        require(roundTrip(stagger).zombies[0].fallPhase == phase, "Living knockdown phase was lost");
+    }
+    auto invalidPhase = encode(stagger);
+    invalidPhase[firstRecord + 23] = 4;
+    rejects([&] { decode(invalidPhase.data(), invalidPhase.size()); }, "Unknown fall phase was accepted");
+    held.activeAttackRevision = 0;
+    rejects([&] { encode(stagger); }, "Knockdown without a living revision was accepted");
+    held.activeAttackRevision = 42;
+    held.fallPhase = viewer::ZombieFallPhase::upright;
     auto missingRevision = encode(stagger);
     for (std::size_t i = 0; i < 4; ++i) missingRevision[firstRecord + 19 + i] = 0;
     rejects([&] { decode(missingRevision.data(), missingRevision.size()); }, "Zero stagger revision was accepted");

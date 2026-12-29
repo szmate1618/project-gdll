@@ -1,5 +1,6 @@
 #include "zombie_melee_query.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_ragdoll_pose.hpp"
 #include "zombie_layer_physics.hpp"
 #include "zombie_animation.hpp"
 #include "skinning_palette.hpp"
@@ -28,7 +29,7 @@ void ZombieMeleeQuery::refresh(std::size_t id) {
     } else pose = sampleZombiePose(asset, instance, seconds_);
     const auto& geometry = layer_->hitGeometry_[instance.asset];
     const auto boneFrame = [&](int bone) {
-        return bone < 0 ? glm::dmat4(instance.restRoot) :
+        return bone < 0 ? glm::dmat4(zombieContactRoot(instance)) :
             glm::dmat4(instance.transform) * glm::dmat4(pose.at(std::size_t(bone)));
     };
     const auto body = [&](const glm::vec3* points, int count, float radius, const MeleeFrame& frame,

@@ -3,6 +3,7 @@
 #include "zombie_melee_attack.hpp"
 #include "zombie_animation_blend.hpp"
 #include "physics_scene.hpp"
+#include "door_layer.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -43,12 +44,21 @@ void ZombieLayer::startLivingPose(std::size_t id) {
     markRenderChanged(id);
 }
 
-void ZombieLayer::advanceStaggers(float seconds, const CollisionWorld& world) {
+void ZombieLayer::advanceStaggers(float seconds, const CollisionWorld& world, double animationSeconds) {
     if (!physics_) return;
+    for (auto it = physics_->impacts.begin(); it != physics_->impacts.end();) {
+        it->second.decay(seconds);
+        if (it->second.severity() < .001f) it = physics_->impacts.erase(it);
+        else ++it;
+    }
     // Only the simulation advances recovery, even with no observers or AI disabled.
     auto it = physics_->livingRigs.begin();
     while (it != physics_->livingRigs.end()) {
         auto& [id, rig] = *it++;
+        if (instances.at(id).downed()) {
+            advanceKnockdown(id, seconds, world, animationSeconds);
+            continue;
+        }
         if (rig.remaining <= 0) continue;
         if (rig.pushRemaining > 0) {
             // Integrate a linearly decelerating shove. Consume blocked travel
@@ -71,7 +81,7 @@ void ZombieLayer::updateActiveAttacks(float seconds) {
         while (it != physics_->livingRigs.end()) {
             const auto& [id, rig] = *it++;
             const auto& instance = instances.at(id);
-            if (instance.removed || instance.ragdoll || (!instance.attackClip && rig.remaining == 0))
+            if (instance.removed || instance.ragdoll || (!instance.attackClip && !instance.downed() && rig.remaining == 0))
                 stopLivingRig(id);
         }
     }
@@ -104,6 +114,7 @@ void ZombieLayer::stopLivingRig(std::size_t id) {
     if (!physics_ || !physics_->livingRigs.erase(id)) return;
     auto& instance = instances.at(id);
     physics_->world.destroy(instance.ragdollHandle);
+    instance.fallPhase = ZombieFallPhase::upright;
     instance.activeRagdoll = instance.physicsRagdoll = false;
     instance.ragdollSleeping = false;
     instance.transform = instance.restTransform;
@@ -114,11 +125,12 @@ void ZombieLayer::stopLivingRig(std::size_t id) {
     updateSpatialMembership(id);
 }
 
-void ZombieLayer::prepareAttackPhysics(PhysicsScene& scene) {
+void ZombieLayer::prepareAttackPhysics(PhysicsScene& scene, DoorLayer* doors) {
     if (!physics_) return;
     for (const auto& [id, rig] : physics_->livingRigs) {
         physics_->world.prepareScenePhysics(instances.at(id).ragdollHandle, scene);
-        const auto feet = glm::vec3(instances.at(id).restRoot[3]);
+        const auto feet = livingPosition(id);
+        if (doors && instances[id].downed()) doors->activateNear(feet);
         // Supported rigs cannot travel away from their root. Include floor
         // height even while both authored hands are above a flat scene's AABB.
         scene.ensureNear(feet - glm::vec3(3), feet + glm::vec3(3));
@@ -128,7 +140,7 @@ void ZombieLayer::prepareAttackPhysics(PhysicsScene& scene) {
 std::optional<std::size_t> ZombieLayer::activeAttackOwner(b3BodyId body) const {
     if (physics_)
         for (const auto& [id, rig] : physics_->livingRigs)
-            if (rig.remaining == 0 && physics_->world.ownsBody(instances.at(id).ragdollHandle, body)) return id;
+            if (instances.at(id).attackClip && physics_->world.ownsBody(instances.at(id).ragdollHandle, body)) return id;
     return std::nullopt;
 }
 } // namespace viewer

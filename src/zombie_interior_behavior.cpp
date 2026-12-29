@@ -50,7 +50,7 @@ void ZombieLayer::activateInteriorZombie(std::size_t id, const glm::mat4& placem
 
 void ZombieLayer::setInteriorSleeping(std::size_t id, bool sleeping) {
     auto& instance = instances.at(id);
-    if (instance.ragdoll || instance.removed == sleeping) return;
+    if (instance.ragdoll || instance.downed() || instance.removed == sleeping) return;
     ensureSpatialIndex();
     if (sleeping) {
         stopLivingRig(id); behaviors.remove(id);

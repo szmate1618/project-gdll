@@ -103,7 +103,7 @@ void ZombieLayer::queryLivingNear(glm::vec3 center, float radius, std::vector<st
     spatialIndex_.query(center, radius, ids);
     ids.erase(std::remove_if(ids.begin(), ids.end(), [&](std::size_t id) {
         const auto& instance = instances[id];
-        const auto delta = glm::dvec3(instance.restRoot[3]) - glm::dvec3(center);
+        const auto delta = glm::dvec3(livingPosition(id)) - glm::dvec3(center);
         return instance.ragdoll || instance.removed || glm::dot(delta, delta) > double(radius) * radius;
     }), ids.end());
 }
@@ -237,7 +237,7 @@ bool ZombieLayer::applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origi
             claim.headshot != (*claim.woundRegion == ZombieWoundRegion::head)) return false;
     }
     auto pose = sampleZombiePose(asset, instance, seconds);
-    const auto frame = claim.bone < 0 ? glm::dmat4(instance.restRoot) :
+    const auto frame = claim.bone < 0 ? glm::dmat4(zombieContactRoot(instance)) :
         glm::dmat4(instance.transform) * glm::dmat4(pose.at(std::size_t(claim.bone)));
     const auto point = glm::vec3(frame * glm::dvec4(claim.point, 1));
     if (!finite(point)) return false;
@@ -325,7 +325,7 @@ std::size_t ZombieLayer::explode(glm::vec3 origin, float radius, double animatio
     std::size_t killed = 0;
     for (const auto id : ids) {
         const auto& instance = instances[id];
-        const auto center = glm::vec3(instance.restRoot * glm::vec4(0, .9f, 0, 1));
+        const auto center = livingPosition(id) + glm::vec3(0, instance.downed() ? 0.f : .9f, 0);
         const auto offset = center - origin;
         const float distance = glm::length(offset);
         if (distance >= radius || !world.lineOfSight(origin, center)) continue;
@@ -344,38 +344,6 @@ bool ZombieLayer::knockDown(std::size_t id, glm::vec3 velocity, double seconds) 
     const auto& instance=instances[id];
     if (instance.ragdoll || instance.removed || instance.asset>=assets.size()) return false;
     activateRagdoll(id,sampleZombiePose(assets[instance.asset],instance,seconds),velocity,seconds);
-    return true;
-}
-
-bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, double seconds,
-                           std::uint32_t attacker, glm::vec3 pushMeters) {
-    constexpr float staggerSeconds = .6f;
-    if (!finite(impulse) || !finite(point) || !finite(pushMeters)) return false;
-    ensureSpatialIndex();
-    if (id >= instances.size()) return false;
-    auto& instance = instances[id];
-    if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) return false;
-    if (instance.activeRagdoll && (!instance.physicsRagdoll || !physics_)) return false;
-    if (!instance.staggered()) {
-        if (!instance.activeRagdoll) instance.activationPose = sampleZombiePose(assets[instance.asset], instance, seconds);
-        startLivingPose(id);
-        physics_->world.holdPose(instance.ragdollHandle);
-    }
-    auto& rig = physics_->livingRigs.at(id);
-    rig.remaining = staggerSeconds;
-    if (pushMeters != glm::vec3(0)) {
-        rig.pushMeters = pushMeters;
-        rig.pushRemaining = Physics::LivingRig::pushSeconds;
-    }
-    interruptForStagger(id, attacker, impulse);
-    // The dynamic attack bodies already received their impulse in the solve.
-    if (impulse == glm::vec3(0)) return true;
-    const auto handle = instance.ragdollHandle;
-    const auto transforms = physics_->world.bodyTransforms(handle);
-    std::size_t nearest = 0;
-    for (std::size_t i = 1; i < transforms.size(); ++i)
-        if (glm::distance(glm::vec3(transforms[i][3]), point) < glm::distance(glm::vec3(transforms[nearest][3]), point)) nearest = i;
-    physics_->world.applyImpulse(handle, static_cast<RagdollPart>(nearest), impulse);
     return true;
 }
 
@@ -422,7 +390,7 @@ glm::vec3 ZombieLayer::pushLiving(std::size_t id, glm::vec3 displacement, const 
     ensureSpatialIndex();
     if (id>=instances.size() || !finite(displacement)) return glm::vec3(0);
     auto& instance=instances[id];
-    if (instance.ragdoll || instance.removed || instance.asset>=assets.size()) return glm::vec3(0);
+    if (instance.ragdoll || instance.removed || instance.downed() || instance.asset>=assets.size()) return glm::vec3(0);
     const auto start=glm::vec3(instance.restRoot[3]);
     const auto movement = instance.falling
         ? ZombieMovement{moveZombieInAir(start, displacement, world, &crowd_, id)}
@@ -473,6 +441,8 @@ void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> s
         for (std::size_t part = 0; part < ragdollPartCount; ++part)
             physics_->world.addLinearVelocity(instance.ragdollHandle, static_cast<RagdollPart>(part), instance.locomotionVelocity);
     if (mappedRig) inheritZombieRagdollMotion(instance, asset, previousPose, motionSampleSeconds, physics_->world);
+    physics_->impacts.erase(selected);
+    instance.fallPhase = ZombieFallPhase::upright;
     instance.ragdoll = true;
     instance.falling = false;
     instance.attackClip = 0;
@@ -586,7 +556,8 @@ void ZombieLayer::synchronizePhysics() {
     if (!physics_) return;
     // Loose contents move independently, even when their owning corpse sleeps.
     if (ragdollCleanupY_) physics_->cavities.removeContentsBelow(*ragdollCleanupY_);
-    for (const auto& [id, rig] : physics_->livingRigs) synchronizePhysics(id);
+    for (auto it = physics_->livingRigs.begin(); it != physics_->livingRigs.end();)
+        synchronizePhysics((it++)->first);
     for (std::size_t slot = 0; slot < ragdollIds_.size();) {
         const auto id = ragdollIds_[slot];
         synchronizePhysics(id);
@@ -603,7 +574,9 @@ void ZombieLayer::synchronizePhysics(std::size_t id) {
     const bool sleeping = physics_->world.sleeping(instance.ragdollHandle);
     if (revision == instance.physicsPoseRevision && sleeping == instance.ragdollSleeping) return;
     instance.ragdollSleeping = sleeping;
-    if (instance.ragdoll && ragdollCleanupY_ && physics_->world.hasBodyBelow(instance.ragdollHandle, *ragdollCleanupY_)) {
+    if ((instance.ragdoll || instance.downed()) && ragdollCleanupY_ &&
+        physics_->world.hasBodyBelow(instance.ragdollHandle, *ragdollCleanupY_)) {
+        if (instance.downed()) activateRagdoll(id, {}, {}, SimulationClock::instance().seconds());
         removeRagdoll(id);
         return;
     }
@@ -668,6 +641,7 @@ void ZombieLayer::setRagdollPalette(std::size_t zombie, std::vector<glm::mat4> p
                 if (!std::isfinite(matrix[column][row])) throw std::invalid_argument("Palette must be finite");
     if (!activeAttack) {
         registerRagdoll(zombie);
+        instance.fallPhase = ZombieFallPhase::upright;
         instance.falling = false;
         if (navigation_) navigation_->reset(zombie);
     }

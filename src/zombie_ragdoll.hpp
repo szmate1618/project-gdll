@@ -37,6 +37,7 @@ public:
     ZombieRagdollWorld(const ZombieRagdollWorld&) = delete;
     ZombieRagdollWorld& operator=(const ZombieRagdollWorld&) = delete;
 
+    static float massKg();
     std::size_t create(glm::vec3 feet, float yaw, glm::vec3 impulse);
     std::size_t create(glm::vec3 feet, float yaw, glm::vec3 impulse,
                        const RagdollPose& referencePose, const RagdollPose& currentPose);
@@ -58,6 +59,8 @@ public:
     // reference with the bodies so the translation applies only once.
     void translateWithRoot(std::size_t handle, glm::vec3 displacement);
     void applyImpulse(std::size_t handle, RagdollPart part, glm::vec3 impulse);
+    // Transfer a new impact without launching a light extremity in isolation.
+    void applyBodyImpact(std::size_t handle, glm::vec3 impulse, glm::vec3 point);
     // Add world-space linear velocity (meters/second) to this body only.
     void addLinearVelocity(std::size_t handle, RagdollPart part, glm::vec3 velocity);
     // Add world-space angular velocity (radians/second) to this body only.
@@ -68,6 +71,11 @@ public:
     // Anchor both feet at their current poses; the upper body remains dynamic.
     // This rig has no separate feet, so anchors lock the lower-leg frames.
     void holdPose(std::size_t handle);
+    // Capped joint resistance [0,1] without anchoring any body to the world.
+    void resistFall(std::size_t handle, float strength);
+    bool settled(std::size_t handle) const;
+    glm::vec3 pelvisPosition(std::size_t handle) const;
+    void driveRecovery(std::size_t handle, const RagdollPose& target, float seconds, float floorY);
     // Moving animation targets in world meters. Lower-body frames are supported;
     // torso/head/arms remain dynamic and follow damped joint springs.
     void drivePose(std::size_t handle, const RagdollPose& target, float seconds);
