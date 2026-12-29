@@ -90,10 +90,10 @@ tradeoffs](../../docs/benchmarks/scrub-clumps-2026-12-19.md).
 
 Daylight scrub uses a simpler lighting program by default, with or
 without distant clumps. If a visible block uses all three cards, the
-live shrub batch first writes
-the depth of leaves that pass the [alpha test](../../shaders/scrub_depth.frag).
-The colour pass draws the same geometry with an equal-depth test. It
-keeps the mask so overlapping cards still have holes. Distant-only
+live shrub batch first writes a depth biased slightly away from the camera
+for leaves that pass the [alpha test](../../shaders/scrub_depth.frag).
+The colour pass repeats the mask and writes the actual depth with the usual
+strict depth test. This preserves draw order when leaves tie. Distant-only
 batches skip the extra draw. Night, dynamic lights and restricted
 old-forest views keep the original shader. Use `--crops --no-fast-scrub`
 to force that shader in daylight too. See the [close scrub

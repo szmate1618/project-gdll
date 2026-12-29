@@ -837,9 +837,6 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     // Differentiate the original scaled UV before any lanes leave the quad.
     dx = dFdx(uvFine);
     dy = dFdy(uvFine);
-#else
-    // Hardware mip selection was faster on the 660M even with the extra distant reads.
-    vec4 fine = texture(uGroundTexture, uvFine);
 #endif
 #else
     bool grass = uGroundSurface == 1;
@@ -847,16 +844,16 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     vec2 uvFine = p/scale;
     dx /= scale;
     dy /= scale;
-#ifndef SURFACE_RESOLVE
-    // Match the dedicated terrain sampler at grass edges. Dividing a
-    // world-space derivative rounds differently from differentiating UV.
-    // The surface resolve needs its gradients from before the discard.
-    if (grass) {
-        dx = dFdx(uvFine);
-        dy = dFdy(uvFine);
-    }
 #endif
+    // Use identical hardware mip selection in both grass shaders before lanes
+    // diverge. The surface resolve needs gradients from before its discard.
+#if defined(SURFACE_RESOLVE) || defined(DEFER_GRASS_SAMPLE)
+    const bool sampleEarly = false;
+#else
+    bool sampleEarly = grass;
 #endif
+    vec4 fine = vec4(0.);
+    if (sampleEarly) fine = texture(uGroundTexture, uvFine);
     if (distanceFromEye >= 65.0) return;
     float strength = 1.0 - smoothstep(25.0, 65.0, distanceFromEye);
     if (grass) {
@@ -883,9 +880,7 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
         // Reject empty texels and roads on a different level at this XZ.
         if (page.a > .001 && abs(16.0 * (page.a - .5) - (vWorldPosition.y - uGroundPage.y)) < .08) {
             color = page.rgb * page.rgb;
-#if !defined(OPAQUE_TERRAIN) || defined(DEFER_GRASS_SAMPLE)
-            vec4 fine = textureGrad(uGroundTexture, uvFine, dx, dy);
-#endif
+            if (!sampleEarly) fine = textureGrad(uGroundTexture, uvFine, dx, dy);
             groundGrain(color, normal, fine, grass, strength, 0.0);
             edgeDetail(color, vicinity.rg, fine, grass, local, worldDx, worldDy);
             return;
@@ -895,9 +890,7 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
     // The town draws terrain before its fitted overlays. Skip the
     // expensive detail lookups beneath continuous road coverage.
     if (grass && (mask.x == 1.0 || (strength == 0.0 && vicinity == vec4(0.)))) return;
-#if !defined(OPAQUE_TERRAIN) || defined(DEFER_GRASS_SAMPLE)
-    vec4 fine = textureGrad(uGroundTexture, uvFine, dx, dy);
-#endif
+    if (!sampleEarly) fine = textureGrad(uGroundTexture, uvFine, dx, dy);
     // Broad variation is band-limited at bake time. Roads can reuse the
     // sub-metre pattern already packed with their grit.
     float patchiness = grass ? textureLod(uGroundTexture, p/28.0, 2.0).a : fine.a;

@@ -324,8 +324,10 @@ void VehiclePhysics::setPanels(const VehiclePanels& state) {
     // The closed shell already supports walking. Only a swung-out leaf needs
     // a separate contact surface. Keep it on the chassis through parking,
     // replica corrections and driving, without changing suspension mass.
+    bool hullsChanged = false;
     for (std::size_t i=0;i<openPanels.size();++i) {
         if (state.travel[i]==panels.travel[i]) continue;
+        hullsChanged = true;
         auto& shape=openPanels[i];
         if (b3Shape_IsValid(shape)) b3DestroyShape(shape,false);
         shape={};
@@ -347,6 +349,10 @@ void VehiclePhysics::setPanels(const VehiclePanels& state) {
         def.enableHitEvents=true;
         shape=b3CreateHullShape(body,&def,&hull.base);
     }
+    // Box3D defers mass updates even for zero-density hulls. Refresh the
+    // extents once, keeping the mass and inertia set by activate().
+    if (detailed && hullsChanged)
+        b3Body_SetMassData(body, b3Body_GetMassData(body));
     panels=state;
     ++revision;
 }
