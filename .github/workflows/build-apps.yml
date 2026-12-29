@@ -83,15 +83,24 @@ jobs:
 
   windows-replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A slow Ubuntu mirror can take 20 minutes just to install MinGW.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Restore Windows replay SDK
+        id: replay
+        uses: actions/cache@v6
+        with:
+          path: build/replay-libs
+          # The builder pins all source hashes, codec flags and DLL versions.
+          key: windows-replay-x64-ubuntu-24.04-${{ hashFiles('tools/build_replay_libraries.py') }}
       - name: Build Windows replay DLLs
+        if: steps.replay.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y nasm pkg-config g++-mingw-w64-x86-64-win32
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends nasm pkg-config g++-mingw-w64-x86-64-win32
           python3 tools/build_replay_libraries.py --target windows --output build/replay-libs
       - uses: actions/upload-artifact@v7
         with:

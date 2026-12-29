@@ -23,9 +23,17 @@ if(WIN32)
         list(APPEND replay_dlls "${dll}")
     endforeach()
 else()
+    # On a clean configure the libraries don't exist yet. Give CMake their
+    # SONAMEs so it links the versioned files instead of looking for -lavcodec
+    # and other unversioned system development libraries.
     foreach(component IN LISTS replay_components)
         string(REPLACE "-" ".so." soname "${component}")
-        list(APPEND replay_shared "${replay_libs}/lib/lib${soname}")
+        set(library "${replay_libs}/lib/lib${soname}")
+        list(APPEND replay_shared "${library}")
+        add_library(replay_${component} SHARED IMPORTED)
+        set_target_properties(replay_${component} PROPERTIES
+            IMPORTED_LOCATION "${library}" IMPORTED_SONAME "lib${soname}")
+        target_link_libraries(replay_av INTERFACE replay_${component})
     endforeach()
     if(NOT GD_REPLAY_LIBRARIES)
         set(replay_sources "${CMAKE_BINARY_DIR}/replay-sources.zip")
@@ -40,7 +48,6 @@ else()
         add_custom_target(replay_runtime DEPENDS ${replay_shared} "${replay_sources}")
         add_dependencies(replay_av replay_runtime)
     endif()
-    target_link_libraries(replay_av INTERFACE ${replay_shared})
 endif()
 
 function(replay_client target)

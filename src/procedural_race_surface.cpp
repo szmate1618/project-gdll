@@ -122,7 +122,7 @@ void gradeRaceRoadSurface(Model& model, const ProceduralRaceData& data) {
         for (std::size_t i=0;i<3;++i) footprint[i]=scale(patch.corners[i].point,clipPrecision,1);
         footprints.push_back(footprint);
     }
-    constexpr int cells=gridSide-1;
+    static constexpr int cells=gridSide-1;
     std::vector<std::vector<std::size_t>> buckets(cells*cells);
     const auto cell=[](Integer value) { return std::clamp(int((value+halfExtent)/gridStep),0,cells-1); };
     for (std::size_t i=0;i<patches.size();++i) {
