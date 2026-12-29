@@ -67,10 +67,13 @@ void privacy(const fs::path& root) {
     client.outbox.connect("127.0.0.1:8001");
     client.outbox.pump(10, send);
     require(!client.outbox.automatic() && sent.empty(), "Queued report went to another endpoint");
+    require(fs::is_regular_file(root / "pending" / (report.id + ".auto")),
+        "Connecting to another endpoint discarded the queued report");
     client.outbox.connect("127.0.0.1:8000");
     client.outbox.setAutomatic(false);
     client.outbox.pump(11, send);
-    require(sent.empty() && fs::is_empty(root / "pending"), "Revocation must cancel queued automatic reports");
+    require(sent.empty(), "Revoked automatic report was sent");
+    require(fs::is_empty(root / "pending"), "Revoked automatic report remained on disk");
     client.outbox.enqueue(manual);
     fs::last_write_time(root / "pending" / (manual.id + ".manual"),
         fs::file_time_type::clock::now() - std::chrono::hours(24 * 15));

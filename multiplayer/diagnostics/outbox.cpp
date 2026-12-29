@@ -33,6 +33,7 @@ void Outbox::scan() {
         std::ifstream in(entry.path(), std::ios::binary);
         char address[128]{};
         if (!in.getline(address, sizeof address) || address != address_) continue;
+        in.close(); // Windows blocks deletion while this stream is open.
         if (automatic && !automatic_) fs::remove(entry);
         else if (waiting_.size() < maxPending)
             waiting_.push_back({entry.path(), entry.path().stem().string(), automatic});
