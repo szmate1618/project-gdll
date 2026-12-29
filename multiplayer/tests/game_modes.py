@@ -1,4 +1,5 @@
 """Run the integrated game's local modes with separate real remote clients."""
+import os
 import pathlib
 import re
 import socket
@@ -21,6 +22,7 @@ def wait_for(process, path, text):
 
 with tempfile.TemporaryDirectory(prefix="godollo-game-modes-") as directory:
     directory = pathlib.Path(directory)
+    guest_env = dict(os.environ, GD_CHARACTER_PROFILE=str(directory / "guest" / "character.json"))
     for single in (True, False):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.bind(("127.0.0.1", 0))
@@ -39,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix="godollo-game-modes-") as directory:
                     if conflict.returncode == 0 or "Cannot listen on UDP port" not in failure:
                         raise RuntimeError("Second process did not reject the occupied host port:\n" + failure)
                 remote = subprocess.run([*base, "--connect", f"127.0.0.1:{actual_port}", "--seconds", "6"],
-                                        capture_output=True, text=True, timeout=12)
+                                        capture_output=True, text=True, timeout=12, env=guest_env)
                 text = remote.stdout + remote.stderr
                 if remote.returncode == 0:
                     raise RuntimeError("Expected rejection/disconnect:\n" + text)
@@ -66,12 +68,22 @@ with tempfile.TemporaryDirectory(prefix="godollo-game-modes-") as directory:
         remote = None
         try:
             wait_for(host, log, "Connected as player")
-            remote = subprocess.Popen([*base, "--connect", f"127.0.0.1:{port}"],
-                                      stdout=remote_output, stderr=subprocess.STDOUT)
+
+            def start_guest():
+                return subprocess.Popen([*base, "--connect", f"127.0.0.1:{port}"],
+                                        stdout=remote_output, stderr=subprocess.STDOUT, env=guest_env)
+
+            remote = start_guest()
             # Server admission (and even the client's Welcome) can precede the
             # first usable snapshot. Kill only after client-side spawn so this
             # exercises connection loss rather than the longer join timeout.
             wait_for(remote, remote_log, "Spawned as player 2")
+            # A new process using the same profile joins as a new player.
+            # Only the original process could have resumed player 2.
+            remote.kill()
+            remote.wait()
+            remote = start_guest()
+            wait_for(remote, remote_log, "Spawned as player 3")
             lost_at = time.monotonic()
             host.kill()
             host.wait()
@@ -89,4 +101,4 @@ with tempfile.TemporaryDirectory(prefix="godollo-game-modes-") as directory:
                 if process is not None and process.poll() is None:
                     process.kill()
                     process.wait()
-print("Integrated single-player rejection, remote hosting, graceful shutdown and host loss passed.")
+print("Private rejection, graceful shutdown, fresh guest join after restart and host loss passed.")

@@ -1924,7 +1924,21 @@ void serverGrenades(const std::filesystem::path& asset) {
             "Weapon change must publish timed progress before equipping a grenade");
     for (int i = 0; i < 600 && world.players().at(id).weaponSwitch.pending(); ++i) world.step();
     require(world.players().at(id).weapons.slot() == 4, "Timed grenade selection did not complete");
+    // Clearance succeeds, but physical launch rejects the faulty definition.
+    // A later valid throw must still have its ammunition and no cooldown.
+    auto& config = const_cast<viewer::GrenadeConfig&>(*world.players().at(id).weapons.equipped().config.grenade);
+    const auto speed = config.throwSpeed;
+    config.throwSpeed = 0;
     throwInput.sequence = 2; throwInput.left = true;
+    world.submit(id, Commands{{throwInput}}); world.step();
+    state = world.snapshot(id);
+    require(state.grenades.empty() && state.players[0].loaded == 1 && state.players[0].reserve == 5 &&
+            !state.players[0].reloadRemaining && !state.players[0].weaponCoolingDown && !world.players().at(id).shots,
+            "A rejected launch committed a shot or consumed a grenade");
+    config.throwSpeed = speed;
+    throwInput.sequence = 3; throwInput.left = false;
+    world.submit(id, Commands{{throwInput}}); world.step();
+    throwInput.sequence = 4; throwInput.left = true;
     world.submit(id, Commands{{throwInput}}); world.step();
     state = world.snapshot(id);
     require(state.grenades.size() == 1 && state.players[0].loaded == 0 && state.players[0].reserve == 5 &&
@@ -2127,6 +2141,20 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
             player.pendingInventoryActions.empty(), "Network jitter lost an acknowledged inventory move");
     require(player.weaponReload.pending() && std::abs(player.weaponReload.duration() - 2.15) < 1e-6,
             "A queued reload must wait for storage moves and use their completed access time");
+
+    auto& overloaded = const_cast<ServerPlayer&>(player);
+    overloaded.inventoryDrag.pickUp("pistol_rounds_1");
+    require(bool(player.inventory.held()), "Overflow fixture failed to reserve the stack");
+    overloaded.pendingInventoryActions.resize(1024, {Action::Rotate, "", ""});
+    Command overflow;
+    overflow.inventoryActions = {{Action::DropGround, "pistol_rounds_1", ""}};
+    const auto previous = player.resolved;
+    submit(overflow);
+    const auto recovered = world.snapshot(id).players.front();
+    require(recovered.resolved > previous && recovered.inventoryState && !recovered.inventoryDragging &&
+            player.pendingInventoryActions.empty() && player.inventory.quantity("pistol_rounds_1") == 60 &&
+            player.inventory.locationOf("pistol_rounds_1")->placement->storage == "body/tactical_vest/upper_left",
+            "Inventory overflow must return the held stack, reject the drop and acknowledge the input");
 }
 void serverGroundInventory(const std::filesystem::path& asset) {
     using namespace multiplayer;

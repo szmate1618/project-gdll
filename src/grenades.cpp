@@ -239,6 +239,7 @@ bool Grenades::throwFrom(glm::vec3 eyes, glm::vec3 direction, glm::vec3 playerVe
     definition.isBullet = true;
     definition.linearDamping = .08f; definition.angularDamping = .2f;
     const auto body = b3CreateBody(impl_->physics->id(), &definition);
+    if (!b3Body_IsValid(body)) return false;
     auto shape = b3DefaultShapeDef();
     const auto* hull = config.kind==GrenadeKind::he ? impl_->hull : impl_->bottleHull;
     // The filled bottle weighs 800 g. Its taller collider must not double the
@@ -249,7 +250,10 @@ bool Grenades::throwFrom(glm::vec3 eyes, glm::vec3 direction, glm::vec3 playerVe
     shape.baseMaterial.restitution = config.kind==GrenadeKind::he ? restitution : 0;
     shape.filter.categoryBits = grenadeBodyCategory;
     shape.filter.maskBits &= ~ragdollFloorCategory;
-    b3CreateHullShape(body, &shape, hull);
+    if (!b3Shape_IsValid(b3CreateHullShape(body, &shape, hull))) {
+        b3DestroyBody(body);
+        return false;
+    }
     try { impl_->physics->impacts().track(body, config.kind==GrenadeKind::he ? "he_grenade" : "molotov"); }
     catch (...) { b3DestroyBody(body); throw; }
     try {

@@ -166,6 +166,48 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
     require(!departed.id && departed.ended.find("unavailable") != std::string::npos, "Departed player was silently respawned");
 }
 
+void hostClientError(const ServerOptions& options, const std::string& fingerprint) {
+    LocalServer server(options, {true, 2});
+    const auto port = ready(server);
+    Peer guest(port, fingerprint);
+    waitFor([&] { guest.poll(); return guest.id && guest.snapshots; }, "Guest did not join");
+    auto client = options.scene;
+    client.headless = client.bot = true;
+    client.seconds = 2;
+    client.address = "127.0.0.1:" + std::to_string(port);
+    HostRejoin hostRejoin;
+    LocalSession local;
+    local.hostRejoin = &hostRejoin;
+    unsigned screens = 0;
+    bool resumed = false;
+    std::uint32_t host = 0;
+    const auto check = [&] {
+        guest.poll();
+        if (guest.population != 2) return;
+        for (const auto& player : guest.snapshotState->players) {
+            if (player.id == guest.id || !player.resolved) continue;
+            if (!screens) {
+                host = player.id;
+                throw std::runtime_error("Injected host frame error");
+            }
+            if (player.id == host && player.resolved > 10) resumed = true;
+        }
+    };
+    runHostingClient([&] {
+        runClientSession(client, nullptr, [&](const std::string&) { return screens != 1; }, check, {}, nullptr, local);
+    }, [&](const std::string& reason) {
+        require(++screens <= 2 && reason.find(screens == 1 ? "Injected host frame error" : "Rejoin cancelled") !=
+                std::string::npos, "Unexpected hosting screen: " + reason);
+        const auto tick = guest.tick;
+        waitFor([&] { guest.poll(); return guest.tick > tick + 6; }, "Host screen stopped guest updates");
+        require(!server.state().finished && guest.ended.empty() && guest.population == 2,
+                "Failed host frame or cancelled retry removed a player");
+        local.rejoiningHost = true;
+        return true;
+    });
+    require(screens == 2 && resumed && !hostRejoin.identity.player, "Host failed to resume or leave cleanly");
+}
+
 void localClientTimeout(const ServerOptions& options, const std::string& fingerprint, bool expire) {
     LocalServer server(options, {true, 2});
     const auto port = ready(server);
@@ -230,6 +272,7 @@ void localClientTimeout(const ServerOptions& options, const std::string& fingerp
 void testReconnection(const multiplayer::ServerOptions& options, const std::string& fingerprint, bool expire) {
     if (expire) { localClientTimeout(options, fingerprint, true); return; }
     reservationDeadline();
+    hostClientError(options, fingerprint);
     retainedPlayer(options, fingerprint);
     localClientTimeout(options, fingerprint, false);
     std::cout << "Player reservation, expiry, inventory, position and automatic host recovery passed\n";

@@ -18,6 +18,7 @@
 #include "dog_scenario.hpp"
 #include <chrono>
 #include <iostream>
+#include <new>
 #include <random>
 #include <thread>
 
@@ -124,13 +125,24 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     PlayerSessions sessions;
     ServerCharacterAppearances appearances;
     RagdollPosePackets posePackets(scene.zombies.assets);
-    const auto sendMessage = [&](HSteamNetConnection c, const Message& message, bool reliable) {
+    // Building an update may already have changed this peer's setup queues or
+    // receipts. A replacement socket starts with clean replication state.
+    // Network::close defers removal to the event loop so broadcasts stay valid.
+    const auto deliver = [&](HSteamNetConnection c, const auto& operation) {
         try {
-            return network.send(c, message, reliable);
+            return operation();
         } catch (const OutgoingMessageTooLarge& error) {
             network.close(c, error.what(), outgoingSizeLimit);
-            return false;
+        } catch (const std::bad_alloc&) {
+            throw;
+        } catch (const std::exception& error) {
+            std::cerr << "Update failed for connection " << c << ": " << error.what() << '\n';
+            network.close(c, "Server could not prepare your update", interruptedConnection);
         }
+        return false;
+    };
+    const auto sendMessage = [&](HSteamNetConnection c, const Message& message, bool reliable) {
+        return deliver(c, [&] { return network.send(c, message, reliable); });
     };
     const auto sendVoiceRoster = [&] {
         VoiceRoster roster;
@@ -183,27 +195,25 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         peer.oversizedSince.reset();
         for (std::size_t i = 0; i < 4; ++i) {
             const auto dogs = world.nextDogs(id);
-            if (!dogs || !sendMessage(c,*dogs,true)) break;
+            if (!dogs || !network.send(c,*dogs,true)) break;
             world.dogsSent(id,*dogs);
         }
         for (std::size_t i = 0; i < 4; ++i) {
             const auto setups = world.nextSetups(id);
-            if (!setups || !sendMessage(c, *setups, true)) break;
+            if (!setups || !network.send(c, *setups, true)) break;
             world.setupsSent(id, *setups);
         }
-        if (const auto frame=world.birdFrame(id); frame && sendMessage(c,*frame,true))
+        if (const auto frame=world.birdFrame(id); frame && network.send(c,*frame,true))
             world.birdFrameSent(id,frame->tick);
         for (std::size_t i = 0; i < multiplayer::Replication::maxPoseTransfers; ++i) {
             auto pose = world.nextPose(id);
             if (!pose) break;
-            try {
-                if (!network.sendPose(c, *pose, posePackets)) break;
-            } catch (const OutgoingMessageTooLarge& error) {
-                network.close(c, error.what(), outgoingSizeLimit);
-                return;
-            }
+            if (!network.sendPose(c, *pose, posePackets)) break;
             world.poseSent(id, *pose);
         }
+    };
+    const auto updatePlayer = [&](HSteamNetConnection c, Peer& peer) {
+        return deliver(c, [&] { sendState(c, peer); return true; });
     };
     const auto start = Clock::now(); auto next = start;
     auto timingStart = start;
@@ -237,7 +247,8 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 auto& peer = it->second;
                 if (std::holds_alternative<RequestSessionSettings>(message)) {
                     if (peer.id || peer.settingsRequested) throw std::runtime_error("Duplicate session settings request");
-                    if (world.players().size() >= settings.capacity) throw std::runtime_error("Server full");
+                    // The hosting screen reloads the scene before presenting
+                    // the host's token, even in a full lobby. Hello checks capacity.
                     peer.settingsRequested = true;
                     if (!sendMessage(c, configuration, true)) throw std::runtime_error("Cannot send session settings");
                 } else if (const auto* hello = std::get_if<multiplayer::Hello>(&message)) {
@@ -283,7 +294,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                     for (const auto& [other, recipient] : peers)
                         if (other != c && recipient.id) ++loads[recipient.snapshotPhase];
                     peer.snapshotPhase = SnapshotSchedule::leastLoaded(loads);
-                    sendState(c, peer);
+                    if (!updatePlayer(c, peer)) continue;
                     std::cout << (hello->attempt ? "Reconnected player " : "Joined player ") << peer.id << std::endl;
                 } else if (const auto* commands = std::get_if<multiplayer::Commands>(&message); commands && peer.id) {
                     world.submit(peer.id, *commands);
@@ -322,15 +333,22 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         }
         const auto now = Clock::now();
         if (now>=nextBriefing) {
-            for (const auto& [connection,peer]:peers) if (peer.id && peer.briefing)
-                sendMessage(connection,world.missionStatus(peer.id),true);
+            for (const auto& recipient : peers) {
+                const auto& peer = recipient.second;
+                if (peer.id && peer.briefing) deliver(recipient.first, [&] {
+                    return network.send(recipient.first, world.missionStatus(peer.id), true);
+                });
+            }
             nextBriefing=now+std::chrono::milliseconds(150);
         }
-        for (auto it = peers.begin(); it != peers.end();) {
-            const auto current = it++;
-            if (current->second.id && !appearances.pump(current->second.id,
-                    [&](const auto& chunk) { return sendMessage(current->first, chunk, true); }))
-                disconnect(current->first, "Character appearance queue capacity exceeded", interruptedConnection);
+        for (const auto& recipient : peers) {
+            const auto c = recipient.first;
+            const auto id = recipient.second.id;
+            if (id) deliver(c, [&] {
+                if (!appearances.pump(id, [&](const auto& chunk) { return network.send(c, chunk, true); }))
+                    network.close(c, "Character appearance queue capacity exceeded", interruptedConnection);
+                return true;
+            });
         }
         for (auto it = peers.begin(); it != peers.end();) {
             const auto current = it++;
@@ -352,7 +370,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         windowSave.update(std::chrono::duration<double>(now-start).count());
         const auto due = snapshots.poll(now, world.simulationRate() > 1);
         for (auto& [c, peer] : peers)
-            if (peer.id && due[peer.snapshotPhase] && peer.lastSnapshot != world.tick()) sendState(c, peer);
+            if (peer.id && due[peer.snapshotPhase] && peer.lastSnapshot != world.tick()) updatePlayer(c, peer);
         if (simulationMilliseconds && simulationTicks && now - timingStart >= std::chrono::seconds(1)) {
             simulationMilliseconds(simulationSeconds * 1000 / static_cast<double>(simulationTicks));
             simulationSeconds = 0;

@@ -203,7 +203,7 @@
         <div id="loading-screen">
             <div id="loading-heading">PREPARING SESSION</div>
             <div id="loading-message"></div>
-            <button id="hosting-rejoin" class="session-action">ENTER - JOIN AS A NEW PLAYER</button>
+            <button id="hosting-rejoin" class="session-action">ENTER - REJOIN GAME</button>
             <button id="loading-cancel" class="session-action">ESC - CANCEL</button>
         </div>
         <div id="menu-message"></div>

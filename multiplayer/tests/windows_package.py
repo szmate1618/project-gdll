@@ -94,6 +94,8 @@ def check_contents(package):
     if len(faces) != 20:
         raise RuntimeError("Character creation requires the 20 selected face stamps")
     editor = (package / "ui/main-menu.rml").read_text(encoding="utf-8")
+    if 'id="hosting-rejoin"' not in editor:
+        raise RuntimeError("Packaged hosting menu is missing the rejoin control")
     for control in ("character-view", "painting-tab", "clothes-tab", "clothes-types", "clothes-list", "clothes-color"):
         if f'id="{control}"' not in editor:
             raise RuntimeError("Packaged character editor is missing " + control)

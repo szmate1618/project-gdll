@@ -812,23 +812,39 @@ full command buffer, the client starts a cancellable **30-second** reconnect
 window. An unexpected transport disconnect starts that window immediately.
 The loaded client connects directly back to the same host.
 
-The server reserves the existing player and their slot for 30 seconds after
+The server reserves the existing player and their slot for **30 seconds** after
 detecting the interruption. A private token issued at admission identifies the
 player across sockets, including when the lobby is full. If the server accepts
 a reconnect just before the cutoff, that connection has five seconds from
 acceptance to deliver its first gameplay packet. New attempts still have to
-arrive within 30 seconds. The character remains in the live world with their
-position, health, inventory and mission progress.
+arrive within 30 seconds. The character stays in the live world with their
+position, health, inventory and mission progress and can still take damage.
 Unattended controls go neutral and vehicles brake. An interrupted inventory
 drag returns the item to its reserved slot. Gripped world objects are released.
 The replacement connection starts with authoritative state and a fresh input
-sequence. Explicit departure or expiry releases the reservation. Tokens live
-in memory and are valid for the lifetime of one server session.
+sequence. Explicit departure or expiry releases the reservation. Reconnect
+tokens stay in memory and disappear when the application closes.
 
-In **Host Game**, the server keeps running while the local client reconnects.
-If recovery expires or is cancelled, guests can continue playing. The host
-can join as a new player or choose **End hosting**. Closing the host application
-still ends the server.
+After a guest application crash, use **Join Game** to join normally. If the
+server reports that the operator is still in use, wait for the reservation
+to expire. In a campaign, a surviving operator keeps their equipment and
+injuries. If the same mission is running and a slot is available, choose
+**Rejoin Mission** in the briefing to return to the field.
+
+In **Host Game**, automatic reconnect works the same way. After a recoverable
+local client error, cancellation or retry timeout, the hosting-only screen
+keeps the game running for guests. **Rejoin Game** tries the host's reservation
+while available. Cancel a rejoin to return to this screen or choose **End
+hosting** to stop the server. Host credentials stay in memory. Closing the
+host application or a fatal process crash still ends the server.
+
+If preparing or sending an update fails unexpectedly, the server interrupts
+only that recipient's connection. Reconnecting rebuilds the player's update
+queues and acknowledgements from authoritative state. Oversized messages
+retain their separate size limits. A rejected grenade or Molotov launch
+consumes no ammunition. An overflowing inventory queue cancels unfinished
+transfers for that player and sends the committed inventory with the next
+idle update.
 
 Direct-start options remain useful for development and automated checks:
 

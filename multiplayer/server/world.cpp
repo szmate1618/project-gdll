@@ -540,8 +540,16 @@ void World::step(Clock::time_point wallTime) {
                 player.held = command;
                 continue;
             }
-            if (player.pendingInventoryActions.size() + command.inventoryActions.size() > 1024)
-                throw std::runtime_error("Too many queued inventory actions");
+            if (player.pendingInventoryActions.size() + command.inventoryActions.size() > 1024) {
+                // A lost drop/cancel could strand a predicted drag forever.
+                // Discard only unfinished inventory work and publish the
+                // committed inventory when acknowledging this command.
+                player.inventoryDrag.cancel();
+                player.pendingInventoryActions.clear();
+                player.handInventory.interrupt(player.interaction, *scene_.groundItems, player.weapons);
+                command.inventoryActions.clear();
+                std::cerr << "Cancelled overflowing inventory queue for player " << id << '\n';
+            }
             player.pendingInventoryActions.insert(player.pendingInventoryActions.end(), command.inventoryActions.begin(), command.inventoryActions.end());
             const auto slotBeforeInventory = player.weapons.slot();
             const auto previousDoor = player.interaction.grabbedDoor();
@@ -828,14 +836,24 @@ void World::step(Clock::time_point wallTime) {
             if (const auto hiss=player.spray.update(player.weapons,player.inventory,*scene_.collision,
                     scene_.paint,player.camera.position(),player.camera.direction(),tickSeconds/inputs))
                 noises.push_back(*hiss);
-            if (canThrow && player.weapons.fireAttempt(now, [&] {
+            if (canThrow && player.weapons.fireAttempt(now, [&](float throwPower) {
                     if (player.weapons.slot() == viewer::kickSlot) {
                         if (!consumed || !canKick) return false;
                         return player.kick.start(player.controller, player.controller.movementState(), now,
                             player.camera.pitchDegrees(), kickGaits_, {*scene_.collision, &scene_.floorplans->stairs()});
                     }
+                    if (config.grenade) {
+                        try {
+                            return scene_.grenades->throwFrom(player.camera.position(), player.camera.direction(),
+                                playerVelocity, now, *config.grenade, *scene_.collision, throwPower);
+                        } catch (const std::runtime_error& error) {
+                            // throwFrom removes partially registered bodies on failure.
+                            std::cerr << "Cancelled throw for player " << id << ": " << error.what() << '\n';
+                            return false;
+                        }
+                    }
                     if (player.weapons.slot() != viewer::punchSlot)
-                        return config.grenade || (consumed && validFirearmReport(scene_, player, command));
+                        return consumed && validFirearmReport(scene_, player, command);
                     const auto style = player.weapons.punchStyle();
                     if (!consumed || !player.body.canPunch(style)) return false;
                     // Start before a later queued command can switch or disable
@@ -853,9 +871,6 @@ void World::step(Clock::time_point wallTime) {
                     sounds_.emit(tick_, SoundKind::shot, id, shotMuzzlePosition(player, command),
                                  static_cast<std::uint8_t>(player.weapons.slot()));
                 if (config.grenade) {
-                    if (!scene_.grenades->throwFrom(player.camera.position(), player.camera.direction(), playerVelocity,
-                            now, *config.grenade, *scene_.collision, player.weapons.grenadeThrowPower()))
-                        throw std::logic_error("Accepted grenade throw failed");
                     player.weaponReload.begin(player.weapons, player.inventory, now);
                 } else if (!viewer::unarmedSlot(player.weapons.slot()))
                     shots.push_back({player.camera.position(), viewer::weaponShotDirections(config,

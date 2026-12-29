@@ -113,9 +113,10 @@ becomes **Field HQ** for the next two missions. The dashed green line in
 those missions is a suggested driving route. Zoom in for individual labels.
 Every deployed survivor must return alive at the same time, within 15 m
 horizontally and less than 5 m vertically of the centre.
-An interrupted connection retains a place for the
-30-second reconnect window. Leaving explicitly or letting the reservation
-expire removes that survivor. Mission marks are protected from deletion.
+After a connection interruption the server reserves that survivor for
+[30 seconds](../multiplayer/README.md#reconnecting-during-play). They remain
+vulnerable and count toward extraction until they leave or the reservation
+expires. Mission marks are protected from deletion.
 
 ### 1. Escape the houses
 

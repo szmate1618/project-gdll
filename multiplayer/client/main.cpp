@@ -63,6 +63,8 @@ int main(int argc, char** argv) {
             try {
                 auto options = game.scene;
                 multiplayer::LocalSession local;
+                multiplayer::HostRejoin hostRejoin;
+                if (mode == multiplayer::GameMode::Host) local.hostRejoin = &hostRejoin;
 #ifdef MP_GRAPHICS
                 if (menu) {
                     options.address = menu->address;
@@ -116,7 +118,10 @@ int main(int argc, char** argv) {
                     checkServer();
                     std::cerr << "Game: " << status << std::endl;
 #ifdef MP_GRAPHICS
-                    if (menu) return menu->waitWhileHosting(status, checkServer);
+                    if (menu) {
+                        local.rejoiningHost = menu->waitWhileHosting(status, checkServer);
+                        return local.rejoiningHost;
+                    }
 #endif
                     while (!options.seconds || std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() < options.seconds) {
                         checkServer();

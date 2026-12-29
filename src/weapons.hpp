@@ -116,6 +116,8 @@ public:
     // runs only for an eligible trigger and must not change this Weapons object.
     // A rejected semi-automatic press is consumed, not queued.
     WeaponFireResult fireAttempt(double seconds, const std::function<bool()>& accept = {});
+    // The proposed throw fraction is available before committing the shot.
+    WeaponFireResult fireAttempt(double seconds, const std::function<bool(float)>& accept);
     void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
         const std::string& equippedItem = {}, const std::map<std::string, WeaponItem>& magazines = {});
     void syncAmmo(const PlayerInventory& inventory);

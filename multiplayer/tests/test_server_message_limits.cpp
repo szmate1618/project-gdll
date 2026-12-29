@@ -17,6 +17,10 @@ Snapshot oversized;
 bool joined = false, recovered = false, healthyDuringFailure = false, healthyAfterClose = false;
 std::optional<Clock::time_point> firstFailure, persistentFailure;
 std::map<HSteamNetConnection, Network::Event> closed;
+bool injectErrors = false, deliveredAfterErrors = false;
+int affectedSnapshots = 0;
+Welcome interrupted;
+constexpr HSteamNetConnection replacement = 4;
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -62,6 +66,11 @@ HSteamNetConnection Network::connect(const std::string&) { return affected; }
 std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
     events.clear();
     events.swap(pendingEvents_);
+    if (injectErrors && closed.count(affected) && !connections_.count(replacement)) {
+        connections_.insert(replacement);
+        events.push_back({replacement, k_ESteamNetworkingConnectionState_Connecting, {}});
+        return {{replacement, Hello{fingerprint, {}, false, interrupted.token, 1}}};
+    }
     if (joined) return {};
     joined = true;
     for (const auto c : {affected, healthy, briefing}) {
@@ -73,6 +82,19 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
 bool Network::send(HSteamNetConnection c, const Message& message, bool) {
     if (!connections_.count(c)) return false;
     const auto* snapshot = std::get_if<Snapshot>(&message);
+    if (injectErrors) {
+        if (const auto* welcome = std::get_if<Welcome>(&message); welcome && c == affected)
+            interrupted = *welcome;
+        if (snapshot && c == affected && ++affectedSnapshots == 2)
+            throw std::runtime_error("Injected periodic snapshot failure");
+        if (c == briefing && std::holds_alternative<MissionStatus>(message))
+            throw std::runtime_error("Injected mission update failure");
+        if (snapshot && c == replacement && snapshot->players.size() == 2 &&
+            snapshot->players.front().id == interrupted.player) recovered = true;
+        if (snapshot && c == healthy && recovered && closed.count(briefing)) deliveredAfterErrors = true;
+        (void)encode(message);
+        return true;
+    }
     if (snapshot && c == affected) {
         const auto now = Clock::now();
         if (!firstFailure) firstFailure = now;
@@ -95,7 +117,7 @@ bool Network::sendPose(HSteamNetConnection c, const CorpsePose& pose, RagdollPos
 }
 void Network::close(HSteamNetConnection c, const std::string& reason, int endReason) {
     if (!connections_.erase(c)) return;
-    if (c == affected)
+    if (c == affected && !injectErrors)
         require(persistentFailure && Clock::now() - *persistentFailure >= std::chrono::seconds(2),
                 "A successful snapshot did not reset the peer's grace period");
     Event event{c, k_ESteamNetworkingConnectionState_ProblemDetectedLocally, reason, endReason};
@@ -135,6 +157,15 @@ int main(int argc, char** argv) {
             return false;
         });
         require(hosting && !host.recovering(), "The host client lost the size-limit reason or stopped hosting");
+        injectErrors = true;
+        joined = recovered = false;
+        closed.clear();
+        options.briefingTitle = "Recovery";
+        runServer(options, {}, [] { return deliveredAfterErrors; });
+        require(deliveredAfterErrors && closed.size() == 2 &&
+                closed.at(affected).endReason == interruptedConnection &&
+                closed.at(briefing).endReason == interruptedConnection,
+                "A periodic update failed to isolate or restore the affected player");
         std::cout << "Message size boundary, snapshot recovery and peer isolation passed\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

@@ -270,6 +270,9 @@ bool Weapons::fire(double seconds) {
     return fireAttempt(seconds) == WeaponFireResult::fired;
 }
 WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool()>& accept) {
+    return fireAttempt(seconds, [&](float) { return !accept || accept(); });
+}
+WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool(float)>& accept) {
     auto& weapon = weapons_[slot_];
     if (grenadeChargeAt_ && std::isfinite(seconds) && seconds - *grenadeChargeAt_ >= throwChargeSeconds) {
         pendingGrenadePower_ = 1;
@@ -287,7 +290,7 @@ WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool()
         emptyClicked_ = true;
         return WeaponFireResult::empty;
     }
-    if (accept && !accept()) return WeaponFireResult::none;
+    if (accept && !accept(throwPower)) return WeaponFireResult::none;
     weapon.loaded -= weapon.config.ammoPerShot;
     weapon.readyAt = seconds + weapon.config.shotIntervalSeconds;
     grenadeThrowPower_ = throwPower;

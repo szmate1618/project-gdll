@@ -98,8 +98,32 @@ Numbers are stable identifiers for review follow-ups.
   and narrow alleys for flicker, gaps or missing openings. Confirm collision
   geometry stays unchanged and entrances remain usable.
 
+- [ ] **10. Add periodic campaign checkpoints and persistent crash diagnostics.**
+  Capture a consistent campaign save at safe points during play, starting with
+  a 60-second interval. Defer while an inventory transfer is in progress.
+  Encode and write in the background, preserve the last good save on failure,
+  and ensure an older save cannot overwrite a later withdrawal or victory.
+  Keep bounded, private logs that distinguish client, transport and server
+  failures. Exclude credentials. Test abrupt exit and recovery, failed writes,
+  and server tick times during saves. See [campaign saves](../multiplayer/server/world_campaign.cpp).
+
+- [ ] **11. Tentative — Consider running the hosted server in its own process.**
+  Keep [integrated hosting](../multiplayer/client/main.cpp) as the current
+  design. Evaluate whether guests could keep playing through a fatal graphical
+  client crash while the host relaunches and rejoins. Compare total memory use
+  and startup time on the same map. Verify deliberate shutdown, host controls
+  and cleanup on Linux and Windows before deciding whether to adopt it.
+
 - [ ] **14. Review all game objects for definitions still hardcoded in C++.**
   Check where each object's geometry, dimensions, colors, materials and weight
   are defined, including objects that already use the item system. List any
   remaining hardcoded properties, their source files and which could move to
   the [existing TOML item system](../storage/items/README.md).
+
+- [ ] **17. Revisit guest crash recovery only if normal campaign rejoining proves inadequate.**
+  We tried a 90-second slot reservation and a reconnect token saved for up
+  to two minutes using Windows DPAPI or a private Linux file. We abandoned
+  that approach as too complex for co-op. The longer wait also left players
+  vulnerable. Suspending them raised further issues with extraction, sleep
+  and vehicles. Keep [30-second in-memory reconnects](../multiplayer/README.md#reconnecting-during-play)
+  and let returning guests rejoin with their surviving campaign operator.

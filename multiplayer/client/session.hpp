@@ -6,10 +6,13 @@ struct GLFWwindow;
 namespace multiplayer {
 class MenuView;
 class CharacterCreation;
+struct HostRejoin;
 struct LocalSession {
     ResumeToken ownerKey{};
     MenuView* menu = nullptr;
     CharacterCreation* characters = nullptr;
+    HostRejoin* hostRejoin = nullptr;
+    bool rejoiningHost = false;
 };
 // Called on the window thread during startup and connection recovery. False cancels the attempt.
 using SessionFeedback = std::function<bool(const std::string&)>;

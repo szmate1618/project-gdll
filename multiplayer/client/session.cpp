@@ -836,8 +836,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #ifndef MP_GRAPHICS
     (void)serverSimulationMilliseconds;
 #endif
+    const auto cancelJoin = [&] {
+        if (local.rejoiningHost) throw ConnectionLost("Rejoin cancelled");
+        return 0;
+    };
     const auto configured = discoverSession(requestedOptions, feedback, checkServer);
-    if (!configured) return 0;
+    if (!configured) return cancelJoin();
     const auto& options = *configured;
     const auto load = [&] {
         return std::make_unique<Scene>(options, ZombiePopulationLoader{}, std::nullopt, SceneRole::Replica,
@@ -852,7 +856,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         loaded = loading.get();
-        if (cancelled) return 0;
+        if (cancelled) return cancelJoin();
     } else loaded = load();
     auto& scene = *loaded;
     for (auto& instance : scene.zombies.instances) instance.removed = true;
@@ -903,7 +907,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         CharacterLibrary library(characterProfilePath());
         hello.libraryId=library.libraryId(); hello.operatorId=library.activeId();
     }
-    ClientConnection link(network, options.address, std::move(hello));
+    ClientConnection link(network, options.address, std::move(hello), local.hostRejoin);
     auto appearanceConnection = link.handle();
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now(); auto previous = start;
@@ -2044,9 +2048,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     if (ownState.arena) std::cout << " arena_wave=" << ownState.arena->wave << " equipped_slot=" << unsigned(ownState.slot);
     std::cout << '\n';
     if (!prediction.ready() && !feedback) throw std::runtime_error("Session ended before spawn");
-    if (!prediction.ready()) return 0;
-    const auto connection = link.handle();
-    network.send(connection, multiplayer::Goodbye{}, true);
+    link.leave();
+    if (!prediction.ready()) return cancelJoin();
 #ifdef MP_GRAPHICS
     graphics.voice.reset(); // Release microphone before waiting for departure acknowledgement.
 #endif

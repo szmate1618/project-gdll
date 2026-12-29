@@ -25,7 +25,7 @@ def check_credits(package):
         "briefing": ("briefing-reset", "briefing-recall", "briefing-return", "briefing-pool", "briefing-random",
                      "failure-debriefing"),
         "mission-menu": ("mission-title", "mission-debriefing", "mission-copy", "mission-resume", "mission-abandon"),
-        "main-menu": ("character-random", "character-use"),
+        "main-menu": ("character-random", "character-use", "hosting-rejoin"),
     }.items():
         page = (package / "ui" / (document + ".rml")).read_text(encoding="utf-8")
         if not (package / "ui" / (document + ".rcss")).is_file() or any(
