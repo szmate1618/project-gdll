@@ -119,6 +119,8 @@ void ZombieLayer::queryScenarioTravelersNear(glm::vec3 center, float radius, std
 
 void ZombieLayer::publishMovement(std::size_t id, bool moved, bool rootChanged, bool clipChanged, bool clockChanged) {
     const auto& instance = instances[id];
+    // Walkers leave the behavior/route movement loops until they land.
+    if (instance.falling) fallingIds_.push_back(id);
     // Spatial membership already refreshes replication bounds for a moved body.
     if (moved || rootChanged || instance.removed || instance.ragdoll || instance.asset >= assets.size())
         updateSpatialMembership(id);
@@ -377,22 +379,61 @@ bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, d
     return true;
 }
 
+void ZombieLayer::translateLiving(std::size_t id, glm::vec3 delta) {
+    if (delta == glm::vec3(0)) return;
+    auto& instance = instances[id];
+    if (instance.activeRagdoll && physics_) physics_->world.translateWithRoot(instance.ragdollHandle, delta);
+    const glm::vec4 translation(delta, 0);
+    instance.restRoot[3] += translation;
+    instance.restTransform[3] += translation;
+    instance.transform[3] += translation;
+    updateSpatialMembership(id);
+    if (instance.hasPhysicalPose()) renderUpdates_.mark(id, true);
+    else renderUpdates_.markTransform(id);
+}
+
+void ZombieLayer::advanceFalls(float seconds, const CollisionWorld& world) {
+    if (fallingIds_.empty()) return;
+    ensureSpatialIndex();
+    std::size_t remaining = 0;
+    for (const auto id : fallingIds_) {
+        auto& instance = instances[id];
+        if (!instance.falling || instance.removed || instance.ragdoll) continue;
+        const auto start = glm::vec3(instance.restRoot[3]);
+        const bool traveler = scenarioDestination(id) && !scenarioFinished(id);
+        auto& velocity = instance.locomotionVelocity;
+        auto feet = advanceZombieFall(start, velocity, seconds, world, &crowd_, id);
+        if (traveler) {
+            if (!navigation_->movementClear(id, start, feet)) {
+                feet.x = start.x;
+                feet.z = start.z;
+                velocity.x = velocity.z = 0;
+            }
+            navigation_->recordMovement(id, start, feet, seconds);
+        }
+        instance.falling = velocity.y < 0;
+        if (instance.falling) fallingIds_[remaining++] = id;
+        translateLiving(id, feet - start);
+    }
+    fallingIds_.resize(remaining);
+}
+
 glm::vec3 ZombieLayer::pushLiving(std::size_t id, glm::vec3 displacement, const CollisionWorld& world) {
     ensureSpatialIndex();
     if (id>=instances.size() || !finite(displacement)) return glm::vec3(0);
     auto& instance=instances[id];
     if (instance.ragdoll || instance.removed || instance.asset>=assets.size()) return glm::vec3(0);
     const auto start=glm::vec3(instance.restRoot[3]);
-    const auto movement=moveZombieBody(start,start+displacement,world,&crowd_,id);
-    const auto delta=movement.feet-start;
-    if (delta!=glm::vec3(0)) {
-        if (instance.activeRagdoll && physics_) physics_->world.translateWithRoot(instance.ragdollHandle, delta);
-        const auto translation=glm::translate(glm::mat4(1),delta);
-        instance.restRoot=translation*instance.restRoot;
-        instance.restTransform=translation*instance.restTransform;
-        instance.transform=translation*instance.transform;
-        updateSpatialMembership(id); markRenderChanged(id);
+    const auto movement = instance.falling
+        ? ZombieMovement{moveZombieInAir(start, displacement, world, &crowd_, id)}
+        : moveZombieBody(start, start + displacement, world, &crowd_, id);
+    if (movement.overDrop) {
+        instance.falling = true;
+        instance.locomotionVelocity.y = 0;
+        fallingIds_.push_back(id);
     }
+    const auto delta = movement.feet - start;
+    translateLiving(id, delta);
     return delta;
 }
 void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> selectedPose, glm::vec3 velocity,
@@ -433,6 +474,7 @@ void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> s
             physics_->world.addLinearVelocity(instance.ragdollHandle, static_cast<RagdollPart>(part), instance.locomotionVelocity);
     if (mappedRig) inheritZombieRagdollMotion(instance, asset, previousPose, motionSampleSeconds, physics_->world);
     instance.ragdoll = true;
+    instance.falling = false;
     instance.attackClip = 0;
     instance.severedJoint = severedJoint;
     if (severedJoint >= 0) severRagdollJoint(selected, severedJoint, glm::normalize(velocity), caliber);
@@ -626,6 +668,7 @@ void ZombieLayer::setRagdollPalette(std::size_t zombie, std::vector<glm::mat4> p
                 if (!std::isfinite(matrix[column][row])) throw std::invalid_argument("Palette must be finite");
     if (!activeAttack) {
         registerRagdoll(zombie);
+        instance.falling = false;
         if (navigation_) navigation_->reset(zombie);
     }
     instance.ragdollBones = std::move(palette);

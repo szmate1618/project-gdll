@@ -2924,6 +2924,16 @@ steps, low ceilings and intervening walls remain blocking. Ordinary movement
 uses its existing collision path; the extra step checks run when that motion
 is obstructed. Zombie crowd checks still share one budget across the movement.
 
+Zombies follow downward steps up to **0.30 m** immediately, matching their
+step-up limit and the player's ordinary ground snap. For a larger drop, the
+rounded foot first clears the lip. The zombie then keeps its horizontal
+momentum and falls at **9.81 m/s²** until contact, including the last 30 cm.
+A 3 m fall takes about 0.78 seconds. The walking or running pose holds in
+midair and pursuit resumes on landing. A shove can also send a zombie over
+an edge. The viewer and server track airborne actors separately so a fall
+continues even if the actor stops pursuing a target. Grounded movement uses
+the existing support query to detect drops.
+
 Walking support includes the upper side of downward-facing foundation caps
 within the permitted height range, without changing their mesh or winding.
 `CollisionWorld::walkingGroundAt()` provides that query; ordinary `groundAt()`

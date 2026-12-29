@@ -174,6 +174,24 @@ void blockersAndInterruptedRecovery() {
         "A blocked return must finish without teleporting to the old origin");
 }
 
+void interruptedByLedge() {
+    auto model = floor();
+    quad(model, "platform", {-5,3,-5}, {-5,3,.1f}, {5,3,.1f}, {5,3,-5});
+    const viewer::CollisionWorld world(model);
+    Fixture f;
+    f.zombie.restRoot = f.zombie.restTransform = f.zombie.transform =
+        glm::translate(glm::mat4(1), {0,3.002f,0});
+    f.crowd.update(0, f.feet());
+    f.players[0].feet.y = 3;
+    f.begin();
+    f.step(.3f, world);
+    f.players[0].feet.x = 2; // The target dodges while the strike crosses the edge.
+    f.step(.15f, world);
+    require(f.zombie.falling && f.feet().z > .1f && f.feet().y >= 3 &&
+            f.lunge.phase == viewer::ZombieLunge::Phase::ready && f.hits.empty(),
+            "A missed lunge over a ledge must not teleport down or pull back across the gap");
+}
+
 void supportedContactAndSlopeDamage() {
     auto model = floor();
     quad(model, "platform", {-5, 0, .55f}, {5, 0, .55f}, {5, .25f, .55f}, {-5, .25f, .55f});
@@ -324,6 +342,7 @@ int main() {
         contactAndRecovery();
         missesAndCurrentBodies();
         blockersAndInterruptedRecovery();
+        interruptedByLedge();
         supportedContactAndSlopeDamage();
         phaseTimingAndDeadAttackers();
         behaviorEventsAndLifetime();

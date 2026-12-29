@@ -53,6 +53,7 @@ struct LungeMovement {
     float travel = 0;
     const ZombiePlayer* contact = nullptr;
     bool blocked = false;
+    bool overDrop = false;
 };
 
 LungeMovement move(glm::vec3 start, glm::vec3 desired, float speed,
@@ -71,8 +72,9 @@ LungeMovement move(glm::vec3 start, glm::vec3 desired, float speed,
         const float step = std::min(remaining, movementSegment);
         const auto previous = result.feet;
         const auto requested = previous + direction * step;
-        const auto accepted = moveZombieBody(previous, requested, world, &crowd, zombie,
-            nullptr, nullptr, &crowdChecks, false).feet;
+        const auto movement = moveZombieBody(previous, requested, world, &crowd, zombie,
+            nullptr, nullptr, &crowdChecks, false);
+        const auto accepted = movement.feet;
         float fraction = 1;
         for (std::size_t i = 0; i < playerCount; ++i) {
             const auto hit = playerContact(previous, accepted, players[i]);
@@ -87,8 +89,9 @@ LungeMovement move(glm::vec3 start, glm::vec3 desired, float speed,
             // chord is not necessarily supported or clear at an intermediate
             // point; solve the shortened request again before publishing it.
             const auto clipped = glm::mix(previous, accepted, fraction);
-            result.feet = moveZombieBody(previous, clipped, world, &crowd, zombie,
-                nullptr, nullptr, &crowdChecks, false).feet;
+            const auto shortened = moveZombieBody(previous, clipped, world, &crowd, zombie,
+                nullptr, nullptr, &crowdChecks, false);
+            result.feet = shortened.feet;
             for (std::size_t i = 0; i < playerCount; ++i) {
                 const auto& body = players[i];
                 if (result.feet.y >= body.feet.y + body.height ||
@@ -104,6 +107,7 @@ LungeMovement move(glm::vec3 start, glm::vec3 desired, float speed,
                     return result;
                 }
             }
+            result.overDrop = shortened.overDrop;
             result.travel += horizontalDistance(previous, result.feet);
             const auto& player = *result.contact;
             const float separation = horizontalDistance(result.feet, player.feet);
@@ -124,6 +128,10 @@ LungeMovement move(glm::vec3 start, glm::vec3 desired, float speed,
         }
         result.feet = accepted;
         result.travel += horizontalDistance(previous, result.feet);
+        if (movement.overDrop) {
+            result.overDrop = true;
+            return result;
+        }
         remaining -= step;
         if (horizontalDistance(accepted, requested) > tolerance) {
             result.blocked = true;
@@ -188,6 +196,14 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
     if (instance.removed || instance.ragdoll) { cancelZombieLunge(lunge, now); return; }
     if (!std::isfinite(seconds) || seconds <= 0) return;
     float remaining = seconds;
+    const auto commitMovement = [&](const LungeMovement& movement, float duration) {
+        commit(instance, movement.feet, duration);
+        if (!movement.overDrop) return true;
+        instance.falling = true;
+        instance.locomotionVelocity.y = 0;
+        cancelZombieLunge(lunge, now);
+        return false;
+    };
     // Carry a partial step across phase boundaries. One update can finish this
     // cycle, but never starts another, even after an unusually large timestep.
     for (int phase = 0; phase < 3 && remaining > 1e-7f; ++phase) {
@@ -200,7 +216,7 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
                 (pullbackDistance * std::min(1.f, lunge.elapsed / zombieAttackWindupSeconds));
             const auto movement = move(feet, desired, pullbackDistance / zombieAttackWindupSeconds,
                 world, crowd, zombie, players, playerCount);
-            commit(instance, movement.feet, duration);
+            if (!commitMovement(movement, duration)) return;
             remaining -= duration;
             if (lunge.elapsed + 1e-6f < zombieAttackWindupSeconds) return;
             lunge.phase = ZombieLunge::Phase::striking;
@@ -216,7 +232,7 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
                 const auto movement = move(feet, feet + lunge.direction * distance, speed,
                     world, crowd, zombie, players, playerCount);
                 lunge.forwardTravel += movement.travel;
-                commit(instance, movement.feet, duration);
+                if (!commitMovement(movement, duration)) return;
                 if (noises) {
                     std::optional<glm::vec3> impact;
                     if (movement.contact) impact = movement.feet + glm::vec3(0,1,0);
@@ -254,7 +270,7 @@ void stepZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
         if (distance > tolerance) desired += (lunge.origin - feet) *
             (std::min(distance, lunge.returnSpeed * duration) / distance);
         const auto movement = move(feet, desired, lunge.returnSpeed, world, crowd, zombie, players, playerCount);
-        commit(instance, movement.feet, duration);
+        if (!commitMovement(movement, duration)) return;
         lunge.elapsed += duration;
         if (movement.contact || movement.blocked || lunge.elapsed + 1e-6f >= zombieAttackRecoverySeconds)
             cancelZombieLunge(lunge, now);

@@ -279,6 +279,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         arrived = moveZombieToward(instance, asset, destination, speed, seconds, world, animationSeconds, &crowd,
                                   behavior.zombie, &behavior.groundCache, &behavior.contactCache, &doorContact);
     }
+    if (instance.falling) return true;
     feet = glm::vec3(instance.restRoot[3]);
     if (doorContact && beginZombieDoorAttack(behavior.lunge, instance, asset, *doorContact, now)) {
         behavior.flanking.cancel();
@@ -582,12 +583,13 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     if (!std::isfinite(seconds) || seconds <= 0) return;
     if (players) collisionPlayers_ = *players;
     else collisionPlayers_.assign(1, player);
+    crowd_.beginStep(seconds);
+    advanceFalls(seconds, world);
     advanceStaggers(seconds, world);
     if (!perceptionEnabled_) {
         behaviorStats_ = {};
         if (!scenarioRoutes_.empty()) {
             ensureSpatialIndex();
-            crowd_.beginStep(seconds);
             phase.finish();
             updateScenarioRoutes(seconds, world, player, players);
         }
@@ -607,7 +609,6 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     houseInvestigations_.updatePlayers(player, players);
     behaviorStats_ = {};
     ensureSpatialIndex();
-    crowd_.beginStep(seconds);
     if (players && players->empty()) {
         for (const auto& entry : behaviors.entries()) {
             auto& behavior = *behaviors.find(entry.zombie);
@@ -678,7 +679,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
         auto& behavior = *behaviors.find(id);
         if (checkRadios && behavior.radioStopDistance && behavior.targetObservedSeconds < now)
             changeState(behavior, ZombieState::idle, now);
-        if (id < instances.size() && instances[id].staggered()) continue;
+        if (id < instances.size() && (instances[id].staggered() || instances[id].falling)) continue;
         if (sleepTravel_ && scenarioDestination(id)) continue;
         const bool scenarioFallback = scenarioDestination(id) && !scenarioFinished(id);
         const bool wasWalking = id < instances.size() && instances[id].walking;

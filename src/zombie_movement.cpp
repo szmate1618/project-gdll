@@ -16,7 +16,7 @@ constexpr float skin = .002f, tolerance = .0001f;
 constexpr float wallClearance = zombieWallClearanceMeters;
 constexpr float maxSegment = radius / 3;
 constexpr int maxSegments = 2048, resolutionIterations = 4;
-constexpr float stepHeight = .30f, minNormalY = .70710678f;
+constexpr float minNormalY = .70710678f;
 
 float horizontalDistance(glm::vec3 a, glm::vec3 b) {
     return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
@@ -60,35 +60,56 @@ bool clear(glm::vec3 feet,const CollisionWorld& world,float padding=0,ContactCan
     return !blockingContact(feet,world,padding,true,cache,doorContact,collidePlayers);
 }
 
-bool support(glm::vec3& feet, const CollisionWorld& world, float ceiling, WalkingGroundCache* cache,
-             ContactCandidates* contacts,std::optional<glm::vec3>* doorContact,bool collidePlayers) {
+float standingHeight(const GroundHit& hit) {
+    if (hit.terrain) return hit.height;
+    return hit.height + (radius * (1 / hit.normal.y - 1) + skin / hit.normal.y);
+}
+
+enum class Support { checkContacts, clearDescent, drop };
+
+Support support(glm::vec3& feet, const CollisionWorld& world, float startY, WalkingGroundCache* cache,
+                ContactCandidates* contacts,std::optional<glm::vec3>* doorContact,bool collidePlayers) {
     const auto hit = world.walkingGroundAt(feet.x, feet.z,
-        std::numeric_limits<float>::lowest(), ceiling, cache);
-    if (!hit || hit->normal.y < minNormalY) return false;
+        std::numeric_limits<float>::lowest(), startY + zombieStepHeight, cache);
+    if (!hit || hit->normal.y < minNormalY) return Support::checkContacts;
     auto supported = feet;
-    supported.y = hit->height;
-    if (!hit->terrain) supported.y += radius * (1 / hit->normal.y - 1) + skin / hit->normal.y;
+    supported.y = standingHeight(*hit);
+    // Skin on a platform can make a 30 cm step onto terrain look 2 mm taller.
+    // At a ledge test one radius down. That brings the widest part of the
+    // rounded foot level with the lip, even above a very distant floor.
+    if (startY - supported.y > zombieStepHeight + skin + tolerance) {
+        supported.y = startY - radius;
+        feet.y = startY;
+        return clear(supported, world, skin, contacts, doorContact, collidePlayers)
+            ? Support::drop : Support::checkContacts;
+    }
     // Keep rounded-foot edge support until the entire capsule can descend.
     // Dropping to the ground under its center too early reenters the ledge.
     const bool descending=supported.y<feet.y;
-    if (descending && !clear(supported,world,skin,contacts,doorContact,collidePlayers)) return false;
+    if (descending && !clear(supported,world,skin,contacts,doorContact,collidePlayers)) return Support::checkContacts;
     feet=supported;
     // The identical padded contact query has already proved these feet clear.
     // No world/prop/crowd mutation occurs before resolve consumes this result.
-    return descending;
+    return descending ? Support::clearDescent : Support::checkContacts;
 }
 
-glm::vec3 resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& world, WalkingGroundCache* cache,
-                  ContactCandidates* contacts,std::optional<glm::vec3>* doorContact,bool collidePlayers) {
+struct Footing {
+    glm::vec3 feet;
+    bool overDrop = false;
+};
+
+Footing resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& world, WalkingGroundCache* cache,
+                ContactCandidates* contacts,std::optional<glm::vec3>* doorContact,bool collidePlayers) {
     auto feet = desired;
     const float allowance = horizontalDistance(start, desired);
     for (int iteration = 0; iteration < resolutionIterations; ++iteration) {
-        if (support(feet,world,start.y+stepHeight,cache,contacts,doorContact,collidePlayers)) return feet;
+        const auto footing = support(feet,world,start.y,cache,contacts,doorContact,collidePlayers);
+        if (footing == Support::clearDescent) return {feet};
         const auto deepest=blockingContact(feet,world,skin,false,contacts,doorContact,collidePlayers);
-        if (!deepest) return feet;
+        if (!deepest) return {feet, footing == Support::drop};
         const glm::vec2 normal(deepest->normal.x, deepest->normal.z);
         const float squared = glm::dot(normal, normal);
-        if (squared < 1e-6f) return start; // Ceiling or top of a low obstacle; no climbing.
+        if (squared < 1e-6f) return {start}; // Ceiling or top of a low obstacle; no climbing.
         const auto correction = normal * (deepest->depth / squared);
         feet.x += correction.x;
         feet.z += correction.y;
@@ -102,8 +123,9 @@ glm::vec3 resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& worl
             feet.z = start.z + (feet.z - start.z) * scale;
         }
     }
-    support(feet, world, start.y + stepHeight, cache,contacts,doorContact,collidePlayers);
-    return clear(feet, world,0,contacts,doorContact,collidePlayers) ? feet : start;
+    const auto footing = support(feet, world, start.y, cache,contacts,doorContact,collidePlayers);
+    if (!clear(feet, world,0,contacts,doorContact,collidePlayers)) return {start};
+    return {feet, footing == Support::drop};
 }
 }
 
@@ -160,15 +182,18 @@ ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired, const Collisio
     for (int segment = 0; segment < maxSegments && remaining > 1e-5f; ++segment) {
         const float step = std::min(remaining, maxSegment);
         auto proposed = result.feet + glm::vec3(direction.x * step, 0, direction.y * step);
-        auto accepted = resolve(result.feet, proposed, world, groundCache,contactCache,&result.doorContact,collidePlayers);
+        auto [accepted, overDrop] = resolve(result.feet, proposed, world, groundCache,contactCache,&result.doorContact,collidePlayers);
         if (horizontalDistance(accepted, proposed) > tolerance) {
-            const CharacterStepConfig config{radius, height, stepHeight, minNormalY, skin, wallClearance,
+            const CharacterStepConfig config{radius, height, zombieStepHeight, minNormalY, skin, wallClearance,
                 collidePlayers ? ContactPolicy::zombie : ContactPolicy::zombieEnvironment};
             if (const auto stepped = tryCharacterStep(result.feet, proposed, world, config)) {
                 const auto progress = [&](glm::vec3 feet) {
                     return glm::dot(glm::vec2(feet.x - result.feet.x, feet.z - result.feet.z), direction);
                 };
-                if (progress(stepped->feet) > progress(accepted) + 1e-6f) accepted = stepped->feet;
+                if (progress(stepped->feet) > progress(accepted) + 1e-6f) {
+                    accepted = stepped->feet;
+                    overDrop = false;
+                }
             }
         }
         if (crowd) {
@@ -176,7 +201,8 @@ ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired, const Collisio
             accepted = crowd->constrainFrom(id, result.feet, accepted, crowdChecks);
             if (accepted.x != sceneAccepted.x || accepted.z != sceneAccepted.z) {
                 if (accepted.x == result.feet.x && accepted.z == result.feet.z) accepted.y = result.feet.y;
-                else support(accepted, world, result.feet.y + stepHeight, groundCache,contactCache,&result.doorContact,collidePlayers);
+                else overDrop = support(accepted, world, result.feet.y, groundCache,contactCache,
+                                        &result.doorContact,collidePlayers) == Support::drop;
                 // A crowd slide can change the scene-resolved direction. Reject
                 // it if it enters a wall; another correction could reenter the
                 // crowd. Unchanged candidates already passed the scene check.
@@ -187,8 +213,69 @@ ZombieMovement moveZombieBody(glm::vec3 start, glm::vec3 desired, const Collisio
         if (travel < 1e-5f) break;
         result.feet = accepted;
         result.travel += travel;
+        result.overDrop = overDrop;
         remaining -= step;
     }
     return result;
+}
+
+glm::vec3 advanceZombieFall(glm::vec3 feet, glm::vec3& velocity, float seconds,
+                            const CollisionWorld& world, ZombieCrowd* crowd, std::size_t id) {
+    zombie_profile::Timer timer(zombie_profile::Stage::bodyMovement);
+    constexpr float gravity = 9.81f, terminalSpeed = 50.f;
+    const auto land = [&] {
+        velocity = glm::vec3(0);
+        return feet;
+    };
+    // Sample the current column every tick. A moving prop, another storey
+    // or a slope can change the landing height after takeoff.
+    const auto ground = world.walkingGroundAt(feet.x, feet.z, std::numeric_limits<float>::lowest(), feet.y + skin);
+    if (!ground) return land(); // Outside the map, retain the last known height.
+    const float floor = ground->normal.y >= minNormalY ? standingHeight(*ground) : ground->height;
+    const float nextSpeed = std::max(-terminalSpeed, velocity.y - gravity * seconds);
+    const float drop = -.5f * (velocity.y + nextSpeed) * seconds;
+    velocity.y = nextSpeed;
+    const float endY = std::max(floor, feet.y - drop);
+    // Short vertical segments also catch the rim of a prop beside the feet
+    // which a centre-line support query alone would miss.
+    for (int i = 0; i < maxSegments && feet.y > endY; ++i) {
+        auto next = feet;
+        next.y = std::max(endY, feet.y - maxSegment);
+        if (!clear(next, world, skin)) {
+            while (feet.y - next.y > tolerance) {
+                const auto mid = (feet + next) * .5f;
+                if (mid.y == feet.y || mid.y == next.y) break;
+                if (clear(mid, world, skin)) feet = mid;
+                else next = mid;
+            }
+            return land();
+        }
+        feet = next;
+    }
+    // Grounded locomotion owns the horizontal step on the landing tick.
+    if (feet.y <= floor) return land();
+
+    const glm::vec3 displacement(velocity.x * seconds, 0, velocity.z * seconds);
+    const auto moved = moveZombieInAir(feet, displacement, world, crowd, id);
+    if (horizontalDistance(moved, feet + displacement) > tolerance) velocity.x = velocity.z = 0;
+    return moved;
+}
+
+glm::vec3 moveZombieInAir(glm::vec3 feet, glm::vec3 displacement, const CollisionWorld& world,
+                          ZombieCrowd* crowd, std::size_t id) {
+    displacement.y = 0;
+    const float length = glm::length(displacement);
+    std::size_t checks = 0;
+    float remaining = length;
+    for (int i = 0; i < maxSegments && remaining > tolerance; ++i) {
+        const float distance = std::min(maxSegment, remaining);
+        const auto desired = feet + displacement * (distance / length);
+        const auto next = crowd ? crowd->constrainFrom(id, feet, desired, checks) : desired;
+        if (!clear(next, world, skin)) break;
+        feet = next;
+        if (next != desired) break;
+        remaining -= distance;
+    }
+    return feet;
 }
 } // namespace viewer

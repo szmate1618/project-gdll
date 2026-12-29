@@ -76,6 +76,7 @@ struct ZombieInstance {
     float blockedAnimationSeconds = 0, animationRestartSeconds = 0;
     bool ragdoll = false;
     bool removed = false; // Hidden dormant/sleeping slot or corpse tombstone; IDs stay stable.
+    bool falling = false; // Living body in flight, with momentum in locomotionVelocity.
     std::size_t ragdollHandle = 0;
     bool physicsRagdoll = false;
     bool ragdollSleeping = false; // Replicated stop marker, including sleep-only transitions.
@@ -357,6 +358,10 @@ private:
     std::optional<std::vector<ZombieContentPose>> replicatedWoundContents_;
     void updateBehaviorImpl(float seconds, const ZombiePlayer& player, const CollisionWorld& world,
                             double animationSeconds, const std::vector<ZombiePlayer>* players);
+    // Falls outlive a movement command, behavior or shove. Only airborne IDs need a tick.
+    std::vector<std::size_t> fallingIds_;
+    void advanceFalls(float seconds, const CollisionWorld& world);
+    void translateLiving(std::size_t id, glm::vec3 delta);
     friend class ZombieDoorCollision; // Reuse the living-body spatial index for door-local physics proxies.
     friend class ZombieMeleeQuery; // Reuse prepared anatomical surfaces for axe volume casts.
     friend class ZombiePlayerCollision; // Reuse living-body membership without a population scan.

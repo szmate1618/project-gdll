@@ -191,6 +191,28 @@ void sleepHordeMembership() {
     arrived.queryScenarioTravelersNear({},60,candidates);
     require(candidates == std::vector<std::size_t>{0}, "Arrival must not erase configured horde membership");
 }
+void ledgeOnRoute() {
+    auto model = terrain();
+    quad(model, "terrain", {-5,2,-5}, {-5,2,5}, {0,2,5}, {0,2,-5});
+    const viewer::CollisionWorld world(model);
+    for (bool distant : {false,true}) {
+        auto layer = traveler({-1,2,0}, {3,0,0});
+        layer.setPerceptionEnabled(false);
+        layer.setDistantScenarioTravelEnabled(distant);
+        int airborne = 0;
+        for (int tick = 0; tick < 300 && !layer.scenarioFinished(0); ++tick) {
+            const auto before = glm::vec3(layer.instances[0].restRoot[3]);
+            advance(layer, world);
+            const auto feet = glm::vec3(layer.instances[0].restRoot[3]);
+            require(before.y - feet.y < .12f && feet.y >= 0, "A traveler snapped down a ledge");
+            require(feet.x - before.x <= .0201f, "A traveler took a second walking step during a fall");
+            if (feet.y > 0 && feet.y < 2) ++airborne;
+        }
+        require(airborne >= 37 && airborne <= 39 && layer.scenarioFinished(0) &&
+                glm::distance(glm::vec3(layer.instances[0].restRoot[3]), glm::vec3(3,0,0)) < .001f &&
+                layer.navigation()->stats().requests == 1, "A fall must resume the original route on landing");
+    }
+}
 void modesAndGround() {
     for (float grade:{0.f,.03f}) for(bool optimized:{false,true}) {
         const viewer::CollisionWorld world(terrain(grade));
@@ -679,6 +701,7 @@ int main() {
     try {
         viewer::SimulationClock::instance().reset();
         sleepApproximation(); sleepPatrol(); reverseAroundObstacle(); sleepHordeMembership();
+        ledgeOnRoute();
         modesAndGround();profileSeparatesTravelAndPursuit();allPlayersAndTransitions();arrivalAndReplacement();representableCorners();pinnedTrunk();raisedRailing();obstacleFallback();conservativeSlopeFallback();fallbackNavigationInvalidation();fallbackDoorPoses();
         terrainSeam();distantCrowdQueue();crowdSlideAndLiveObstacle();crowdSlideAtNavmeshEdge();
         std::cout<<"Scenario traveler tests passed\n";return 0;

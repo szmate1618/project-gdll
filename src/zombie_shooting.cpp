@@ -40,7 +40,12 @@ void ZombieLayer::rebuildSpatialIndex() {
     prepareHitGeometry();
     shotBounds_.resize(instances.size());
     shotPadding_ = 0;
-    for (std::size_t id = 0; id < instances.size(); ++id) updateSpatialMembership(id);
+    fallingIds_.clear();
+    for (std::size_t id = 0; id < instances.size(); ++id) {
+        updateSpatialMembership(id);
+        const auto& instance = instances[id];
+        if (instance.falling && !instance.removed && !instance.ragdoll) fallingIds_.push_back(id);
+    }
 }
 
 void ZombieLayer::ensureSpatialIndex() {

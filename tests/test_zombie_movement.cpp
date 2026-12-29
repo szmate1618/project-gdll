@@ -335,6 +335,112 @@ void descendingSupportUsesOneContactQuery() {
             "Descending support must follow the rendered slope");
     const auto queries=profile.stages[std::size_t(viewer::zombie_profile::Stage::contacts)].calls;
     require(queries==1,"An already-clear supported pose repeated the identical contact query");
+    require(profile.stages[std::size_t(viewer::zombie_profile::Stage::ground)].calls == 1 && !movement.overDrop,
+            "An ordinary downhill step should use just its existing ground sample");
+}
+
+viewer::Model ledge(float height) {
+    auto model = floor();
+    quad(model, "platform", {-5,height,-5}, {-5,height,5}, {0,height,5}, {0,height,-5});
+    return model;
+}
+
+void stepOrFall() {
+    for (float height : {.2f, .3f, .31f, 3.f}) {
+        const viewer::CollisionWorld world(ledge(height));
+        const auto move = viewer::moveZombieBody({-.5f,height+.002f,0}, {1,0,0}, world);
+        require(move.feet.x > .99f, "A walkable edge must not become a wall");
+        if (height <= .3f)
+            require(!move.overDrop && move.feet.y == 0, "A normal downward step must stay grounded");
+        else
+            require(move.overDrop && move.feet.y >= height, "A long drop must not snap the body down");
+    }
+
+    // A lower floor under the proposed position is irrelevant if another
+    // zombie stops this walker on the platform.
+    const viewer::CollisionWorld world(ledge(3));
+    viewer::ZombieCrowd crowd;
+    crowd.reset(2);
+    crowd.update(0, {-1,3.002f,0});
+    crowd.update(1, {0,3.002f,0});
+    const auto stopped = viewer::moveZombieBody({-1,3.002f,0}, {1,0,0}, world, &crowd);
+    require(!stopped.overDrop && stopped.feet.x < -.59f, "A rejected step cannot start a fall");
+}
+
+void fallingPursuit() {
+    auto model = ledge(3);
+    quad(model, "wall", {1.5f,0,-5}, {1.5f,0,5}, {1.5f,6,5}, {1.5f,6,-5});
+    const viewer::CollisionWorld world(model);
+    for (int rate : {30, 60, 120}) {
+        const float dt = 1.f / rate;
+        viewer::ZombieLayer layer;
+        layer.assets.emplace_back();
+        auto& instance = layer.instances.emplace_back();
+        const glm::vec3 start(-.5f,3.002f,0);
+        instance.restRoot = glm::translate(glm::mat4(1), start);
+        instance.chaseNormalization = glm::scale(glm::mat4(1), {-1.2f,1.2f,1.2f});
+        instance.chaseNormalization[3].y = .1f;
+        instance.transform = instance.restTransform = instance.restRoot * instance.chaseNormalization;
+        auto& behavior = layer.behaviors.create(0, 0, start);
+        behavior.state = viewer::ZombieState::chasing;
+        behavior.target = {10,0,0};
+        for (int i = 0; i < rate && !instance.falling; ++i) layer.chase(dt, {300,0,0}, world);
+        const auto takeoff = glm::vec3(instance.restRoot[3]);
+        require(instance.falling && takeoff.x > 0 && takeoff.y > 3, "Pursuit did not leave the ledge");
+        layer.setPerceptionEnabled(false);
+        const auto clock = instance.walkSeconds;
+        float previousY = takeoff.y;
+        int ticks = 0;
+        while (instance.falling && ticks < rate) {
+            layer.updateBehaviorForPlayers(dt, {}, world, 0);
+            ++ticks;
+            const auto feet = glm::vec3(instance.restRoot[3]);
+            require(feet.y >= 0 && feet.y < previousY && previousY - feet.y < 8 * dt,
+                    "Gravity must continue smoothly all the way to contact");
+            if (ticks == rate / 2)
+                require(std::abs(feet.y - 1.776f) < .01f && feet.x > 1 && feet.x <= 1.2f,
+                        "A half second of free fall must retain forward travel until the wall");
+            require(instance.walkSeconds == clock && instance.transform == instance.restTransform &&
+                    std::abs(instance.transform[3].y - feet.y - .1f) < .0001f,
+                    "Airborne displacement must preserve the pose and normalization");
+            clear(world, feet);
+            std::vector<std::size_t> ids;
+            layer.queryLivingNear(feet, .001f, ids);
+            require(ids == std::vector<std::size_t>{0}, "Airborne feet were not published to gameplay");
+            previousY = feet.y;
+        }
+        require(ticks * dt >= .78f && ticks * dt < .78f + dt + .005f && previousY == 0 &&
+                !instance.falling && instance.locomotionVelocity == glm::vec3(0),
+                "A three-metre fall must land in about 0.78 s and clear momentum");
+    }
+}
+
+void shovedOntoMovingSupport() {
+    viewer::CollisionWorld world(ledge(4));
+    auto physics = std::make_shared<viewer::PhysicsWorld>();
+    viewer::BoxLayer props(physics);
+    props.add({5,.5f,0}, {2,1,2});
+    world.setBoxes(&props);
+    viewer::ZombieLayer layer;
+    layer.assets.emplace_back();
+    auto& instance = layer.instances.emplace_back();
+    instance.restRoot = instance.transform = instance.restTransform =
+        glm::translate(glm::mat4(1), {-.25f,4.002f,0});
+    layer.pushLiving(0, {1,0,0}, world);
+    layer.pushLiving(0, {.1f,0,0}, world);
+    require(instance.falling, "A shoved idle zombie must also fall");
+    layer.updateBehaviorForPlayers(.5f, {}, world, 0);
+    require(std::abs(instance.restRoot[3].y - 2.776f) < .01f, "Two shoves must not apply gravity twice");
+    const auto suspended = instance.restRoot;
+    layer.setInteriorSleeping(0, true);
+    layer.rebuildSpatialIndex();
+    layer.updateBehaviorForPlayers(.5f, {}, world, 0);
+    require(instance.restRoot == suspended, "A streamed-out actor must wait for its floor");
+    layer.setInteriorSleeping(0, false);
+    props.setPose(0, {1,.5f,0}, {1,0,0,0});
+    layer.updateBehaviorForPlayers(.5f, {}, world, 0);
+    require(!instance.falling && std::abs(instance.restRoot[3].y - 1.002f) < .001f,
+            "A long step must land on a prop moved beneath the falling zombie");
 }
 
 void cachedMovementOnSlopeAndStep() {
@@ -571,6 +677,9 @@ int main() {
         contactCandidateReuse();
         cachedLiveSupport();
         descendingSupportUsesOneContactQuery();
+        stepOrFall();
+        fallingPursuit();
+        shovedOntoMovingSupport();
         cachedMovementOnSlopeAndStep();
         cachedPursuitWithLiveGeometry();
         blockedBehaviorAndAnimation();

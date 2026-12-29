@@ -13,7 +13,8 @@ class ContactCandidates;
 struct ZombieMovement;
 
 // Explicit idle/attack/looking transitions stop immediately, bypassing the
-// short animation hold used for intermittent locomotion obstruction.
+// short animation hold used for intermittent locomotion obstruction. A fall
+// retains its momentum even when the actor stops trying to walk.
 void stopZombieLocomotion(ZombieInstance& instance);
 // Rotate in place along the shortest yaw arc at 90 degrees/s. Returns true
 // when aligned. Keep the idle animation and the asset's normalization intact.
@@ -30,7 +31,8 @@ void applyZombieLocomotion(ZombieInstance& instance, glm::vec2 desiredVelocity,
 // Nearby scene contacts suppress spreading to preserve narrow doorway passage.
 // A nearby open doorway can supply temporary approach/exit/yield points. These
 // never replace the original target; queue-point arrival is not target arrival.
-// Returns true only on actual arrival; blocked characters retain their target.
+// Returns true only on grounded arrival. Airborne actors carry their takeoff
+// velocity until landing. Blocked characters retain their target.
 // Small contact slides retain facing. Locomotion turns at most 180 degrees/s,
 // with a short gait hold/debounce while collision progress is intermittent.
 // Optional caller-owned caches retain only static candidates across moves.

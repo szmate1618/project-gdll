@@ -17,7 +17,7 @@ constexpr float locomotionTurnSpeed = static_cast<float>(tau / 2); // 180 degree
 
 void stopZombieLocomotion(ZombieInstance& instance) {
     instance.walking = false;
-    instance.locomotionVelocity = glm::vec3(0);
+    if (!instance.falling) instance.locomotionVelocity = glm::vec3(0);
     instance.blockedAnimationSeconds = instance.animationRestartSeconds = 0;
 }
 
@@ -41,6 +41,8 @@ void applyZombieLocomotion(ZombieInstance& instance, glm::vec2 desiredVelocity,
     const auto start = glm::vec3(instance.restRoot[3]);
     const auto feet = movement.feet;
     instance.locomotionVelocity = seconds > 0 ? (feet - start) / seconds : glm::vec3(0);
+    instance.falling = movement.overDrop;
+    if (instance.falling) instance.locomotionVelocity.y = 0;
     const float magnitude = glm::length(desiredVelocity);
     const auto direction = magnitude > 1e-8f ? desiredVelocity / magnitude : glm::vec2(0);
     const float step = magnitude * seconds;
@@ -89,7 +91,14 @@ bool moveZombieToward(ZombieInstance& instance, const AnimatedModel& /*asset*/,
                       WalkingGroundCache* groundCache, ContactCandidates* contactCache,
                       std::optional<glm::vec3>* doorContact) {
     if (doorContact) doorContact->reset();
-    const auto start = glm::vec3(instance.restRoot[3]);
+    auto start = glm::vec3(instance.restRoot[3]);
+    if (instance.falling) {
+        start = advanceZombieFall(start, instance.locomotionVelocity, seconds, world, crowd, id);
+        instance.restRoot[3] = glm::vec4(start, 1);
+        instance.transform = instance.restTransform = instance.restRoot * instance.chaseNormalization;
+        instance.falling = instance.locomotionVelocity.y < 0;
+        if (instance.falling) return false;
+    }
     const glm::vec2 toTarget(target.x - start.x, target.z - start.z);
     if (glm::length(toTarget) <= 1e-4f) {
         stopZombieLocomotion(instance);
@@ -114,7 +123,8 @@ bool moveZombieToward(ZombieInstance& instance, const AnimatedModel& /*asset*/,
         start + glm::vec3(direction.x * step, 0, direction.y * step), world, crowd, id, groundCache, contactCache);
     if (doorContact) *doorContact = movement.doorContact;
     applyZombieLocomotion(instance, direction * (seconds > 0 ? step / seconds : 0.f), movement, speed, seconds);
-    return glm::length(glm::vec2(target.x - movement.feet.x, target.z - movement.feet.z)) <= 1e-4f;
+    return !instance.falling &&
+        glm::length(glm::vec2(target.x - movement.feet.x, target.z - movement.feet.z)) <= 1e-4f;
 }
 
 } // namespace viewer

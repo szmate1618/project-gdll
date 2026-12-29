@@ -17,8 +17,9 @@ float distance(glm::vec3 a,glm::vec3 b) { return glm::length(glm::vec2(a.x-b.x,a
 
 std::optional<glm::vec3> terrainFeet(glm::vec3 target,glm::vec3 start,const CollisionWorld& world,
                                      WalkingGroundCache& ground) {
-    const auto hit=world.walkingGroundAt(target.x,target.z,std::numeric_limits<float>::lowest(),start.y+.30f,&ground);
-    if (!hit || !hit->terrain || hit->normal.y<minNormalY) return std::nullopt;
+    const auto hit=world.walkingGroundAt(target.x,target.z,std::numeric_limits<float>::lowest(),start.y+zombieStepHeight,&ground);
+    if (!hit || !hit->terrain || hit->normal.y<minNormalY || start.y-hit->height>zombieStepHeight)
+        return std::nullopt; // The full capsule solver decides when the feet clear a ledge.
     target.y=hit->height;
     return target;
 }
@@ -152,6 +153,10 @@ TravelerMovement cachedFallbackStep(std::size_t id,glm::vec3 start,float seconds
             result.movement.feet=movement.feet;
             result.movement.travel+=movement.travel;
             result.velocity+=plan.fallbackVelocity*(slice/seconds);
+            if (movement.overDrop) {
+                result.movement.overDrop = true;
+                return result;
+            }
             plan.fallbackNavigationSeconds=std::max(0.f,plan.fallbackNavigationSeconds-slice);
             left-=slice;
             accepted=true;
@@ -245,6 +250,7 @@ TravelerMovement followSegment(std::size_t id,glm::vec3 start,float seconds,
                 if(feet!=start && !navigation.movementClear(id,start,fallback.movement.feet)) break;
                 result.movement.travel+=fallback.movement.travel;
                 result.movement.feet=fallback.movement.feet;
+                result.movement.overDrop=fallback.movement.overDrop;
                 result.velocity+=fallback.velocity*(left/seconds);
                 break;
             }
@@ -270,6 +276,7 @@ TravelerMovement followSegment(std::size_t id,glm::vec3 start,float seconds,
             if(feet!=start && !navigation.movementClear(id,start,fallback.movement.feet)) break;
             result.movement.travel+=fallback.movement.travel;
             result.movement.feet=fallback.movement.feet;
+            result.movement.overDrop=fallback.movement.overDrop;
             result.velocity+=fallback.velocity*(left/seconds);
             break;
         }

@@ -29,6 +29,10 @@ bool followScenarioRoute(ZombieInstance& instance, glm::vec3 destination, float 
     const auto& movement=step.movement;
     navigation.recordMovement(id,start,movement.feet,seconds);
     applyZombieLocomotion(instance,step.velocity,movement,walkSpeed,seconds);
+    if (instance.falling) {
+        travel = {};
+        return false;
+    }
     return glm::length(glm::vec2(destination.x - movement.feet.x, destination.z - movement.feet.z)) <= 1e-4f;
 }
 } // namespace
@@ -136,7 +140,7 @@ void ZombieLayer::setSleepTravel(bool enabled, const CollisionWorld& world) {
     sleepTravel_ = enabled; sleepTravelSeconds_ = 0; sleepTravelThreat_ = false;
     for (auto& [id, route] : scenarioRoutes_) {
         route.travel = {}; route.groundCache = {}; route.contactCache = {};
-        if (enabled || route.overridden || instances[id].removed || instances[id].ragdoll) continue;
+        if (enabled || route.overridden || instances[id].removed || instances[id].ragdoll || instances[id].falling) continue;
         auto& instance = instances[id];
         auto feet = glm::vec3(instance.restRoot[3]);
         // A sleeper's route may finish under a bridge. Retain the lower
@@ -170,7 +174,8 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
         else if (!player.sleepGuard) sleepers.push_back(player.feet);
         for (auto& [id, route] : scenarioRoutes_) {
             auto& instance = instances[id];
-            if (route.finished || route.overridden || instance.removed || instance.ragdoll || instance.staggered()) continue;
+            if (route.finished || route.overridden || instance.removed || instance.ragdoll ||
+                instance.staggered() || instance.falling) continue;
             const auto start = glm::vec3(instance.restRoot[3]);
             auto feet = start;
             float left = elapsed * zombieWaterSpeed(start,world), travel = 0;
@@ -204,7 +209,7 @@ void ZombieLayer::updateScenarioRoutes(float seconds, const CollisionWorld& worl
     }
     for (auto& [id, route] : scenarioRoutes_) {
         auto& instance = instances[id];
-        if (route.finished || route.overridden || instance.staggered()) continue;
+        if (route.finished || route.overridden || instance.staggered() || instance.falling) continue;
         const auto beforeTransform = instance.transform;
         const auto beforeRoot = instance.restRoot;
         const auto beforeSeconds = instance.walkSeconds;

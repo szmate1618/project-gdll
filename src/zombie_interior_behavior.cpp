@@ -1,6 +1,7 @@
 #include "zombie_layer.hpp"
 #include "simulation_clock.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -43,6 +44,7 @@ void ZombieLayer::activateInteriorZombie(std::size_t id, const glm::mat4& placem
     instance.restRoot = placement;
     instance.restTransform = instance.transform = placement * normalization;
     instance.chaseNormalization = normalization;
+    instance.falling = false;
     setInteriorSleeping(id, false);
 }
 
@@ -57,7 +59,12 @@ void ZombieLayer::setInteriorSleeping(std::size_t id, bool sleeping) {
         instance.attackSeconds = 0;
     }
     instance.walking = instance.running = false;
-    instance.locomotionVelocity = glm::vec3(0);
+    // Streaming can unload an interior partway through a fall. Pause the
+    // same actor until the floors return. A fresh placement resets it above.
+    if (!instance.falling) instance.locomotionVelocity = glm::vec3(0);
+    else if (sleeping)
+        fallingIds_.erase(std::remove(fallingIds_.begin(), fallingIds_.end(), id), fallingIds_.end());
+    else fallingIds_.push_back(id);
     instance.removed = sleeping;
     if (!sleeping) createBehavior(id, SimulationClock::instance().seconds());
     updateSpatialMembership(id);

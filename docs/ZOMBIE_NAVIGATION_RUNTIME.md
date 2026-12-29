@@ -618,7 +618,10 @@ The segment guard uses conservative horizontal wall segments and trunk circles.
 Wall segments include the third projected triangle vertex and building padding;
 trunks use a swept radius test. Potential door sweeps, nearby live props, unusual
 geometry and overflowing candidate patches trigger the existing full solver.
-Ground support must remain terrain with the existing slope limit. A distant
+Ground support must remain terrain with the existing slope limit. Drops over
+30 cm hand control to full movement so the capsule can clear the lip and
+fall. The traveler discards its cached command at takeoff, checks horizontal
+navmesh coverage during flight and resumes the same route on landing. A distant
 traveler blocked by another zombie can wait at its supported feet or take a
 short slide. A slide requires a clear straight sweep from the current feet to
 the grounded landing point, including crowd and navmesh coverage. After either
