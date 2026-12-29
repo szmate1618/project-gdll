@@ -31,7 +31,9 @@ constexpr std::size_t swordSlot = weaponIds.size() + 2;
 constexpr std::size_t axeSlot = swordSlot + 1;
 constexpr std::size_t craftedSlot = axeSlot + 1;
 constexpr std::size_t kickSlot = craftedSlot + 1;
-constexpr std::size_t equipmentSlotCount = kickSlot + 1;
+constexpr std::size_t firstSpraySlot = kickSlot + 1;
+constexpr std::size_t equipmentSlotCount = firstSpraySlot + sprayColors.size();
+inline bool spraySlot(std::size_t slot) { return slot>=firstSpraySlot && slot<equipmentSlotCount; }
 inline bool unarmedSlot(std::size_t slot) { return slot == punchSlot || slot == kickSlot; }
 inline MeleeGuard meleeGuard(std::size_t slot, const Item* item = nullptr) {
     if (slot == axeSlot) return MeleeGuard::Axe;
@@ -66,6 +68,13 @@ public:
     const WeaponState& equipped() const { return weapons_[slot_]; }
     const WeaponState& state(std::size_t slot) const { return weapons_.at(slot); }
     void trigger(bool held);
+    bool takeSprayInput() {
+        if (!spraySlot(slot_)) return false;
+        const bool open=held_ || pressed_;
+        pressed_=false;
+        return open;
+    }
+    bool equipSpray(const Item& can);
     void dragPunch(glm::vec2 pixels);
     bool draggingPunch() const { return punchDrag_.held(); }
     PunchStyle punchStyle() const { return punchStyle_; }

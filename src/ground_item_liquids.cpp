@@ -100,5 +100,15 @@ void GroundItems::addStartingLiquids(const PlayerInventory& catalog,const Collis
         point.y=ground->height+(bounds.maximum.y-bounds.minimum.y)*.5f+.01f;
         add(*item,0,{},point);
     }
+    // Keep even the outermost can inside the 2 m pickup ray from standing eye height.
+    for (std::size_t i=0; i<sprayColors.size(); ++i) {
+        const auto* can=catalog.definition(sprayColors[i].id);
+        if (!can || catalog.owns(can->id())) continue;
+        auto point=feet+forward*.92f-right*(.12f+.135f*i);
+        const auto ground=collision.staticGroundAt(point.x,point.z,feet.y-.5f,feet.y+1);
+        if (!ground) continue;
+        point.y=ground->height+.105f;
+        add(*can,0,{},point);
+    }
 }
 } // namespace viewer

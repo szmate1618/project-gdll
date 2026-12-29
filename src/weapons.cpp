@@ -44,6 +44,13 @@ std::optional<std::size_t> nativeWeaponSlot(const Item& item) {
 }
 
 Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem::path& inventory, bool enableMelee) {
+    for (std::size_t i=0;i<sprayColors.size();++i) {
+        auto& config=weapons_[firstSpraySlot+i].config;
+        config.id=sprayColors[i].id;
+        config.name=sprayColors[i].name;
+        config.ammoPerShot=config.magazineCapacity=0;
+        config.drawTimeSeconds=.15;
+    }
     auto& handling = weapons_[handlingSlot];
     handling.owned = true;
     handling.config.id = "object_handling"; handling.config.name = "Object handling";
@@ -150,6 +157,14 @@ bool Weapons::equip(std::size_t slot, const std::string& itemId) {
     slot_ = slot;
     cancelTrigger();
     return true;
+}
+bool Weapons::equipSpray(const Item& can) {
+    if (reloading_ || can.sprayColor()==noSprayColor) return false;
+    const auto slot=firstSpraySlot+can.sprayColor();
+    auto& state=weapons_[slot];
+    state.itemId=can.id();
+    state.owned=true;
+    return equip(slot);
 }
 bool Weapons::equipCrafted(const Item& item) {
     if (reloading_ || item.grips().empty() || item.inventory().model.parts.empty()) return false;
@@ -266,7 +281,7 @@ WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool()
     pendingGrenadePower_.reset();
     if (primary) grenadeChargeAt_.reset();
     pressed_ = false;
-    if (slot_ == handlingSlot || weapon.config.melee || reloading_ || !weapon.owned || !requested || !std::isfinite(seconds) || seconds < weapon.readyAt) return WeaponFireResult::none;
+    if (spraySlot(slot_) || slot_ == handlingSlot || weapon.config.melee || reloading_ || !weapon.owned || !requested || !std::isfinite(seconds) || seconds < weapon.readyAt) return WeaponFireResult::none;
     if (weapon.loaded < weapon.config.ammoPerShot) {
         if (emptyClicked_) return WeaponFireResult::none;
         emptyClicked_ = true;
@@ -293,7 +308,11 @@ void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t
         const auto magazine = found == magazines.end() ? WeaponItem{*slot, weapons_[*slot].loaded, 0} : found->second;
         if (!storeWeapon(item, magazine)) throw std::invalid_argument("Invalid inventory weapon " + id);
     }
-    if (equipped < weapons_.size() && weapons_[equipped].owned) {
+    if (spraySlot(equipped)) {
+        const auto* can=inventory.find(equippedItem);
+        if (!can || firstSpraySlot+can->sprayColor()!=equipped || !equipSpray(*can))
+            throw std::invalid_argument("Invalid equipped spray can");
+    } else if (equipped < weapons_.size() && weapons_[equipped].owned) {
         if (!equip(equipped, equippedItem)) throw std::invalid_argument("Invalid equipped inventory instance");
         if (equipped < weaponIds.size())
             weapons_[equipped].loaded = std::clamp(loaded, 0, weapons_[equipped].config.magazineCapacity);
@@ -301,6 +320,16 @@ void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t
     syncAmmo(inventory);
 }
 void Weapons::syncAmmo(const PlayerInventory& inventory) {
+    for (auto slot=firstSpraySlot; slot<equipmentSlotCount; ++slot) {
+        auto& state=weapons_[slot];
+        if (!state.owned || inventory.owns(state.itemId)) continue;
+        state.owned=false;
+        state.itemId.clear();
+        if (slot_==slot) {
+            slot_=weapons_[handlingSlot].owned ? handlingSlot : punchSlot;
+            cancelTrigger();
+        }
+    }
     for (std::size_t i = 0; i < ids.size(); ++i)
         weapons_[i].reserve = inventory.ammoCount(weapons_[i].config.ammoType);
     if (craftedItem_) if (const auto* stored=inventory.find(craftedItem_->id())) {
@@ -381,6 +410,7 @@ bool Weapons::pickUp(const WeaponItem& item) {
     return equip(item.slot);
 }
 std::string Weapons::status() const {
+    if (spraySlot(slot_)) return equipped().config.name + " | Hold left click to spray";
     if (slot_ == stakeSlot) return "Stake | F to throw";
     if (slot_ == swordSlot) return equipped().config.name + " | left click + drag to cut";
     if (slot_ == axeSlot) return "Axe | left click + drag to chop";
@@ -399,7 +429,7 @@ bool weaponViewVisible(const WeaponConfig& config, std::uint32_t loaded, bool co
 }
 
 std::vector<glm::vec3> weaponShotDirections(const WeaponConfig& config, glm::vec3 forward) {
-    if (config.grenade || config.melee || config.id == "punch" || config.id == "kick" || config.id == "object_handling") return {};
+    if (sprayColorIndex(config.id)!=noSprayColor || config.grenade || config.melee || config.id == "punch" || config.id == "kick" || config.id == "object_handling") return {};
     forward = glm::normalize(forward);
     std::vector<glm::vec3> result{forward};
     const auto reference = std::abs(forward.y) > .99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);

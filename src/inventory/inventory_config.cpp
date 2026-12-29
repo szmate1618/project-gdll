@@ -85,7 +85,7 @@ InventoryContents loadInventoryContents(const Path& root) {
             if (id.empty() || !std::all_of(id.begin(),id.end(),[](char c) {
                 return (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_';
             })) invalid(file,"invalid equipment ID "+id);
-            auto instance=Item(id,item.inventory(),{},item.tags());
+            auto instance=item.sprayColor()!=noSprayColor ? item.renamed(id) : Item(id,item.inventory(),{},item.tags());
             if (entry->contains("fill_litres")) {
                 const auto fill=(*entry)["fill_litres"].value<double>();
                 if (!fill) invalid(file,"equipment."+id+".fill_litres must be a number");

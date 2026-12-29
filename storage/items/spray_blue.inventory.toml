@@ -1,0 +1,7 @@
+schema_version = 2
+id = "spray_blue"
+name = "Blue spray paint"
+type = "equipment"
+tags = ["spray_paint"]
+width = 1
+height = 1

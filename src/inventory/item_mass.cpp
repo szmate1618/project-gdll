@@ -34,7 +34,7 @@ float itemMassKg(const Item& item, int quantity) {
     // Assembled props already store their measured component masses.
     const bool wetCloth = inventory.stackable && item.hasTag("soaked_water") && item.hasTag("absorbent");
     const double mass = inventory.model.massKg * units * (wetCloth ? 2 : 1) + (inventory.liquidContainer ?
-        double(item.liquidFillLitres())*inventory.liquidContainer->densityKgPerLitre : 0);
+        double(item.liquidFillLitres())*inventory.liquidContainer->densityKgPerLitre : double(item.liquidFillLitres())*.9);
     if (!std::isfinite(inventory.model.massKg) || inventory.model.massKg <= 0 ||
         !std::isfinite(mass) || mass > std::numeric_limits<float>::max())
         throw std::invalid_argument("Item mass must be finite and positive");

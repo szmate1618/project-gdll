@@ -5,6 +5,7 @@
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
 #include "weapons.hpp"
+#include "spray_paint.hpp"
 #include "grip_preview.hpp"
 #include "player_grip.hpp"
 #include "punch_samples.hpp"
@@ -58,9 +59,10 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 128; // Campaign controls, fallen operators and outfits.
+constexpr std::uint32_t protocolVersion = 129; // Spray can slots, nozzle state and paint strokes.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
+constexpr std::size_t maxPaintUpdates = 192;
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -260,6 +262,7 @@ struct PlayerState {
     std::uint64_t punchSequence = 0, punchTick = 0; // Last accepted input, even after an early contact.
     PunchSamples punchSamples{};
     viewer::KickPose kick{};
+    bool spraying = false;
     std::string equippedItem{}; // Observer's exact native weapon or gripped item.
 };
 struct ZombieState {
@@ -379,6 +382,8 @@ struct Snapshot {
     std::vector<viewer::LiquidDropPose> liquidDrops;
     std::vector<viewer::LiquidStain> liquidStains;
     std::uint32_t missionRevision = 0, missionAttempt = 0;
+    std::uint32_t paintOffset = 0; // First index in the session's append-only paint layer.
+    std::vector<viewer::PaintStroke> paint{};
     std::vector<viewer::WindowState> windows{}; // Sparse, retained until superseded or world reset.
 };
 using Message = std::variant<Hello, Welcome, Commands, Snapshot, Goodbye, Fragment, CorpsePose, PoseAck, BirdFrame, BirdResync,

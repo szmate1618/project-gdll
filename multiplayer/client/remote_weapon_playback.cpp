@@ -33,7 +33,7 @@ void RemoteWeaponPlayback::receiveShots(const std::vector<SoundEvent>& shots,
 }
 
 std::optional<RemoteWeaponSample> RemoteWeaponPlayback::sample(const PlayerState& player, double seconds) const {
-    if ((player.vehicle != noVehicle && player.slot >= 4) || (player.slot >= 4 && !viewer::directionalMeleeSlot(player.slot)) || player.weaponSwitchRemaining > 0) return {};
+    if ((player.vehicle != noVehicle && player.slot >= 4) || (player.slot >= 4 && !viewer::directionalMeleeSlot(player.slot) && !viewer::spraySlot(player.slot)) || player.weaponSwitchRemaining > 0) return {};
     viewer::FPSController body;
     body.restoreMovement(player.movement);
     viewer::Camera eye;
@@ -43,6 +43,7 @@ std::optional<RemoteWeaponSample> RemoteWeaponPlayback::sample(const PlayerState
     RemoteWeaponSample result;
     result.slot = player.slot;
     result.eyeToWorld = glm::inverse(eye.view());
+    if (viewer::spraySlot(player.slot)) return result;
     if (viewer::directionalMeleeSlot(player.slot)) {
         const auto pose = viewer::advanceMeleePose(player.sword, seconds - player.swordSampleSeconds, player.sword.playbackRate);
         result.motion = viewer::swordMotion(pose,viewer::meleeGuard(player.slot));

@@ -68,6 +68,7 @@ struct Triangle {
     bool foundation : 1;
     bool wall : 1;
     bool hardSurface : 1;
+    bool paintable : 1;
 
     // Exact world-space bounds, needed only for candidates within a leaf.
     Bounds bounds() const {
@@ -374,7 +375,7 @@ struct CollisionWorld::Impl {
     StaticCollisionFace staticFace(const Triangle& t) const {
         const auto draw=wall(t);
         return {faceIds[&t - triangles.data()],{t.a,t.b,t.c},t.hardSurface,t.terrain,
-                windows && windows->forDraw(draw) ? draw : SIZE_MAX};
+                windows && windows->forDraw(draw) ? draw : SIZE_MAX,t.paintable};
     }
     template<class Visitor>
     bool visitMasonry(const Triangle& t,const Bounds& region,Visitor visit) const {
@@ -465,7 +466,7 @@ struct CollisionWorld::Impl {
     std::uint64_t runtimeRevision = 0;
 
     void addTriangle(const CollisionFace& face, float winding, int group, bool terrain, bool roof,
-                     bool wallBase, bool road, bool hardSurface) {
+                     bool wallBase, bool road, bool hardSurface, bool paintStructure) {
         Triangle triangle{};
         triangle.a = face[0]; triangle.b = face[1]; triangle.c = face[2];
         const auto cross = glm::cross(glm::dvec3(triangle.b) - glm::dvec3(triangle.a),
@@ -486,6 +487,11 @@ struct CollisionWorld::Impl {
         triangle.roof = roof;
         triangle.foundation = wallBase && triangle.normal.y < 0;
         triangle.wall = wallBase && std::abs(triangle.normal.y) < .70710678f;
+        // Streamed interiors also contain invisible stair ramps. Only upright
+        // partitions and level slabs can support a visible coat of paint.
+        const float slope=std::abs(triangle.normal.y);
+        triangle.paintable=(triangle.terrain && slope>.25f) || triangle.wall || triangle.foundation ||
+            (paintStructure && (slope<.01f || slope>.999f));
         bounds.include(extent);
         if (group >= 0) groups[static_cast<std::size_t>(group)].bounds.include(extent);
         triangles.push_back(triangle);
@@ -649,6 +655,10 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
         const bool roof = !namedBuilding.empty() && draw.name.find("_roof") != std::string::npos;
         const bool wallBase = !namedBuilding.empty() && draw.name.size() >= 6 &&
                               draw.name.compare(draw.name.size() - 6, 6, "_walls") == 0;
+        const bool importedGroundDraw = draw.name == "ground" || draw.name == "Ground" ||
+            draw.name.find(" ground") != std::string::npos;
+        const bool paintStructure = importedGroundDraw || draw.name=="house_interior" ||
+            draw.name=="building_interior_floor" || draw.name=="wall" || draw.name=="walls" || draw.name=="floor";
         int group = -1;
         if (!terrain) {
             if (!namedBuilding.empty()) {
@@ -687,16 +697,16 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
             const CollisionFace original{{glm::vec3(draw.transform * glm::vec4(mesh.position(ia), 1)),
                                           glm::vec3(draw.transform * glm::vec4(mesh.position(ib), 1)),
                                           glm::vec3(draw.transform * glm::vec4(mesh.position(ic), 1))}};
-            if (openings[drawIndex].empty()) data.addTriangle(original, winding, group, terrain, roof, wallBase, road || bridge, hardSurface);
+            if (openings[drawIndex].empty()) data.addTriangle(original, winding, group, terrain, roof, wallBase, road || bridge, hardSurface, paintStructure);
             else for (const auto& face : cutCollisionDoorways(original, openings[drawIndex]))
-                data.addTriangle(face, winding, group, terrain, roof, wallBase, road, hardSurface);
+                data.addTriangle(face, winding, group, terrain, roof, wallBase, road, hardSurface, paintStructure);
         }
         // Roads and scenery may overhang the terrain. Imported scenes can
         // instead have a named floor, such as the checker ground.
         if (road || draw.terrainOverlay) continue;
         if (terrain)
             includeGroundDraw(data.limits, draw.transform, data.triangles, firstTriangle);
-        else if (draw.name == "ground" || draw.name == "Ground" || draw.name.find(" ground") != std::string::npos)
+        else if (importedGroundDraw)
             includeGroundDraw(importedGround, draw.transform, data.triangles, firstTriangle);
     }
     if (!data.limits) data.limits = importedGround;
@@ -872,7 +882,8 @@ std::optional<Contact> CollisionWorld::staticSurface(glm::vec3 start, glm::vec3 
                 start+(end-start)*float(fraction),{start,windows()->projectionAt(start)})) return true;
             nearest = fraction;
             const auto normal = glm::dot(end - start, triangle.normal) > 0 ? -triangle.normal : triangle.normal;
-            result = Contact{normal, start + (end - start) * float(nearest), 0, triangle.terrain};
+            result = Contact{normal, start + (end - start) * float(nearest), 0, triangle.terrain, false, false,
+                triangle.paintable && normal.y>=-.01f};
         }
         return true;
     });

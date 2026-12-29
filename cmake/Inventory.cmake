@@ -3,7 +3,7 @@ add_library(viewer_skills STATIC src/skills/skills_config.cpp)
 target_include_directories(viewer_skills PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(viewer_skills PRIVATE tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_skills)
-add_library(viewer_items STATIC src/inventory/item.cpp src/inventory/item_config.cpp src/inventory/item_model_config.cpp src/inventory/crafted_item.cpp src/inventory/item_footprint.cpp src/inventory/item_mass.cpp src/inventory/liquid_container.cpp)
+add_library(viewer_items STATIC src/inventory/item.cpp src/inventory/spray_can.cpp src/inventory/item_config.cpp src/inventory/item_model_config.cpp src/inventory/crafted_item.cpp src/inventory/item_footprint.cpp src/inventory/item_mass.cpp src/inventory/liquid_container.cpp)
 target_sources(viewer_items PRIVATE src/furniture.cpp src/household_furniture.cpp src/household_clutter.cpp
     src/home_fixtures.cpp src/home_decor.cpp src/shop_furniture.cpp src/industrial_furniture.cpp)
 target_include_directories(viewer_items PUBLIC "${PROJECT_SOURCE_DIR}/src")

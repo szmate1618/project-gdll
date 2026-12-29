@@ -366,7 +366,7 @@ void command(Wire& w, Command& c) {
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
     w.text(c.switchItem, 128);
     if (!c.switchItem.empty() && (c.preserveEquippedSlot ||
-        (c.slot >= viewer::weaponIds.size() && c.slot != viewer::craftedSlot)))
+        (c.slot >= viewer::weaponIds.size() && c.slot != viewer::craftedSlot && !viewer::spraySlot(c.slot))))
         throw std::runtime_error("Invalid item switch request");
     if (c.interactionDirection && !c.crafting && !c.objectHandling && c.slot != viewer::handlingSlot)
         throw std::runtime_error("Interaction ray requires object handling");
@@ -1159,6 +1159,8 @@ void payload(Wire& w, Snapshot& s) {
         movement(w, p.movement);
         w.number(p.yaw); w.number(p.pitch); w.integer(p.slot); w.integer(p.loaded); w.integer(p.reserve); w.integer(p.shots);
         w.text(p.equippedItem, 128);
+        if (viewer::spraySlot(p.slot)) w.flag(p.spraying);
+        else if (p.spraying) throw std::runtime_error("Nozzle active without a spray can");
         w.flag(p.weaponCoolingDown); w.flag(p.flashlight);
         if (p.slot == viewer::kickSlot) {
             w.number(p.kick.elapsed);
@@ -1307,6 +1309,12 @@ void payload(Wire& w, Snapshot& s) {
     w.list(s.zombies, maxZombieUpdatesPerSnapshot, [&](ZombieState& z) { zombieMotion(w, z); });
     windowsRecords(w, s.windows, maxWindowUpdates);
     uniqueIds(s.windows);
+    w.integer(s.paintOffset);
+    w.list(s.paint,maxPaintUpdates,[&](viewer::PaintStroke& stroke) {
+        w.vector(stroke.from); w.vector(stroke.to); w.vector(stroke.normal);
+        w.number(stroke.radius); w.number(stroke.opacity); w.integer(stroke.color);
+        if (!viewer::validPaintStroke(stroke)) throw std::runtime_error("Invalid paint stroke");
+    });
     doorsRecords(w, s.doors, maxDoors);
     boxesRecords(w,s.boxes);
     w.list(s.grenades, viewer::Grenades::maxActive, [&](viewer::GrenadePose& g) {

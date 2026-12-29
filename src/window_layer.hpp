@@ -89,6 +89,8 @@ public:
     bool blocksWalkingHeight(float height) const {
         return cutHeights_.empty() || height>cutHeights_.rbegin()->first;
     }
+    // All openings, including intact facades. One ID per opening, even for paired leaves.
+    std::vector<std::uint32_t> nearbyOpenings(glm::vec3 low,glm::vec3 high) const { return query(low,high,cells_); }
     std::vector<std::uint32_t> nearby(glm::vec3 low, glm::vec3 high) const;
     std::vector<std::uint32_t> nearbySwung(glm::vec3 low, glm::vec3 high) const;
     std::vector<CollisionBox> colliders(std::uint32_t id, std::uint16_t angle) const;

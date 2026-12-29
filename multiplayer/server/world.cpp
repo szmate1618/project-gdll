@@ -282,6 +282,7 @@ void World::interruptConnection(std::uint32_t id) {
     player.pending.clear();
     player.resolved = player.lastViewSequence = 0;
     player.kick.cancel();
+    player.spray={};
     player.punchSequence = player.punchTick = 0;
     player.punchHistory = {};
     player.started = false;
@@ -530,6 +531,7 @@ void World::step(Clock::time_point wallTime) {
                 else player.controller.standGuard(tickSeconds / inputs);
                 player.velocity = {};
                 player.body.follow(player.camera.position(), player.camera.direction(), false);
+                player.spray={};
                 // Acknowledge incoming sequences while suppressing gameplay actions.
                 command.left = command.right = command.throwHeld = false; command.inventoryActions.clear(); command.firearmShot.reset();
                 command.movement = {}; command.movement.yawDegrees = player.camera.yawDegrees();
@@ -821,6 +823,10 @@ void World::step(Clock::time_point wallTime) {
             }
             if (consumed && player.body.enabled())
                 player.weapons.dragPunch(command.drag);
+            if (viewer::spraySlot(player.weapons.slot()) && (player.vitals.health()<=0 || seated)) player.weapons.cancelTrigger();
+            if (const auto hiss=player.spray.update(player.weapons,player.inventory,*scene_.collision,
+                    scene_.paint,player.camera.position(),player.camera.direction(),tickSeconds/inputs))
+                noises.push_back(*hiss);
             if (canThrow && player.weapons.fireAttempt(now, [&] {
                     if (player.weapons.slot() == viewer::kickSlot)
                         return consumed && canKick && player.kick.start(player.controller, player.controller.movementState(), now);
@@ -1054,6 +1060,7 @@ Snapshot World::snapshot(std::uint32_t id) {
             s.players.back().vehicleStrike = access.strike;
             s.players.back().driving = access.driving;
         }
+        s.players.back().spraying = player.playing() && viewer::spraySlot(player.weapons.slot()) && player.spray.active();
         s.players.back().damageEvents = player.vitals.damageEvents();
         if (s.players.back().melee.enabled) {
             s.players.back().punchSequence = player.punchSequence;

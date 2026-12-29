@@ -18,6 +18,7 @@ public:
     void damage(const PlayerState& before, const PlayerState& after);
     void setUnderwater(bool underwater) { system_.setUnderwater(underwater); }
     void setCarRadios(const viewer::CarRadioMix& mix, double seconds) { system_.setCarRadios(mix, seconds); }
+    void setSprayers(const std::vector<viewer::AudioEmitter>& active) { system_.setSprayers(active); }
     void setHorns(const viewer::HornMix& mix) { system_.setHorns(mix); }
     void setGain(float gain) { system_.setGain(gain); }
     void setWeather(const viewer::WeatherState& weather) { system_.setWeather(weather); }

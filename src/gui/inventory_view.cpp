@@ -256,7 +256,8 @@ void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInvent
     set("inventory-item-name", item.inventory().name);
     const auto tagged = [&](const char* tag) { return std::find(item.tags().begin(), item.tags().end(), tag) != item.tags().end(); };
     set("inventory-type", tagged("long_gun") ? "Primary weapon" : tagged("handgun") ? "Handgun" : tagged("grenade") ? "Grenade" : item.inventory().type);
-    set("inventory-quantity", item.inventory().liquidContainer ?
+    set("inventory-quantity", item.sprayColor()!=noSprayColor ?
+        std::to_string(int(std::ceil(item.liquidFillLitres()*1000)))+" / 400 mL" : item.inventory().liquidContainer ?
         number(item.liquidFillLitres())+" / "+number(item.inventory().liquidContainer->capacityLitres)+" L" : item.inventory().stackable ?
         formatItemQuantity(item.inventory(), ground ? ground->quantity : inventory.quantity(selected)) + " / " + formatItemQuantity(item.inventory(), item.inventory().maxStack) :
         item.gameplay().grenade ? grenadeQuantity(item, weapons, ground) : "1");

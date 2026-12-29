@@ -22,6 +22,7 @@ public:
     }
     void pushSetups(Scene& scene, const ZombieSetups& setups);
     void pushPose(const Scene& scene, const CorpsePose& pose, double receivedSeconds, double transitSeconds = 0);
+    const viewer::PaintLayer& paint() const { return paint_; }
     const Snapshot& latest() const { return frames_.back(); }
     const std::vector<OperatorBody>& fallen() const {
         static const std::vector<OperatorBody> none;
@@ -63,6 +64,7 @@ private:
     VehiclePlayback vehicles_;
     std::map<std::uint32_t,viewer::ZombieContentPose> woundContents_;
     bool resetWindows_=false;
+    viewer::PaintLayer paint_;
     std::map<std::uint32_t,viewer::WindowState> pendingWindows_;
     DogPlayback dogs_;
     BloodPlayback blood_;

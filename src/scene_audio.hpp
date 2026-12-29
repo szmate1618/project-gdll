@@ -29,6 +29,7 @@ public:
     void setUnderwater(bool underwater) { audio_.setUnderwater(underwater); }
     bool enabled() const { return audio_.enabled(); }
     void setCarRadios(const CarRadioMix& mix, double seconds) { audio_.setCarRadios(mix, seconds); }
+    void setSprayers(const std::vector<AudioEmitter>& active) { audio_.setSprayers(active); }
     void setHorns(const HornMix& mix) { audio_.setHorns(mix); }
     void setGain(float gain) { audio_.setGain(gain); }
     void setWeather(const WeatherState& weather) { audio_.setWeather(weather); }

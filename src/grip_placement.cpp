@@ -159,7 +159,7 @@ struct GripPlacement::Impl {
         const auto bodies=assembly(editor.target,*world);
         for (const auto body:bodies) {
             const auto* source=items.find(PhysicsProp(world,body));
-            if (source && source->item.inventory().liquidContainer)
+            if (source && source->item.hasLiquidFill())
                 throw std::runtime_error("Liquid containers must remain separate from solid crafted items");
         }
         const bool hasVisualMesh=std::any_of(bodies.begin(),bodies.end(),[&](b3BodyId body) {

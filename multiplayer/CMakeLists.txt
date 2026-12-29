@@ -223,6 +223,12 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_BINARY_DIR}/zombie-loopback-fixture")
     set_tests_properties(multiplayer_zombie_loopback PROPERTIES TIMEOUT 90)
 
+    add_executable(test_spray_paint tests/test_spray_paint.cpp)
+    target_link_libraries(test_spray_paint PRIVATE multiplayer_core)
+    viewer_warnings(test_spray_paint)
+    add_dependencies(test_spray_paint viewer_test_asset)
+    add_test(NAME multiplayer_spray_paint COMMAND test_spray_paint "${VIEWER_TEST_ASSET}")
+
     add_executable(test_signals tests/test_signals.cpp)
     target_link_libraries(test_signals PRIVATE multiplayer_core)
     viewer_warnings(test_signals)

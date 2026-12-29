@@ -213,6 +213,12 @@ int main(int argc, char** argv) {
             audio.setUnderwater(false);
             audio.setHorns({});
             require(!audio.stats().playingHorns, "Horn did not release");
+            audio.setSprayers({{1,{0,0,0}},{2,{0,1,1}},{3,{0,0,70}}});
+            require(audio.stats().playingSprays==2,"Only nearby nozzles should hiss");
+            audio.setSprayers({{2,{0,1,2}}});
+            require(audio.stats().playingSprays==1,"Released nozzle should stop independently");
+            audio.setSprayers({});
+            require(!audio.stats().playingSprays,"Spray hiss did not stop");
             audio.setCarRadios(radio, 1.45);
             audio.update();
             require(audio.stats().playingRadios == 1, "Repeated cabin updates accumulated sources");

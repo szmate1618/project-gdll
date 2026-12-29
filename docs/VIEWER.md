@@ -4731,6 +4731,24 @@ Its 2.88 kg sheet uses thin visible fabric with continuous collision plates.
 Sheet self-collision is disabled to keep the closed hinge grid stable.
 Multiplayer simulates the sheet on the server and replicates all 36 panel poses.
 
+### Spray paint
+
+Look beside the starting bottle and gasoline can for red, yellow, blue, white
+and black spray paint. Aim at a can and press **H** to pick it up and equip it.
+It needs one free backpack cell. **G** stores it for later. To switch back to a
+stored can, assign it to a shortcut in Inventory, select the shortcut and
+confirm with left click. **F** drops the equipped can with its remaining paint.
+
+Aim at the ground, a wall or a floor within **2 m**. Hold **left mouse** and
+move the crosshair to draw freehand. Release to end the stroke. Move closer for
+a narrower line. Hold still or make another pass to build up color. Windows,
+doors, ceilings, roofs, props, vehicles and characters never take paint.
+
+The HUD shows the amount left. A full **400 mL** can lasts about **45 seconds**
+of spraying, including time spent aiming into the air. Nearby zombies can hear
+the hiss. Marks stay in the current world until it resets or the session ends.
+The multiplayer starter cans appear in free play, outside the arena and campaign.
+
 ### Discarding and picking up weapons
 
 The starter loadout includes a **1.5 m wooden stake**, with a rectangular

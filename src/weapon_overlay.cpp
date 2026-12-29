@@ -81,6 +81,13 @@ WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::fi
         appendModel(model, slot == 2, vertices);
         ranges_[slot].count = static_cast<GLsizei>(vertices.size()) - ranges_[slot].first;
     }
+    for (std::uint8_t color=0;color<sprayColors.size();++color) {
+        const auto slot=firstSpraySlot+color;
+        ranges_[slot].first=static_cast<GLint>(vertices.size());
+        poses_[slot]=glm::rotate(glm::translate(glm::mat4(1),{.145f,-.155f,-.365f}),.12f,glm::vec3(0,0,1));
+        appendModel(buildItemModel(sprayCanModel(color)),false,vertices);
+        ranges_[slot].count=static_cast<GLsizei>(vertices.size())-ranges_[slot].first;
+    }
     ranges_[swordSlot].first = static_cast<GLint>(vertices.size());
     poses_[swordSlot] = swordRestPose();
     appendModel(makeSwordModel(), false, vertices);

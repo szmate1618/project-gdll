@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "spray_prediction.hpp"
 #include "campaign_config.hpp"
 #include "window_layer.hpp"
 #include "building_appearance.hpp"
@@ -865,6 +866,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     multiplayer::Prediction prediction;
     prediction.setDayLengthSeconds(scene.dayNight.dayLengthSeconds);
     multiplayer::Snapshots snapshots;
+    multiplayer::SprayPrediction spray;
     viewer::boid::Replica birds;
 #ifdef MP_GRAPHICS
     viewer::BirdFeedback birdFeedback;
@@ -970,6 +972,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             appearances = {};
             appearanceUpload = {};
             snapshots.resetConnection(scene);
+            spray={};
             birds = {};
             birdCheckpointRequested = false;
 #ifdef MP_GRAPHICS
@@ -988,7 +991,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #ifdef MP_GRAPHICS
         if (waiting && graphics.audio) {
             graphics.audio->setCarRadios({}, now);
-            graphics.audio->setHorns({});
+            graphics.audio->setHorns({}); graphics.audio->setSprayers({});
         }
         if (graphics.window && inputPaused && !inputWasPaused && !link.recovering()) {
             const bool capture = in.capture;
@@ -1106,6 +1109,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     !snapshots.push(*snapshot, now, network.estimatedOneWaySeconds(connection))) continue;
                 if (snapshot->missionAttempt!=missionAttempt) {
                     missionAttempt=snapshot->missionAttempt;
+                    spray={};
                     prediction.discardPending();
                     in.slotRequestQueued = false;
                     in.slotRequest.reset();
@@ -1164,10 +1168,16 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     }
                     in.combatCamera.reconcile(p.combatFeedback, now);
 #endif
+                    spray.acknowledge(p.resolved);
                     const auto crafted = p.equippedCrafted ?
                         std::optional<viewer::Item>(viewer::restoreCraftedItem(*p.equippedCrafted)) : std::nullopt;
                     weaponDefinitions.synchronizeCrafted(crafted);
                     inventoryWeapons.synchronizeCrafted(crafted);
+                    if (viewer::spraySlot(p.slot)) {
+                        const auto* can=scene.initialInventory.definition(viewer::sprayColors[p.slot-viewer::firstSpraySlot].id);
+                        if (!can || !weaponDefinitions.equipSpray(*can))
+                            throw std::runtime_error("Unknown spray can");
+                    }
                     if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned)
                         weaponDefinitions.pickUp({p.slot,static_cast<int>(p.loaded),0});
                     const float swingPlaybackRate = p.slot == viewer::craftedSlot && crafted ?
@@ -1367,7 +1377,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             in.briefing=waitingForMissionState; in.firstMouse=true;
             if (in.briefing) {
                 graphics.audio->setCarRadios({}, now);
-                graphics.audio->setHorns({});
+                graphics.audio->setHorns({}); graphics.audio->setSprayers({});
             }
             in.missionAction.reset();
             in.requestedMissionAction.reset();
@@ -1565,6 +1575,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         action.kind == viewer::InventoryDragActionKind::DiscardEquipped)
                         in.groundSlotRequest = {{predicted.sequence, predicted.slot}};
 #ifdef MP_GRAPHICS
+                if (graphics.renderer && inventory)
+                    spray.advance(predicted,ownState,*inventory,*scene.collision,prediction.eye());
                 graphics.speedMetersPerSecond = playerSpeed;
                 if (graphics.renderer && !in.driver.occupied())
                     for (const auto& noise : controller.noises())
@@ -1668,7 +1680,16 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 ? viewer::carRadioMix(*scene.vehicles, in.camera.position(), in.driver.cabinCar(), graphics.audio->enabled())
                 : viewer::CarRadioMix{};
             graphics.audio->setCarRadios(radio, snapshots.estimatedServerSeconds(now));
-            if (graphics.audio->enabled()) graphics.audio->setHorns(scene.vehicles->hornMix(in.camera.position()));
+            if (graphics.audio->enabled()) {
+                graphics.audio->setHorns(scene.vehicles->hornMix(in.camera.position()));
+                std::vector<viewer::AudioEmitter> sprayers;
+                if (spray.active) sprayers.push_back({self,listener});
+                if (!snapshots.empty()) {
+                    for (const auto& p:snapshots.latest().players) if (p.id!=self && p.spraying)
+                        sprayers.push_back({p.id,p.movement.feet+glm::vec3(0,1.3f,0)});
+                }
+                graphics.audio->setSprayers(sprayers);
+            }
             graphics.audio->update(in.camera, scene, snapshots, self, static_cast<float>(dt), now);
             int width = 0, height = 0; glfwGetFramebufferSize(graphics.window, &width, &height);
             if (width > 0 && height > 0) {
@@ -1686,6 +1707,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.setBloodEffectSeconds(now);
                 renderer.setWaterEffects(scene.collision->water(), now);
                 renderer.setFireEffects(snapshots.fireEffects(),now);
+                renderer.setSprayPaint(*scene.collision,snapshots.paint(),&spray.strokes);
                 renderer.updateGrenades(snapshots.grenades());
                 renderer.updateVegetationBlasts(snapshots.explosions(now));
                 auto pointLights = snapshots.explosionLights(now);
@@ -1816,7 +1838,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 hudState.movement = in.driver.occupied() && prediction.controller().water().breath == viewer::PlayerWater::fullBreath ?
                     in.driver.status() :
                     viewer::movementStatus(prediction.controller());
-                hudState.mode = in.handling() ? "OBJECT HANDLING" : in.equippedSlot >= viewer::punchSlot ? "SKILL" : "ITEM";
+                hudState.mode = in.handling() ? "OBJECT HANDLING" : in.equippedSlot >= viewer::punchSlot && !viewer::spraySlot(in.equippedSlot) ? "SKILL" : "ITEM";
                 if (const auto car = in.driver.car()) {
                     const auto velocity = scene.vehicles->velocity(*car);
                     hudState.speedMetersPerSecond = glm::length(glm::vec2(velocity.x, velocity.z));
@@ -1854,6 +1876,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.strain = prediction.controller().exertion().strain;
                     hudState.lastDamageSeconds = lastDamageSeconds;
                     hudState.equipment = weaponDefinitions.equipped().config.name;
+                    if (viewer::spraySlot(ownState.slot) && inventory)
+                        if (const auto* can=inventory->find(ownState.equippedItem))
+                            hudState.equipment=viewer::sprayLabel(*can);
                     hudState.slot = ownState.slot;
                     if (ownState.slot < viewer::weaponIds.size()) {
                         hudState.loaded = static_cast<int>(ownState.loaded);

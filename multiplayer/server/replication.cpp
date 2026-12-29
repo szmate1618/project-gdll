@@ -13,6 +13,7 @@ Replication::SetupState* Replication::findSetup(std::size_t id) {
 
 void Replication::resetMission() {
     resetWindows();
+    acknowledgedPaint_=0; paintReceipts_.clear();
     contents_ = {};
     dogs_ = {};
     // The client retires motion on a retry. Recompute visibility from the
@@ -28,6 +29,11 @@ void Replication::resetMission() {
 void Replication::acknowledgeSnapshot(std::uint64_t tick) {
     vehicles_.acknowledge(tick);
     contents_.acknowledge(tick);
+    while (!paintReceipts_.empty() && paintReceipts_.front().first<=tick) {
+        const auto [sent,count]=paintReceipts_.front();
+        if (sent==tick) acknowledgedPaint_=std::max(acknowledgedPaint_,count);
+        paintReceipts_.pop_front();
+    }
     if (!tick || windowReceipts_.empty() || tick>windowReceipts_.back().first) return;
     while (!windowReceipts_.empty() && windowReceipts_.front().first<=tick) {
         const auto [sent,revision]=windowReceipts_.front();
@@ -83,6 +89,21 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
         if (s.tick && (windowReceipts_.empty() || windowReceipts_.back().first<s.tick)) {
             windowReceipts_.emplace_back(s.tick,revision);
             if (windowReceipts_.size()>256) windowReceipts_.pop_front();
+        }
+    }
+    // Paint is immutable and ordered. Retry the unacknowledged prefix, even
+    // after its author disconnects. The list header is already in baseBytes.
+    const auto& paint=scene.paint.strokes;
+    if (acknowledgedPaint_<paint.size()) {
+        constexpr std::size_t strokeBytes=11*sizeof(float)+1;
+        s.paintOffset=acknowledgedPaint_;
+        const auto count=std::min({maxPaintUpdates,available/strokeBytes,paint.size()-s.paintOffset});
+        const auto begin=paint.begin()+s.paintOffset;
+        s.paint.assign(begin,begin+count);
+        available-=count*strokeBytes;
+        if (s.tick && (paintReceipts_.empty() || paintReceipts_.back().first<s.tick)) {
+            paintReceipts_.emplace_back(s.tick,s.paintOffset+count);
+            if (paintReceipts_.size()>256) paintReceipts_.pop_front();
         }
     }
     const auto sampleLimit = std::min(maxZombieUpdatesPerSnapshot, available / 30);

@@ -28,6 +28,9 @@ const vec2 vUV = vec2(0.0);
 #else
 in vec3 vNormal;
 in vec2 vUV;
+#ifdef SPRAY_PAINT
+flat in vec2 vBrush;
+#endif
 in vec4 vColor;
 in vec3 vWorldPosition;
 #ifdef VEHICLE_BODY
@@ -1294,6 +1297,21 @@ void main() {
     vec4 color = vColor;
 #else
     vec4 color = uBaseColor * vColor;
+#ifdef SPRAY_PAINT
+    // A soft capsule footprint with stationary, stroke-local droplets. Blend
+    // subpixel grain toward the expected coverage so distant paint stays still.
+    vec2 local = vec2(vUV.x - clamp(vUV.x, 0., vBrush.x), vUV.y);
+    float radius = length(local);
+    float grainScale = 1. - smoothstep(.015, .07, length(fwidth(vUV)));
+    if (radius >= 1.) discard;
+    vec2 cell = floor(vUV * 46.);
+    uint grain = uint(int(cell.x)) * 48271u + uint(int(cell.y)) * 69621u + uint(vBrush.y) * 16777619u;
+    grain = (grain ^ (grain >> 13u)) * 2246822519u;
+    float noise = float(grain >> 16u) / 65536.;
+    float coverage = 1. - smoothstep(.28, 1., radius);
+    float droplets = step(noise, coverage);
+    color.a *= mix(coverage, droplets, grainScale * .84);
+#endif
     if (uHasTexture && uWallFinish == 0 && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
 #endif
 #ifdef CANOPY_COLOR

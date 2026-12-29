@@ -12,6 +12,13 @@ from vehicle_package import check_vehicle_package
 
 
 def check_contents(package):
+    for color in ("red", "yellow", "blue", "white", "black"):
+        for kind in ("inventory", "acoustics"):
+            if not (package / "storage/items" / f"spray_{color}.{kind}.toml").is_file():
+                raise RuntimeError(f"Missing {color} spray paint {kind} definition")
+    for shader in ("basic.vert", "basic.frag"):
+        if "SPRAY_PAINT" not in (package / "shaders" / shader).read_text(encoding="utf-8"):
+            raise RuntimeError(f"Missing spray paint support in {shader}")
     map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
     for layer in ("satellite", "forest", "vegetation", "water", "fences"):
         if f'id="layer-{layer}"' not in map_ui:

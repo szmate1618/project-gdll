@@ -50,7 +50,7 @@ struct AudioStats {
     std::size_t streamBuffers = 0;
     std::size_t playingStreams = 0;
     std::size_t playingRadios = 0;
-    std::size_t playingHorns = 0;
+    std::size_t playingHorns = 0, playingSprays = 0;
     float windGain = 0;
     std::uint64_t streamFramesRead = 0;
     std::size_t impactBuffers = 0;
@@ -74,6 +74,7 @@ public:
     void setWeather(const WeatherState& weather);
     void setCarRadios(const CarRadioMix& mix, double seconds);
     void setHorns(const HornMix& mix);
+    void setSprayers(const std::vector<AudioEmitter>& active);
     void lightning(const LightningStrike& strike);
     void setListener(glm::vec3 eye, glm::vec3 forward, glm::vec3 up = {0, 1, 0});
     void play(AudioEffect effect, glm::vec3 position, float gain = 1, float pitch = 1);

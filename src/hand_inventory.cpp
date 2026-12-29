@@ -212,6 +212,11 @@ bool HandInventory::equip(PlayerInteraction& interaction, GroundItems& ground, W
         return true;
     }
     if (!groundId_ || !prop || !(ground.prop(*groundId_) == prop)) return false;
+    if (const auto* item=inventory_.find(item_); item && item->sprayColor()!=noSprayColor) {
+        const auto id=item_;
+        if (weapons.reloading() || !pickUp(interaction,ground,weapons,camera,collision)) return false;
+        return weapons.equipSpray(*inventory_.find(id));
+    }
     if (!weapons.carriedWeapon(item_)) return pickUp(interaction,ground,weapons,camera,collision);
     // Preview ownership stays reserved until a complete equip/swap can succeed.
     // Release only the copied inventory's item while checking the transaction.

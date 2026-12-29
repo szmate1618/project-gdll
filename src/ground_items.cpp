@@ -321,8 +321,10 @@ bool GroundItems::erase(std::uint64_t id) {
 }
 bool GroundItems::discard(Weapons& weapons, PlayerInventory& inventory, const Camera& camera,
     const CollisionWorld& collision, glm::vec3 velocity) {
-    if (weapons.slot()==craftedSlot && weapons.craftedItem() && !inventory.held()) {
-        const auto item=*weapons.craftedItem();
+    const auto* tool = spraySlot(weapons.slot()) ? inventory.find(weapons.equipped().itemId) :
+        weapons.slot()==craftedSlot ? weapons.craftedItem() : nullptr;
+    if (tool && !inventory.held()) {
+        const auto item=*tool;
         const auto center=camera.position()+camera.direction()*.75f;
         if (!collision.lineOfSight(camera.position(),center)) return false;
         InventoryDrag drag(inventory);
@@ -330,7 +332,9 @@ bool GroundItems::discard(Weapons& weapons, PlayerInventory& inventory, const Ca
         const auto groundId = add(withoutWallMount(item),0,{},center,velocity+camera.direction()*4.f,glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));
         if (drag.held()) drag.release();
         inventory.rememberGroundShortcut(item.id(), groundId);
-        weapons.clearCrafted(); return true;
+        if (spraySlot(weapons.slot())) weapons.syncAmmo(inventory);
+        else weapons.clearCrafted();
+        return true;
     }
     if (weapons.slot() >= weaponIds.size() || weapons.reloading() || inventory.held()) return false;
     const auto slot = weapons.slot();
@@ -374,6 +378,11 @@ bool GroundItems::equip(Weapons& weapons, PlayerInventory& inventory, const Came
     }
     if (!prop->valid() || glm::distance(prop->center(),camera.position())>5 || (!held && prop->grabbed())) return false;
     const auto* entry=find(*prop);
+    if (entry && entry->item.sprayColor()!=noSprayColor) {
+        const auto id=entry->item.id();
+        if (weapons.reloading() || !storeProp(*prop,inventory,weapons,held.has_value())) return false;
+        return weapons.equipSpray(*inventory.find(id));
+    }
     if (entry && entry->weapon) return equipImpl(weapons,inventory,camera,collision,velocity,held,false);
     if (entry && !entry->item.grips().empty()) return equipCrafted(weapons,inventory,camera,collision,held);
     return storeProp(*prop,inventory,weapons,held.has_value());

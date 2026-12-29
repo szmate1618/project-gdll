@@ -1034,6 +1034,15 @@ actions, opening menus or releasing input cancels grips and charges.
 without changing the equipped weapon. **H** picks up and equips a weapon,
 dropping the current weapon. Failed transfers preserve both items. Outside
 Object handling, **F** discards the equipped weapon.
+
+In free play, aim at a [spray can](../docs/VIEWER.md#spray-paint) beside the
+starting liquids and press **H** to equip it in a free backpack cell. Hold
+left mouse to draw on ground, walls and floors within 2 m. The client previews
+the stroke immediately. The server checks reach and blockers, spends the
+paint, emits the hiss for zombie hearing and keeps the ordered strokes for
+this world. Snapshots retry unacknowledged ranges so late joiners can catch
+up. Paint clears with the world and is never written to the character save.
+
 With Object handling selected or Alt held, **Tab** frees/recaptures the cursor
 without releasing the grip. Hover over the vertical **Inventory** tab on the
 right to open the scrollable equipment list. Hold left mouse on an item to

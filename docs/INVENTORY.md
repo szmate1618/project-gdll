@@ -393,6 +393,15 @@ transfers. The starter canopy uses 2×2 cells while folded; its deployed size an
 articulated physics are independent of its stored footprint. The two starter
 support stakes each use 1×6 cells. See [canopy handling](VIEWER.md#tent-canopy-and-support-stakes).
 
+## Spray paint cans
+
+Each [spray can](VIEWER.md#spray-paint) is a 1×1 nonstackable equipment item.
+The five `storage/items/spray_*.inventory.toml` definitions use the palette and
+procedural can model in `src/inventory/spray_can.cpp` and its header. Each
+instance carries up to 0.4 litres. The sealed can shares liquid fill storage
+and transfer rules. Only operating the nozzle releases paint. It has no pour
+sensor and cannot be consumed as a crafting part.
+
 ## Liquid containers
 
 `type = "liquid_container"` identifies a nonstackable container. Bottles used

@@ -2,6 +2,7 @@
 
 #include "weapon_config.hpp"
 #include "item_model.hpp"
+#include "spray_can.hpp"
 #include "liquid_container.hpp"
 #include <optional>
 #include <string_view>
@@ -65,6 +66,9 @@ public:
     const std::string& prototype() const { return prototype_; }
     Item renamed(const std::string& id) const;
     Item withFootprint(int width,int height) const;
+    // A sealed aerosol shares fill transfers but has no open cavity or pour sensor.
+    std::uint8_t sprayColor() const { return custom_ ? noSprayColor : sprayColorIndex(prototype_); }
+    bool hasLiquidFill() const { return inventory_.liquidContainer || sprayColor()!=noSprayColor; }
     float liquidFillLitres() const { return liquidFillLitres_; }
     Item withLiquidFill(float litres) const;
     // Mark a complete per-instance model; retain footprint, material tags and

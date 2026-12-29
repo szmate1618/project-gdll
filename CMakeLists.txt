@@ -571,7 +571,7 @@ target_sources(viewer_objects PRIVATE src/apartment_rooms.cpp src/apartment_comm
 target_sources(viewer_objects PRIVATE src/shop_floorplan.cpp src/shop_furnishing.cpp)
 target_sources(viewer_objects PRIVATE src/industrial_floorplan.cpp src/utility_service_rooms.cpp)
 target_sources(viewer_objects PRIVATE src/industrial_furnishing.cpp src/interior_prop_placement.cpp)
-target_sources(viewer_objects PRIVATE src/ground_weapon_shortcuts.cpp src/ground_item_liquids.cpp src/liquid_effects.cpp src/ground_item_absorption.cpp)
+target_sources(viewer_objects PRIVATE src/ground_weapon_shortcuts.cpp src/spray_paint.cpp src/paint_geometry.cpp src/ground_item_liquids.cpp src/liquid_effects.cpp src/ground_item_absorption.cpp)
 target_link_libraries(viewer_objects PUBLIC viewer_collision viewer_physics viewer_weapons viewer_visibility viewer_interaction viewer_item_models viewer_application_paths viewer_liquid_geometry)
 viewer_warnings(viewer_objects)
 include(cmake/Doodads.cmake)
@@ -692,7 +692,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_meshes.cpp src/
     src/ambient_occlusion.cpp src/renderer_weather.cpp src/fog_patch_renderer.cpp src/wind_debris_renderer.cpp
     src/sky_renderer.cpp src/cloud_renderer.cpp
     src/rain_renderer.cpp src/lightning_renderer.cpp src/streetlight_renderer.cpp src/streetlight_field.cpp
-    src/flashlight_dust.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
+    src/flashlight_dust.cpp src/paint_renderer.cpp src/blood_mist_renderer.cpp src/fire_renderer.cpp src/shader_program.cpp)
 target_link_libraries(viewer_renderer PUBLIC
     viewer_birds viewer_doodads viewer_vehicle_lods viewer_model viewer_weapon_pose viewer_weapons viewer_building_batches viewer_visibility viewer_zombie_visibility viewer_camera viewer_trees viewer_forests viewer_zombies viewer_dogs viewer_sun_lighting viewer_grenades OpenGL::GL)
 target_link_libraries(viewer_renderer PRIVATE viewer_zombie_animation_buffer viewer_poles viewer_collision viewer_player_locomotion)
@@ -963,6 +963,14 @@ if(BUILD_TESTING AND GD_VIEWER)
     viewer_warnings(test_bird_renderer)
     add_test(NAME viewer_bird_renderer COMMAND test_bird_renderer)
     set_tests_properties(viewer_bird_renderer PROPERTIES SKIP_RETURN_CODE 77)
+    add_executable(test_paint_renderer tests/test_paint_renderer.cpp)
+    target_link_libraries(test_paint_renderer PRIVATE viewer_renderer viewer_hud viewer_objects glfw)
+    target_compile_definitions(test_paint_renderer PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
+        VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}" VIEWER_WEAPON_ASSETS="${VIEWER_WEAPON_ASSETS}")
+    add_dependencies(test_paint_renderer viewer_weapon_assets)
+    viewer_warnings(test_paint_renderer)
+    add_test(NAME viewer_paint_renderer COMMAND test_paint_renderer)
+    set_tests_properties(viewer_paint_renderer PROPERTIES SKIP_RETURN_CODE 77)
     add_executable(test_ground_item_renderer tests/test_ground_item_renderer.cpp)
     target_link_libraries(test_ground_item_renderer PRIVATE viewer_renderer viewer_objects glfw)
     target_compile_definitions(test_ground_item_renderer PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES

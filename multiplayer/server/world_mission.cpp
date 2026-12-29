@@ -96,6 +96,7 @@ void World::prepareMission() {
         player.punchSequence = player.punchTick = 0;
         player.punchHistory = {};
         player.secondaryNeedsRelease = player.reloadRequested = false;
+        player.spray={};
         player.swordCombat={}; player.axeCombat={}; player.craftedCombat={};
         player.controller=viewer::FPSController{};
         player.controller.setDayLengthSeconds(scene_.dayNight.dayLengthSeconds);
@@ -112,6 +113,7 @@ void World::prepareMission() {
     const bool rebuild=campaign_ && !retry && campaignConfig().missions.at(campaignRun_->completed).rebuildWorld;
     const bool keep=campaign_ && liveWorld_ && !rebuild;
     if (!keep) {
+        scene_.paint.clear();
         fallen_.clear();
         scene_.dogs.behaviors.clear();
         scene_.dogs.instances=startingDogs_; scene_.dogs.rebuildSpatialIndex();

@@ -111,6 +111,7 @@ struct Scene {
     std::unique_ptr<viewer::DoorLayer> doors;
     std::unique_ptr<viewer::BoxLayer> boxes;
     std::unique_ptr<viewer::GroundItems> groundItems;
+    viewer::PaintLayer paint;
     std::array<viewer::Model, viewer::weaponIds.size()> groundModels;
     std::unique_ptr<viewer::Grenades> grenades;
 

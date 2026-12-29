@@ -463,6 +463,15 @@ Physical items struck by living attack bodies also emit player-only noise. These
 events reuse wood/soft material impact playback and cannot feed back into AI
 hearing; replicated door state never originates authoritative noise.
 
+## Spray paint
+
+The [spray can](VIEWER.md#spray-paint) plays a loop of filtered noise generated
+in `src/audio.cpp`. Up to four nearby nozzles have independent positional voices.
+Local feedback follows input prediction and remote playback follows each player's
+replicated nozzle state. The simulation emits a 37 dB hearing event at the
+sprayer when spraying begins and about every quarter second while it continues,
+even if the paint misses the wall. Empty cans are silent.
+
 ## Gameplay hearing stays independent
 
 ### Undergrowth contact

@@ -16,7 +16,8 @@ ActionShortcuts actionShortcuts(const PlayerInventory& inventory) {
                 std::optional<std::size_t>(swordSlot) : skill == "axe" ?
                 std::optional<std::size_t>(axeSlot) : std::nullopt};
         } else if (const auto* item = inventory.shortcutItem(id)) {
-            const auto slot = item->crafted() ? std::optional<std::size_t>(craftedSlot) : nativeWeaponSlot(*item);
+            const auto slot = item->sprayColor()!=noSprayColor ? firstSpraySlot+item->sprayColor() :
+                item->crafted() ? std::optional<std::size_t>(craftedSlot) : nativeWeaponSlot(*item);
             actions[i] = {item->inventory().name, false, slot, id};
         }
     }

@@ -45,7 +45,7 @@ b3BodyId bodyOf(const std::shared_ptr<viewer::PhysicsWorld>& world,const viewer:
 void openScene(Scene& scene) {
     // This focused fixture supplies its interacting props explicitly.
     for (const auto& pose:scene.groundItems->poses())
-        if (pose.entry.item.prototype()=="gasoline_can" || pose.entry.item.prototype()=="bottle") scene.groundItems->erase(pose.entry.id);
+        if (pose.entry.item.hasLiquidFill()) scene.groundItems->erase(pose.entry.id);
     viewer::Model model; auto& mesh=model.primitives.emplace_back();
     for (const glm::vec3 point:{glm::vec3(-100,0,-100),{-100,0,100},{100,0,100},{100,0,-100}}) {
         viewer::Vertex vertex; vertex.position=point; mesh.vertices.push_back(vertex);

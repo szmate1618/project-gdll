@@ -79,7 +79,7 @@ InventoryState captureInventory(const viewer::PlayerInventory& inventory, const 
     for (const auto& [id, item] : inventory.items()) {
         state.items.push_back({id, item.prototype(), static_cast<std::uint32_t>(inventory.quantity(id)), inventory.placements().at(id)});
         if (item.custom()) state.items.back().crafted=viewer::captureCraftedItem(item);
-        if (item.inventory().liquidContainer) state.items.back().liquidFillLitres=item.liquidFillLitres();
+        if (item.hasLiquidFill()) state.items.back().liquidFillLitres=item.liquidFillLitres();
         if (item.hasRuntimeTagState()) state.items.back().tagState=item.tagState();
         if (weapons && viewer::nativeWeaponSlot(item))
             state.items.back().weapon = weapons->carriedWeapon(id);
@@ -108,6 +108,10 @@ void applyCarriedWeapons(viewer::Weapons& weapons, const viewer::PlayerInventory
         if (equipped == magazines.end() || equipped->second.slot != player.slot ||
             static_cast<std::uint32_t>(equipped->second.loaded) != player.loaded)
             throw std::runtime_error("Equipped weapon disagrees with inventory snapshot");
+    } else if (viewer::spraySlot(player.slot)) {
+        const auto* can=inventory.find(player.equippedItem);
+        if (!can || viewer::firstSpraySlot+can->sprayColor()!=player.slot)
+            throw std::runtime_error("Equipped spray can disagrees with inventory snapshot");
     } else if (!weapons.state(player.slot).owned || weapons.state(player.slot).itemId != player.equippedItem)
         throw std::runtime_error("Equipped item disagrees with inventory snapshot");
     weapons.synchronizeOwnership(inventory, player.slot, static_cast<int>(player.loaded), player.equippedItem, magazines);
@@ -138,7 +142,7 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
         std::optional<viewer::Item> item;
         try {
             item=restore(catalog,entry.id,entry.prototype,entry.crafted);
-            if (entry.liquidFillLitres.has_value()!=item->inventory().liquidContainer.has_value()) return false;
+            if (entry.liquidFillLitres.has_value()!=item->hasLiquidFill()) return false;
             if (entry.liquidFillLitres) *item=item->withLiquidFill(*entry.liquidFillLitres);
             if (entry.tagState) *item=item->withTagState(*entry.tagState);
         }
@@ -184,7 +188,7 @@ static std::vector<GroundItemState> groundState(const viewer::GroundItems& groun
             entry.weapon ? static_cast<std::uint8_t>(entry.weapon->slot) : std::uint8_t(255),
             pose.body.center, pose.body.halfExtents, pose.body.rotation});
         if (entry.item.custom()) result.back().crafted=viewer::captureCraftedItem(entry.item);
-        if (entry.item.inventory().liquidContainer) result.back().liquidFillLitres=entry.item.liquidFillLitres();
+        if (entry.item.hasLiquidFill()) result.back().liquidFillLitres=entry.item.liquidFillLitres();
         if (entry.item.hasRuntimeTagState()) result.back().tagState=entry.item.tagState();
         for (const auto& panel : pose.panels) result.back().panels.push_back({panel.center,panel.rotation});
     }
@@ -201,7 +205,7 @@ void applyGround(viewer::GroundItems& ground, const viewer::PlayerInventory& cat
     std::set<std::uint64_t> ids;
     for (const auto& entry : state) {
         auto item=restore(catalog,entry.item,entry.prototype,entry.crafted);
-        if (entry.liquidFillLitres.has_value()!=item.inventory().liquidContainer.has_value())
+        if (entry.liquidFillLitres.has_value()!=item.hasLiquidFill())
             throw std::runtime_error("Liquid fill disagrees with ground item type");
         if (entry.liquidFillLitres) item=item.withLiquidFill(*entry.liquidFillLitres);
         if (entry.tagState) item=item.withTagState(*entry.tagState);

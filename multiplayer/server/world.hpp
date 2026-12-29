@@ -46,6 +46,7 @@ struct ServerPlayer {
     viewer::Camera camera;
     viewer::Weapons weapons;
     viewer::PlayerKick kick;
+    viewer::SprayEmitter spray;
     viewer::SwordCombat swordCombat;
     viewer::AxeCombat axeCombat;
     viewer::CraftedCombat craftedCombat;

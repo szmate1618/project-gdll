@@ -362,6 +362,17 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "protected player rig"):
                 self.package(player_rig=invalid)
 
+    def test_spray_paint_definitions_are_packaged(self):
+        items = [f"storage/items/spray_{color}.{kind}.toml"
+                 for color in ("red", "yellow", "blue", "white", "black")
+                 for kind in ("inventory", "acoustics")]
+        for item in items:
+            self.write(item, (Path(__file__).resolve().parents[1] / item).read_bytes())
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            for item in items:
+                self.assertEqual(archive.read(item), (self.root / item).read_bytes())
+
     def test_shelter_equipment_definitions_are_packaged(self):
         for item in ("canopy", "support_stake"):
             for suffix in ("inventory.toml", "tags.txt", "acoustics.toml"):

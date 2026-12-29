@@ -110,6 +110,9 @@ flat out uint vFirstTriangle;
 out vec4 recordPosition, recordNormal, recordColor;
 #endif
 out vec2 vUV;
+#ifdef SPRAY_PAINT
+flat out vec2 vBrush;
+#endif
 out vec4 vColor;
 out vec3 vWorldPosition;
 #ifdef VEHICLE_BODY
@@ -387,6 +390,9 @@ void main() {
     vNormal = uShadowPass ? vec3(0.0) : uNormalMatrix * normal;
 #endif
     vUV = aUV;
+#ifdef SPRAY_PAINT
+    vBrush = aUVandMode.zw;
+#endif
     vColor = aColor;
 #ifdef WORLD_GROUND
     vPageUV = (worldPosition.xz - uGroundPage.xz) / 16.0 + .5;

@@ -88,6 +88,9 @@ class StreetlightRenderer;
 class TunnelVisionRenderer;
 class BloodMistRenderer;
 class LiquidRenderer;
+class PaintRenderer;
+struct PaintLayer;
+struct PaintStroke;
 class BindingRenderer;
 class GripRenderer;
 class FireRenderer;
@@ -226,6 +229,10 @@ public:
     void updateDoodads(const DoodadLayer& doodads);
     std::size_t doodadVisibleCount() const { return doodadVisibleCount_; }
     // Shared model resources; the physics layer must outlive rendering.
+    // Borrow session-owned data. The optional preview is never committed by the renderer.
+    void setSprayPaint(const CollisionWorld& world,const PaintLayer& paint,const std::vector<PaintStroke>* preview=nullptr) {
+        paintWorld_=&world; paintLayer_=&paint; paintPreview_=preview;
+    }
     void setGroundItems(const GroundItems& items, const std::array<Model,weaponIds.size()>& models);
     void setGripModel(const Model& model);
     void setDroppedWeapons(const DroppedWeapons& weapons, const std::array<Model,weaponIds.size()>& models);
@@ -1242,6 +1249,10 @@ private:
     std::unique_ptr<FlashlightDust> flashlightDust_;
     std::unique_ptr<BloodMistRenderer> bloodMist_;
     std::unique_ptr<LiquidRenderer> liquids_;
+    std::unique_ptr<PaintRenderer> paintRenderer_;
+    const PaintLayer* paintLayer_=nullptr;
+    const CollisionWorld* paintWorld_=nullptr;
+    const std::vector<PaintStroke>* paintPreview_=nullptr;
     std::vector<TorchFlame> torchFlames_;
     double torchSeconds_ = 0;
     std::unique_ptr<BindingRenderer> bindings_;

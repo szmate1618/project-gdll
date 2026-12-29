@@ -11,7 +11,8 @@
 namespace viewer {
 const char* equipmentIconClass(std::size_t equipment) {
     constexpr std::array icons{"pistol","smg","shotgun","sniper","grenade","molotov","stake","fists","handling","sword","axe","axe","kick"};
-    static_assert(icons.size()==equipmentSlotCount,"Every equipment slot requires a HUD icon");
+    static_assert(icons.size()==firstSpraySlot,"Every equipment slot requires a HUD icon");
+    if (spraySlot(equipment)) return "spray";
     return equipment<icons.size() ? icons[equipment] : "unconfirmed";
 }
 void populateActionHotbar(Rml::ElementDocument& document, const PlayerInventory& inventory) {
@@ -25,7 +26,7 @@ void populateActionHotbar(Rml::ElementDocument& document, const PlayerInventory&
         else {
             const auto& id = inventory.hotbar()[slot];
             const bool owned = inventory.owns(id);
-            const bool preview = owned && (!action.equipment || action.equipment == craftedSlot);
+            const bool preview = owned && (!action.equipment || action.equipment == craftedSlot || spraySlot(*action.equipment));
             const auto icon = action.equipment && !preview ? equipmentIconClass(*action.equipment) : "";
             contents += "<span class='assignment-type'>" + std::string(action.skill ? "SKILL" : owned ? "ITEM" : "GROUND") +
                 "</span><div class='selection-icon " + icon + "'>" +
@@ -46,7 +47,8 @@ void populateWeaponSelection(Rml::ElementDocument& document, const PlayerInvento
     int left = 0;
     for (std::size_t i = 0; i < actions.size(); ++i) {
         const auto& action = actions[i];
-        const bool preview = action.equipment == craftedSlot && inventory.owns(action.item);
+        const bool preview = action.equipment && (*action.equipment == craftedSlot || spraySlot(*action.equipment)) &&
+            inventory.owns(action.item);
         const auto icon = action.equipment && !preview ? equipmentIconClass(*action.equipment) : "";
         const bool enlarged = static_cast<int>(i) == selected;
         contents += "<div class='selection-slot" + std::string(enlarged ? " selected" : "") +

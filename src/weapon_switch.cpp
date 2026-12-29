@@ -38,7 +38,10 @@ bool WeaponSwitch::begin(Weapons& weapons, const PlayerInventory& inventory, std
     const auto& id = item.empty() ? to.itemId : item;
     if (target == weapons.slot() && id == from.itemId) return false;
     const bool storedGrip = target == craftedSlot && !item.empty();
-    if (storedGrip) {
+    if (spraySlot(target)) {
+        const auto* can=inventory.find(id);
+        if (!can || firstSpraySlot+can->sprayColor()!=target) return false;
+    } else if (storedGrip) {
         const auto* stored = inventory.find(id);
         if (!stored || !stored->crafted() || stored->inventory().model.parts.empty()) return false;
         // Never overwrite an item whose only owner is the hand slot.
@@ -63,7 +66,10 @@ bool WeaponSwitch::update(Weapons& weapons, const PlayerInventory& inventory, do
     // A second copy can keep the slot owned after the requested item was dropped.
     const auto& to = weapons.state(pending_->to);
     bool targetPresent = to.owned && to.itemId == pending_->toItem;
-    if (pending_->storedGrip) {
+    if (spraySlot(pending_->to)) {
+        const auto* can=inventory.find(pending_->toItem);
+        targetPresent=can && firstSpraySlot+can->sprayColor()==pending_->to;
+    } else if (pending_->storedGrip) {
         targetPresent = inventory.owns(pending_->toItem);
     } else if (!targetPresent && pending_->to < weaponIds.size()) {
         const auto spare = weapons.carriedWeapon(pending_->toItem);
@@ -77,6 +83,7 @@ bool WeaponSwitch::update(Weapons& weapons, const PlayerInventory& inventory, do
     if (!std::isfinite(seconds) || seconds < pending_->readyAt) return false;
     const auto target = std::move(*pending_);
     pending_.reset();
+    if (spraySlot(target.to)) return weapons.equipSpray(*inventory.find(target.toItem));
     if (target.storedGrip) {
         const auto* item = inventory.find(target.toItem);
         return item && weapons.equipCrafted(*item);

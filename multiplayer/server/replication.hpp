@@ -38,6 +38,8 @@ private:
     VehicleReplication vehicles_;
     WoundReplication contents_;
     // A receipt confirms exactly the revision prefix sent in that snapshot.
+    std::uint32_t acknowledgedPaint_=0;
+    std::deque<std::pair<std::uint64_t,std::uint32_t>> paintReceipts_;
     std::uint64_t acknowledgedWindows_=0;
     std::deque<std::pair<std::uint64_t,std::uint64_t>> windowReceipts_;
     DogReplication dogs_;

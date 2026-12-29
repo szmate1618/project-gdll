@@ -119,6 +119,12 @@ struct AudioSystem::Impl {
         std::optional<std::size_t> car;
     };
     std::array<HornVoice, std::tuple_size_v<HornMix>> horns{};
+    ALuint sprayBuffer=0;
+    struct SprayVoice {
+        ALuint source=0;
+        std::optional<std::size_t> player;
+    };
+    std::array<SprayVoice,4> sprays{};
     std::unique_ptr<Stream> wind;
     std::optional<RadioAudio> radio;
     std::unique_ptr<RainStream> rain;
@@ -172,6 +178,8 @@ struct AudioSystem::Impl {
             for (const auto& voice : effects) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& voice : zombies) if (voice.source) alDeleteSources(1, &voice.source);
             for (const auto& voice : horns) if (voice.source) alDeleteSources(1, &voice.source);
+            for (const auto& voice : sprays) if (voice.source) alDeleteSources(1,&voice.source);
+            if (sprayBuffer) alDeleteBuffers(1,&sprayBuffer);
             for (const auto& sound : sounds) if (sound.buffer) alDeleteBuffers(1, &sound.buffer);
             if (waterFilter) alDeleteFilters(1,&waterFilter);
             impacts.reset(); // Sources must release their cached buffers first.
@@ -202,6 +210,32 @@ struct AudioSystem::Impl {
         alBufferData(sound.buffer, AL_FORMAT_MONO16, samples.data(), sizeof(samples), rate);
         checkAudio("Create punch sweep");
         sound.seconds = double(samples.size()) / rate;
+    }
+
+    // A continuous, high-passed jet. Loop noise instead of retriggering
+    // short bursts at the simulation or network update frequency.
+    void loadSpray() {
+        constexpr int rate=24000;
+        std::array<std::int16_t,rate> samples{};
+        std::uint32_t seed=0x94bc2u;
+        float low=0, high=0;
+        for (auto& sample:samples) {
+            seed=1664525u*seed+1013904223u;
+            const float noise=float(seed>>8)/8388608.f-1.f;
+            high+=.82f*(noise-high);
+            low+=.38f*(noise-low);
+            sample=static_cast<std::int16_t>(17000*(high-low));
+        }
+        alGenBuffers(1,&sprayBuffer);
+        alBufferData(sprayBuffer,AL_FORMAT_MONO16,samples.data(),sizeof(samples),rate);
+        for (auto& voice:sprays) {
+            alGenSources(1,&voice.source);
+            alSourcei(voice.source,AL_BUFFER,ALint(sprayBuffer));
+            alSourcei(voice.source,AL_LOOPING,AL_TRUE);
+            alSourcef(voice.source,AL_REFERENCE_DISTANCE,1.f);
+            alSourcef(voice.source,AL_GAIN,.38f);
+        }
+        checkAudio("Create spray hiss");
     }
 
     void loadEffect(std::size_t index, const std::filesystem::path& path) {
@@ -275,6 +309,7 @@ struct AudioSystem::Impl {
         radio.emplace(options.directory / "car_radio.wav");
         for (std::size_t i = 0; i < effectFiles.size(); ++i) loadEffect(i, options.directory / effectFiles[i]);
         loadPunchAir();
+        if (options.effectVoices) loadSpray();
         loadSplash();
         for (auto effect : {AudioEffect::birdCall, AudioEffect::birdWings, AudioEffect::birdPass, AudioEffect::birdImpact}) {
             const auto samples = birdSound(effect);
@@ -450,6 +485,35 @@ void AudioSystem::setCarRadios(const CarRadioMix& mix, double seconds) {
     }
 }
 
+void AudioSystem::setSprayers(const std::vector<AudioEmitter>& active) {
+    if (!enabled() || !impl_->sprayBuffer) return;
+    auto& voices=impl_->sprays;
+    std::vector<AudioEmitter> nearby;
+    for (const auto& source:active)
+        if (distanceSquared(source.position,impl_->listener)<15*15) nearby.push_back(source);
+    if (nearby.size()>voices.size()) {
+        std::partial_sort(nearby.begin(),nearby.begin()+voices.size(),nearby.end(),[&](auto a,auto b) {
+            return distanceSquared(a.position,impl_->listener)<distanceSquared(b.position,impl_->listener);
+        });
+        nearby.resize(voices.size());
+    }
+    for (auto& voice:voices) if (voice.player && std::none_of(nearby.begin(),nearby.end(),
+            [&](const auto& source) { return voice.player==source.id; })) {
+        alSourceStop(voice.source);
+        voice.player.reset();
+    }
+    for (const auto& source:nearby) {
+        auto voice=std::find_if(voices.begin(),voices.end(),[&](auto& v){ return v.player==source.id; });
+        if (voice==voices.end()) voice=std::find_if(voices.begin(),voices.end(),[](auto& v){ return !v.player; });
+        if (voice==voices.end()) break;
+        positionSource(voice->source,source.position);
+        if (!voice->player) {
+            voice->player=source.id;
+            alSourcePlay(voice->source);
+        }
+    }
+}
+
 void AudioSystem::setHorns(const HornMix& mix) {
     if (!enabled() || impl_->effects.empty()) return;
     auto& voices = impl_->horns;
@@ -500,6 +564,7 @@ void AudioSystem::setUnderwater(bool underwater) {
         for (const auto& voice : *pool) alSourcei(voice.source,AL_DIRECT_FILTER,filter);
     if (impl_->wind) alSourcei(impl_->wind->source,AL_DIRECT_FILTER,filter);
     for (const auto& voice : impl_->horns) if (voice.source) alSourcei(voice.source, AL_DIRECT_FILTER, filter);
+    for (const auto& voice : impl_->sprays) if (voice.source) alSourcei(voice.source,AL_DIRECT_FILTER,filter);
     // Rain and thunder keep their independent shelter filters.
 }
 
@@ -638,6 +703,8 @@ AudioStats AudioSystem::stats() const {
     if (impl_->radio) result.playingRadios = impl_->radio->playing();
     for (const auto& voice : impl_->horns)
         if (voice.car && sourceState(voice.source) == AL_PLAYING) ++result.playingHorns;
+    for (const auto& voice : impl_->sprays)
+        if (voice.player && sourceState(voice.source)==AL_PLAYING) ++result.playingSprays;
     if (impl_->wind) alGetSourcef(impl_->wind->source, AL_GAIN, &result.windGain);
     for (const auto* stream : std::array<const Impl::Stream*, 2>{impl_->wind.get(), impl_->rain.get()}) {
         if (!stream) continue;

@@ -19,7 +19,7 @@ bool GroundItems::shortcutReach(std::size_t index, const Camera& camera, const C
 }
 std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot, const PlayerInventory& inventory,
     const Camera& camera, const CollisionWorld& collision, const std::string& item) const {
-    if ((slot >= weaponIds.size() && slot != craftedSlot) || inventory.held()) return {};
+    if ((slot >= weaponIds.size() && slot != craftedSlot && !spraySlot(slot)) || inventory.held()) return {};
     const std::string id = slot < weaponIds.size() && item.empty() ? weaponIds[slot] : item;
     if (std::find(inventory.hotbar().begin(), inventory.hotbar().end(), id) == inventory.hotbar().end()) return {};
     const auto boundGround = inventory.shortcutGround(id);
@@ -27,7 +27,9 @@ std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         const auto& entry = entries_[i];
         if (entry.id != boundGround || entry.item.id() != id || !shortcutReach(i, camera, collision)) continue;
-        if (slot == craftedSlot ? !entry.item.crafted() : !entry.weapon || entry.weapon->slot != slot) continue;
+        if (spraySlot(slot)) {
+            if (firstSpraySlot+entry.item.sprayColor()!=slot) continue;
+        } else if (slot == craftedSlot ? !entry.item.crafted() : !entry.weapon || entry.weapon->slot != slot) continue;
         for (const auto& [reference, container] : inventory.layout())
             for (int rotation : {0, 90}) for (int y = 0; y < container.grid.height; ++y) for (int x = 0; x < container.grid.width; ++x) {
                 const ItemPlacement destination{reference, x, y, rotation};
@@ -40,7 +42,7 @@ std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot
 bool GroundItems::takeShortcutWeapon(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
     const ItemPlacement& destination, const Camera& camera, const CollisionWorld& collision) {
     const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const auto& entry) { return entry.id == id; });
-    if (found == entries_.end() || (!found->weapon && !found->item.crafted()) ||
+    if (found == entries_.end() || (!found->weapon && !found->item.crafted() && found->item.sprayColor()==noSprayColor) ||
         !shortcutReach(std::size_t(found - entries_.begin()), camera, collision)) return false;
     // Reach was checked against the normal interaction envelope above. The
     // storage acquisition API also accepts a validated physical grip origin.

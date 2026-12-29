@@ -23,7 +23,7 @@ void require(bool condition, const char* message) { if (!condition) throw std::r
 void clearExampleLiquids(multiplayer::Scene& scene) {
     // Interaction fixtures construct their own targets and storage transfers.
     for (const auto& pose:scene.groundItems->poses())
-        if (pose.entry.item.prototype()=="gasoline_can" || pose.entry.item.prototype()=="bottle") scene.groundItems->erase(pose.entry.id);
+        if (pose.entry.item.hasLiquidFill()) scene.groundItems->erase(pose.entry.id);
 }
 viewer::GroundItemPose groundPose(const viewer::GroundItems& items,const std::string& item) {
     for (const auto& pose:items.poses()) if (pose.entry.item.id()==item) return pose;

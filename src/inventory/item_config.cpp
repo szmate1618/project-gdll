@@ -127,6 +127,8 @@ Item loadItem(const Path& directory, const std::string& id) {
         item.meleeDamage=static_cast<float>(*damage);
     }
     if (table.contains("model")) item.model = loadItemModelConfig(file);
+    if (const auto color=sprayColorIndex(id); color!=noSprayColor)
+        item.model=sprayCanModel(color);
     return Item(id, std::move(item), std::move(gameplay),
         readTags(table, file, directory / (id + ".tags.txt")));
 }

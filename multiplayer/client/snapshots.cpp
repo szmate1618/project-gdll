@@ -26,6 +26,7 @@ void Snapshots::resetConnection(Scene& scene) {
     vehicles_ = {};
     woundContents_.clear();
     scene.zombies.setReplicatedWoundContents({});
+    paint_.clear();
     pendingWindows_.clear(); resetWindows_=false;
     if (auto* windows=scene.collision->windows()) windows->reset();
     dogs_ = {};
@@ -98,6 +99,9 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     const bool newAttempt = !frames_.empty() && snapshot.missionAttempt != frames_.back().missionAttempt;
     // Reject malformed actor batches before retiring the current attempt or
     // advancing the vehicle clock. VehiclePlayback validates before committing.
+    if (snapshot.paintOffset>(newAttempt ? 0 : paint_.strokes.size()) || snapshot.paint.size()>maxPaintUpdates ||
+        !std::all_of(snapshot.paint.begin(),snapshot.paint.end(),viewer::validPaintStroke))
+        throw std::runtime_error("Invalid paint update");
     DogPlayback::validate(snapshot.dogs, receivedSeconds);
     vehicles_.push(snapshot.tick, snapshot.vehicles, newAttempt);
     if (newAttempt) {
@@ -105,6 +109,7 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
         // motion snapshot. Only the previous attempt's ticks are obsolete.
         earliestPoseTick_ = frames_.back().tick + 1;
         dogs_.beginAttempt(earliestPoseTick_);
+        paint_.clear();
         for (const auto id:trackedZombieIds_) forgetZombie(id);
         trackedZombieIds_.clear(); frames_.clear(); zombieClock_={}; woundContents_.clear(); pendingWindows_.clear(); resetWindows_=true;
         renderTick_=propRenderTick_=static_cast<double>(snapshot.tick);
@@ -126,6 +131,10 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     snapshot.woundContents.clear();
     snapshot.woundContents.reserve(woundContents_.size());
     for (const auto& item : woundContents_) snapshot.woundContents.push_back(item.second);
+    if (!snapshot.paint.empty()) {
+        const auto overlap=std::min(snapshot.paint.size(),paint_.strokes.size()-snapshot.paintOffset);
+        paint_.strokes.insert(paint_.strokes.end(),snapshot.paint.begin()+overlap,snapshot.paint.end());
+    }
     for (const auto& state:snapshot.windows) pendingWindows_[state.id]=state;
     trackZombies(snapshot, receivedSeconds);
     if (frames_.empty()) playerPlayback_ = {};

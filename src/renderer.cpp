@@ -31,6 +31,7 @@
 #include "vehicle_patch_renderer.hpp"
 #include "blood_mist_renderer.hpp"
 #include "liquid_renderer.hpp"
+#include "paint_renderer.hpp"
 #include "binding_renderer.hpp"
 #include "grip_renderer.hpp"
 #include "fire_renderer.hpp"
@@ -1457,6 +1458,14 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
     }
     if (ambientOcclusion_) ambientOcclusion_->draw(gpuProjection, sceneReversedDepth, framebuffer_);
+    if (paintLayer_ && (!paintLayer_->strokes.empty() || (paintPreview_ && !paintPreview_->empty()))) {
+        if (!paintRenderer_) paintRenderer_=std::make_unique<PaintRenderer>(shaderDirectory_);
+        bindBasicProgram(paintRenderer_->program(),paintRenderer_->uniforms());
+        applyBasicSamplersAndVisibility();
+        applyLighting(camera,shadowView,lighting,atmosphere,beams,flashlightCasting);
+        paintRenderer_->draw(camera,float(width_)/float(height_),*paintWorld_,*paintLayer_,paintPreview_);
+        selectBasicShader();
+    }
     if (groundSource_ && !groundSource_->bindingLines().empty()) {
         if (!bindings_) bindings_ = std::make_unique<BindingRenderer>(shaderDirectory_);
         bindings_->draw(camera, float(width_) / float(height_), groundSource_->bindingLines());

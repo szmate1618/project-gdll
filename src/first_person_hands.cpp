@@ -94,7 +94,9 @@ ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpT
         }
         return hands;
     default:
-        return {};
+        if (!spraySlot(slot)) return {};
+        hands.right = ViewHand{{0,.019f,0},up,back,{.033f,.033f},Pose::Wrap,vec3(0,.1f,0)};
+        break;
     }
     if (hands.left) hands.left = transformHand(*hands.left,modelToEye);
     if (hands.right) hands.right = transformHand(*hands.right,modelToEye);

@@ -31,6 +31,13 @@ def check_credits(package):
             raise RuntimeError(f"Missing packaged campaign UI in {document}")
     if not (package / "scenarios/campaign/mariabesnyo/scenario.toml").is_file():
         raise RuntimeError("Missing packaged campaign configuration")
+    for color in ("red", "yellow", "blue", "white", "black"):
+        for kind in ("inventory", "acoustics"):
+            if not (package / "storage/items" / f"spray_{color}.{kind}.toml").is_file():
+                raise RuntimeError(f"Missing {color} spray paint {kind} definition")
+    for shader in ("basic.vert", "basic.frag"):
+        if "SPRAY_PAINT" not in (package / "shaders" / shader).read_text(encoding="utf-8"):
+            raise RuntimeError(f"Missing spray paint support in {shader}")
     map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
     for layer in ("satellite", "forest", "vegetation", "water", "fences"):
         if f'id="layer-{layer}"' not in map_ui:

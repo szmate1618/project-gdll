@@ -3,6 +3,7 @@
 #include "crop_cover.hpp"
 #include "crop_layer.hpp"
 #include "fire_effects.hpp"
+#include "spray_paint.hpp"
 #include "combat_camera_feedback.hpp"
 #include "torch_item.hpp"
 #include "zombie_update_profile.hpp"
@@ -779,6 +780,8 @@ struct AppState {
     viewer::CombatCameraFeedback combatCamera;
     std::uint64_t lastMeleeHitEvents = 0;
     viewer::PlayerKick kick;
+    viewer::SprayEmitter spray;
+    viewer::PaintLayer paint;
     viewer::SwordCombat swordCombat;
     viewer::AxeCombat axeCombat;
     viewer::CraftedCombat craftedCombat;
@@ -1324,6 +1327,7 @@ bool updateWeapons(AppState& app, double seconds) {
         });
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
+    if (viewer::spraySlot(app.weapons.slot())) return false;
     const auto result = app.weapons.fireAttempt(seconds);
     if (result == viewer::WeaponFireResult::empty && app.audio) app.audio->emptyClick();
     if (result != viewer::WeaponFireResult::fired) return false;
@@ -2607,6 +2611,7 @@ int run(const Options& options) {
         renderer.setDoodads(*doodads,doodadModels);
     }
     renderer.setGroundItems(groundItems,droppedModels);
+    renderer.setSprayPaint(collision,app.paint);
     renderer.setGripModel(viewer::loadModel(VIEWER_GRIP_MODEL));
     renderer.setVehicleAssets(std::filesystem::path(VIEWER_VEHICLES).parent_path() / "assets/vehicles/models", &collision);
     renderer.setVehicleDistanceDetail(options.vehicleDistanceDetail);
@@ -2934,6 +2939,8 @@ int run(const Options& options) {
             // Throws need this step's measured velocity; firearm origins also
             // retain their existing post-movement camera position.
             if (app.weapons.slot() != viewer::punchSlot) fireWeapons();
+            if (const auto hiss=app.spray.update(app.weapons,app.inventory,app.world,app.paint,
+                    app.rig.camera().position(),app.rig.camera().direction(),step)) emitNoise(app,*hiss);
             if (app.rig.walking()) {
                 const bool running = movingPlayer.stance() == viewer::PlayerStance::Standing &&
                     (app.keys[GLFW_KEY_LEFT_SHIFT] || app.keys[GLFW_KEY_RIGHT_SHIFT]);
@@ -3064,7 +3071,11 @@ int run(const Options& options) {
             ? viewer::carRadioMix(cars, app.rig.camera().position(), app.driver.cabinCar(), audio.enabled())
             : viewer::CarRadioMix{};
         audio.setCarRadios(radio, now);
-        if (audio.enabled()) audio.setHorns(cars.hornMix(app.rig.camera().position()));
+        if (audio.enabled()) {
+            audio.setHorns(cars.hornMix(app.rig.camera().position()));
+            if (app.spray.active()) audio.setSprayers({{1,app.rig.camera().position()}});
+            else audio.setSprayers({});
+        }
         if (!simulated) audio.service();
         app.displayedAnimationSeconds = options.animationTime.value_or(simulationClock.seconds());
         displayedHour = options.night ? 0.0 : options.dayNight.hourAt(simulationClock.seconds());
@@ -3261,11 +3272,14 @@ int run(const Options& options) {
             hudState.movement = app.driver.status();
         else if (app.rig.walking() || app.driver.occupied()) hudState.movement = viewer::movementStatus(app.rig.player());
         else hudState.movement = "FREE FLY";
-        hudState.mode = app.handling() ? "OBJECT HANDLING" : app.weapons.slot() >= viewer::punchSlot ? "SKILL" : "ITEM";
+        hudState.mode = app.handling() ? "OBJECT HANDLING" : app.weapons.slot() >= viewer::punchSlot && !viewer::spraySlot(app.weapons.slot()) ? "SKILL" : "ITEM";
         const auto velocity = app.driver.car() ? cars.velocity(*app.driver.car()) : app.playerVelocity;
         hudState.speedMetersPerSecond = !app.driver.occupied() && !app.rig.walking() && dt > 0 ?
             glm::length(presentedCamera.position() - previousCameraPosition) / dt : glm::length(glm::vec2(velocity.x, velocity.z));
         hudState.equipment = heldWeapon.owned ? heldWeapon.config.name : "EMPTY HANDS";
+        if (viewer::spraySlot(app.weapons.slot()))
+            if (const auto* can=app.inventory.find(heldWeapon.itemId))
+                hudState.equipment=viewer::sprayLabel(*can);
         hudState.slot = heldWeapon.owned ? static_cast<int>(app.weapons.slot()) : -1;
         if (heldWeapon.owned && app.weapons.slot() < viewer::weaponIds.size()) {
             hudState.loaded = heldWeapon.loaded;

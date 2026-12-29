@@ -10,6 +10,7 @@
 #include "crafting_menu.hpp"
 #include "sleep_drawer.hpp"
 #include "action_hotbar.hpp"
+#include "weapons.hpp"
 #include "hotbar_interaction.hpp"
 #include "item_previews.hpp"
 #include "application_paths.hpp"
@@ -196,7 +197,7 @@ struct Hud::Impl {
             voiceView = std::make_unique<VoiceView>(*document);
             backdropColorProperty = Rml::StyleSheetSpecification::GetPropertyId("hud-backdrop-color");
             for (const char* id : {"freehand-pointer", "heading", "north-coordinate", "east-coordinate", "movement", "mode", "speed",
-                                    "equipment", "weapon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "mission-objective", "mission-hint", "replay-notice", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
+                                    "equipment", "weapon", "weapon-icon", "mode-icon", "movement-icon", "loaded", "reserve", "prompt", "mission-objective", "mission-hint", "replay-notice", "bird-warning", "capture", "compass-scale", "map-caption", "switch-fill", "switch-countdown", "switch-label", "health-value", "health-fill", "stamina-value", "stamina-fill", "strain-value", "strain-fill", "damage-feedback"}) {
                 auto* element = document->GetElementById(id);
                 if (!element) throw std::runtime_error(std::string("Missing HUD element: ") + id);
                 elements.emplace(id, element);
@@ -354,10 +355,10 @@ struct Hud::Impl {
         const bool asleep = state.sleepPlan.asleep(state.localPlayer);
         showScreen(state.screen == HudScreen::MissionMenu ? state.screen : asleep ? HudScreen::Gameplay : state.screen);
         if (screen != HudScreen::Inventory && inventoryInteraction) inventoryInteraction->advanceHidden(state.seconds);
-        // The ordinary closed gameplay HUD has no item images. Keep draining
+        // The spray can uses its inventory preview in the gameplay HUD. Keep draining
         // the initial preview queue and rediscover on every visible drawer frame.
         const bool skipPreviews = cacheGameplay && screen == HudScreen::Gameplay && !state.objectHandling &&
-            state.selectionSlot < 0;
+            state.selectionSlot < 0 && !spraySlot(state.slot);
         if (skipPreviews && previewsStarted) itemPreviews->advance();
         else {
             itemPreviews->discover(inventory,screen == HudScreen::Inventory && ground ? ground->nearby(state.feet) : std::vector<GroundItem>{});
@@ -522,6 +523,15 @@ struct Hud::Impl {
         if (slot != state.slot) {
             slot = state.slot;
             elements.at("weapon")->SetClassNames(equipmentIconClass(static_cast<std::size_t>(slot)));
+            std::string preview;
+            if (spraySlot(slot)) {
+                for (const auto& [id,item]:inventory.items())
+                    if (firstSpraySlot+item.sprayColor()==std::size_t(slot)) {
+                        preview=itemPreviewMarkup(id);
+                        break;
+                    }
+            }
+            elements.at("weapon-icon")->SetInnerRML(preview);
         }
         renderer.render(*context, width, height, [&] {
             if (screen == HudScreen::Crafting) {

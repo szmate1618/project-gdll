@@ -113,6 +113,11 @@ Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay,
         throw std::invalid_argument("Invalid inventory/gameplay components for item " + id_);
     if (inventory_.type=="liquid_container" && !inventory_.liquidContainer)
         throw std::invalid_argument("Liquid container item needs a cavity definition");
+    if (sprayColor()!=noSprayColor) {
+        if (!equipment || inventory_.stackable || inventory_.liquidContainer)
+            throw std::invalid_argument("Invalid spray can");
+        liquidFillLitres_=sprayCapacityLitres;
+    }
     if (inventory_.liquidContainer) {
         if (inventory_.stackable) throw std::invalid_argument("Liquid containers cannot stack");
         validateLiquidContainer(*inventory_.liquidContainer);
@@ -134,7 +139,8 @@ Item Item::withFootprint(int width,int height) const {
     return result;
 }
 Item Item::withLiquidFill(float litres) const {
-    if (!inventory_.liquidContainer || !std::isfinite(litres) || litres<0 || litres>inventory_.liquidContainer->capacityLitres)
+    const float capacity=inventory_.liquidContainer ? inventory_.liquidContainer->capacityLitres : sprayCapacityLitres;
+    if (!hasLiquidFill() || !std::isfinite(litres) || litres<0 || litres>capacity)
         throw std::invalid_argument("Invalid liquid container fill");
     auto result=*this;
     result.liquidFillLitres_=litres;
