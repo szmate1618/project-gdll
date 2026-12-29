@@ -146,9 +146,11 @@ void groundItemDrops(const std::filesystem::path& storage) {
             "The mug should be smaller and more resonant than a flat plate");
     for (const auto kind:viewer::furnitureKinds) {
         const auto& item=viewer::furnitureItem(kind);
+        const auto directory=std::filesystem::is_regular_file(storage/"items"/(item.id()+".inventory.toml"))
+            ? "items" : "furniture";
         if (item.inventory().acoustics!=item.id() ||
-            !std::filesystem::is_regular_file(storage/"furniture"/(item.id()+".acoustics.toml")))
-            throw std::runtime_error("Missing native furniture acoustics: "+item.id());
+            !std::filesystem::is_regular_file(storage/directory/(item.id()+".acoustics.toml")))
+            throw std::runtime_error("Missing furniture acoustics: "+item.id());
     }
 }
 void canopyDrops(const std::filesystem::path& storage) {

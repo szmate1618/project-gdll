@@ -1,14 +1,10 @@
 #include "resources.hpp"
 #include "application_paths.hpp"
+#include "../src/application_paths.hpp"
 
 namespace multiplayer {
 const std::filesystem::path& resourceRoot() {
-    static const auto root = [] {
-        const auto& directory = executableDirectory();
-        if (std::filesystem::is_directory(directory / "storage/weapons")) return directory;
-        return std::filesystem::path(MP_ROOT);
-    }();
-    return root;
+    return viewer::applicationResourceRoot();
 }
 std::filesystem::path weaponModelDirectory() {
     const auto& directory = executableDirectory();

@@ -7,6 +7,30 @@ without a weapon gameplay file. Tags can be declared in the descriptor as
 sidecars. `[equipment.<instance>]` in root `inventory.toml` references the
 definition with `item = "<id>"`; placements use the existing storage API.
 
+## Crates, lids and pallets
+
+These are world items. Defining them here adds them to the shared catalog
+without putting them in a player's starting inventory.
+
+| Location | Open crate | Separate lid |
+| --- | --- | --- |
+| Máriabesnyő firearms | [Crate](supply_firearms_crate.inventory.toml) | [Lid](supply_firearms_crate_lid.inventory.toml) |
+| Máriabesnyő ammunition | [Crate](supply_ammo_crate.inventory.toml) | [Lid](supply_ammo_crate_lid.inventory.toml) |
+| Máriabesnyő grenades and knives | [Crate](supply_gear_crate.inventory.toml) | [Lid](supply_gear_crate_lid.inventory.toml) |
+| Warehouse | [Shipping crate](furniture_shipping_crate.inventory.toml) | None |
+
+Each crate has five `[[model.parts]]` boxes. The bottom and four walls form
+one movable body with an open interior. Each lid is a separate one-box item.
+Edit `center` and `size` in local Y-up metres, `color` in RGB from 0 to 1,
+and `mass_kg` in kilograms. Part masses must add up to `model.mass_kg`.
+Keep the bottom at Y=0 and check that the contents and matching lid still
+fit after resizing. Regenerate the [inventory previews](../previews/README.md)
+after changing a model's appearance.
+
+The [wooden pallet](furniture_wooden_pallet.inventory.toml) has three runners
+and three deck boards. Warehouse placement uses the named `pallet_deck`
+board to center stock and checks the other boards for support.
+
 ## Crafting supplies
 
 The Crafting drawer lists carried items with the `crafting` or `bind` tag.

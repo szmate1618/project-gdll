@@ -1,5 +1,7 @@
 #include "industrial_furniture.hpp"
+#include "application_paths.hpp"
 #include "furniture.hpp"
+#include "inventory/item_config.hpp"
 
 #include <array>
 #include <string>
@@ -101,18 +103,7 @@ Item palletRack() {
 }
 
 Item woodenPallet() {
-    ItemModelConfig model; model.massKg=0;
-    // Three runners support the top boards, preserving the two fork channels.
-    for (int runner=0;runner<3;++runner) {
-        const auto suffix=std::to_string(runner);
-        const float x=(float(runner)-1)*.50f;
-        box(model,"runner_"+suffix,"wood",{x,.061f,0},{.10f,.122f,.80f},timber,3.0f);
-    }
-    box(model,"pallet_deck","wood",{0,.133f,0},{1.20f,.022f,.40f},lightTimber,3.0f);
-    for (const float end:{-1.f,1.f})
-        box(model,end<0 ? "rear_deck" : "front_deck","wood",{0,.133f,end*.32f},
-            {1.20f,.022f,.16f},lightTimber,1.2f);
-    return makeFurnitureItem("furniture_wooden_pallet","Wooden pallet",6,4,std::move(model));
+    return loadItem(applicationResourceRoot() / "storage/items", "furniture_wooden_pallet");
 }
 
 Item partsBin() {
@@ -127,21 +118,7 @@ Item partsBin() {
 }
 
 Item shippingCrate() {
-    ItemModelConfig model; model.massKg=0;
-    box(model,"box","wood",{0,.35f,0},{.76f,.66f,.61f},timber,16);
-    box(model,"bottom","wood",{0,.01f,0},{.80f,.02f,.65f},lightTimber,1.5f);
-    box(model,"lid","wood",{0,.69f,0},{.80f,.02f,.65f},lightTimber,1.5f);
-    for (const float side:{-1.f,1.f}) for (const float end:{-1.f,1.f})
-        box(model,std::string(side<0 ? "left_" : "right_")+(end<0 ? "rear_batten" : "front_batten"),
-            "wood",{side*.39f,.35f,end*.3075f},{.02f,.66f,.035f},lightTimber,.25f);
-    for (const float end:{-1.f,1.f}) {
-        const auto prefix=std::string(end<0 ? "rear_" : "front_");
-        for (const float side:{-1.f,1.f})
-            box(model,prefix+(side<0 ? "left_batten" : "right_batten"),"wood",
-                {side*.25f,.35f,end*.315f},{.06f,.66f,.02f},lightTimber,.3f);
-        box(model,prefix+"shipping_label","fiber",{0,.41f,end*.3075f},{.17f,.13f,.005f},label,.01f);
-    }
-    return makeFurnitureItem("furniture_shipping_crate","Wooden shipping crate",4,4,std::move(model));
+    return loadItem(applicationResourceRoot() / "storage/items", "furniture_shipping_crate");
 }
 
 Item handTruck() {

@@ -814,15 +814,22 @@ int main(int argc,char** argv) {
             const auto packet=encode(cache);
             applyGround(replica,scene.initialInventory,std::get<Snapshot>(decode(packet.data(),packet.size())).groundItems);
             const auto received=replica.poses();
-            const auto furniture=[&](std::size_t parts) {
-                return std::count_if(received.begin(),received.end(),[&](const auto& pose) {
-                    const auto& item=pose.entry.item;
-                    return item.hasTag("furniture") && item.prototype()=="furniture_shipping_crate" &&
-                        item.inventory().model.parts.size()==parts;
-                });
-            };
-            require(received.size()==22 && furniture(5)==3 && furniture(1)==3,
-                    "Replica must receive five-panel crates and three independently movable lids");
+            require(received.size()==22,"Replica lost supply items");
+            for (const std::string crate:{"supply_firearms_crate","supply_ammo_crate","supply_gear_crate"}) {
+                for (bool lid:{false,true}) {
+                    const auto id=lid ? crate+"_lid" : crate;
+                    const auto found=std::find_if(received.begin(),received.end(),[&](const auto& pose) {
+                        return pose.entry.item.prototype()==id;
+                    });
+                    require(found!=received.end(),"Replica lost a supply crate or its loose lid");
+                    const auto& item=found->entry.item;
+                    const auto& parts=item.inventory().model.parts;
+                    require(!item.custom() && item.hasTag("furniture") && item.hasTag(lid?"crate_lid":"crate") &&
+                            parts.size()==(lid?1u:5u) && std::all_of(parts.begin(),parts.end(),[](const auto& part) {
+                                return part.shape==viewer::ItemModelShape::Box && part.massKg && *part.massKg>0;
+                            }),"Supply furniture must resolve weighted boxes from the item catalog");
+                }
+            }
             require(world.missionStatus(a).running,"Supply mission completed before collection");
             const auto supply=world.missionStatus(a);
             for (const auto& rack : supply.locations) if (rack.label=="Firearms")

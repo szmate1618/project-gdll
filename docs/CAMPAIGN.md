@@ -350,9 +350,10 @@ The loader lives in `multiplayer/campaign_config.*` and shares outdoor group
 parsing with `src/zombie_scenario_config.cpp`. Saves live in `multiplayer/campaign.*`.
 Under `multiplayer/server/`, `campaign_placement.cpp` resolves the level,
 `campaign_encounters.cpp` manages routes and objectives, and `campaign_session.cpp`
-handles kits, pickup progress and guidance. `campaign_supplies.cpp` builds
-each crate from five panels and spawns the supplies and lids as separate
-physics objects. A run-specific seed varies the positions and orientations.
+handles kits, pickup progress and guidance. `campaign_supplies.cpp` reads
+the bounds of the [crate and lid items](../storage/items/README.md#crates-lids-and-pallets)
+to place the boxes, drop supplies above their rims and position the loose
+lids. A run-specific seed varies the positions and orientations.
 Field saves retain the resulting poses. In compatible older saves, loose
 supplies still at the cache drop into the crates with their existing IDs.
 `world_mission.cpp` owns the briefing lifecycle. `world_campaign.cpp` handles deployment records, transfers

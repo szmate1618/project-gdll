@@ -7,7 +7,7 @@ add_library(viewer_items STATIC src/inventory/item.cpp src/inventory/spray_can.c
 target_sources(viewer_items PRIVATE src/furniture.cpp src/household_furniture.cpp src/household_clutter.cpp
     src/home_fixtures.cpp src/home_decor.cpp src/shop_furniture.cpp src/industrial_furniture.cpp)
 target_include_directories(viewer_items PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(viewer_items PUBLIC viewer_weapon_config PRIVATE tomlplusplus::tomlplusplus)
+target_link_libraries(viewer_items PUBLIC viewer_weapon_config PRIVATE viewer_application_paths tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_items)
 add_library(viewer_storage STATIC src/inventory/storage_config.cpp)
 target_include_directories(viewer_storage PUBLIC "${PROJECT_SOURCE_DIR}/src")

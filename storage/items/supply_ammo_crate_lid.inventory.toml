@@ -1,0 +1,19 @@
+schema_version = 2
+id = "supply_ammo_crate_lid"
+name = "Wooden lid"
+type = "equipment"
+tags = ["furniture", "crate_lid"]
+width = 4
+height = 2
+
+[model]
+mass_kg = 4.59264
+
+[[model.parts]]
+name = "lid"
+mass_kg = 4.59264
+shape = "box"
+material = "wood"
+center = [0.0, 0.016, 0.0]
+size = [0.65, 0.032, 0.46]
+color = [0.64, 0.44, 0.24]

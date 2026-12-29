@@ -119,6 +119,13 @@ void warehouseSupports() {
         require(solid(pallet,{x,.133f,z}),"A broad crate must have real deck support beneath all four corners");
     require(close(crateSize.x,.8f) && close(crateSize.y,.7f) && close(crateSize.z,.65f),
         "Shipping crates must fit a pallet while remaining separate movable bodies");
+    require(crate.inventory().model.parts.size()==5 && solid(crate,{0,.01f,0}) &&
+            !solid(crate,{0,crateSize.y*.5f,0}) && !solid(crate,{0,crateSize.y-.01f,0}),
+        "A shipping crate needs a solid bottom, open interior and no attached lid");
+    for (const float side:{-1.f,1.f})
+        require(solid(crate,{side*(crateSize.x*.5f-.01f),crateSize.y*.5f,0}) &&
+                solid(crate,{0,crateSize.y*.5f,side*(crateSize.z*.5f-.01f)}),
+            "All four sides must contain physical panels");
     require(pallet.inventory().model.massKg<18 && rack.inventory().model.massKg>50 && crate.inventory().model.massKg>18,
         "Warehouse fixtures and loaded crates must remain heavier than an empty pallet");
 }

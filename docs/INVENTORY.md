@@ -47,8 +47,9 @@ interpretation of the gameplay schema.
 All acquired objects use the same `Item` and `PlayerInventory` representation.
 G, H, and returning a freehand prop to the backpack use one acquisition path.
 Known items retain their configured footprint, stack, ammunition, model, and grip
-metadata. Liftable crates, forest doodads, and loose wound contents receive an
-in-memory custom definition when acquired; a saved grip is optional. H equips
+metadata. This includes the [supply crates, lids and warehouse pallets](../storage/items/README.md#crates-lids-and-pallets).
+Generic world boxes, forest doodads, and loose wound contents receive an
+in-memory custom definition when acquired. A saved grip is optional. H equips
 weapons or gripped items and otherwise stores the object in the backpack.
 
 For an unknown prop, an approximate minimum-volume oriented box is fitted to its

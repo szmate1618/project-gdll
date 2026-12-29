@@ -1,0 +1,55 @@
+schema_version = 2
+id = "furniture_shipping_crate"
+name = "Wooden shipping crate"
+type = "equipment"
+tags = ["furniture", "crate"]
+width = 4
+height = 4
+
+[model]
+mass_kg = 21.22
+
+[[model.parts]]
+name = "bottom"
+mass_kg = 5.22
+shape = "box"
+material = "wood"
+center = [0.0, 0.02, 0.0]
+size = [0.8, 0.04, 0.65]
+color = [0.7, 0.55, 0.36]
+
+[[model.parts]]
+name = "front"
+mass_kg = 4.5
+shape = "box"
+material = "wood"
+center = [0.0, 0.37, 0.3075]
+size = [0.8, 0.66, 0.035]
+color = [0.59, 0.43, 0.27]
+
+[[model.parts]]
+name = "back"
+mass_kg = 4.5
+shape = "box"
+material = "wood"
+center = [0.0, 0.37, -0.3075]
+size = [0.8, 0.66, 0.035]
+color = [0.59, 0.43, 0.27]
+
+[[model.parts]]
+name = "left"
+mass_kg = 3.5
+shape = "box"
+material = "wood"
+center = [-0.3825, 0.37, 0.0]
+size = [0.035, 0.66, 0.58]
+color = [0.7, 0.55, 0.36]
+
+[[model.parts]]
+name = "right"
+mass_kg = 3.5
+shape = "box"
+material = "wood"
+center = [0.3825, 0.37, 0.0]
+size = [0.035, 0.66, 0.58]
+color = [0.7, 0.55, 0.36]

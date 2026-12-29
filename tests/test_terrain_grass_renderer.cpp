@@ -1,5 +1,7 @@
 #include "renderer.hpp"
-#include "furniture.hpp"
+#include "application_paths.hpp"
+#include "inventory/item_config.hpp"
+#include "item_model_geometry.hpp"
 #include "crop_layer.hpp"
 #include "file_fingerprint.hpp"
 #include <GLFW/glfw3.h>
@@ -301,12 +303,9 @@ void checkLooseLid() {
     };
     const auto flat=surface(false), grass=surface(true);
     require(flat!=grass,"Lid fixture needs visible grass");
-    viewer::ItemModelConfig lid;
-    lid.massKg=5;
-    auto& part=lid.parts.emplace_back();
-    part.name="lid"; part.material="wood"; part.size={.98f,.032f,.68f};
-    const auto id=items.add(viewer::furnitureItem(viewer::FurnitureKind::ShippingCrate).withModel(lid),
-                            0,{},{.0625f,.016f,.0625f});
+    const auto lid=viewer::loadItem(viewer::applicationResourceRoot()/"storage/items","supply_firearms_crate_lid");
+    const auto bounds=viewer::itemModelBounds(lid.inventory().model);
+    const auto id=items.add(lid,0,{},{.0625f,(bounds.maximum.y-bounds.minimum.y)*.5f,.0625f});
     const auto covered=surface(false);
     require(covered!=flat && surface(true)==covered,"Grass pierced the loose crate lid");
     items.erase(id);

@@ -67,7 +67,7 @@ Renderer::ItemBatches Renderer::prepareDroppedWeapons(const glm::mat4& projectio
         }
         const auto half = glm::vec3(glm::length(pose.body.halfExtents));
         if (!frustum.intersects(pose.body.center - half, pose.body.center + half)) continue;
-        if (pose.entry.item.prototype()=="furniture_shipping_crate") {
+        if (pose.entry.item.hasTag("crate") || pose.entry.item.hasTag("crate_lid")) {
             const auto h=pose.body.halfExtents;
             const auto base=pose.body.center-pose.body.rotation*glm::vec3(0,h.y,0);
             batches.crateBases.emplace_back(base,glm::length(glm::vec2(h.x,h.z)));

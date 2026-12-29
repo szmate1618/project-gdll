@@ -30,8 +30,9 @@ support surfaces; cartons and products remain independently movable bodies.
 See [shop interiors](SHOPS.md) for generation, placement and runtime behavior.
 
 Garages, workshops and warehouses add a workbench, tool cabinet, toolbox,
-pallet rack, wooden pallet, parts bin, shipping crate and hand truck. These
-colored box compounds use the same native catalog and independent rigid bodies.
+pallet rack, wooden pallet, parts bin, shipping crate and hand truck. The
+[pallet and shipping crate](../storage/items/README.md#crates-lids-and-pallets)
+use TOML item definitions. Each furnishing moves as an independent rigid body.
 See [industrial interiors](INDUSTRIAL_INTERIORS.md) for classification,
 storey-aware placement, walking clearance and persistence.
 
@@ -65,9 +66,10 @@ Mugs, plates, plants and photographs rest on physical table, counter or shelf
 boards; slippers appear as two independent bodies beside beds. Shelf bays, mug
 interiors and handles, plate recesses and toilet bowls remain physically open.
 The [initial settling contacts](AUDIO.md#physical-impact-sounds) of newly placed
-items and crates are quiet. Each native builder uses `makeFurnitureItem` to
+items and crates are quiet. Compiled furniture uses `makeFurnitureItem` to
 bind a prototype to its `storage/furniture/<prototype>.acoustics.toml` profile
-for subsequent drops. Body positions retain streamed supporting floors while needed.
+for subsequent drops. TOML items keep their sound profiles beside their
+inventory definitions. Body positions retain streamed supporting floors while needed.
 Mission retries reset this population after clearing the previous ground items.
 Heavy pieces can be dragged with the existing force limit; furniture exceeding
 the lift limit cannot be transferred directly into a backpack.

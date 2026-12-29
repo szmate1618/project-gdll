@@ -18,5 +18,13 @@ const std::filesystem::path& executableDirectory() {
     }();
     return directory;
 }
+const std::filesystem::path& applicationResourceRoot() {
+    static const auto root = [] {
+        const auto& directory = executableDirectory();
+        if (std::filesystem::is_directory(directory / "storage/weapons")) return directory;
+        return std::filesystem::path(VIEWER_RESOURCE_ROOT);
+    }();
+    return root;
+}
 std::filesystem::path userDataDirectory() { return executableDirectory() / "userdata"; }
 }

@@ -46,9 +46,10 @@ InventoryContents loadInventoryContents(const Path& root) {
     if (!weapons) invalid(file, "expected [weapons] ownership table");
     InventoryContents result;
     auto definitions=std::make_shared<std::map<std::string,Item>>();
-    // Native furniture shares the client/server executable's primitive models;
-    // snapshots only need the prototype ID, rather than every colored part.
+    // Load file-backed furniture from this inventory's root with the other
+    // items below. Only compiled definitions come from the furniture catalog.
     for (const auto kind : furnitureKinds) {
+        if (kind == FurnitureKind::WoodenPallet || kind == FurnitureKind::ShippingCrate) continue;
         const auto& item = furnitureItem(kind);
         definitions->emplace(item.id(), item);
     }

@@ -1,0 +1,55 @@
+schema_version = 2
+id = "supply_gear_crate"
+name = "Wooden crate"
+type = "equipment"
+tags = ["furniture", "crate"]
+width = 4
+height = 4
+
+[model]
+mass_kg = 20.8540224
+
+[[model.parts]]
+name = "bottom"
+mass_kg = 11.3256
+shape = "box"
+material = "wood"
+center = [0.0, 0.0275, 0.0]
+size = [0.78, 0.055, 0.55]
+color = [0.42, 0.26, 0.13]
+
+[[model.parts]]
+name = "front"
+mass_kg = 2.935296
+shape = "box"
+material = "wood"
+center = [0.0, 0.1775, 0.259]
+size = [0.78, 0.245, 0.032]
+color = [0.47, 0.29, 0.14]
+
+[[model.parts]]
+name = "back"
+mass_kg = 2.935296
+shape = "box"
+material = "wood"
+center = [0.0, 0.1775, -0.259]
+size = [0.78, 0.245, 0.032]
+color = [0.47, 0.29, 0.14]
+
+[[model.parts]]
+name = "left"
+mass_kg = 1.8289152
+shape = "box"
+material = "wood"
+center = [-0.374, 0.1775, 0.0]
+size = [0.032, 0.245, 0.486]
+color = [0.55, 0.36, 0.19]
+
+[[model.parts]]
+name = "right"
+mass_kg = 1.8289152
+shape = "box"
+material = "wood"
+center = [0.374, 0.1775, 0.0]
+size = [0.032, 0.245, 0.486]
+color = [0.55, 0.36, 0.19]

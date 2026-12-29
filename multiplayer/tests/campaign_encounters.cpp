@@ -473,14 +473,21 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             const auto ammo=location(status(),"Ammunition");
             const auto shifted=ammo+glm::vec3(.5f,0,0);
             for (auto& entry:held.ground)
-                if (entry.prototype=="furniture_shipping_crate" && glm::distance(entry.center,ammo)<.1f)
+                if (entry.prototype=="supply_ammo_crate" && glm::distance(entry.center,ammo)<.1f)
                     entry.center=shifted;
             session.prepare(1,1,&held);
             check(scene.groundItems->count()==16,"Reload duplicated a crate or its contents");
             check(glm::distance(location(status(),"Ammunition"),shifted)<.01f,"Marker ignored the saved crate position");
+            // A player can remove every lid and still leave a resumable cache.
+            held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
+                return entry.item.rfind("campaign_lid_",0)==0;
+            }),held.ground.end());
+            session.prepare(1,1,&held);
+            check(scene.groundItems->count()==13 && glm::distance(location(status(),"Ammunition"),shifted)<.01f,
+                  "Restoring catalog crates replaced removed lids or moved the cache");
             // Pre-crate checkpoints stored the remaining ten items loose on the shoulder.
             held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
-                return entry.prototype=="furniture_shipping_crate";
+                return entry.item.rfind("campaign_crate_",0)==0;
             }),held.ground.end());
             for (auto& entry:held.ground) entry.center.y-=.05f;
             session.prepare(1,1,&held);

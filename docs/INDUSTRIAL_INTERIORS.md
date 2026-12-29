@@ -36,9 +36,10 @@ retained operational storey receives an explicit room purpose.
 
 ## Native props and placement
 
-`industrial_furniture` defines eight colored box-compound models: a workbench,
-tool cabinet, toolbox, pallet rack, wooden pallet, parts bin, shipping crate
-and hand truck. Their visible boxes are their Box3D collision primitives.
+`industrial_furniture` builds the workbench, tool cabinet, toolbox, pallet
+rack, parts bin and hand truck. The [wooden pallet and open shipping crate](../storage/items/README.md#crates-lids-and-pallets)
+load through the standard TOML item catalog. Each visible box also serves
+as a Box3D collision primitive.
 There are no new textures or downloaded meshes. The models retain physically
 open shelving, pallet gaps, bin interiors and hand-truck frames. Small contents
 are separate bodies on actual supporting boards.
@@ -60,9 +61,9 @@ it. Ground-item support positions retain required streamed floors. Mission
 retry clears the previous items and resets the furnishing state.
 
 In multiplayer, the server alone creates contents. Clients generate the same room topology and
-stable reserved interior-door IDs, then receive the native item identities,
-poses and ownership through ordinary ground-item snapshots. Compiled model and
-industrial-layout versions participate in the content fingerprint.
+stable reserved interior-door IDs, then receive item identities,
+poses and ownership through ordinary ground-item snapshots. The content
+fingerprint includes the item files and the compiled model and layout versions.
 
 ## Verification
 

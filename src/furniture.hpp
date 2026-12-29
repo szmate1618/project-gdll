@@ -33,7 +33,7 @@ inline constexpr std::array furnitureKinds{
 };
 // Native prototypes travel by ID. Increment when their definitions change
 // so clients with different compiled definitions fail the content handshake.
-inline constexpr std::uint32_t furnitureCatalogVersion = 6;
+inline constexpr std::uint32_t furnitureCatalogVersion = 7;
 
 // All native builders bind the acoustic sidecar to the prototype ID before
 // placement or inventory transfers give individual items their own IDs.

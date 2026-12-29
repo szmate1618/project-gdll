@@ -97,3 +97,9 @@ Numbers are stable identifiers for review follow-ups.
   detail transitions. Check partial overlaps, unequal heights, corner contacts
   and narrow alleys for flicker, gaps or missing openings. Confirm collision
   geometry stays unchanged and entrances remain usable.
+
+- [ ] **14. Review all game objects for definitions still hardcoded in C++.**
+  Check where each object's geometry, dimensions, colors, materials and weight
+  are defined, including objects that already use the item system. List any
+  remaining hardcoded properties, their source files and which could move to
+  the [existing TOML item system](../storage/items/README.md).

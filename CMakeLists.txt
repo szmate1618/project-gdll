@@ -159,6 +159,7 @@ viewer_warnings(zombie_mesh_simplify)
 
 add_library(viewer_application_paths STATIC src/application_paths.cpp)
 target_include_directories(viewer_application_paths PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_definitions(viewer_application_paths PRIVATE VIEWER_RESOURCE_ROOT="${PROJECT_SOURCE_DIR}")
 viewer_warnings(viewer_application_paths)
 add_library(viewer_settings_preferences STATIC src/settings_file.cpp)
 target_include_directories(viewer_settings_preferences PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")

@@ -1,0 +1,64 @@
+schema_version = 2
+id = "furniture_wooden_pallet"
+name = "Wooden pallet"
+type = "equipment"
+tags = ["furniture", "pallet"]
+width = 6
+height = 4
+
+[model]
+mass_kg = 14.4
+
+[[model.parts]]
+name = "runner_0"
+mass_kg = 3.0
+shape = "box"
+material = "wood"
+center = [-0.5, 0.061, 0.0]
+size = [0.1, 0.122, 0.8]
+color = [0.59, 0.43, 0.27]
+
+[[model.parts]]
+name = "runner_1"
+mass_kg = 3.0
+shape = "box"
+material = "wood"
+center = [0.0, 0.061, 0.0]
+size = [0.1, 0.122, 0.8]
+color = [0.59, 0.43, 0.27]
+
+[[model.parts]]
+name = "runner_2"
+mass_kg = 3.0
+shape = "box"
+material = "wood"
+center = [0.5, 0.061, 0.0]
+size = [0.1, 0.122, 0.8]
+color = [0.59, 0.43, 0.27]
+
+[[model.parts]]
+name = "pallet_deck"
+mass_kg = 3.0
+shape = "box"
+material = "wood"
+center = [0.0, 0.133, 0.0]
+size = [1.2, 0.022, 0.4]
+color = [0.7, 0.55, 0.36]
+
+[[model.parts]]
+name = "rear_deck"
+mass_kg = 1.2
+shape = "box"
+material = "wood"
+center = [0.0, 0.133, -0.32]
+size = [1.2, 0.022, 0.16]
+color = [0.7, 0.55, 0.36]
+
+[[model.parts]]
+name = "front_deck"
+mass_kg = 1.2
+shape = "box"
+material = "wood"
+center = [0.0, 0.133, 0.32]
+size = [1.2, 0.022, 0.16]
+color = [0.7, 0.55, 0.36]
