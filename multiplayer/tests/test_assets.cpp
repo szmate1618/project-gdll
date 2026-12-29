@@ -17,6 +17,8 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #ifdef _WIN32
@@ -26,6 +28,14 @@
 namespace {
 using Json = nlohmann::json;
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+
+// Several scenes coexist in these comparisons and together exceed the default Windows stack.
+std::unique_ptr<multiplayer::Scene> makeScene(const multiplayer::Options& options,
+                                              multiplayer::SceneRole role = multiplayer::SceneRole::Authority,
+                                              multiplayer::ScenePreload* preload = nullptr) {
+    return std::make_unique<multiplayer::Scene>(options, multiplayer::ZombiePopulationLoader{}, std::nullopt,
+                                               role, multiplayer::DogPopulationLoader{}, std::nullopt, preload);
+}
 
 void checkAccentedModelPath(const std::filesystem::path& rig) {
     namespace fs = std::filesystem;
@@ -203,8 +213,8 @@ void checkMenuPreload(const std::filesystem::path& root, multiplayer::Options op
         options.map = first;
         multiplayer::ScenePreload invalid;
         invalid.request(first, trees);
-        rejects([&] { multiplayer::Scene scene(options, {}, std::nullopt, multiplayer::SceneRole::Replica,
-                                                {}, std::nullopt, &invalid); }, "Unsupported tree instance version");
+        rejects([&] { makeScene(options, multiplayer::SceneRole::Replica, &invalid); },
+                "Unsupported tree instance version");
     }
     {
         multiplayer::ScenePreload preload;
@@ -237,27 +247,27 @@ void checkPlantCover(const std::filesystem::path& root, multiplayer::Options opt
         {"crs","EPSG:32634"},{"origin_projected_m",{0,0}},{"cell_m",8},
         {"fields",Json::array({{{"crop","hedge"},{"row_radians",0},{"cells",{{0,0}}}}})}};
     std::ofstream(path)<<layer.dump();
-    const multiplayer::Scene server(options);
-    multiplayer::Scene client(options,{},std::nullopt,multiplayer::SceneRole::Replica);
+    const auto server = makeScene(options);
+    const auto client = makeScene(options, multiplayer::SceneRole::Replica);
     const glm::vec3 from(4,1,1), to(4,1,-9);
-    require(server.fingerprint==client.fingerprint && client.crops && !server.crops &&
-            !server.collision->perceptionLineOfSight(from,to) && client.collision->perceptionLineOfSight(from,to) &&
-            server.collision->lineOfSight(from,to),"Only the authority should simulate mapped cover without forests");
-    client.crops.reset(); // The renderer consumes this at startup.
+    require(server->fingerprint==client->fingerprint && client->crops && !server->crops &&
+            !server->collision->perceptionLineOfSight(from,to) && client->collision->perceptionLineOfSight(from,to) &&
+            server->collision->lineOfSight(from,to),"Only the authority should simulate mapped cover without forests");
+    client->crops.reset(); // The renderer consumes this at startup.
     const auto rustles = [](const multiplayer::Scene& scene) {
         viewer::UndergrowthEmitter emitter;
         return emitter.update(.05f,{{4,0,-1}},{{4,0,-1.15f}},scene.undergrowth).has_value();
     };
-    require(rustles(server) && rustles(client),"Server hearing and replica audio must share mapped placement");
+    require(rustles(*server) && rustles(*client),"Server hearing and replica audio must share mapped placement");
     options.headless = true;
     layer["fields"][0]["cells"] = {{1,0}};
     std::ofstream(path)<<layer.dump();
-    const multiplayer::Scene moved(options,{},std::nullopt,multiplayer::SceneRole::Replica);
-    require(!moved.crops && moved.fingerprint!=server.fingerprint,"Placement changes must affect headless joins");
+    const auto moved = makeScene(options, multiplayer::SceneRole::Replica);
+    require(!moved->crops && moved->fingerprint!=server->fingerprint,"Placement changes must affect headless joins");
     std::ofstream(path)<<"unused";
     options.vegetation.select("none");
-    const multiplayer::Scene disabled(options);
-    require(disabled.collision->perceptionLineOfSight(from,to) && !rustles(disabled),
+    const auto disabled = makeScene(options);
+    require(disabled->collision->perceptionLineOfSight(from,to) && !rustles(*disabled),
             "Disabled vegetation must skip plant cover and rustling");
 }
 
@@ -283,7 +293,7 @@ void checkPreparedMap(const std::filesystem::path& root, multiplayer::Options op
     doc["meshes"][0]["primitives"][0]["material"] = 0;
     write(path, doc, binary);
     options.map = path;
-    const multiplayer::Scene original(options);
+    const auto original = makeScene(options);
     const auto digest = viewer::fileSha256(path);
     viewer::bakeSceneMap(path, cache);
     const auto load = [&](viewer::MapSource& source, bool prepared) {
@@ -298,8 +308,8 @@ void checkPreparedMap(const std::filesystem::path& root, multiplayer::Options op
                 "Unexpected prepared map selection");
         require(model.draws.at(0).transform[3] == glm::vec4(1,2,3,1) &&
                 model.materials.at(0).doubleSided && model.materials.at(0).alphaCutoff == .25f &&
-                model.primitives.at(0).indices == original.model.primitives.at(0).indices &&
-                model.boundsMin == original.model.boundsMin && model.boundsMax == original.model.boundsMax,
+                model.primitives.at(0).indices == original->model.primitives.at(0).indices &&
+                model.boundsMin == original->model.boundsMin && model.boundsMax == original->model.boundsMax,
                 "Prepared map changed geometry or materials");
         return model.draws.at(0).name;
     };
@@ -317,7 +327,7 @@ void checkPreparedMap(const std::filesystem::path& root, multiplayer::Options op
         viewer::MapSource standalone(file);
         require(load(standalone, true) == "terrain" && standalone.sha256() == digest &&
                 viewer::fileSha256(file) == digest && viewer::logicalMapPath(file) == path &&
-                viewer::loadModel(file).boundsMin == original.model.boundsMin,
+                viewer::loadModel(file).boundsMin == original->model.boundsMin,
                 "Standalone map did not preserve the original GLB identity and geometry");
         multiplayer::validateSessionGlb(file);
     }
@@ -325,13 +335,13 @@ void checkPreparedMap(const std::filesystem::path& root, multiplayer::Options op
     require(viewer::storedMapPath(resolved) == fs::weakly_canonical(cache) &&
             multiplayer::resolveSessionLevel(cache, "level.glb") == fs::weakly_canonical(cache),
             "Session discovery lost a binary-only level");
-    const multiplayer::Scene installed(options, {}, std::nullopt, multiplayer::SceneRole::Replica);
+    const auto installed = makeScene(options, multiplayer::SceneRole::Replica);
     options.map = cache;
     multiplayer::ScenePreload preload;
     preload.request(cache, {});
-    const multiplayer::Scene host(options, {}, std::nullopt, multiplayer::SceneRole::Authority, {}, std::nullopt, &preload);
-    require(installed.fingerprint == original.fingerprint && installed.spawnEye == original.spawnEye &&
-            host.fingerprint == original.fingerprint && host.spawnEye == original.spawnEye,
+    const auto host = makeScene(options, multiplayer::SceneRole::Authority, &preload);
+    require(installed->fingerprint == original->fingerprint && installed->spawnEye == original->spawnEye &&
+            host->fingerprint == original->fingerprint && host->spawnEye == original->spawnEye,
             "Prepared replica and ordinary host disagree");
 
     write(path, doc, binary);
@@ -377,17 +387,17 @@ int main(int argc, char** argv) {
         multiplayer::Options options; options.map = map; options.trees = options.forests = false; options.zombieCount = 0;
         checkPreparedMap(root / "prepared", options);
         checkMenuPreload(root / "menu", options);
-        multiplayer::Scene valid(options);
+        const auto valid = makeScene(options);
         const auto packed = root / "packed.glb.zst";
         const auto logical = root / "packed.glb";
         compressFixture(map, packed);
         require(viewer::fileSha256(map)==viewer::fileSha256(packed) &&
                 viewer::fileSha256(logical)==viewer::fileSha256(packed),"Changed compressed map identity");
         options.map = logical;
-        multiplayer::Scene fromPack(options);
-        require(valid.fingerprint==fromPack.fingerprint &&
-                valid.model.draws.size()==fromPack.model.draws.size(),"Compressed-only installation mismatch");
-        require(viewer::loadModel(packed).primitives.size()==valid.model.primitives.size(),
+        const auto fromPack = makeScene(options);
+        require(valid->fingerprint==fromPack->fingerprint &&
+                valid->model.draws.size()==fromPack->model.draws.size(),"Compressed-only installation mismatch");
+        require(viewer::loadModel(packed).primitives.size()==valid->model.primitives.size(),
                 "Explicit compressed map failed to load");
         require(multiplayer::resolveSessionLevel(packed, "packed.glb")==std::filesystem::weakly_canonical(packed),
                 "The installed map must match the session's original level name");
@@ -405,7 +415,7 @@ int main(int argc, char** argv) {
           out.write(reinterpret_cast<const char*>(binary.data()), static_cast<std::streamsize>(binary.size())); }
         options.map = root / "external.glb"; write(options.map, external, binary);
         require(!viewer::loadModel(options.map).draws.empty(), "External-buffer GLB must be a valid viewer asset");
-        rejects([&] { multiplayer::Scene invalid(options); }, "External buffers URI");
+        rejects([&] { makeScene(options); }, "External buffers URI");
         compressFixture(options.map,packed);
         rejects([&] { multiplayer::loadSessionMap(logical); }, "External buffers URI");
         require(viewer::fileSha256(logical)!=viewer::fileSha256(map),"Stale packed map fingerprint");
@@ -435,7 +445,7 @@ int main(int argc, char** argv) {
         require(viewer::loadZombieModel(rig).skeleton.size() == 129, "Large skeleton must load in the shared viewer");
         checkAccentedModelPath(rig);
         options.map = map; options.zombieAssets = rig; options.zombieCount = 1;
-        rejects([&] { multiplayer::Scene invalid(options); }, "129 skeleton nodes");
+        rejects([&] { makeScene(options); }, "129 skeleton nodes");
         zombie["nodes"].erase(zombie["nodes"].end() - 1);
         const auto boundary = root / "boundary-rig.glb"; write(boundary, zombie, binary);
         require(bool(std::ofstream(root / "boundary-rig.glb.zanim", std::ios::binary) << "invalid animation cache"),
@@ -454,25 +464,25 @@ int main(int argc, char** argv) {
                 parallel.instances[4].removed && !parallel.instances[1].removed,
                 "Concurrent model loading changed character order or dormant slot IDs");
         options.zombieAssets = boundary;
-        multiplayer::Scene atLimit(options);
+        const auto atLimit = makeScene(options);
         checkPlantCover(root/"mapped-cover",options);
-        require(atLimit.zombies.assets[0].skeleton.size() == multiplayer::maxBones, "Compatible boundary skeleton rejected");
+        require(atLimit->zombies.assets[0].skeleton.size() == multiplayer::maxBones, "Compatible boundary skeleton rejected");
         // This tiny map cannot safely place 110,000 bodies. A replica must load
         // only shared assets and hidden ID slots, without a placement search.
         options.zombieCount = multiplayer::maxZombies;
-        multiplayer::Scene replica(options, {}, std::nullopt, multiplayer::SceneRole::Replica);
-        for (const auto* layer : {&atLimit.zombies, &replica.zombies}) {
+        const auto replica = makeScene(options, multiplayer::SceneRole::Replica);
+        for (const auto* layer : {&atLimit->zombies, &replica->zombies}) {
             const auto& asset = layer->assets.front();
             require(!asset.preparedAnimation && !asset.animation.at(0).frames.empty(),
                     "Both authority and replica must bake from source when the animation cache is invalid");
         }
-        require(replica.zombies.instances.size() == 110000 &&
-            std::all_of(replica.zombies.instances.begin(), replica.zombies.instances.end(),
-                [](const auto& instance) { return instance.removed; }) && !replica.zombies.navigation(),
+        require(replica->zombies.instances.size() == 110000 &&
+            std::all_of(replica->zombies.instances.begin(), replica->zombies.instances.end(),
+                [](const auto& instance) { return instance.removed; }) && !replica->zombies.navigation(),
             "Large replica initialization generated visible placements or navigation");
-        checkUploadMemory(replica);
+        checkUploadMemory(*replica);
         options.zombieCount = multiplayer::maxZombies + 1;
-        rejects([&] { multiplayer::Scene tooLarge(options, {}, std::nullopt, multiplayer::SceneRole::Replica); },
+        rejects([&] { makeScene(options, multiplayer::SceneRole::Replica); },
                 "Zombie population exceeds multiplayer capacity");
 
         // A map door enables the shared reserve without requiring any eager
@@ -494,20 +504,20 @@ int main(int argc, char** argv) {
         town["buffers"][0]["byteLength"] = townBytes.size();
         options.map = root / "town.glb"; options.zombieCount = 1;
         write(options.map, town, townBytes);
-        multiplayer::Scene authority(options);
-        require(authority.interiorZombies && authority.interiorZombies->reserveCount() == 10000 &&
-                authority.zombies.instances.size() == 10001 && !authority.zombies.instances[0].removed &&
-                std::all_of(authority.zombies.instances.begin() + 1, authority.zombies.instances.end(),
-                    [](const auto& z) { return z.removed; }) && authority.floorplans->residentCount() == 0,
+        const auto authority = makeScene(options);
+        require(authority->interiorZombies && authority->interiorZombies->reserveCount() == 10000 &&
+                authority->zombies.instances.size() == 10001 && !authority->zombies.instances[0].removed &&
+                std::all_of(authority->zombies.instances.begin() + 1, authority->zombies.instances.end(),
+                    [](const auto& z) { return z.removed; }) && authority->floorplans->residentCount() == 0,
                 "Authority must allocate exactly 10,000 additional dormant slots before any interior loads");
-        const auto configured = multiplayer::applySessionSettings(options, multiplayer::sessionSettings(options, authority));
-        multiplayer::Scene townReplica(configured, {}, std::nullopt, multiplayer::SceneRole::Replica);
-        require(townReplica.zombies.instances.size() == 10001 && !townReplica.interiorZombies &&
-                townReplica.fingerprint == authority.fingerprint,
+        const auto configured = multiplayer::applySessionSettings(options, multiplayer::sessionSettings(options, *authority));
+        const auto townReplica = makeScene(configured, multiplayer::SceneRole::Replica);
+        require(townReplica->zombies.instances.size() == 10001 && !townReplica->interiorZombies &&
+                townReplica->fingerprint == authority->fingerprint,
                 "Replica must load the advertised reserve once with matching session identity");
         options.zombieCount = 0;
-        multiplayer::Scene disabled(options);
-        require(disabled.zombies.instances.empty() && !disabled.interiorZombies,
+        const auto disabled = makeScene(options);
+        require(disabled->zombies.instances.empty() && !disabled->interiorZombies,
                 "Disabled zombie populations must not allocate an interior pool");
         std::cout << "Self-contained GLB and skeleton startup validation passed\n";
         return 0;
