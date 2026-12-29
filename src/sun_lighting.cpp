@@ -55,7 +55,7 @@ double receiverExtent(glm::dvec3 n, glm::dvec2 limit) {
 SunReceiverRegion sunReceiverRegion(const SunShadowView& light, int resolution, glm::vec3 eye,
                                     const glm::mat4& view, const glm::mat4& projection) {
     SunReceiverRegion region;
-    constexpr auto count = SunReceiverRegion::edgeCount;
+    static constexpr auto count = SunReceiverRegion::edgeCount;
     static const auto normals = [] {
         std::array<glm::dvec2, count> result{};
         for (std::size_t i = 0; i < count; ++i) {
