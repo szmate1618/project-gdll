@@ -13,15 +13,39 @@
 #include "session_settings.hpp"
 #include <json.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 using Json = nlohmann::json;
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
+
+void checkAccentedModelPath(const std::filesystem::path& rig) {
+    namespace fs = std::filesystem;
+#ifdef _WIN32
+    // Older Windows versions can ignore the test manifest's locale request.
+    const auto codePage = GetACP();
+    std::cout << "Asset test Windows ANSI code page " << codePage << std::endl;
+    if (std::getenv("GD_TEST_REQUIRE_LEGACY_ACP"))
+        require(codePage != CP_UTF8, "Windows CI requires a legacy ANSI code page for the accented path test");
+#endif
+    // Construct the path here so narrow command-line arguments cannot lose accents.
+    const auto copy = rig.parent_path() / fs::u8path(u8"Máté/Gödöllő game files") / rig.filename();
+    fs::create_directories(copy.parent_path());
+    fs::copy_file(rig, copy, fs::copy_options::overwrite_existing);
+    std::cout << "Loading an animated GLB from an accented installation path" << std::endl;
+    const auto loaded = viewer::loadZombieModel(copy);
+    require(loaded.model.draws.at(0).name == "zombie" && !loaded.animation.at(0).frames.empty(),
+            "Accented installation path lost model geometry or animation");
+}
+
 void checkUploadMemory(multiplayer::Scene& replica) {
     const viewer::ImageData pixel{1, 1, {12, 34, 56, 255}};
     replica.model.images.push_back(pixel);
@@ -409,6 +433,7 @@ int main(int argc, char** argv) {
             {"channels", Json::array({{{"sampler", 0}, {"target", {{"node", 0}, {"path", "translation"}}}}})}}});
         const auto rig = root / "large-rig.glb"; write(rig, zombie, binary);
         require(viewer::loadZombieModel(rig).skeleton.size() == 129, "Large skeleton must load in the shared viewer");
+        checkAccentedModelPath(rig);
         options.map = map; options.zombieAssets = rig; options.zombieCount = 1;
         rejects([&] { multiplayer::Scene invalid(options); }, "129 skeleton nodes");
         zombie["nodes"].erase(zombie["nodes"].end() - 1);

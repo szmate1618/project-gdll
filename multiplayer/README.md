@@ -555,6 +555,15 @@ packaged modes and batch launcher from another working directory. Windows
 checks use headless sessions; graphics and the original prototype viewer remain
 covered by Linux CI, with interactive Windows graphics validation still pending.
 
+The `multiplayer_assets` test loads an animated GLB under `Máté/Gödöllő game files`.
+Only the MSVC test executable requests the `en-US` code page through its
+[test manifest](tests/legacy-code-page.manifest). Windows versions that support
+[locale selection](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests#activecodepage)
+use Windows-1252. On older runners the system default applies. Windows CI sets
+`GD_TEST_REQUIRE_LEGACY_ACP=1` so the test reports a setup failure if `GetACP()`
+returns UTF-8. The package check also starts the unmodified game from
+`Gödöllő game files` and waits for the player to spawn.
+
 ## Portable asset pack
 
 The default preset is `osm-tuned2` in the viewer, client, server and asset

@@ -119,6 +119,18 @@ def check_contents(package):
                 raise RuntimeError("Package is missing " + filename)
 
 
+def check_accented_install(package):
+    # Keep the map argument ASCII. The client must find the weapon GLBs
+    # through its own executable directory, including all the accents.
+    installed = package.rename(package.with_name("Gödöllő game files"))
+    result = subprocess.run([installed / "godollo_client.exe", "assets/test.glb", "--single-player",
+                             "--headless", "--no-trees", "--zombie-count", "0", "--seconds", "1"],
+                            cwd=installed, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
+    if result.returncode or b"Spawned as player 1" not in result.stdout:
+        raise RuntimeError("Could not spawn from the accented installation path:\n" +
+                           result.stdout.decode(errors="replace"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server", type=Path)
@@ -153,6 +165,7 @@ def main():
                             package / "run-game.cmd", "assets/test.glb.zst", "--single-player",
                             "--headless", "--no-trees", "--zombie-count", "0", "--seconds", "1"],
                            cwd=destination, check=True, timeout=20)
+        check_accented_install(package)
         print("Relocated Windows game package and session checks passed")
 
 

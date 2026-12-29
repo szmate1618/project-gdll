@@ -147,6 +147,8 @@ jobs:
       - name: Bake and verify every mip of a Windows shrub texture
         run: ./build/Release/prepare_vegetation.exe forest_shrub assets/forests/shrub.png build/baked-shrub
       - name: Check Windows sessions and cross-platform scene fingerprint
+        env:
+          GD_TEST_REQUIRE_LEGACY_ACP: '1'
         run: >-
           ctest --test-dir build -C Release
           -R '^(viewer_(replay|boid_simulation|procedural_race|procedural_race_terrain)|multiplayer_(assets|menu_movie|fingerprint|game_sessions|scaled_scenario|game_modes|loopback|birds|procedural_race_codec|procedural_racing))$'
