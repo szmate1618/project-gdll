@@ -899,6 +899,8 @@ if(BUILD_TESTING)
     target_link_libraries(test_procedural_race PRIVATE viewer_procedural_race viewer_collision)
     viewer_warnings(test_procedural_race)
     add_test(NAME viewer_procedural_race COMMAND test_procedural_race "${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
+    # The 24-seed sweep rebuilds the terrain and collision world on each pass.
+    set_tests_properties(viewer_procedural_race PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,360,120>")
     add_executable(test_procedural_race_terrain tests/test_procedural_race_terrain.cpp)
     target_link_libraries(test_procedural_race_terrain PRIVATE viewer_procedural_race)
     viewer_warnings(test_procedural_race_terrain)

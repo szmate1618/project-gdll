@@ -91,6 +91,10 @@ if(GD_VIEWER)
     endif()
     add_library(multiplayer_crash_capture STATIC diagnostics/crash_capture.cpp)
     target_link_libraries(multiplayer_crash_capture PRIVATE crashpad::client multiplayer_core)
+    if(WIN32)
+        # Crashpad keeps NOMINMAX private, but its headers need it in the wrapper too.
+        viewer_warnings(multiplayer_crash_capture)
+    endif()
     if(NOT GD_BUILD_ID)
         execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
             OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -519,7 +523,7 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_menu.py" "$<TARGET_FILE:godollo_client>"
                 "$<TARGET_FILE:godollo_server>" "${VIEWER_TEST_ASSET}" "${CMAKE_CURRENT_BINARY_DIR}/menu-fixture")
             # Scene loads, a client timeout and the full reconnect window run in sequence.
-            set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 210
+            set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT "$<IF:$<CONFIG:Debug>,300,210>"
                 ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
         endif()
         add_executable(test_remote_locomotion tests/test_remote_locomotion.cpp)
@@ -560,11 +564,11 @@ if(BUILD_TESTING)
         viewer_warnings(test_client_weapons)
         add_test(NAME multiplayer_client_weapons COMMAND test_client_weapons "${VIEWER_TEST_ASSET}"
             "${CMAKE_CURRENT_BINARY_DIR}/client-weapon-fixture")
-        set_tests_properties(multiplayer_client_weapons PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 15
-            ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
         add_test(NAME multiplayer_client_display COMMAND test_client_weapons "${VIEWER_TEST_ASSET}"
             "${CMAKE_CURRENT_BINARY_DIR}/client-display-fixture" --scaled)
-        set_tests_properties(multiplayer_client_display PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 15
+        # A cold software renderer can spend much of the run compiling shaders.
+        set_tests_properties(multiplayer_client_weapons multiplayer_client_display PROPERTIES
+            SKIP_RETURN_CODE 77 TIMEOUT 60
             ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
     endif()
     add_executable(test_multiplayer_floorplans tests/test_floorplans.cpp)

@@ -1193,11 +1193,12 @@ int main(int argc, char** argv) {
                 "Cannot place scripted player outside the fixture car");
         onFootAfterExit = exiting.movementState();
         char program[] = "client", noTrees[] = "--no-trees", count[] = "--zombie-count", zero[] = "0";
-        char hidden[] = "--hidden", seconds[] = "--seconds", duration[] = "8", noAudio[] = "--no-audio";
-        char dayLength[] = "--day-length";
-        // The scaled variant repeats local firing checks through --no-audio.
-        char* args[] = {program, argv[1], noTrees, count, zero, hidden, seconds, duration, dayLength, zero, noAudio};
-        auto clientOptions = multiplayer::parseOptions(scaledDisplay ? 11 : 10, args, false);
+        char hidden[] = "--hidden", dayLength[] = "--day-length", noAudio[] = "--no-audio";
+        // The final scripted frame closes the window. CTest bounds the whole run,
+        // including startup, so a slow renderer cannot cut the script short.
+        std::vector<char*> args{program, argv[1], noTrees, count, zero, hidden, dayLength, zero};
+        if (scaledDisplay) args.push_back(noAudio);
+        auto clientOptions = multiplayer::parseOptions(static_cast<int>(args.size()), args.data(), false);
         require(clientOptions.audio != scaledDisplay, "Client audio option did not match its test variant");
         clientOptions.settingsFile = fixture / "live-settings.toml";
         clientOptions.audioSettings.volume = .35f;

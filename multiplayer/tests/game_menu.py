@@ -152,7 +152,8 @@ def key(name):
 
 
 def start_mission():
-    wait_for(lambda: "Mission briefing" in title(window), "Session did not reach its briefing")
+    # This transition also loads the scene and initializes the software renderer in CI.
+    wait_for(lambda: "Mission briefing" in title(window), "Session did not reach its briefing", timeout=60)
     key("r")
     # The server publishes the updated ready roster every 150 ms.
     time.sleep(.3)

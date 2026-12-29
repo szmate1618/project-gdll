@@ -16,8 +16,8 @@ jobs:
   tests:
     name: Linux (${{ matrix.build_type }})
     runs-on: ubuntu-24.04
-    # Leave room for software-rendered Debug tests after a cold build.
-    timeout-minutes: ${{ matrix.build_type == 'Debug' && 60 || 45 }}
+    # A cold Debug build and the full software-rendered suite can exceed an hour.
+    timeout-minutes: ${{ matrix.build_type == 'Debug' && 75 || 45 }}
     strategy:
       fail-fast: false
       matrix:
