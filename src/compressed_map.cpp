@@ -38,7 +38,7 @@ struct Digests { std::string stored, decoded; };
 thread_local Digests lastMap;
 
 std::string inflate(const fs::path& path) {
-    const std::runtime_error invalid("Invalid compressed GLB: " + path.string());
+    const std::runtime_error invalid("Invalid compressed GLB: " + path.u8string());
     std::ifstream input(path, std::ios::binary);
     if (!input) throw invalid;
     std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(ZSTD_createDCtx(), ZSTD_freeDCtx);
@@ -102,12 +102,12 @@ MapSource::Contents MapSource::read() {
         return {std::move(bytes)};
     }
     const auto size = fs::file_size(stored);
-    if (size < 20 || size > 0xffffffffu) throw std::runtime_error("Invalid GLB size: " + stored.string());
+    if (size < 20 || size > 0xffffffffu) throw std::runtime_error("Invalid GLB size: " + stored.u8string());
     std::ifstream input(stored, std::ios::binary);
     std::string bytes(static_cast<std::size_t>(size), '\0');
     if (!input.read(bytes.data(), static_cast<std::streamsize>(size)) ||
         input.peek() != std::char_traits<char>::eof() || input.bad())
-        throw std::runtime_error("Cannot read GLB: " + stored.string());
+        throw std::runtime_error("Cannot read GLB: " + stored.u8string());
     digest_ = dataSha256(bytes);
     return {std::move(bytes)};
 }

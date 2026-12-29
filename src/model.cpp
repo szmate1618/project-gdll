@@ -635,24 +635,25 @@ static Model loadSource(const std::filesystem::path& path, std::string_view byte
         loader.SetImageLoader(metadataOnly ? imageDimensions : decodeImage, nullptr);
         tinygltf::Model source;
         std::string error, warning;
-        std::string extension = path.extension().string();
+        std::string extension = path.extension().u8string();
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        // TinyGLTF decodes both filenames and base directories as UTF-8 on Windows.
         bool loaded = false;
         if (!bytes.empty()) {
             if (bytes.size() > std::numeric_limits<unsigned int>::max()) fail("GLB exceeds 32-bit size");
             loaded = loader.LoadBinaryFromMemory(&source, &error, &warning,
                 reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<unsigned int>(bytes.size()),
-                path.parent_path().string());
-        } else if (extension == ".glb") loaded = loader.LoadBinaryFromFile(&source, &error, &warning, path.string());
-        else if (extension == ".gltf") loaded = loader.LoadASCIIFromFile(&source, &error, &warning, path.string());
+                path.parent_path().u8string());
+        } else if (extension == ".glb") loaded = loader.LoadBinaryFromFile(&source, &error, &warning, path.u8string());
+        else if (extension == ".gltf") loaded = loader.LoadASCIIFromFile(&source, &error, &warning, path.u8string());
         else fail("Expected a .glb or .gltf file");
         if (!loaded) fail(error.empty() ? "glTF parser could not load the file" : error);
         auto output = convert(source, plans);
         if (!warning.empty()) output.warnings.insert(output.warnings.begin(), warning);
         return output;
     } catch (const std::exception& error) {
-        throw std::runtime_error("Failed to load model '" + path.string() + "': " + error.what());
+        throw std::runtime_error("Failed to load model '" + path.u8string() + "': " + error.what());
     }
 }
 

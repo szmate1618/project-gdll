@@ -778,9 +778,10 @@ AnimatedModel loadAnimated(const std::filesystem::path& path, const std::string&
         loader.SetImageLoader(skipImage, nullptr);  // Images were decoded by loadModel.
         tinygltf::Model source;
         std::string error, warning;
-        const bool binary = lower(path.extension().string()) == ".glb";
-        const bool loaded = binary ? loader.LoadBinaryFromFile(&source, &error, &warning, path.string()) :
-            loader.LoadASCIIFromFile(&source, &error, &warning, path.string());
+        const bool binary = lower(path.extension().u8string()) == ".glb";
+        const auto filename = path.u8string();
+        const bool loaded = binary ? loader.LoadBinaryFromFile(&source, &error, &warning, filename) :
+            loader.LoadASCIIFromFile(&source, &error, &warning, filename);
         if (!loaded) fail(error.empty() ? "Unable to parse animation data" : error);
         auto output = bake(source, locomotion ? model : std::move(model), clipName, true, preparedIdle);
         if (locomotion) {
@@ -804,7 +805,7 @@ AnimatedModel loadAnimated(const std::filesystem::path& path, const std::string&
         }
         return output;
     } catch (const std::exception& error) {
-        throw std::runtime_error("Failed to load idle model '" + path.string() + "': " + error.what());
+        throw std::runtime_error("Failed to load idle model '" + path.u8string() + "': " + error.what());
     }
 }
 }

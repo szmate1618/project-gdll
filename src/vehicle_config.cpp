@@ -124,7 +124,7 @@ void validateVehicleConfig(const VehicleConfig& c) {
 }
 VehicleConfig loadVehicleConfig(const std::filesystem::path& path) {
     try {
-        const auto table = toml::parse_file(path.string());
+        const auto table = toml::parse_file(path.u8string());
         VehicleConfig c;
         c.id = path.stem().string(); c.name = required<std::string>(table, "name");
         c.weightKg = static_cast<float>(required<double>(table, "weight_kg"));

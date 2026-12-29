@@ -30,7 +30,7 @@ std::string label(const toml::table& table, const char* key, const Path& file) {
 
 toml::table read(const Path& file) {
     try {
-        auto table = toml::parse_file(file.string());
+        auto table = toml::parse_file(file.u8string());
         if (!table["schema_version"].is_integer() || required<int>(table, "schema_version", file) != 1)
             invalid(file, "schema_version", "must be integer 1");
         return table;

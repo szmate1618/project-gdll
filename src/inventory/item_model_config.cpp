@@ -40,7 +40,7 @@ std::string label(const toml::table& table, const char* key, const std::filesyst
 
 ItemModelConfig loadItemModelConfig(const std::filesystem::path& file) {
     toml::table descriptor;
-    try { descriptor = toml::parse_file(file.string()); }
+    try { descriptor = toml::parse_file(file.u8string()); }
     catch (const toml::parse_error& error) { invalid(file, std::string(error.description())); }
     if (!descriptor.contains("model")) return {};
     const auto* model = descriptor["model"].as_table();

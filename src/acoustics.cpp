@@ -40,7 +40,7 @@ std::vector<std::filesystem::path> acousticConfigFiles(const std::filesystem::pa
 }
 AcousticConfig loadAcousticConfig(const std::filesystem::path& path) {
     try {
-        const auto table = toml::parse_file(path.string());
+        const auto table = toml::parse_file(path.u8string());
         if (!table["schema_version"].is_integer() || table["schema_version"].value<int>() != 1)
             throw std::runtime_error("schema_version must be integer 1");
         const auto material = table["material"].value<std::string>();

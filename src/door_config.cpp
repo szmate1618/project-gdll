@@ -16,7 +16,7 @@ void validateDoorConfig(const DoorConfig& config) {
 
 DoorConfig loadDoorConfig(const std::filesystem::path& path) {
     try {
-        const auto table = toml::parse_file(path.string());
+        const auto table = toml::parse_file(path.u8string());
         const auto travel = table["max_closed_flex_m"].value<double>();
         if (!travel) throw std::runtime_error("Missing or invalid max_closed_flex_m");
         if (*travel < 0) throw std::runtime_error("max_closed_flex_m must be finite and nonnegative");

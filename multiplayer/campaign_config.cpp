@@ -158,7 +158,7 @@ const CampaignConfig& campaignConfig() {
 }
 CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     CampaignConfig c{};
-    const auto root = toml::parse_file(path.string());
+    const auto root = toml::parse_file(path.u8string());
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
     const auto version = count(root,"version");

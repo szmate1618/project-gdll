@@ -82,7 +82,7 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     weapons_[craftedSlot].config = axe.config;
     weapons_[craftedSlot].config.id = "crafted";
     weapons_[craftedSlot].config.name = "Crafted item";
-    const auto table = toml::parse_file(inventory.string());
+    const auto table = toml::parse_file(inventory.u8string());
     const auto* guns = table["weapons"].as_table();
     const auto* ammo = table["ammo"].as_table();
     if (!guns || !ammo) throw std::runtime_error(inventory.string() + ": expected [weapons] and [ammo] tables");

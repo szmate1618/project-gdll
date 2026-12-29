@@ -22,7 +22,7 @@ int count(const toml::table& table, const std::string& key, const std::filesyste
 } // namespace
 
 WeaponConfig loadWeaponConfig(const std::filesystem::path& path, const std::string& id) {
-    const auto table = toml::parse_file(path.string());
+    const auto table = toml::parse_file(path.u8string());
     WeaponConfig config;
     config.id = id;
     config.melee = table["kind"].value_or(std::string("firearm")) == "melee";

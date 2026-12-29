@@ -68,7 +68,7 @@ void validateLiquidContainer(const LiquidContainerConfig& config) {
 }
 std::optional<LiquidContainerConfig> loadLiquidContainerConfig(const std::filesystem::path& file) {
     try {
-        const auto table=toml::parse_file(file.string());
+        const auto table=toml::parse_file(file.u8string());
         if (!table.contains("liquid_container")) return {};
         const auto* liquid=table["liquid_container"].as_table();
         if (!liquid) throw std::invalid_argument("liquid_container must be a table");
