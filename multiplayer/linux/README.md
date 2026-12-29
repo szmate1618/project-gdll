@@ -72,7 +72,9 @@ retired characters stay in `userdata/characters/retired/`. Set
 See the [Characters guide](../README.md#characters) for carrying over older saves.
 
 **F12 → Graphics** switches between Windowed, Maximized (default) and
-Fullscreen. Press **Home** to release or capture the mouse. Use `--fullscreen`
+Fullscreen. Press **Tab** to release or capture the mouse. Switching back to
+the game restores that choice. Minimizing stops drawing while the world keeps
+running. Use `--fullscreen`
 to cover the monitor without a title bar, `--maximized` to keep the title bar
 or `--windowed` for a resizable window. `--resolution` selects `960x540`,
 `1280x720` (default) or `1920x1080` for the 3D scene. The HUD stays sharp at

@@ -144,6 +144,60 @@ void capture(const char* name) {
         file.write(reinterpret_cast<const char*>(pixels.data() + y * frameWidth * 3), frameWidth * 3);
     require(bool(file), "Cannot save multiplayer weapon capture");
 }
+
+// Drive the installed callbacks on the hidden fixture. Its framebuffer stays
+// full-sized, as it can on a minimized desktop window.
+bool checkMinimizedLoop(GLFWwindow* window) {
+    static int step = 0;
+    static GLuint query = 0;
+    static std::uint64_t before = 0;
+    static double start = 0;
+    const auto minimize = glfwSetWindowIconifyCallback(window, nullptr);
+    require(minimize, "Missing minimize callback");
+    glfwSetWindowIconifyCallback(window, minimize);
+    switch (step++) {
+    case 0:
+        minimize(window, GLFW_TRUE);
+        require(glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_NORMAL,
+                "Minimizing before focus loss must release the pointer");
+        focus(window, GLFW_FALSE);
+        before = latestCommand;
+        start = sessionSeconds();
+        glGenQueries(1, &query);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        break;
+    case 4: {
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint primitives = 0;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+        require(!primitives, "Minimized game still drew geometry");
+        require(sessionSeconds() - start >= .04 && latestCommand >= before + 2,
+                "Minimized gameplay must pace the client and continue to send commands");
+        minimize(window, GLFW_FALSE);
+        glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+        break;
+    }
+    case 5: {
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint primitives = 0;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+        glDeleteQueries(1, &query);
+        require(primitives > 0 && glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_NORMAL,
+                "A restored window must draw before regaining input focus");
+        focus(window, GLFW_TRUE);
+        focus(window, GLFW_FALSE);
+        minimize(window, GLFW_TRUE);
+        focus(window, GLFW_TRUE);
+        require(glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_NORMAL,
+                "Gaining focus before restore must leave the pointer free");
+        minimize(window, GLFW_FALSE);
+        require(glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED,
+                "Restoring a focused window must resume mouse look");
+        return false;
+    }
+    }
+    return true;
+}
 } // namespace
 
 namespace multiplayer {
@@ -198,6 +252,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
         return {};
     }
     if (frame == 0) { ++frame; return {}; } // A connecting client has no weapon yet.
+    if (frame == 68 && checkMinimizedLoop(glfwGetCurrentContext())) return {};
     frames.emplace_back(frameWidth * frameHeight * 3);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -267,6 +322,12 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(in.cursorFraction == glm::vec2(.5f), "Tab must center the detached hand");
             require(!in.capture && in.equipmentCursor && in.handling() && !command(in, window, false, 0).cancelInteraction,
                 "Tab must free the cursor while preserving the object-handling session");
+            in.equipmentGripHeld = true;
+            focus(window, GLFW_FALSE);
+            focus(window, GLFW_TRUE);
+            require(!in.capture && in.equipmentCursor && !in.equipmentGripHeld &&
+                    glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_HIDDEN && !command(in,window,false,0).left,
+                    "Refocusing must restore the detached hand without restarting a grip");
             key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
             require(in.capture && !in.equipmentCursor, "Tab must recapture the client cursor");
             const auto freehandCamera=in.camera;
@@ -531,8 +592,13 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_F12, 0, GLFW_REPEAT, 0);
             require(in.hudScreen == viewer::HudScreen::Settings && in.capture,
                     "F12 must open Settings without changing mouse-capture preference");
+            focus(window, GLFW_FALSE);
+            focus(window, GLFW_TRUE);
+            require(glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_NORMAL,
+                    "Refocusing Settings captured the pointer");
             key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
-            require(in.hudScreen == viewer::HudScreen::Gameplay && in.capture, "F12 must close Settings");
+            require(in.hudScreen == viewer::HudScreen::Gameplay && in.capture &&
+                    glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED, "F12 must restore mouse look");
             key(window, GLFW_KEY_F4, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
@@ -542,10 +608,15 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
             require(in.hudScreen == viewer::HudScreen::Gameplay && !in.leave, "Escape must close skills before leaving session");
             require(glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED, "Closing inventory screens must restore cursor capture");
-            in.capture = true;
             key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
-            require(!in.capture && !in.driver.thirdPerson(), "Home must release the mouse without changing camera mode");
-            key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
+            require(in.capture, "Home should no longer toggle mouse capture");
+            key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
+            focus(window, GLFW_FALSE);
+            focus(window, GLFW_TRUE);
+            require(!in.capture && in.equipmentCursor && !in.driver.thirdPerson() &&
+                    glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_NORMAL,
+                    "Refocusing must preserve the Tab cursor and driving camera");
+            key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_ENTER, 0, GLFW_REPEAT, 0);
             require(command(in, window, false, 0.0).contextAction && !command(in, window, false, 0.0).contextAction,
@@ -561,8 +632,8 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_KP_ENTER, 0, GLFW_REPEAT, 0);
             require(!command(in,window,false,0).contextAction, "Held Enter repeated an action");
             key(window, GLFW_KEY_ENTER, 0, GLFW_PRESS, 0);
-            key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
-            key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
             require(!command(in,window,false,0).contextAction, "Enter survived loss of gameplay capture");
             // Finish the map-page mouse gesture before starting a fresh drag.
             button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
@@ -896,7 +967,17 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             button(window, GLFW_MOUSE_BUTTON_MIDDLE, GLFW_RELEASE, 0);
             require(!in.wheelOpen && in.pendingSignal == multiplayer::SignalKind::None,
                     "Focus loss submitted a command");
-            key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
+            syncCursor(window, in);
+            require(glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_NORMAL,
+                    "A background frame recaptured the cursor");
+            {
+                const auto view = in.camera.view();
+                mouse(window, 20, 25);
+                focus(window, GLFW_TRUE);
+                mouse(window, 800, 600);
+                require(in.capture && glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED &&
+                        in.camera.view() == view, "Refocusing must resume mouse look without a camera jump");
+            }
             // Drain wheel cancellation before the next scripted physical press.
             // A fast rendered frame need not contain a fixed-step command tick.
             {
@@ -909,7 +990,6 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             in.camera.setOrientation(-90, 0);
             break;
         case 43:
-            in.capture = true;
             button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
             require(in.camera.viewMode() == viewer::Camera::ViewMode::zoom10,
                     "Scoped local firing fixture did not enter sniper scope");
@@ -1160,7 +1240,7 @@ int main(int argc, char** argv) {
             for (std::size_t b = a+1; b < weaponFrames.size(); ++b)
                 require(differences(weaponFrames[a], weaponFrames[b]) > 500,
                         "Server-confirmed weapon models must produce distinct frames");
-        std::cout << "Multiplayer weapons, melee, driving cameras, Enter, Alt and Home checks passed\n";
+        std::cout << "Multiplayer weapons, driving, focus, cursor and minimization checks passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

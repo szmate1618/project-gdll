@@ -21,7 +21,8 @@ void run(Hud& hud, ReticleOverlay& reticle, GLuint texture, const std::filesyste
     press(GLFW_KEY_F11);
     if (recorder.busy()) throw std::runtime_error("Saved before recording started");
     press(GLFW_KEY_F6);
-    const auto start = std::chrono::steady_clock::now();
+    auto start = std::chrono::steady_clock::now();
+    const auto at = [&](int tick) { return start + tick * 33333334ns; };
     const auto frame = [&](int tick) {
         // Red lead-in, green first displayed frame, blue final scene with a scope.
         const bool scope = tick >= 1797;
@@ -31,14 +32,18 @@ void run(Hud& hud, ReticleOverlay& reticle, GLuint texture, const std::filesyste
         state.seconds = double(tick)/30;
         std::optional<replay::Reticle> sight;
         if (scope) sight = replay::Reticle{Camera::ViewMode::zoom10,0};
-        recorder.begin(texture,presentationViewport(width,height,width,height),sight,
-                       start + tick * 33333334ns);
+        recorder.begin(texture,presentationViewport(width,height,width,height),sight,at(tick));
         recorder.drawHud(state,width,height);
         glFinish();
         if (glGetError()!=GL_NO_ERROR) throw std::runtime_error("GL error during replay");
     };
     if (mods == GLFW_MOD_CONTROL) {
         frame(0);
+        // A minimized interval longer than the whole replay buffer must
+        // neither evict the opening frames nor overflow the encoder queue.
+        recorder.pause(at(16));
+        recorder.pause(start + 70s);
+        start += 90s;
         frame(16);
         frame(17);
         // Advance the sample clock faster than real time with intentional
@@ -49,6 +54,25 @@ void run(Hud& hud, ReticleOverlay& reticle, GLuint texture, const std::filesyste
             std::this_thread::sleep_for(8ms);
         }
         frame(1816);
+    } else if (mods == GLFW_MOD_SHIFT) {
+        frame(1796);
+        start += 1s;
+        frame(1796); // Exactly one second still advances 30 ticks.
+        // A short, explicit wait preserves 100 ms of play before the pause.
+        recorder.pause(at(1796) + 100ms);
+        start += 600ms;
+        frame(1796);
+        // Just short of the next 30 Hz sample. Rounding the duration of a
+        // cut up to whole nanoseconds here would insert an extra frame.
+        start += 33333333ns;
+        frame(1796);
+        start += 1s;
+        frame(1797); // One second plus a frame cuts directly to the new scene.
+        // The first reconnect notification arrives after a long process freeze.
+        start += 90s;
+        recorder.pause(at(1797));
+        start += 250ms;
+        frame(1798);
     } else {
         frame(1797);
         frame(1800);

@@ -5,7 +5,7 @@
 namespace viewer {
 
 // Simulation-thread clock in seconds. Only the app advances it, once per
-// simulation step; wall-clock waits and paused/minimized frames do not count.
+// simulation step, including steps taken while rendering is suspended.
 class SimulationClock {
 public:
     static SimulationClock& instance() {

@@ -5,6 +5,11 @@ last 60 seconds of gameplay and HUD state in memory. A save takes the
 available history up to the key press. Recording continues while the clip
 exports. You can save again after the completion message.
 
+Minimizing the window or reconnecting to a game pauses capture. Recording
+resumes automatically with the earlier footage still in memory. If the game
+freezes for more than one second between frames, the clip cuts directly to
+the next frame. Shorter hitches keep their original duration.
+
 | Key | Files in each clip folder |
 | --- | --- |
 | **F11** | `replay.mp4` with the HUD and reticle |
@@ -41,7 +46,7 @@ belong to the HUD. A player without alpha support may show a black background.
 
 ## Performance and options
 
-The recorder uses real elapsed time. It starts at the initial framebuffer
+The recorder tracks real time during gameplay. It starts at the initial framebuffer
 size, fitted within 1920 × 1080 and rounded for video encoding. Resizing
 preserves the clip dimensions and fits the new image inside them.
 
@@ -60,9 +65,10 @@ H.264 stream, trying available hardware encoders before the OpenH264 CPU
 fallback. At the target 12 Mbit/s, one minute of compressed video is
 roughly 90 MB. Bitrate varies, especially on CPU because the encoder keeps
 every frame. Actual memory use also includes the retained HUD geometry,
-textures, frame queues, decoding lead-in and any export in progress. Missed
-sample times repeat the previous image and matching HUD together. If the
-encoder cannot keep up, try 30 fps or turn recording off.
+textures, frame queues, decoding lead-in and any export in progress. For gaps
+of up to one second between rendered frames, missed samples repeat the previous
+image and matching HUD together. If the encoder cannot keep up, try 30 fps
+or turn recording off.
 
 A clean export copies the compressed video. HUD exports replay the saved
 draws on the graphics thread and send the transparent result to an export

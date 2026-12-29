@@ -130,7 +130,7 @@ The microphone device opens lazily; incoming voice still works if capture fails.
 
 Microphone and headphone icons beneath the minimap show local mute and deafen
 state while at least two players are connected. They hide again when you are
-alone on the server. Release the cursor with **Home** or **Tab** to click them. A green
+alone on the server. Release the cursor with **Tab** to click them. A green
 microphone indicates transmission; slashes indicate disabled states. Deafen also
 blocks outgoing voice, and undeafening preserves any explicit microphone mute.
 Names below the icons identify current remote speakers. Mute/deafen are local

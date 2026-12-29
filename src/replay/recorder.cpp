@@ -26,17 +26,33 @@ struct Recording {
     std::optional<Sample> waiting;
     std::deque<std::shared_ptr<const Overlay>> pending;
     std::shared_ptr<const Overlay> previous;
-    Clock::time_point start{};
+    Clock::time_point lastFrame{};
+    Clock::duration elapsed{};
+    std::optional<Clock::time_point> pausedAt;
+    std::int64_t cuts = 0;
     std::int64_t sampled = -1, submitted = -1;
 
     Recording(Format size, const std::filesystem::path& shaders)
         : format(size), capture(shaders,size,false), encoder(size), history(size.fps) {}
 
+    std::int64_t advance(Clock::time_point now) {
+        if (sampled >= 0) {
+            // A freeze can precede the first reconnect notification. Count
+            // each cut as one whole frame to avoid rounding a 30/60 Hz period.
+            const auto delta = pausedAt.value_or(now) - lastFrame;
+            if (delta > std::chrono::seconds(1)) ++cuts;
+            else elapsed += delta;
+        }
+        pausedAt.reset();
+        lastFrame = now;
+        return cuts + std::int64_t(std::chrono::duration<double>(elapsed).count() * format.fps);
+    }
+
     HudRecording* sample(unsigned int scene, const PresentationViewport& v, std::optional<Reticle> reticle,
                          Clock::time_point now) {
-        if (sampled < 0) start = now;
-        const auto elapsed = std::chrono::duration<double>(now-start).count();
-        const auto tick = std::int64_t(elapsed*format.fps);
+        // Track every rendered frame, even when readback is full. A backed-up
+        // encoder must still be subject to the queue limits in submit().
+        const auto tick = advance(now);
         if (tick <= sampled || capture.full()) return nullptr;
         sampled = tick;
         return capture.scene(scene,v,reticle,tick);
@@ -187,6 +203,11 @@ bool Recorder::key(int code, int action, int mods) {
 }
 
 bool Recorder::busy() const { return impl_->request.has_value() || bool(impl_->job); }
+
+void Recorder::pause(Clock::time_point now) {
+    auto& recording = impl_->recording;
+    if (recording && !recording->pausedAt) recording->pausedAt = now;
+}
 
 void Recorder::begin(unsigned int scene, const PresentationViewport& v, std::optional<Reticle> reticle,
                      Clock::time_point now) {

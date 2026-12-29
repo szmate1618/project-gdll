@@ -356,7 +356,7 @@ The microphone test shows input levels without transmitting. Settings save
 immediately with the existing audio preferences.
 
 The microphone and headphone icons beneath the minimap toggle local mute and
-deafen when the cursor is free (**Home** or **Tab**). The microphone lights green
+deafen when the cursor is free (**Tab**). The microphone lights green
 while transmitting; slashes show mute/deafen. Current speakers' names appear
 below. Deafen also stops your outgoing voice. Focus loss pauses microphone
 capture, and `--no-audio` disables both voice playback and capture.
@@ -903,7 +903,8 @@ outstanding commands and pauses prediction when its 180-command buffer fills.
 After five seconds without a world update or an advancing acknowledgement for a
 full command buffer, the client starts a cancellable **30-second** reconnect
 window. An unexpected transport disconnect starts that window immediately.
-The loaded client connects directly back to the same host.
+The loaded client connects directly back to the same host. [Instant replay](../docs/REPLAY.md)
+keeps the existing footage and skips the wait when gameplay resumes.
 
 The server reserves the existing player and their slot for **30 seconds** after
 detecting the interruption. A private token issued at admission identifies the
@@ -1235,12 +1236,18 @@ these authoritative checks; replicas never infer gameplay noise from poses.
 Wake notices show a short story reason above **Sleep ended**
 for eight seconds, with distinct radio announcements for arrivals and departures.
 
-F12 opens/closes Settings; Home releases/recaptures the mouse.
+F12 toggles Settings and Tab releases or recaptures the mouse.
 In campaigns, Escape offers **Retreat to briefing** or, after the win,
 **Accept victory**. Outside campaigns the menu offers **Resume** and
 **Abandon mission**. Confirming abandonment sends the team to briefing.
-Escape from confirmation goes back to the menu, then Escape resumes play. Losing focus releases
-controls. The window title shows ammo, mode, rendered FPS, GPU render time,
+Escape from confirmation goes back to the menu, then Escape resumes play.
+
+Losing focus releases the mouse and cancels held actions. Returning restores
+the previous cursor mode. An unfocused window keeps its normal frame rate.
+When minimized, the client skips rendering and limits its loop to 60 Hz.
+Simulation, networking and game audio continue, including in Single Player.
+
+The window title shows ammo, mode, rendered FPS, GPU render time,
 CPU render time and client simulation time, refreshed about once per second.
 CPU times are mean wall milliseconds per rendered frame; client simulation
 includes network state processing, prediction/reconciliation and playback.
@@ -1372,7 +1379,7 @@ look up and hold **W** to reach the upper seat or climb out from it.
 The server checks strikes at contact and verifies the crossing and landing.
 In [deep water](../docs/VIEWER.md#driving-and-escaping-in-water), move
 toward a side to swim out even while the car drifts. Alt toggles
-first/third person for any occupied seat. Home releases/recaptures the mouse; F12 opens/closes Settings.
+first/third person for any occupied seat. Tab toggles mouse capture and F12 toggles Settings.
 Both drivers and passengers can select firearms with the hotbar or mouse wheel,
 confirm with left click, reload with R, scope with right click, and fire in either
 camera mode. Chase-camera shots originate at the occupant and aim toward the
@@ -1902,8 +1909,8 @@ moving exits, timeout braking, disconnect/re-entry, late-join wheel poses,
 interpolation, silent parked fleets, lost initial/final state retries, reordered
 acknowledgements, velocity-only changes, sparse playback, zombie push/ragdoll
 replication, and equivalence to single-player
-physics. The graphical client regression also exercises Enter, Alt, Home, F12 and
-first/third person driving views.
+physics. The graphical client regression also exercises Enter, Alt, Tab, F12,
+cursor restoration, minimized updates and first/third person driving views.
 
 This is a first playable networking foundation, with eight-player admission and
 512 interior boxes per session. Capacity/performance at those limits is not a

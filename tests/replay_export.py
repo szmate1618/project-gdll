@@ -45,7 +45,9 @@ def main():
         clean = clip(root, "clean", ["gameplay.mp4"])
         combined = clip(root, "combined", ["replay.mp4"])
         layers = clip(root, "layers", ["gameplay.mp4", "hud.mov"])
-        plain, _ = endpoints(clean / "gameplay.mp4", 4, "h264")
+        # Initial frame, 1.1 seconds at 30 fps and one new frame per cut.
+        opening, plain = endpoints(clean / "gameplay.mp4", 36, "h264")
+        assert opening[1] > 220, "Interruption discarded the pre-freeze scene"
         baked, _ = endpoints(combined / "replay.mp4", 4, "h264")
         assert plain[2] > 220 and baked[2] < 40, "Scope missing from HUD export or baked into clean video"
         first, last = endpoints(layers / "gameplay.mp4", 1800, "h264")

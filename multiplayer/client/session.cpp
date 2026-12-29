@@ -125,6 +125,9 @@ struct Input {
     bool inSleepSession = false; // Sleeping or standing automatic watch; both suspend direct control.
     std::uint64_t sleepRevision = 0;
 #ifdef MP_GRAPHICS
+    // Keep the requested cursor mode separate from temporary window state.
+    bool focused = true, minimized = false;
+    bool active() const { return focused && !minimized; }
     bool distantSceneCache = false;
     viewer::HudScreen hudScreen = viewer::HudScreen::Gameplay;
     viewer::replay::Recorder* replay = nullptr;
@@ -179,7 +182,7 @@ struct Input {
     }
     bool handPointer() const {
 #ifdef MP_GRAPHICS
-        return (capture || equipmentCursor) && hudScreen == viewer::HudScreen::Gameplay && handling() &&
+        return active() && (capture || equipmentCursor) && hudScreen == viewer::HudScreen::Gameplay && handling() &&
             !driver.occupied() && !wheelOpen && !briefing && !inSleepSession;
 #else
         return false;
@@ -190,7 +193,7 @@ struct Input {
 };
 #ifdef MP_GRAPHICS
 void syncCursor(GLFWwindow* window, Input& in, bool center = false) {
-    if (viewer::syncGameplayCursor(window, !in.briefing && in.capture && viewer::hudShowsGameplay(in.hudScreen),
+    if (viewer::syncGameplayCursor(window, in.active() && !in.briefing && in.capture && viewer::hudShowsGameplay(in.hudScreen),
                                    in.handPointer(), in.firstMouse, center)) {
         in.cursorFraction = {.5f, .5f};
         if (in.hud) in.hud->pointerMove(.5f, .5f);
@@ -252,7 +255,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         in.throwHeld = false; in.suppressThrowUntilRelease = false;
     }
     if (in.inSleepSession && in.hudScreen != viewer::HudScreen::MissionMenu &&
-        code != GLFW_KEY_TAB && code != GLFW_KEY_HOME && code != GLFW_KEY_ESCAPE) return;
+        code != GLFW_KEY_TAB && code != GLFW_KEY_ESCAPE) return;
     if (code == GLFW_KEY_LEFT_ALT || code == GLFW_KEY_RIGHT_ALT) {
         const bool wasTemporaryHandling = in.temporaryHandling();
         in.altHeld[code == GLFW_KEY_RIGHT_ALT ? 1 : 0] = action != GLFW_RELEASE &&
@@ -334,7 +337,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         return;
     }
     if (code == GLFW_KEY_ESCAPE && in.wheelOpen) { in.cancelSignal(); return; }
-    if (in.wheelOpen && code != GLFW_KEY_HOME) return;
+    if (in.wheelOpen) return;
     if (code == GLFW_KEY_ESCAPE && in.actionSelection.open()) { in.actionSelection.close(); return; }
     if (code == GLFW_KEY_ESCAPE) { showHudScreen(window, in, viewer::HudScreen::MissionMenu); return; }
     if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) {
@@ -351,7 +354,7 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
     if (code == GLFW_KEY_F && in.driver.occupied() && in.capture && !in.driver.thirdPerson() &&
         !in.driver.driving() && !in.driver.busy() && !in.actionSelection.open() && !in.weaponSwitching && !in.weaponReloading)
         in.punchWindow = true;
-    if (in.driver.occupied() && code != GLFW_KEY_HOME && code != GLFW_KEY_R &&
+    if (in.driver.occupied() && code != GLFW_KEY_R &&
         code != GLFW_KEY_GRAVE_ACCENT && !(code >= GLFW_KEY_0 && code <= GLFW_KEY_9)) return;
     if (code == GLFW_KEY_C) in.prone = true;
     if (code == GLFW_KEY_R && !in.temporaryHandling() && !in.weaponSwitching && !in.weaponReloading && !in.actionSelection.open()) {
@@ -366,20 +369,6 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         in.suppressLeftUntilRelease |= in.leftHeld;
         in.leftPressed = false;
     }
-    if (code == GLFW_KEY_HOME) {
-        in.contextAction = in.toggleRadio = in.hornPressed = false;
-        in.equipmentCursor = false;
-        in.altHeld.fill(false);
-        in.cancelInteraction = true;
-        in.cancelSignal();
-        in.suppressLeftUntilRelease |= in.leftHeld;
-        in.suppressRightUntilRelease |= in.rightHeld;
-        in.suppressThrowUntilRelease |= in.throwHeld; in.throwPressed = false;
-        in.capture = !in.capture; in.firstMouse = true; in.drag = {};
-        in.actionSelection.close();
-        in.leftPressed = in.rightPressed = false;
-        syncCursor(window, in);
-    }
 }
 void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
     int width, height; glfwGetWindowSize(window, &width, &height);
@@ -390,6 +379,7 @@ void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
 }
 void mouse(GLFWwindow* window, double x, double y) {
     auto& in = input(window);
+    if (!in.active()) return;
     if (in.reporting()) {
         int width, height; glfwGetWindowSize(window, &width, &height);
         if (width > 0 && height > 0) in.reports->pointer(float(x/width), float(y/height));
@@ -439,6 +429,7 @@ void mouse(GLFWwindow* window, double x, double y) {
 }
 void button(GLFWwindow* window, int buttonCode, int action, int modifiers) {
     auto& in = input(window);
+    if (!in.active()) return;
     if (in.reporting()) {
         if (buttonCode == GLFW_MOUSE_BUTTON_LEFT) in.reports->button(action == GLFW_PRESS);
         return;
@@ -529,6 +520,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int modifiers) {
 }
 void scroll(GLFWwindow* window, double, double y) {
     auto& in = input(window);
+    if (!in.active()) return;
     if (in.reporting()) { in.reports->wheel(float(y)); return; }
     if (in.briefing) { if (in.briefingView) in.briefingView->wheel(float(y)); return; }
     if (in.wheelOpen) return;
@@ -550,28 +542,42 @@ void scroll(GLFWwindow* window, double, double y) {
         in.leftPressed = false;
     }
 }
+void cancelHeldInput(Input& in) {
+    in.cancelInteraction = true;
+    in.talkHeld = in.mouseTalkHeld = false;
+    if (in.briefingView) in.briefingView->focusLost();
+    in.altHeld.fill(false);
+    in.cancelSignal();
+    in.signalMouseSuppressed = false;
+    in.throwHeld = in.throwPressed = in.suppressThrowUntilRelease = false;
+    in.actionSelection.close();
+    if (in.hud) in.hud->cancelPointerInteraction();
+    in.drag = {}; in.gripScroll = 0; in.prone = in.reload = false;
+    in.contextAction = in.toggleDrivingCamera = in.punchWindow = in.toggleRadio = in.hornPressed = false;
+    in.leftPressed = in.rightPressed = in.leftHeld = in.rightHeld = in.equipmentGripHeld = false;
+    in.suppressLeftUntilRelease = in.suppressRightUntilRelease = false;
+}
+void updateWindowInput(GLFWwindow* window, Input& in) {
+    in.firstMouse = true;
+    if (!in.active()) cancelHeldInput(in);
+    syncCursor(window, in);
+}
 void focus(GLFWwindow* window, int focused) {
-    if (!focused) {
-        auto& in = input(window); in.cancelInteraction = true; in.capture = false; in.equipmentCursor = false; in.firstMouse = true;
-        in.talkHeld = false;
-        in.mouseTalkHeld = false;
-        if (in.briefingView) in.briefingView->focusLost();
-        in.altHeld.fill(false);
-        in.cancelSignal(); in.rightHeld = false;
-        in.throwHeld = in.throwPressed = in.suppressThrowUntilRelease = false;
-        in.actionSelection.close();
-        if (in.hud) in.hud->cancelPointerInteraction();
-        in.drag = {}; in.gripScroll = 0; in.prone = in.reload = false;
-        in.contextAction = in.toggleDrivingCamera = in.punchWindow = in.toggleRadio = in.hornPressed = false;
-        in.leftPressed = in.rightPressed = in.leftHeld = false;
-        glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-    }
+    auto& in = input(window);
+    in.focused = focused != 0;
+    if (!in.minimized) updateWindowInput(window, in);
+}
+void iconify(GLFWwindow* window, int minimized) {
+    auto& in = input(window);
+    in.minimized = minimized != 0;
+    if (in.focused) updateWindowInput(window, in);
 }
 #endif
 struct Graphics {
     GLFWwindow* window = nullptr;
     bool ownsWindow = false;
 #ifdef MP_GRAPHICS
+    bool hidden = false;
     viewer::WeatherOptions weather;
     viewer::Atmosphere atmosphere;
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
@@ -610,6 +616,7 @@ struct Graphics {
             glfwSetCharCallback(window, nullptr);
             glfwSetScrollCallback(window, nullptr);
             glfwSetMouseButtonCallback(window, nullptr); glfwSetWindowFocusCallback(window, nullptr);
+            glfwSetWindowIconifyCallback(window, nullptr);
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
         }
         if (ownsWindow) { glfwDestroyWindow(window); glfwTerminate(); }
@@ -617,6 +624,7 @@ struct Graphics {
     void initialize(multiplayer::Scene& scene, Input& in, const multiplayer::Options& options, GLFWwindow* sharedWindow,
                     viewer::PlayerInventory& inventory, const std::optional<viewer::CharacterOutfit>& clothes) {
         in.actions = viewer::actionShortcuts(inventory);
+        hidden = options.hidden;
         window = sharedWindow;
         if (!window) {
             window = multiplayer::createClientWindow(options);
@@ -728,8 +736,14 @@ struct Graphics {
     void bindInput(Input& in) {
         in.hud = hud.get();
         in.replay = replay.get();
+        // The menu owns the callbacks during loading and reconnection. Resample
+        // when taking the window back, then follow events without polling X11.
+        in.minimized = glfwGetWindowAttrib(window, GLFW_ICONIFIED) != 0;
+        in.focused = hidden || glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
+        in.firstMouse = true;
         glfwSetWindowUserPointer(window, &in); glfwSetKeyCallback(window, key); glfwSetCursorPosCallback(window, mouse);
         glfwSetMouseButtonCallback(window, button); glfwSetWindowFocusCallback(window, focus);
+        glfwSetWindowIconifyCallback(window, iconify);
         glfwSetCharCallback(window, [](GLFWwindow* w,unsigned codepoint) {
             auto& in=input(w);
             if (in.reporting()) in.reports->character(codepoint);
@@ -787,6 +801,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.cancelInteraction = true;
     if (!window) return c;
 #ifdef MP_GRAPHICS
+    if (!in.active()) return c;
     if (viewer::hudShowsGameplay(in.hudScreen) && (in.capture || in.crafting())) {
         const auto held = [&](int code) { return glfwGetKey(window, code) == GLFW_PRESS ? 1.0f : 0.0f; };
         c.movement.forward = held(GLFW_KEY_W) - held(GLFW_KEY_S); c.movement.right = held(GLFW_KEY_D) - held(GLFW_KEY_A);
@@ -966,6 +981,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     PunchPrediction localPunch;
     bool inputWasPaused = false;
     bool showingBriefingTitle = false;
+    bool waitForTick = false;
     double lastDamageSeconds = -1;
     auto titleTime = start;
     std::size_t intervalFrames = 0;
@@ -984,6 +1000,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     if (in.hud) in.hud->setGroundItems(*scene.groundItems, inventoryWeapons, *scene.collision);
 #endif
     while (!graphics.closed() && !in.leave) {
+#ifdef MP_GRAPHICS
+        // Without a buffer swap there is no VSync wait. Count the work done
+        // since the previous iteration toward the 60 Hz client interval.
+        if (waitForTick) std::this_thread::sleep_until(previous + std::chrono::duration<double>(tickSeconds));
+#endif
         if (checkServer) checkServer();
         const auto clockNow = Clock::now();
         const double now = std::chrono::duration<double>(clockNow - start).count();
@@ -1018,15 +1039,14 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         const bool inputPaused = prediction.outstanding() >= Prediction::commandLimit;
         const bool waiting = !prediction.ready() || link.recovering() || inputPaused;
 #ifdef MP_GRAPHICS
+        if (waiting && graphics.replay) graphics.replay->pause(clockNow);
         if (waiting && graphics.audio) {
             graphics.audio->setCarRadios({}, now);
             graphics.audio->setHorns({}); graphics.audio->setSprayers({});
         }
         if (graphics.window && inputPaused && !inputWasPaused && !link.recovering()) {
-            const bool capture = in.capture;
             graphics.bindInput(in);
-            focus(graphics.window, GLFW_FALSE);
-            in.capture = capture;
+            cancelHeldInput(in);
             in.inventoryActions.clear();
             graphics.hud->resetMissionInteraction();
         }
@@ -1132,6 +1152,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     fresh.camera = in.camera;
                     fresh.flashlight = in.flashlight;
 #ifdef MP_GRAPHICS
+                    fresh.focused = in.focused;
+                    fresh.minimized = in.minimized;
                     fresh.distantSceneCache = in.distantSceneCache;
                     fresh.briefingView = graphics.briefing.get();
                     fresh.reports = reports.get();
@@ -1495,14 +1517,22 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         }
 #endif
 #ifdef MP_GRAPHICS
+        int width = 0, height = 0;
+        if (graphics.window && !in.minimized) glfwGetFramebufferSize(graphics.window, &width, &height);
+        const bool drawFrame = width > 0 && height > 0;
+        waitForTick = graphics.window && !drawFrame;
+        if (waitForTick) {
+            graphics.replay->pause();
+            intervalFrames = 0;
+            intervalRenderSeconds = intervalSimulationSeconds = 0;
+        }
         if (graphics.window && in.briefing && prediction.ready()) {
             accumulator=0;
             if (now-lastBriefingHeartbeat>.1) {
                 Commands heartbeat; heartbeat.snapshotTick=snapshots.latest().tick; heartbeat.missionAttempt=missionAttempt;
                 network.send(connection,heartbeat,false); lastBriefingHeartbeat=now;
             }
-            int width,height; glfwGetFramebufferSize(graphics.window,&width,&height);
-            if (width>0 && height>0) {
+            if (drawFrame) {
                 graphics.renderer->frameQueue().waitForSlot();
                 glBindFramebuffer(GL_FRAMEBUFFER,0); glViewport(0,0,width,height);
                 glClearColor(.13f,.14f,.15f,1); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -1518,7 +1548,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             }
             if (const auto control=graphics.briefing->takeControl()) network.send(connection,*control,true);
             if (graphics.briefing->takeLeave()) in.leave=true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (drawFrame) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }
         showingBriefingTitle = false;
@@ -1702,13 +1732,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (graphics.window) {
                     const auto camera = in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
                         !in.driver.occupied() && !in.handling(), swayScale());
-                    int viewWidth = 0, viewHeight = 0;
-                    glfwGetFramebufferSize(graphics.window, &viewWidth, &viewHeight);
-                    if (viewWidth > 0 && viewHeight > 0) {
-                        const auto renderSize = graphics.settings->renderSize();
-                        view.aspect = std::clamp(float(renderSize.x) / float(renderSize.y), .2f, 8.f);
-                        view.verticalFov = glm::degrees(2.f * std::atan(1.f / camera.projection(view.aspect)[1][1]));
-                    }
+                    // Keep the same replication view while the window has no drawable surface.
+                    const auto renderSize = graphics.settings->renderSize();
+                    view.aspect = std::clamp(float(renderSize.x) / float(renderSize.y), .2f, 8.f);
+                    view.verticalFov = glm::degrees(2.f * std::atan(1.f / camera.projection(view.aspect)[1][1]));
                     view.eye = camera.position();
                     view.yaw = camera.yawDegrees();
                     view.pitch = camera.pitchDegrees();
@@ -1728,8 +1755,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         snapshots.apply(scene, now);
 #ifdef MP_GRAPHICS
         if (graphics.window && !snapshots.empty()) {
-            graphics.players->updateLocomotion(snapshots.players(), self, snapshots.playerSeconds(), *scene.collision,
-                {scene.vehicles.get(), scene.boxes.get(), scene.groundItems.get(), &scene.floorplans->stairs()});
+            if (drawFrame)
+                graphics.players->updateLocomotion(snapshots.players(), self, snapshots.playerSeconds(), *scene.collision,
+                    {scene.vehicles.get(), scene.boxes.get(), scene.groundItems.get(), &scene.floorplans->stairs()});
             // Shots share one event decision for sound, remote recoil and flash.
             // Check every frame so an event held for buffered playback can become
             // due even when no newer network snapshot arrives.
@@ -1787,8 +1815,16 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.audio->setSprayers(sprayers);
             }
             graphics.audio->update(in.camera, scene, snapshots, self, static_cast<float>(dt), now);
-            int width = 0, height = 0; glfwGetFramebufferSize(graphics.window, &width, &height);
-            if (width > 0 && height > 0) {
+            const auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
+                !in.driver.occupied() && !in.handling(), swayScale()), now);
+            viewer::BirdAlert birdAlert;
+            if (birds.ready() && prediction.ready() && !in.driver.occupied() && ownState.health > 0) {
+                const auto& player = prediction.controller();
+                birdAlert = birdFeedback.update(birds.simulation().state(), self, player.feet(),
+                    viewCamera.direction(), player.bodyHeight());
+                graphics.audio->bird(birdAlert);
+            }
+            if (drawFrame) {
                 const auto renderSize = graphics.settings->renderSize();
                 const int renderWidth = renderSize.x, renderHeight = renderSize.y;
                 const float renderAspect = float(renderWidth) / renderHeight;
@@ -1807,8 +1843,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.updateGrenades(snapshots.grenades());
                 renderer.updateVegetationBlasts(snapshots.explosions(now));
                 auto pointLights = snapshots.explosionLights(now);
-                const auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
-                    !in.driver.occupied() && !in.handling(), swayScale()), now);
                 const bool handsVisible = prediction.ready() && !in.inSleepSession && !in.weaponSwitching &&
                     viewCamera.viewMode() == viewer::Camera::ViewMode::original && ownState.health > 0;
                 const auto movement = prediction.controller().movementState();
@@ -1943,7 +1977,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.speedMetersPerSecond = glm::length(glm::vec2(velocity.x, velocity.z));
                 } else hudState.speedMetersPerSecond = graphics.speedMetersPerSecond;
                 if (in.showHandIcon()) hudState.freehandPointer = in.cursorFraction;
-                hudState.mouseCaptured = in.capture && !in.freehandCursor();
+                hudState.mouseCaptured = in.active() && in.capture && !in.freehandCursor();
                 hudState.objectHandling = in.handling() && !in.driver.occupied();
                 hudState.handInventoryActive = ownState.handInventoryActive;
                 hudState.handAccessRemaining = ownState.handAccessRemaining;
@@ -2043,13 +2077,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     });
                 if (hudState.prompt.empty() && in.handling())
                     hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: backpack; H: equip";
-                if (birds.ready() && prediction.ready() && !in.driver.occupied() && ownState.health > 0) {
-                    const auto& player = prediction.controller();
-                    const auto alert = birdFeedback.update(birds.simulation().state(), self, player.feet(),
-                        viewCamera.direction(), player.bodyHeight());
-                    hudState.birdWarning = alert.warning;
-                    graphics.audio->bird(alert);
-                }
+                hudState.birdWarning = birdAlert.warning;
                 if (hudState.prompt.empty() && ownState.slot == viewer::punchSlot && !in.handling())
                     hudState.prompt = viewer::punchStatus(ownState.melee.guard,ownState.movement.exertion.stamina);
                 if (hudState.prompt.empty() && ownState.slot == viewer::kickSlot && !in.handling())

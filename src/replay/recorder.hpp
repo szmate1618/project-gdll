@@ -27,6 +27,8 @@ public:
     Recorder(const Recorder&) = delete;
     Recorder& operator=(const Recorder&) = delete;
     bool key(int code, int action, int modifiers);
+    // Omit time from the first pause until the next gameplay frame.
+    void pause(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
     // Called after beginOverlay and before either the reticle or RmlUi.
     void begin(unsigned int scene, const PresentationViewport& viewport, std::optional<Reticle> reticle,
                std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());

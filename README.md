@@ -53,11 +53,11 @@ In walking mode, use **WASD** to walk, the mouse to look, **Space** to jump, and
 **Shift** to run. **F10** toggles collision lines and the player capsule; green
 means grounded, red means airborne, and cyan marks the ground normal. The
 window title also shows the camera/control modes and grounded state. **Tab**
-switches Combat/Interaction controls. Combat retains shooting and mouse look;
-Interaction lets you hold **left mouse** on a door within 1.5 m and drag or move
-with WASD to push/pull it, keeping camera orientation fixed until release.
-**Left Alt** releases/captures the mouse on foot and toggles first/third person
-while driving. **F12** opens Graphics; **Home** releases/captures the mouse; **Escape** closes the viewer.
+switches between mouse look and the free cursor. Returning to the window
+restores that choice. Hold **Alt** on foot for Object handling, then hold
+**left mouse** on a door within 1.5 m and drag or move with WASD to push or
+pull it. In a vehicle, **Alt** toggles the first/third person camera.
+**F12** opens Settings and **Escape** opens the mission menu.
 
 The walking player is a 1.80 m capsule with radius 0.30 m and eye height 1.70 m.
 Gravity, ground contact, and wall sliding use collision triangles derived from

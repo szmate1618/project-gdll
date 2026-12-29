@@ -613,8 +613,15 @@ threshold of four design pixels prevents panning from adding measurement points.
 ### Settings
 
 **F12** opens/closes Settings; its tab sits on the far right of the shared
-in-game header. **Home** releases/captures the mouse; the standalone viewer's
-frame-scene shortcut is **End**. Gameplay continues while this page is open. The **Graphics** tab contains display and rendering controls; the **Audio** tab contains game volume.
+in-game header. **Tab** toggles mouse capture during gameplay. **End** frames
+the scene in the standalone viewer. Gameplay continues while Settings is open.
+The **Graphics** tab contains display and rendering controls. The **Audio** tab
+contains game volume.
+
+Switching to another application releases the mouse and cancels held actions.
+Returning restores mouse look or the free cursor, whichever was active.
+An unfocused window keeps its usual frame rate. Minimizing the window stops
+drawing and limits the loop to 60 Hz while simulation and audio continue.
 
 **Display mode** switches live between **Windowed**, **Maximized** (the default)
 and **Fullscreen**. Fullscreen attaches the existing GLFW window to the monitor
@@ -927,7 +934,7 @@ overview or use `--fps` for a central walking spawn. **F8** enables flight
 and **F9** switches to walking. Use the mouse to look, WASD to move, Shift
 for speed, Q/E to descend or ascend, and the wheel to change flight speed.
 Right click changes zoom. Space, Ctrl and C control jumping, crouching and
-prone movement while walking. **Home** releases or captures the pointer.
+prone movement while walking. **Tab** releases or captures the pointer.
 **End** frames the map in flight. **Escape** exits.
 
 This preview renders scenery, forest volumes, instanced trees and shrubs,
@@ -2844,8 +2851,8 @@ The full vector length also accounts for sideways and vertical movement.
 
 `SimulationClock::instance()` provides elapsed in-game seconds throughout the
 viewer. The app advances it once per simulation step using the same capped
-delta as movement/physics. Minimized frames do not advance it. Animation uses
-this clock too; `--animation-time` overrides visual animation time while AI and
+delta as movement/physics, including while minimized. Animation uses
+this clock too. `--animation-time` overrides visual animation time while AI and
 physics continue simulating.
 
 Locomotion faces the direction of travel and follows rendered terrain triangles.
@@ -3842,10 +3849,9 @@ fires. Seated lean ignores vehicle hull collision.
 | Alt | Hold for temporary Object handling on foot; toggle first/third person in any vehicle seat |
 | F12 | Open / close Settings |
 | Tab | Release / recapture the cursor for the Sleep and Inventory drawers |
-| Home | Release / capture the mouse |
 | L | Toggle the flashlight on/off |
 | End | Frame the whole scene again in free-fly mode |
-| Escape | Close the active prototype screen; otherwise close the viewer |
+| Escape | Close the active screen or open the mission menu |
 
 The mouse is captured when the window opens. Movement uses elapsed frame time
 and normalizes diagonal input. Mouse pitch is
@@ -3869,8 +3875,8 @@ camera's horizontal heading, and dragging down pulls it back. Moving with WASD
 also moves the grip target and tugs the door. Mouse look remains active while
 grabbing, so mouse motion rotates the camera and moves the grip together.
 A click that misses all reachable objects keeps normal mouse look. Skill
-clicks never shoot. Switching actions or camera, opening a menu, releasing the
-cursor with Home, or losing window focus cancels the grip and any charged throw.
+clicks never shoot. Switching actions or camera, opening a full page, or
+losing window focus cancels the grip and any charged throw.
 
 **Windows** use the same 1.5 m reach and left-button grip. Aim at the
 glass or the movable frame of one leaf. From inside, pull down to swing
@@ -3921,8 +3927,8 @@ while keeping the mouse held preserves this return location. Once an item has
 been dropped, grabbing it again and releasing over the drawer searches the
 backpack's main grid for a suitable position. If none fits, it drops to the
 ground. A rejected return highlights the scrolling list in red for 1.4 seconds
-and displays “Can’t store item”. Home, focus loss, changing actions and opening a full page end the grip;
-Tab and hover-closing the drawer preserve it.
+and displays “Can’t store item”. Losing focus, changing actions and opening a
+full page end the grip. Tab and hover-closing the drawer preserve it.
 
 G, H, and returning a freehand object to the backpack also acquire liftable world
 props such as crates, branches, stones, bottles, and loose wound contents. They
@@ -4835,7 +4841,7 @@ read once at startup; gameplay changes live in memory and restart from the file.
 
 The starter backpack contains a **3 × 3 m tent canopy** and **two wooden
 support stakes**, alongside the equippable stake on shortcut **8**. In Object
-handling (**Alt** or **0**), release the cursor with **Home**, open the equipment
+handling (**Alt** or **0**), release the cursor with **Tab**, open the equipment
 drawer, and drag either shelter item out. Hold left to move the item and use
 right-drag to rotate the gripped part. Release left to leave it in the world.
 
@@ -5707,7 +5713,7 @@ Press **L** to toggle the flashlight in either control mode. It starts enabled
 and keeps its setting through the day/night cycle. Turning it off removes the
 beam, its optional shadows and its illumination of rain and dust. Weapon muzzle
 flashes and the night palette are independent.
-**End** frames the whole scene; **Home** releases/captures the mouse.
+**End** frames the whole scene and **Tab** toggles mouse capture.
 
 Flashlight shadows are disabled by default. Enable them with
 `--flashlight-shadows`, for example:

@@ -604,7 +604,7 @@ void printHelp() {
               << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Kick, 8 Stake, 9 Axe; R reload; hold left mouse for automatic fire\n"
               << "Combat: scoped weapons use right mouse to cycle normal, 10-degree, and 1-degree views\n"
               << "Assign the Laser Sword from F2 Skills. For melee weapons, left click + drag swings and right click thrusts forward\n"
-              << "Alt handling / vehicle camera, M car radio, H driver horn, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
+              << "Alt handling / vehicle camera, M car radio, H driver horn, Tab Sleep/Inventory cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
               << "  --renderer MODE     opengl (default) or vulkan (experimental map viewer, build with -DGD_VULKAN=ON)\n"
@@ -807,6 +807,8 @@ struct AppState {
     glm::ivec2 renderSize{1280,720};
     glm::vec2 cursorFraction{.5f};
     bool capture = true, firstMouse = true, hidden = false;
+    bool focused = true, minimized = false;
+    bool active() const { return focused && !minimized; }
     bool equipmentCursor = false;
     bool craftingReturnCapture = true, craftingReturnEquipmentCursor = false;
     bool craftingHandling = false; // Keep an existing grip alive after closing its frame.
@@ -827,7 +829,7 @@ struct AppState {
     }
     bool handling() const { return weapons.slot() == viewer::handlingSlot || temporaryHandling(); }
     bool handPointer() const {
-        return (capture || equipmentCursor) && hudScreen == viewer::HudScreen::Gameplay && handling() &&
+        return active() && (capture || equipmentCursor) && hudScreen == viewer::HudScreen::Gameplay && handling() &&
             !driver.occupied() && !(sleepPlan && sleepPlan->state().asleep(1));
     }
     bool freehandCursor() const { return capture && handPointer(); }
@@ -886,27 +888,11 @@ void grabDoorFeedback(AppState& app) {
 AppState& state(GLFWwindow* window) { return *static_cast<AppState*>(glfwGetWindowUserPointer(window)); }
 
 void syncCursor(GLFWwindow* window, AppState& app, bool center = false) {
-    if (!app.hidden && viewer::syncGameplayCursor(window, app.capture && viewer::hudShowsGameplay(app.hudScreen),
+    if (!app.hidden && viewer::syncGameplayCursor(window, app.active() && app.capture && viewer::hudShowsGameplay(app.hudScreen),
                                                   app.handPointer(), app.firstMouse, center)) {
         app.cursorFraction = {.5f, .5f};
         if (app.hud) app.hud->pointerMove(.5f, .5f);
     }
-}
-
-void captureMouse(GLFWwindow* window, bool captured) {
-    auto& app = state(window);
-    app.equipmentCursor = false;
-    app.capture = captured;
-    if (!captured) {
-        app.enterQueued = false;
-        if (app.groundItems) app.handInventory.release(app.interaction, *app.groundItems, app.weapons);
-        else app.interaction.cancel();
-        app.weapons.cancelTrigger();
-        app.keys[GLFW_KEY_LEFT_ALT] = app.keys[GLFW_KEY_RIGHT_ALT] = false;
-    }
-    if (!captured) app.actionSelection.close();
-    app.firstMouse = true;
-    syncCursor(window, app);
 }
 
 void showHudScreen(GLFWwindow* window, viewer::HudScreen screen) {
@@ -953,7 +939,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
     auto& app = state(window);
     if (app.replay && app.replay->key(key,action,modifiers)) return;
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.hudScreen != viewer::HudScreen::MissionMenu &&
-        key != GLFW_KEY_TAB && key != GLFW_KEY_HOME && key != GLFW_KEY_ESCAPE) {
+        key != GLFW_KEY_TAB && key != GLFW_KEY_ESCAPE) {
         if (key >= 0 && key <= GLFW_KEY_LAST) app.keys[static_cast<std::size_t>(key)] = false;
         return;
     }
@@ -1033,7 +1019,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
         if (app.driver.punchWindow(*app.cars,app.world,app.rig.camera().direction())) app.weapons.cancelTrigger();
         return;
     }
-    if (app.driver.occupied() && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_HOME &&
+    if (app.driver.occupied() && key != GLFW_KEY_ESCAPE &&
         key != GLFW_KEY_LEFT_ALT && key != GLFW_KEY_RIGHT_ALT && key != GLFW_KEY_R &&
         key != GLFW_KEY_GRAVE_ACCENT && !(key >= GLFW_KEY_0 && key <= GLFW_KEY_9)) return;
     if (key == GLFW_KEY_ESCAPE && app.actionSelection.open()) { app.actionSelection.close(); return; }
@@ -1054,8 +1040,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
         if (app.weaponReload.begin(app.weapons, app.inventory, viewer::SimulationClock::instance().seconds()) && app.audio)
             app.audio->reload(app.weapons.slot());
         std::cout << app.weapons.status() << '\n';
-    } else if (key == GLFW_KEY_HOME) captureMouse(window, !app.capture);
-    else if (key == GLFW_KEY_F && (app.capture || app.equipmentCursor)) {
+    } else if (key == GLFW_KEY_F && (app.capture || app.equipmentCursor)) {
         if (app.weaponSwitch.pending() || app.weaponReload.pending() || app.actionSelection.open()) return;
         if (app.handling()) {
             if (app.doors && app.boxes)
@@ -1112,6 +1097,7 @@ void hudPointer(GLFWwindow* window, viewer::Hud* hud, double x, double y) {
 }
 void cursorCallback(GLFWwindow* window, double x, double y) {
     auto& app = state(window);
+    if (!app.active()) return;
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.capture && viewer::hudShowsGameplay(app.hudScreen)) { app.firstMouse = true; return; }
     if (app.firstMouse && (app.freehandCursor() || (app.equipmentCursor && app.hudScreen == viewer::HudScreen::Gameplay)))
         viewer::resolveFirstPointerMove(window, x, y);
@@ -1150,6 +1136,7 @@ void cursorCallback(GLFWwindow* window, double x, double y) {
 
 void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
     auto& app = state(window);
+    if (!app.active()) return;
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.capture && viewer::hudShowsGameplay(app.hudScreen)) return;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_RELEASE)
         app.weapons.secondaryTrigger(false, viewer::SimulationClock::instance().seconds());
@@ -1238,6 +1225,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
 
 void scrollCallback(GLFWwindow* window, double, double y) {
     auto& app = state(window);
+    if (!app.active()) return;
     if (viewer::hudShowsGameplay(app.hudScreen) && (app.capture || app.equipmentCursor) &&
         app.handling() && !app.driver.occupied() && !(app.sleepPlan && app.sleepPlan->state().asleep(1)) &&
         app.interaction.adjustDistance(static_cast<float>(y))) return;
@@ -1260,17 +1248,30 @@ void scrollCallback(GLFWwindow* window, double, double y) {
     if (!rig.walking()) rig.camera().adjustSpeed(std::pow(1.2f, static_cast<float>(std::clamp(y, -20.0, 20.0))));
 }
 
-void focusCallback(GLFWwindow* window, int focused) {
-    if (!focused) {
-        if (state(window).hud) state(window).hud->cancelPointerInteraction();
-        state(window).keys.fill(false);
-        state(window).proneToggleQueued = false;
-        state(window).firstMouse = true;
-        if (state(window).groundItems) state(window).handInventory.release(state(window).interaction, *state(window).groundItems, state(window).weapons);
-        else state(window).interaction.cancel();
-        state(window).weapons.cancelTrigger();
-        state(window).actionSelection.close();
+void updateWindowInput(GLFWwindow* window, AppState& app) {
+    app.firstMouse = true;
+    if (!app.active()) {
+        if (app.hud) app.hud->cancelPointerInteraction();
+        app.keys.fill(false);
+        app.proneToggleQueued = app.enterQueued = false;
+        if (app.groundItems) app.handInventory.release(app.interaction, *app.groundItems, app.weapons);
+        else app.interaction.cancel();
+        app.weapons.cancelTrigger();
+        app.actionSelection.close();
     }
+    syncCursor(window, app);
+}
+
+void focusCallback(GLFWwindow* window, int focused) {
+    auto& app = state(window);
+    app.focused = focused != 0;
+    if (!app.minimized) updateWindowInput(window, app);
+}
+
+void iconifyCallback(GLFWwindow* window, int minimized) {
+    auto& app = state(window);
+    app.minimized = minimized != 0;
+    if (app.focused) updateWindowInput(window, app);
 }
 
 // True only for a firearm shot that should pulse the held muzzle light.
@@ -1964,18 +1965,26 @@ void inputSelfTest(GLFWwindow* window) {
         throw std::runtime_error("Leaving Crafting for a full page must restore capture and end its handling override");
     key(window, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
     key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
-    if (app.capture) throw std::runtime_error("Mouse release self-test failed");
+    key(window, GLFW_KEY_HOME, 0, GLFW_RELEASE, 0);
+    if (!app.capture) throw std::runtime_error("Home must not change capture");
+    key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
+    key(window, GLFW_KEY_TAB, 0, GLFW_RELEASE, 0);
+    focusCallback(window, GLFW_FALSE);
+    focusCallback(window, GLFW_TRUE);
+    if (app.capture || !app.equipmentCursor) throw std::runtime_error("Focus loss changed the Tab cursor");
     key(window, GLFW_KEY_F5, 0, GLFW_PRESS, 0);
     key(window, GLFW_KEY_F5, 0, GLFW_PRESS, 0);
-    if (app.hudScreen != viewer::HudScreen::Gameplay || app.capture || app.equipmentCursor || app.temporaryHandling())
+    if (app.hudScreen != viewer::HudScreen::Gameplay || app.capture || !app.equipmentCursor || app.temporaryHandling())
         throw std::runtime_error("Closing Crafting must preserve an originally released cursor");
     mouse(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
     mouse(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0);
     if (app.rig.camera().projection(1.0f) != originalProjection)
         throw std::runtime_error("Released cursor changed zoom");
-    key(window, GLFW_KEY_HOME, 0, GLFW_RELEASE, 0);
-    key(window, GLFW_KEY_HOME, 0, GLFW_PRESS, 0);
-    key(window, GLFW_KEY_HOME, 0, GLFW_RELEASE, 0);
+    key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
+    key(window, GLFW_KEY_TAB, 0, GLFW_RELEASE, 0);
+    focusCallback(window, GLFW_FALSE);
+    focusCallback(window, GLFW_TRUE);
+    if (!app.capture || !app.firstMouse) throw std::runtime_error("Refocusing must resume mouse look");
     key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
     key(window, GLFW_KEY_F12, 0, GLFW_REPEAT, 0);
     if (app.hudScreen != viewer::HudScreen::Settings || !app.capture)
@@ -2564,14 +2573,17 @@ int run(const Options& options) {
     glfwSetMouseButtonCallback(window.get(), mouseButtonCallback);
     glfwSetScrollCallback(window.get(), scrollCallback);
     glfwSetWindowFocusCallback(window.get(), focusCallback);
-    captureMouse(window.get(), true);
+    glfwSetWindowIconifyCallback(window.get(), iconifyCallback);
+    app.minimized = glfwGetWindowAttrib(window.get(), GLFW_ICONIFIED) != 0;
+    app.focused = app.hidden || glfwGetWindowAttrib(window.get(), GLFW_FOCUSED) != 0;
+    syncCursor(window.get(), app);
     showHudScreen(window.get(), options.hudScreen);
     if (!options.hidden) viewer::enableRawMouseMotion(window.get());
     const char* proneKeyName = glfwGetKeyName(GLFW_KEY_C, 0);
     std::cout << "Camera mode: " << app.rig.modeName() << "; speed: " << app.rig.speed()
               << " m/s; F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 walk, F10 collisions, WASD move, Space jump, Ctrl hold crouch/airborne tuck, "
               << (proneKeyName ? proneKeyName : "C")
-              << " toggle prone, mouse look, F throw, G pick up into backpack, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, M car radio, H driver horn, Home cursor, Escape mission menu\n";
+              << " toggle prone, mouse look, F throw, G pick up into backpack, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, M car radio, H driver horn, Tab cursor, Escape mission menu\n";
     std::array<viewer::Model,viewer::weaponIds.size()> droppedModels;
     for (std::size_t i=0; i<droppedModels.size(); ++i)
         droppedModels[i] = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
@@ -2828,7 +2840,7 @@ int run(const Options& options) {
         // Wait before sampling input. Include the wait in CPU other time,
         // outside the simulation, render and GPU timers.
         double queueWait = 0;
-        if (renderer.frameQueue().limit()) {
+        if (!app.minimized && renderer.frameQueue().limit()) {
             const double start = glfwGetTime();
             renderer.frameQueue().waitForSlot();
             queueWait = glfwGetTime() - start;
@@ -2846,18 +2858,6 @@ int run(const Options& options) {
         const double now = glfwGetTime();
         const float dt = options.fixedStep?1.f/60:static_cast<float>(std::clamp(now - previous, 0.0, 0.1));
         previous = now;
-        if (app.width <= 0 || app.height <= 0) {
-            audio.service();
-            glfwWaitEventsTimeout(0.05);
-            titleTime = glfwGetTime();
-            intervalFrames = 0;
-            intervalRenderSeconds = 0.0;
-            intervalSimulationSeconds = intervalBehaviorSeconds = intervalPreparationSeconds = 0.0;
-            gpuTimer.takeAverageMilliseconds();
-            zombieProfile = {};
-            frameStages = {};
-            continue;
-        }
         const double simulationStart = glfwGetTime();
         viewer::frame_stage_profile::Capture frameStageCapture(options.profile ? &frameStages : nullptr);
         auto interiorSupports = zombies ? zombies->physicsSupportPositions() : std::vector<glm::vec3>{};
@@ -3119,6 +3119,26 @@ int run(const Options& options) {
         const auto viewCamera = app.combatCamera.camera(app.weaponMotion.aimCamera(presentedCamera, app.weapons.slot(),
             simulationClock.seconds(), !app.driver.occupied() && !app.handling() && app.weapons.equipped().owned, sway),
             simulationClock.seconds());
+        viewer::BirdAlert birdAlert;
+        if (birds && app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0) {
+            const auto& player = app.rig.player();
+            birdAlert = birdFeedback.update(birds->simulation().state(), 1, player.feet(),
+                viewCamera.direction(), player.bodyHeight());
+            audio.bird(birdAlert);
+        }
+        if (app.minimized || app.width <= 0 || app.height <= 0) {
+            replay.pause();
+            const double remaining = now + 1.0 / 60 - glfwGetTime();
+            if (remaining > 0) glfwWaitEventsTimeout(remaining);
+            titleTime = glfwGetTime();
+            intervalFrames = 0;
+            intervalRenderSeconds = 0.0;
+            intervalSimulationSeconds = intervalBehaviorSeconds = intervalPreparationSeconds = 0.0;
+            gpuTimer.takeAverageMilliseconds();
+            zombieProfile = {};
+            frameStages = {};
+            continue;
+        }
         const auto& heldWeapon = app.weapons.equipped();
         const bool handsVisible = !sleepPlan.state().asleep(1) && !app.weaponSwitch.pending() &&
             viewCamera.viewMode() == viewer::Camera::ViewMode::original;
@@ -3297,7 +3317,7 @@ int run(const Options& options) {
             hudState.reserve = heldWeapon.reserve;
         }
         if (app.showHandIcon()) hudState.freehandPointer = app.cursorFraction;
-        hudState.mouseCaptured = app.capture && !app.freehandCursor();
+        hudState.mouseCaptured = app.active() && app.capture && !app.freehandCursor();
         hudState.objectHandling = app.handling() && !app.driver.occupied();
         hudState.handInventoryActive = app.handInventory.active();
         hudState.handAccessRemaining = app.handInventory.remaining();
@@ -3318,13 +3338,7 @@ int run(const Options& options) {
         else if (app.rig.walking()) hudState.prompt = viewer::ContextAction::prompt(app.rig.camera(),doors,app.world,
             app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL]);
         if (hudState.prompt.empty() && app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
-        if (birds && app.rig.walking() && !app.driver.occupied() && app.vitals.health() > 0) {
-            const auto& player = app.rig.player();
-            const auto alert = birdFeedback.update(birds->simulation().state(), 1, player.feet(),
-                viewCamera.direction(), player.bodyHeight());
-            hudState.birdWarning = alert.warning;
-            audio.bird(alert);
-        }
+        hudState.birdWarning = birdAlert.warning;
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
             hudState.prompt = viewer::punchStatus(playerBody.pose().guard,app.rig.exertion().stamina);
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::kickSlot)

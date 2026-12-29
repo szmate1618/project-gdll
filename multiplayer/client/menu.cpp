@@ -136,6 +136,7 @@ ServerOptions GameMenu::hostOptions() {
     return view_->hostOptions(setupMode_ == GameMode::SinglePlayer);
 }
 void GameMenu::callbacks() {
+    glfwSetWindowIconifyCallback(window_, nullptr);
     glfwSetWindowUserPointer(window_, this); glfwSetKeyCallback(window_, key);
     glfwSetCharCallback(window_, character); glfwSetMouseButtonCallback(window_, click);
     glfwSetCursorPosCallback(window_, pointer); glfwSetWindowFocusCallback(window_, focus);
@@ -234,8 +235,13 @@ bool GameMenu::waitWhileHosting(const std::string& message, const std::function<
     return false;
 }
 MenuWeather GameMenu::draw(const std::string& message, std::optional<MenuScreen> screen) {
-    int width = 0, height = 0; glfwGetFramebufferSize(window_, &width, &height);
-    if (width <= 0 || height <= 0) return MenuWeather::Silent;
+    int width = 0, height = 0;
+    if (!glfwGetWindowAttrib(window_, GLFW_ICONIFIED)) glfwGetFramebufferSize(window_, &width, &height);
+    if (width <= 0 || height <= 0) {
+        // The menu and hosting loops already wait for events between draws.
+        if (screen == MenuScreen::Loading) glfwWaitEventsTimeout(1.0 / 60);
+        return MenuWeather::Silent;
+    }
     const bool depth = glIsEnabled(GL_DEPTH_TEST), cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     // A session may have deleted its still-current shader. Unbind it before

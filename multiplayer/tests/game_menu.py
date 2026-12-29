@@ -4,11 +4,13 @@ import ctypes.util
 import os
 import json
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 client, server, asset, directory = sys.argv[1:]
@@ -164,6 +166,14 @@ def start_mission():
         time.sleep(.35)
 
 
+def save_replay():
+    offset = len(log.read_text())
+    key("F11")
+    saved = wait_for(lambda: re.search(r"Saved replay \((\d+) frames\)", log.read_text()[offset:]),
+                     "F11 did not finish saving the replay")
+    return int(saved[1])
+
+
 def abandon_mission():
     key("Escape")
     time.sleep(.1)
@@ -206,12 +216,14 @@ if not profile.exists():
 base = [asset, "--no-trees", "--zombie-count", "0"]
 log = directory / "game.log"
 children = []
-with log.open("w") as output:
+with tempfile.TemporaryDirectory(dir=directory) as app, log.open("w") as output:
+    # Replays live beside the executable. Keep the two test clips out of user saves.
+    test_client = shutil.copy(client, app)
     # Desktop input methods may consume synthetic XSendEvent text without
     # delivering GLFW character callbacks. Use local XIM for this ASCII test.
     # Keep captures small and let Mesa present even when the desktop only
     # issues one refresh per second. The test drives input between frames.
-    game = subprocess.Popen([client, *base, "--port", str(port), "--no-audio", "--look", "0", "-10",
+    game = subprocess.Popen([test_client, *base, "--port", str(port), "--no-audio", "--look", "0", "-10",
                              "--windowed", "--resolution", "960x540"],
                             stdout=output, stderr=subprocess.STDOUT,
                             env=dict(os.environ, XMODIFIERS="@im=none", vblank_mode="0",
@@ -301,6 +313,7 @@ with log.open("w") as output:
             if log.read_text().count("Reused menu map") != previous_loads + 1:
                 raise RuntimeError("Joining a matching server did not use the fresh menu map")
             wait_for(lambda: "Joined player 1" in server_log.read_text(), "Join did not reach dedicated server")
+            before = save_replay()
             joined = len(server_log.read_text())
             game.send_signal(signal.SIGSTOP)
             try:
@@ -310,6 +323,13 @@ with log.open("w") as output:
                 game.send_signal(signal.SIGCONT)
             wait_for(lambda: "Resumed as player 1" in log.read_text() and "Reconnected player 1" in server_log.read_text(),
                      "Graphical client did not return to its player")
+            wait_for(lambda: "| Player" in title(window), "Gameplay did not resume after reconnect")
+            after = save_replay()
+            clips = list((Path(app) / "userdata/replays").glob("Replay-*/replay.mp4"))
+            if after <= before or len(clips) != 2 or any(not clip.stat().st_size for clip in clips):
+                raise RuntimeError("Reconnect must preserve the replay and record new frames\n" + log.read_text())
+            if "Replay encoder fell behind" in log.read_text():
+                raise RuntimeError("Replay stalled during reconnect\n" + log.read_text())
             resumed = len(log.read_text())
             dedicated.kill()
             dedicated.wait()
@@ -330,7 +350,7 @@ with log.open("w") as output:
                                   capture_output=True, text=True, timeout=8)
         if released.returncode:
             raise RuntimeError("Closed game retained its listener:\n" + released.stdout + released.stderr)
-        print("Menu, repeated sessions, host/join, startup failure, disconnect recovery and window close passed.")
+        print("Menu, repeated sessions, host/join, startup failure, reconnect, replay and window close passed.")
     finally:
         for process in children:
             if process.poll() is None:
