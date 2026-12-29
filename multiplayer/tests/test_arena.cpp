@@ -71,6 +71,7 @@ int main(int argc,char** argv) {
         const auto directory=std::filesystem::path(argv[1]); std::filesystem::create_directories(directory);
         recordChecks(directory);
         Options options; options.map=directory/"nonexistent.glb"; configureArenaSession(options);
+        options.zombieAssets=TEST_ZOMBIE_MODEL;
         Scene authority(options); geometryChecks(authority.model,*authority.collision);
         require(authority.initialInventory.items().size()==1 && authority.initialInventory.owns("reference_axe") &&
             authority.initialInventory.hotbar()[0]=="reference_axe" && authority.initialWeapons.slot()==viewer::craftedSlot &&
@@ -82,6 +83,7 @@ int main(int argc,char** argv) {
         auto settings=sessionSettings(options,authority);
         auto bytes=encode(settings); settings=std::get<SessionSettings>(decode(bytes.data(),bytes.size()));
         Options local; local.map=directory/"also-missing.glb";
+        local.zombieAssets=options.zombieAssets;
         Scene replica(applySessionSettings(local,settings),{},std::nullopt,SceneRole::Replica);
         require(replica.fingerprint==authority.fingerprint,"Arena host and replica fingerprints differ");
         auto invalid=settings; invalid.raceMode=true; rejects([&]{encode(invalid);});

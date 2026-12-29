@@ -355,17 +355,17 @@ void Renderer::drawCropColumns(const glm::mat4& projectionView, const OcclusionV
         const bool day = daylightTown_ && !forestViewRange_;
         const bool scrub = day && data.fastScrub && i==2*std::size_t(Crop::Scrub)+1;
         if (scrub && nearScrub && live) {
-            // Write the nearest leaf at each pixel before running the
-            // colour shader. Reuse exactly the same geometry and camera.
+            // Bias only the mask away from the camera, as for tree cards. The
+            // strict colour pass owns exact depth and resolves ties in draw order.
             glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_FALSE);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
             draw(data.scrubDepth);
+            glDisable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(0,0);
             glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
             for (const auto count : batch.counts) cropStats_.scrubTriangles += count/3;
-            glDepthFunc(GL_EQUAL);
-            glDepthMask(GL_FALSE);
             draw(data.daylightScrub);
-            glDepthMask(GL_TRUE);
-            glDepthFunc(sceneReversedDepth ? GL_GREATER : GL_LESS);
         } else if (scrub) draw(data.daylightScrub);
         else if (day && i%2==0) draw(data.roofs);
         else draw(data.columns);

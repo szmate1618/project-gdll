@@ -67,7 +67,12 @@ void doorImpact(const VehicleConfig& type) {
         cars.add({0,.8f,0});
         cars.setDriven(0,true);
         const auto part = side<0 ? Part::FrontLeft : Part::FrontRight;
+        // An off-centre contact depends on both mass and rotational inertia.
+        const auto response = [&] { return cars.contactInverseMass(0,{1,0,0},{side,1.2f,1.5f}); };
+        const float closed = response();
         cars.movePanel(0,part,255);
+        require(std::isfinite(closed) && closed>0 && response()==closed,
+                "Opening a door changed the chassis response to impact");
         cars.setPose(0,cars.pose(0),{0,0,direction*7});
         for (int i=0;i<60;++i) physics->step(1.f/60,[&](float dt) {
             prepareVehicleScene(cars,scene);

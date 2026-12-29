@@ -129,11 +129,19 @@ endif()
 viewer_warnings(godollo_client)
 
 if(BUILD_TESTING)
+    set(scenario_character "${CMAKE_CURRENT_BINARY_DIR}/scenario-character.glb")
+    add_custom_command(OUTPUT "${scenario_character}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/zombie_loopback.py"
+            --write-character "${scenario_character}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/zombie_loopback.py" VERBATIM)
+    add_custom_target(multiplayer_test_character DEPENDS "${scenario_character}")
+
     add_executable(test_campaign tests/test_campaign.cpp tests/campaign_encounters.cpp)
     target_link_libraries(test_campaign PRIVATE multiplayer_core)
     target_include_directories(test_campaign SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
+    target_compile_definitions(test_campaign PRIVATE TEST_ZOMBIE_MODEL="${scenario_character}")
     viewer_warnings(test_campaign)
-    add_dependencies(test_campaign viewer_test_asset viewer_weapon_assets)
+    add_dependencies(test_campaign viewer_test_asset viewer_weapon_assets multiplayer_test_character)
     add_test(NAME multiplayer_campaign COMMAND test_campaign "${VIEWER_TEST_ASSET}" "${CMAKE_CURRENT_BINARY_DIR}/campaign-fixture")
     add_executable(test_voice_relay tests/test_voice_relay.cpp)
     target_link_libraries(test_voice_relay PRIVATE multiplayer_core)
@@ -265,15 +273,10 @@ if(BUILD_TESTING)
     add_dependencies(test_game_sessions viewer_test_asset viewer_weapon_assets)
     add_test(NAME multiplayer_game_sessions COMMAND test_game_sessions "${VIEWER_TEST_ASSET}")
     set_tests_properties(multiplayer_game_sessions PROPERTIES TIMEOUT 60)
-    set(scenario_character "${CMAKE_CURRENT_BINARY_DIR}/scenario-character.glb")
-    add_custom_command(OUTPUT "${scenario_character}"
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/zombie_loopback.py"
-            --write-character "${scenario_character}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/zombie_loopback.py" VERBATIM)
-    add_executable(test_scaled_scenario tests/test_scaled_scenario.cpp "${scenario_character}")
+    add_executable(test_scaled_scenario tests/test_scaled_scenario.cpp)
     target_link_libraries(test_scaled_scenario PRIVATE multiplayer_server_runtime)
     viewer_warnings(test_scaled_scenario)
-    add_dependencies(test_scaled_scenario viewer_test_asset viewer_weapon_assets)
+    add_dependencies(test_scaled_scenario viewer_test_asset viewer_weapon_assets multiplayer_test_character)
     add_test(NAME multiplayer_scaled_scenario COMMAND test_scaled_scenario "${VIEWER_TEST_ASSET}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/scaled_scenario.toml" "${scenario_character}")
     set_tests_properties(multiplayer_scaled_scenario PROPERTIES TIMEOUT 60)
@@ -342,6 +345,8 @@ if(BUILD_TESTING)
     add_executable(test_multiplayer_zombie_attacks tests/test_zombie_attacks.cpp)
     add_executable(test_multiplayer_arena tests/test_arena.cpp)
     target_link_libraries(test_multiplayer_arena PRIVATE multiplayer_core multiplayer_character_canvas)
+    target_compile_definitions(test_multiplayer_arena PRIVATE TEST_ZOMBIE_MODEL="${scenario_character}")
+    add_dependencies(test_multiplayer_arena multiplayer_test_character)
     viewer_warnings(test_multiplayer_arena)
     add_test(NAME multiplayer_arena COMMAND test_multiplayer_arena "${CMAKE_CURRENT_BINARY_DIR}/arena-fixture")
     target_link_libraries(test_multiplayer_zombie_attacks PRIVATE multiplayer_core)

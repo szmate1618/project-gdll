@@ -254,6 +254,7 @@ void checkScrubDepth(const std::filesystem::path& output) {
         require(color==capture(renderer,camera,false) && z==depth(),"Scrub changed colour or depth");
         require(renderer.cropStats().drawCalls==draws && renderer.cropStats().scrubTriangles==draws*triangles,
                 "Unexpected shrub depth pass");
+        require(!glIsEnabled(GL_POLYGON_OFFSET_FILL),"Shrub depth bias leaked into later draws");
         viewer::Renderer::checkErrors("shrub depth and colour");
     };
     for (auto mode : {viewer::SceneDepthMode::Conventional24, viewer::SceneDepthMode::Conventional32,

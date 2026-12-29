@@ -59,7 +59,8 @@ int main(int argc, char** argv) {
         const auto copy = std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing;
         for (const auto* directory : {"storage", "vehicles", "skills"})
             std::filesystem::copy(std::filesystem::path(MP_ROOT) / directory, resources / directory, copy);
-        for (const auto* file : {"skills.toml", "doors.toml"})
+        std::filesystem::create_directories(resources / "assets/player");
+        for (const auto* file : {"skills.toml", "doors.toml", "assets/player/locomotion.json"})
             std::filesystem::copy_file(std::filesystem::path(MP_ROOT) / file, resources / file,
                                        std::filesystem::copy_options::overwrite_existing);
         {

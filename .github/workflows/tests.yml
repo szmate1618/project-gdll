@@ -16,8 +16,8 @@ jobs:
   tests:
     name: Linux (${{ matrix.build_type }})
     runs-on: ubuntu-24.04
-    # A cold build of all test targets can take 30 minutes before CTest starts.
-    timeout-minutes: 45
+    # Leave room for software-rendered Debug tests after a cold build.
+    timeout-minutes: ${{ matrix.build_type == 'Debug' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix:

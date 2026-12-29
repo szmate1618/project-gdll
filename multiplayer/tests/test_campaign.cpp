@@ -718,6 +718,7 @@ int main(int argc,char** argv) {
         rejects([&] { saves.complete(run.id,0); });
         run=saves.create("Mission integration");
         Options options; options.map=argc>3?argv[3]:argv[1]; options.campaignMode=true;
+        if (argc==3) options.zombieAssets=TEST_ZOMBIE_MODEL;
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
         options.zombieCount=campaignConfig().slots;
         furnishedStarts(options,std::filesystem::path(argv[2])/"furnished-starts",argc>3);

@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 
+from zombie_loopback import write_glb
+
 client = sys.argv[1]
 
 
@@ -21,6 +23,8 @@ def wait_for(process, log, text):
 
 with tempfile.TemporaryDirectory(prefix="godollo-arena-") as temporary:
     root = Path(temporary)
+    character = root / "zombie.glb"
+    write_glb(character, upright=True)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -29,13 +33,13 @@ with tempfile.TemporaryDirectory(prefix="godollo-arena-") as temporary:
     log = root / "host.log"
     with log.open("w") as output:
         host = subprocess.Popen([client, str(root / "missing-map.glb"), "--host", "--arena", "--headless",
-                                 "--port", str(port), "--seconds", "10"],
+                                 "--zombies", str(character), "--port", str(port), "--seconds", "10"],
                                 env=environment, stdout=output, stderr=subprocess.STDOUT)
         try:
             wait_for(host, log, "Spawned as player 1")
             environment["GD_CHARACTER_PROFILE"] = str(root / "remote" / "character.json")
             remote = subprocess.run([client, str(root / "different-missing-map.glb"), "--connect",
-                                     f"127.0.0.1:{port}", "--headless", "--seconds", "1"],
+                                     f"127.0.0.1:{port}", "--headless", "--zombies", str(character), "--seconds", "1"],
                                     env=environment, capture_output=True, text=True, timeout=20)
             text = remote.stdout + remote.stderr
             if remote.returncode or "Connected as player 2" not in text or "arena_wave=1 equipped_slot=11" not in text:
