@@ -143,41 +143,20 @@ void validateSettings(const Settings& settings) {
         voice.releaseMs < 100 || voice.releaseMs > 1000)
         throw std::invalid_argument("Invalid voice settings");
 }
-void saveSettings(const std::filesystem::path& path, const Settings& preferences) {
-    validateSettings(preferences);
-    const auto& settings = preferences.graphics;
+namespace {
+template<class Write, class Validate>
+void saveSettingsFile(const std::filesystem::path& path, Write write, Validate validate) {
     if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path());
     auto temporary = path;
     temporary += "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
     try {
         {
             std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-            // Older clients still require the two-state field in schema 1.
-            output << "schema_version = 1\n\n[graphics]\nfullscreen = " << (settings.windowMode == WindowMode::Windowed ? "false" : "true")
-                   << "\nwindow_mode = \"" << windowModeNames.at(static_cast<int>(settings.windowMode)) << '"'
-                   << "\nopengl_version = \"" << openGLVersionNames.at(static_cast<int>(settings.openGLVersion)) << '"'
-                   << "\nrender_resolution = \"" << resolutionName(settings.resolution)
-                   << "\"\ndistant_scenery_meters = " << static_cast<int>(distantSceneryDistances[settings.distantScenery])
-                   << "\nshadow_casters = \"" << casterNames[static_cast<int>(settings.shadowCasters)]
-                   << "\"\nsun_shadow_resolution = " << settings.sunShadowResolution
-                   << "\nskip_highest_detail = " << (settings.skipHighestDetail ? "true" : "false")
-                   << "\nscenery_atlas = " << (settings.sceneryAtlas ? "true" : "false")
-                   << "\npredictive_scenery = " << (settings.predictiveScenery ? "true" : "false")
-                   << "\ngpu_queue_limit = " << settings.gpuQueueLimit
-                   << "\ncosmetic_detail = \"" << cosmeticDetailNames.at(static_cast<int>(settings.cosmeticDetail)) << '"'
-                   << "\nambient_occlusion_quality = \"" << ambientOcclusionNames.at(static_cast<int>(settings.ambientOcclusion)) << '"'
-                   << "\nvehicle_lighting = " << (settings.vehicleLighting ? "true" : "false")
-                   << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';
-            const auto& voice = preferences.audio.voice;
-            output << "\n[audio.voice]\nmode = \"" << voiceModes.at(static_cast<int>(voice.mode))
-                   << "\"\nvolume = " << toml::value<double>(voice.volume)
-                   << "\nmicrophone_gain = " << toml::value<double>(voice.microphoneGain)
-                   << "\nthreshold_db = " << toml::value<double>(voice.thresholdDb)
-                   << "\nrelease_ms = " << voice.releaseMs << '\n';
+            write(output);
             output.flush();
             if (!output) throw std::runtime_error("Cannot write settings");
         }
-        (void)loadSettings(temporary);
+        validate(temporary);
 #ifdef _WIN32
         if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             throw std::runtime_error("Cannot replace settings");
@@ -190,11 +169,54 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
         throw;
     }
 }
+}
+void saveSettings(const std::filesystem::path& path, const Settings& preferences) {
+    validateSettings(preferences);
+    const auto& settings = preferences.graphics;
+    saveSettingsFile(path, [&](std::ostream& output) {
+        // Older clients still require the two-state field in schema 1.
+        output << "schema_version = 1\n\n[graphics]\nfullscreen = " << (settings.windowMode == WindowMode::Windowed ? "false" : "true")
+               << "\nwindow_mode = \"" << windowModeNames.at(static_cast<int>(settings.windowMode)) << '"'
+               << "\nopengl_version = \"" << openGLVersionNames.at(static_cast<int>(settings.openGLVersion)) << '"'
+               << "\nrender_resolution = \"" << resolutionName(settings.resolution)
+               << "\"\ndistant_scenery_meters = " << static_cast<int>(distantSceneryDistances[settings.distantScenery])
+               << "\nshadow_casters = \"" << casterNames[static_cast<int>(settings.shadowCasters)]
+               << "\"\nsun_shadow_resolution = " << settings.sunShadowResolution
+               << "\nskip_highest_detail = " << (settings.skipHighestDetail ? "true" : "false")
+               << "\nscenery_atlas = " << (settings.sceneryAtlas ? "true" : "false")
+               << "\npredictive_scenery = " << (settings.predictiveScenery ? "true" : "false")
+               << "\ngpu_queue_limit = " << settings.gpuQueueLimit
+               << "\ncosmetic_detail = \"" << cosmeticDetailNames.at(static_cast<int>(settings.cosmeticDetail)) << '"'
+               << "\nambient_occlusion_quality = \"" << ambientOcclusionNames.at(static_cast<int>(settings.ambientOcclusion)) << '"'
+               << "\nvehicle_lighting = " << (settings.vehicleLighting ? "true" : "false")
+               << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';
+        const auto& voice = preferences.audio.voice;
+        output << "\n[audio.voice]\nmode = \"" << voiceModes.at(static_cast<int>(voice.mode))
+               << "\"\nvolume = " << toml::value<double>(voice.volume)
+               << "\nmicrophone_gain = " << toml::value<double>(voice.microphoneGain)
+               << "\nthreshold_db = " << toml::value<double>(voice.thresholdDb)
+               << "\nrelease_ms = " << voice.releaseMs << '\n';
+    }, loadSettings);
+}
 void writeSettings(const std::filesystem::path& path, const Settings& settings) {
     if (path.empty()) return;
     try { saveSettings(path, settings); }
     catch (const std::exception& error) {
         std::cerr << "Settings could not be saved to " << path.u8string() << ": " << error.what() << '\n';
     }
+}
+std::filesystem::path privacySettingsPath() { return userDataDirectory() / "privacy.toml"; }
+PrivacySettings loadPrivacySettings(const std::filesystem::path& path) {
+    if (!std::filesystem::exists(path)) return {};
+    const auto table = toml::parse_file(path.u8string());
+    if (required<std::int64_t>(table, "schema_version") != 1)
+        throw std::runtime_error("Unsupported privacy settings version");
+    return {required<bool>(table, "generate_crash_dumps")};
+}
+void savePrivacySettings(const std::filesystem::path& path, PrivacySettings privacy) {
+    saveSettingsFile(path, [&](std::ostream& output) {
+        output << "schema_version = 1\ngenerate_crash_dumps = "
+               << (privacy.generateCrashDumps ? "true" : "false") << '\n';
+    }, loadPrivacySettings);
 }
 }

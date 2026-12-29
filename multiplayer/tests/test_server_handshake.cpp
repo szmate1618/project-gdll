@@ -16,6 +16,8 @@ constexpr HSteamNetConnection connection = 1;
 namespace multiplayer {
 Network::Network(float, float) {}
 Network::~Network() = default;
+bool Network::sendReport(HSteamNetConnection, std::string_view) { return false; }
+std::string Network::failureStats(HSteamNetConnection) const { return {}; }
 void Network::listen(std::uint16_t, bool, std::size_t) {}
 std::uint16_t Network::listeningPort() const { return 27020; }
 std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
@@ -37,7 +39,8 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
 bool Network::send(HSteamNetConnection c, const Message& message, bool reliable) {
     if (c != connection) throw std::runtime_error("Unexpected handshake recipient");
     if (const auto* welcome = std::get_if<Welcome>(&message)) {
-        if (!welcome->player || !reliable) throw std::runtime_error("Invalid welcome");
+        if (!welcome->player || !reliable || welcome->acceptsReports == earlyHello)
+            throw std::runtime_error("Invalid welcome or report capability");
         ++welcomes;
     } else if (const auto* snapshot = std::get_if<Snapshot>(&message)) {
         if (snapshot->players.size() != 1) throw std::runtime_error("Joined player missing from snapshot");
@@ -63,7 +66,9 @@ int main(int argc, char** argv) {
             char program[] = "godollo_server", noTrees[] = "--no-trees";
             char count[] = "--zombie-count", zero[] = "0";
             char* args[] = {program, argv[1], noTrees, count, zero};
-            multiplayer::runServer(multiplayer::parseServerOptions(5, args), {}, [] { return !running; });
+            auto server = multiplayer::parseServerOptions(5, args);
+            if (early) server.reportRetentionDays = 0;
+            multiplayer::runServer(server, {}, [] { return !running; });
             if (welcomes != 1 || snapshots < 1 || closes != 1 || closeReason != "Client left")
                 throw std::runtime_error("Hello before Connected was lost or later Connected reset the joined peer");
         }

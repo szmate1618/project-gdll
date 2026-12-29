@@ -1,4 +1,5 @@
 #include "network.hpp"
+#include "diagnostics/report.hpp"
 #include "ragdoll_pose_codec.hpp"
 #include <steam/isteamnetworkingutils.h>
 #include <stdexcept>
@@ -123,6 +124,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
     sockets_->RunCallbacks();
     for (const auto c : connections_) pump(c);
     std::vector<std::pair<HSteamNetConnection, Message>> result;
+    reportPackets.clear();
     // Bound receive work so a peer cannot indefinitely postpone simulation ticks.
     for (int i = 0; i < 128; ++i) {
         SteamNetworkingMessage_t* raw = nullptr;
@@ -131,12 +133,15 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
         if (!count) break;
         const auto c = raw->m_conn;
         try {
-            if (connections_.count(c)) {
+            if (connections_.count(c) && raw->m_idxLane == 3) {
+                if (raw->m_cbSize > 0 && raw->m_cbSize <= int(diagnostics::maxPacket))
+                    reportPackets.emplace_back(c, std::string(static_cast<const char*>(raw->m_pData), raw->m_cbSize));
+            } else if (connections_.count(c)) {
                 auto message = decode(raw->m_pData, raw->m_cbSize);
                 if (receiveMessage(c, message)) result.emplace_back(c, std::move(message));
             }
         }
-        catch (const std::exception&) { close(c, "Malformed or incompatible message"); }
+        catch (const std::exception&) { close(c, "Malformed or incompatible message", malformedMessage); }
         raw->Release();
     }
     events.clear(); events.swap(pendingEvents_);
@@ -250,9 +255,37 @@ bool Network::send(HSteamNetConnection c, const Message& message, bool reliable)
 bool Network::configureLanes(HSteamNetConnection c) {
     // Reserve a share for bulk even when essential snapshots saturate the link.
     // Separate lanes also prevent reliable pose retransmits blocking movement.
-    const int priorities[] = {0, 0, 0};
-    const uint16 weights[] = {4, 1, 2};
-    return sockets_->ConfigureConnectionLanes(c, 3, priorities, weights) == k_EResultOK;
+    const int priorities[] = {0, 0, 0, 1};
+    const uint16 weights[] = {4, 1, 2, 1};
+    return sockets_->ConfigureConnectionLanes(c, 4, priorities, weights) == k_EResultOK;
+}
+std::string Network::failureStats(HSteamNetConnection c) const {
+    std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+    SteamNetConnectionRealTimeStatus_t s{};
+    if (!connections_.count(c) || sockets_->GetConnectionRealTimeStatus(c, &s, 0, nullptr) != k_EResultOK)
+        return " transport=unavailable";
+    return " ping_ms=" + std::to_string(s.m_nPing) + " pending_bytes=" +
+        std::to_string(s.m_cbPendingReliable + s.m_cbPendingUnreliable) +
+        " unacked_bytes=" + std::to_string(s.m_cbSentUnackedReliable);
+}
+bool Network::sendReport(HSteamNetConnection c, std::string_view bytes) {
+    std::lock_guard<std::recursive_mutex> lock(runtimeMutex);
+    SteamNetConnectionRealTimeStatus_t status{};
+    SteamNetConnectionRealTimeLaneStatus_t lanes[4]{};
+    if (bytes.empty() || bytes.size() > diagnostics::maxPacket || !connections_.count(c) ||
+        sockets_->GetConnectionRealTimeStatus(c, &status, 4, lanes) != k_EResultOK ||
+        status.m_eState != k_ESteamNetworkingConnectionState_Connected ||
+        status.m_cbPendingReliable + status.m_cbPendingUnreliable > 16384 ||
+        lanes[3].m_cbSentUnackedReliable > 32768) return false;
+    auto* packet = SteamNetworkingUtils()->AllocateMessage(int(bytes.size()));
+    if (!packet) return false;
+    std::memcpy(packet->m_pData, bytes.data(), bytes.size());
+    packet->m_conn = c;
+    packet->m_idxLane = 3;
+    packet->m_nFlags = k_nSteamNetworkingSend_ReliableNoNagle;
+    int64 result = 0;
+    sockets_->SendMessages(1, &packet, &result);
+    return result > 0;
 }
 void Network::pump(HSteamNetConnection c) {
     const auto queued = outgoing_.find(c);

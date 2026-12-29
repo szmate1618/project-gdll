@@ -19,18 +19,22 @@ from vehicle_package import check_vehicle_package
 
 def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
+    if not os.access(package / "GodolloCrashReporter", os.X_OK) or not (package / "licenses/crashpad-notices.txt").is_file():
+        raise RuntimeError("Missing executable crash handler or notices")
     if not (package / "assets/terrain/Grass004_1K-JPG_Color.jpg").is_file():
         raise RuntimeError("Package is missing terrain grass detail")
     for document, controls in {
         "briefing": ("briefing-reset", "briefing-recall", "briefing-return", "briefing-pool", "briefing-random",
-                     "failure-debriefing"),
-        "mission-menu": ("mission-title", "mission-debriefing", "mission-copy", "mission-resume", "mission-abandon"),
-        "main-menu": ("character-random", "character-use", "hosting-rejoin"),
+                     "failure-debriefing", "briefing-report"),
+        "mission-menu": ("mission-title", "mission-debriefing", "mission-copy", "mission-resume", "mission-abandon", "mission-report"),
+        "report": ("logs", "settings", "system", "hardware", "dump", "auto", "preview", "send"),
+        "main-menu": ("character-random", "character-use", "hosting-rejoin", "open-settings",
+                      "privacy-tab", "generate-crash-dumps", "settings-back"),
     }.items():
         page = (package / "ui" / (document + ".rml")).read_text(encoding="utf-8")
         if not (package / "ui" / (document + ".rcss")).is_file() or any(
                 f'id="{control}"' not in page for control in controls):
-            raise RuntimeError(f"Missing packaged campaign UI in {document}")
+            raise RuntimeError(f"Missing packaged UI in {document}")
     if not (package / "scenarios/campaign/mariabesnyo/scenario.toml").is_file():
         raise RuntimeError("Missing packaged campaign configuration")
     for color in ("red", "yellow", "blue", "white", "black"):
@@ -276,6 +280,11 @@ def main():
                     if (rendered.returncode or not screenshot.is_file() or "OpenGL renderer:" not in rendered.stdout
                             or "Settings: " in rendered.stderr):
                         raise RuntimeError("Packaged graphical client failed:\n" + rendered.stdout + rendered.stderr)
+                    logs = list((package / "userdata/diagnostics/logs").glob("*.log"))
+                    if len(logs) != 1 or "capture ready" not in logs[0].read_text() or "exit clean" not in logs[0].read_text():
+                        raise RuntimeError("Relocated client failed to initialize local crash capture:\n" + rendered.stderr)
+                    if (package / "userdata/diagnostics/pending").exists():
+                        raise RuntimeError("A normal game session queued a report without consent")
                     fallback = "OpenGL 4.3 Core unavailable" in rendered.stderr and "OpenGL target: 3.3 Core" in rendered.stdout
                     if ("fullscreen; render resolution 1280x720" not in rendered.stdout or
                             ("OpenGL target: 4.3 Core" not in rendered.stdout and not fallback)):

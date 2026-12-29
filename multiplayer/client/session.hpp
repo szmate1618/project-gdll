@@ -6,8 +6,10 @@ struct GLFWwindow;
 namespace multiplayer {
 class MenuView;
 class CharacterCreation;
+namespace diagnostics { class Client; }
 struct HostRejoin;
 struct LocalSession {
+    diagnostics::Client* diagnostics = nullptr;
     ResumeToken ownerKey{};
     MenuView* menu = nullptr;
     CharacterCreation* characters = nullptr;

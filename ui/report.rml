@@ -1,0 +1,43 @@
+<rml>
+<head><title>Diagnostic report</title><link type="text/rcss" href="report.rcss" /></head>
+<body>
+<div id="panel">
+    <div id="kicker">PRIVATE BETA   /   DIAGNOSTICS</div>
+    <div id="title">Send a report</div>
+    <div id="destination"></div>
+    <div id="edit">
+        <div id="source"></div>
+        <button id="switch">CHANGE SESSION</button>
+        <div id="attachments">
+            <label for="logs"><input type="checkbox" id="logs"/>Diagnostic logs<span>Game events and network errors</span></label>
+            <label for="settings"><input type="checkbox" id="settings"/>Game settings<span>Current graphics and audio preferences</span></label>
+            <label for="system"><input type="checkbox" id="system"/>System information<span>Current OS and driver versions</span></label>
+            <label for="hardware"><input type="checkbox" id="hardware"/>Hardware information<span>Current CPU, graphics card and memory</span></label>
+            <label for="dump" id="dump-label"><input type="checkbox" id="dump"/>Crash memory dump<span id="dump-help">May include personal data in memory</span></label>
+        </div>
+        <div id="note">What happened? <span>Optional</span></div>
+        <textarea id="comment" maxlength="500" rows="4"></textarea>
+        <div id="automatic">
+            <div class="caption">FUTURE NETWORK ERRORS</div>
+            <label for="auto"><input type="checkbox" id="auto"/>Send recent diagnostic logs automatically</label>
+            <div class="help">Saves immediately for this server. Only after an unexpected disconnect. No dumps or other attachments.</div>
+        </div>
+        <button id="preview">PREVIEW REPORT</button>
+    </div>
+    <div id="review">
+        <div id="files">
+            <button id="file0"></button><button id="file1"></button><button id="file2"></button>
+            <button id="file3"></button><button id="file4"></button><button id="file5"></button>
+        </div>
+        <div id="content"></div>
+        <div id="pages">
+            <button id="first">FIRST</button><button id="prev">PREV</button>
+            <span id="page"></span>
+            <button id="next">NEXT</button><button id="last">LAST</button>
+        </div>
+    </div>
+    <div id="status"></div>
+    <div id="actions"><button id="cancel">CANCEL</button><button id="send">SEND</button></div>
+</div>
+</body>
+</rml>

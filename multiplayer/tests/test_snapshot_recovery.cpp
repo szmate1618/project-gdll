@@ -260,8 +260,11 @@ void expectRejection(Network& receiver, HSteamNetConnection connection) {
     while (Clock::now() < deadline) {
         require(receiver.receive().empty(), "Invalid snapshot traffic reached gameplay");
         for (const auto& event : receiver.events)
-            if (event.connection == connection && event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally &&
-                event.endReason == k_ESteamNetConnectionEnd_App_Generic) return;
+            if (event.connection == connection && event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
+                require(event.endReason == malformedMessage && !canReconnect(event.endReason) &&
+                    event.reason == "Malformed or incompatible message", "Wrong rejection category for malformed traffic");
+                return;
+            }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     throw std::runtime_error("Invalid snapshot traffic was not rejected");

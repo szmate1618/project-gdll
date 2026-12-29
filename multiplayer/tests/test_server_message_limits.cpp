@@ -60,6 +60,8 @@ Snapshot oneByteOverLimit() {
 namespace multiplayer {
 Network::Network(float, float) {}
 Network::~Network() = default;
+bool Network::sendReport(HSteamNetConnection, std::string_view) { return false; }
+std::string Network::failureStats(HSteamNetConnection) const { return {}; }
 void Network::listen(std::uint16_t, bool, std::size_t) {}
 std::uint16_t Network::listeningPort() const { return 27020; }
 HSteamNetConnection Network::connect(const std::string&) { return affected; }

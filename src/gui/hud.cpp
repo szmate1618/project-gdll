@@ -374,7 +374,7 @@ struct Hud::Impl {
         if (screen == HudScreen::MissionMenu) {
             const auto summary=state.missionMode==MissionMenuMode::Death ?
                 (state.medical ? majorInjurySummary(*state.medical) : std::string{}) : state.missionDebriefing;
-            missionMenu->configure(state.missionMode,state.missionName,state.missionNotice,summary);
+            missionMenu->configure(state.missionMode,state.missionName,state.missionNotice,summary,state.reportsEnabled);
             for (const auto key : missionKeys) missionMenu->key(key);
             missionKeys.clear();
             renderer.render(*context, width, height, [&] { missionMenu->process(pointerEvents, width, height, presentation); });

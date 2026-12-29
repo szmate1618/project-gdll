@@ -13,6 +13,8 @@ constexpr HSteamNetConnection alice = 101, bob = 102, unjoined = 103;
 namespace multiplayer {
 Network::Network(float, float) {}
 Network::~Network() = default;
+bool Network::sendReport(HSteamNetConnection, std::string_view) { return false; }
+std::string Network::failureStats(HSteamNetConnection) const { return {}; }
 void Network::listen(std::uint16_t, bool, std::size_t) {}
 std::uint16_t Network::listeningPort() const { return 27020; }
 std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {

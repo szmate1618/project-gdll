@@ -28,10 +28,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake pkg-config libgl1-mesa-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-            libssl-dev libprotobuf-dev protobuf-compiler xvfb xauth libgl1-mesa-dri fonts-dejavu-core nasm libva-dev ffmpeg
+            libssl-dev libcurl4-openssl-dev zlib1g-dev libprotobuf-dev protobuf-compiler xvfb xauth libgl1-mesa-dri fonts-dejavu-core nasm libva-dev ffmpeg
       - name: Configure release build
         run: >-
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DGD_CLIENT_SYMBOLS=ON -DGD_BUILD_ID=${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON -DBUILD_TESTING=OFF
       - name: Prepare downloaded HUD icons
         run: |
@@ -41,6 +42,22 @@ jobs:
         run: >-
           cmake --build build --parallel 2
           --target godollo_viewer godollo_server godollo_client
+      - name: Separate matching Linux crash symbols
+        run: |
+          mkdir -p build/crash-symbols
+          for binary in godollo_client GodolloCrashReporter; do
+            objcopy --only-keep-debug build/multiplayer/$binary build/crash-symbols/$binary.debug
+            strip --strip-debug build/multiplayer/$binary
+          done
+          strip --strip-debug build/godollo_viewer build/multiplayer/godollo_server
+      - name: Retain Linux symbols separately in private builds
+        if: github.event.repository.private
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash-symbols-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-linux
+          path: build/crash-symbols/
+          if-no-files-found: error
+          retention-days: 90
       - name: Package Linux multiplayer client
         run: cmake -P multiplayer/linux/package.cmake
       - name: Archive binaries with the same shared runtime
@@ -50,7 +67,7 @@ jobs:
             godollo-client-linux-x86_64/lib godollo-client-linux-x86_64/licenses \
             godollo-client-linux-x86_64/credits/software godollo-client-linux-x86_64/REPLAY.md
           tar -czf build/godollo-apps-linux-x86_64.tar.gz -C build \
-            godollo_viewer multiplayer/godollo_server multiplayer/godollo_client \
+            godollo_viewer multiplayer/godollo_server multiplayer/godollo_client multiplayer/GodolloCrashReporter \
             -C desktop-runtime lib licenses credits REPLAY.md
       - name: Upload matching library sources separately
         uses: actions/upload-artifact@v7
@@ -143,6 +160,7 @@ jobs:
       - name: Configure Windows game
         run: >-
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          -DGD_CLIENT_SYMBOLS=ON -DGD_BUILD_ID=${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/build/vcpkg/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_MANIFEST_DIR="${{ github.workspace }}/multiplayer/windows"
           -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
@@ -152,7 +170,7 @@ jobs:
       - name: Build Windows game and session checks
         run: >-
           cmake --build build --config Release --parallel 2
-          --target godollo_client godollo_server viewer_test_asset prepare_vegetation test_replay test_menu_movie test_multiplayer_assets test_scene_fingerprint test_snapshot_compression test_snapshot_recovery test_game_sessions test_scaled_scenario test_boid_simulation test_multiplayer_birds test_procedural_race test_procedural_race_terrain test_procedural_race_codec test_multiplayer_procedural_racing
+          --target godollo_client godollo_server test_diagnostics viewer_test_asset prepare_vegetation test_replay test_menu_movie test_multiplayer_assets test_scene_fingerprint test_snapshot_compression test_snapshot_recovery test_game_sessions test_scaled_scenario test_boid_simulation test_multiplayer_birds test_procedural_race test_procedural_race_terrain test_procedural_race_codec test_multiplayer_procedural_racing
       - name: Bake and verify every mip of a Windows shrub texture
         run: ./build/Release/prepare_vegetation.exe forest_shrub assets/forests/shrub.png build/baked-shrub
       - name: Check Windows sessions and cross-platform scene fingerprint
@@ -160,16 +178,31 @@ jobs:
           GD_TEST_REQUIRE_LEGACY_ACP: '1'
         run: >-
           ctest --test-dir build -C Release
-          -R '^(viewer_(replay|boid_simulation|procedural_race|procedural_race_terrain)|multiplayer_(assets|menu_movie|fingerprint|snapshot_compression|snapshot_recovery|game_sessions|scaled_scenario|game_modes|loopback|birds|procedural_race_codec|procedural_racing))$'
+          -R '^(viewer_(replay|boid_simulation|procedural_race|procedural_race_terrain)|multiplayer_(diagnostics|assets|menu_movie|fingerprint|snapshot_compression|snapshot_recovery|game_sessions|scaled_scenario|game_modes|loopback|birds|procedural_race_codec|procedural_racing))$'
           --output-on-failure --no-tests=error
       - name: Check executable startup
-        run: ./build/multiplayer/Release/godollo_client.exe --help
+        run: |
+          ./build/multiplayer/Release/godollo_client.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./build/multiplayer/Release/test_diagnostics.exe --startup (Resolve-Path build/multiplayer/Release/GodolloCrashReporter.exe).Path
+      - name: Retain Windows symbols separately in private builds
+        if: github.event.repository.private
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash-symbols-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-windows
+          path: |
+            build/multiplayer/Release/godollo_client.pdb
+            build/multiplayer/Release/GodolloCrashReporter.pdb
+          if-no-files-found: error
+          retention-days: 90
       - name: Package Windows game
         shell: pwsh
         run: |
           $package = 'build/windows-client'
           New-Item -ItemType Directory -Force "$package/assets", "$package/multiplayer/client", "$package/licenses"
           Copy-Item build/multiplayer/Release/godollo_client.exe $package
+          Copy-Item build/multiplayer/Release/GodolloCrashReporter.exe $package
+          Copy-Item build/multiplayer/crashpad-notices.txt "$package/licenses"
           Copy-Item shaders, ui, storage, skills, vehicles, credits $package -Recurse
           Copy-Item credits/assets/IBM_PLEX_OFL.txt "$package/licenses/IBM-Plex.txt"
           New-Item -ItemType Directory -Force "$package/data/assets", "$package/gui"

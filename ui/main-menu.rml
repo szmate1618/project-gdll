@@ -32,7 +32,8 @@
                 <button id="play-host" class="menu-action"><span class="action-key">2</span><span class="action-name">HOST GAME</span><span class="action-detail">Start a session with friends</span></button>
                 <button id="play-join" class="menu-action"><span class="action-key">3</span><span class="action-name">JOIN GAME</span><span class="action-detail">Connect to an existing server</span></button>
                 <button id="create-character" class="menu-action"><span class="action-key">4</span><span class="action-name">CHARACTERS</span><span class="action-detail">Choose, create and edit your characters</span></button>
-                <button id="quit-game" class="menu-action"><span class="action-key">5</span><span class="action-name">QUIT</span></button>
+                <button id="open-settings" class="menu-action"><span class="action-key">5</span><span class="action-name">SETTINGS</span><span class="action-detail">Privacy and crash dumps</span></button>
+                <button id="quit-game" class="menu-action"><span class="action-key">6</span><span class="action-name">QUIT</span></button>
             </div>
             <div id="connection-panel" class="panel">
                 <div id="connection-title">CONNECTION</div>
@@ -41,8 +42,24 @@
                 <div id="connection-note">Use the host's numeric IP address and UDP port.</div>
             </div>
             <div id="offline-hint">SINGLE PLAYER IS PRIVATE AND WORKS OFFLINE.</div>
-            <div id="controls-hint">CLICK OR USE 1-5 / ARROWS + ENTER. TAB EDITS FIELDS.</div>
+            <div id="controls-hint">CLICK OR USE 1-6 / ARROWS + ENTER. TAB EDITS FIELDS.</div>
             <div id="session-hint">ESC DURING PLAY LEAVES THE SESSION.</div>
+        </div>
+        <div id="settings-screen">
+            <tabset id="settings-tabs">
+                <tab id="privacy-tab">PRIVACY</tab>
+                <panel id="privacy-panel">
+                    <label id="crash-dump-label" for="generate-crash-dumps">
+                        <span id="crash-dump-title">Enable crash dump generation</span>
+                        <input id="generate-crash-dumps" type="checkbox" checked="checked" />
+                        <span class="switch-knob"></span>
+                        <span class="switch-on">ON</span><span class="switch-off">OFF</span>
+                    </label>
+                    <div id="crash-dump-description">Allow Crashpad to save a local memory dump after a crash. Dumps can contain private information. A dump is sent only if you select it in a report.</div>
+                    <div id="crash-dump-status">Changes take effect on the next launch. If Crashpad cannot start, you can still play.</div>
+                </panel>
+            </tabset>
+            <button id="settings-back" class="session-action">ESC - BACK TO MENU</button>
         </div>
         <div id="host-screen">
             <div id="host-categories"></div>

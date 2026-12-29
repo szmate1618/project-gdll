@@ -15,7 +15,7 @@ namespace multiplayer {
 namespace {
 GameMenu& menu(GLFWwindow* window) { return *static_cast<GameMenu*>(glfwGetWindowUserPointer(window)); }
 }
-GameMenu::GameMenu(const Options& defaults) {
+GameMenu::GameMenu(const Options& defaults, bool captureUnavailable) : captureUnavailable_(captureUnavailable) {
     window_ = createClientWindow(defaults);
     try {
         glfwSwapInterval(1);
@@ -34,6 +34,8 @@ GameMenu::~GameMenu() {
 }
 void GameMenu::handleCommand() {
     const auto command = view_->takeCommand();
+    // Keep an error visible even if the player toggled and pressed Back together.
+    if (subpage_ == MenuScreen::Settings && !savePrivacyChange()) return;
     switch (command) {
     case MenuCommand::SinglePlayer:
     case MenuCommand::Host:
@@ -60,16 +62,52 @@ void GameMenu::handleCommand() {
         break;
     case MenuCommand::Join: if (prepareCharacter()) choice_ = GameMode::Join; break;
     case MenuCommand::Quit: choice_ = GameMode::Quit; break;
+    case MenuCommand::Settings: openSettings(); break;
     case MenuCommand::Character:
-        creating_ = true;
+        subpage_ = MenuScreen::Character;
         glfwSetWindowTitle(window_, "Godollo | Characters");
         break;
     case MenuCommand::Back:
-        if (creating_) leaveCharacterCreation();
-        else { setupMode_ = GameMode::Menu; status_.clear(); glfwSetWindowTitle(window_, "Godollo | Choose a game mode"); }
+        if (subpage_ == MenuScreen::Character) leaveCharacterCreation();
+        else {
+            subpage_.reset();
+            setupMode_ = GameMode::Menu;
+            status_.clear();
+            glfwSetWindowTitle(window_, "Godollo | Choose a game mode");
+        }
         break;
     case MenuCommand::Cancel: cancelled_ = true; break;
     case MenuCommand::None: break;
+    }
+}
+void GameMenu::openSettings() {
+    subpage_ = MenuScreen::Settings;
+    glfwSetWindowTitle(window_, "Godollo | Settings");
+    status_.clear();
+    try {
+        privacy_ = viewer::loadPrivacySettings(viewer::privacySettingsPath());
+        view_->setGenerateCrashDumps(privacy_.generateCrashDumps);
+        if (captureUnavailable_) status_ = "Crashpad could not start. No dump will be saved this session.";
+    } catch (const std::exception& error) {
+        std::cerr << "Privacy settings: " << error.what() << '\n';
+        privacy_.generateCrashDumps = false;
+        view_->setGenerateCrashDumps(false, false);
+        status_ = "Could not read userdata/privacy.toml. Crash dumps are disabled.";
+    }
+}
+bool GameMenu::savePrivacyChange() {
+    const bool enabled = view_->generateCrashDumps();
+    if (enabled == privacy_.generateCrashDumps) return true;
+    try {
+        viewer::savePrivacySettings(viewer::privacySettingsPath(), {enabled});
+        privacy_.generateCrashDumps = enabled;
+        status_.clear();
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << "Privacy settings: " << error.what() << '\n';
+        view_->setGenerateCrashDumps(privacy_.generateCrashDumps);
+        status_ = "Could not save your privacy setting. The previous choice is still in effect.";
+        return false;
     }
 }
 CharacterCreation* GameMenu::characters() {
@@ -81,12 +119,12 @@ bool GameMenu::prepareCharacter() {
         view_->editCharacter(*characters());
         if (!characterCreation_->library().activeId().empty()) return true;
         status_ = "Create or choose a character before playing.";
-        creating_ = true; glfwSetWindowTitle(window_, "Godollo | Characters");
+        subpage_ = MenuScreen::Character; glfwSetWindowTitle(window_, "Godollo | Characters");
     } catch (const std::exception& error) { status_ = error.what(); }
     return false;
 }
 void GameMenu::leaveCharacterCreation() {
-    creating_ = false;
+    subpage_.reset();
     if (characterCreation_) characterCreation_->releasePointer();
     glfwSetWindowTitle(window_, setupMode_ == GameMode::SinglePlayer ? "Godollo | Single player" :
         setupMode_ == GameMode::Host ? "Godollo | Host game" : "Godollo | Choose a game mode");
@@ -136,7 +174,7 @@ GameMode GameMenu::choose(const std::string& message, const Options& defaults, S
         setupMode_ == GameMode::Host ? "Godollo | Host game" : "Godollo | Choose a game mode");
     while (!closed() && choice_ == GameMode::Menu) {
         glfwPollEvents();
-        if (creating_) {
+        if (subpage_ == MenuScreen::Character) {
             try {
                 if (!characterCreation_) characterCreation_ = std::make_unique<CharacterCreation>();
                 view_->editCharacter(*characterCreation_);
@@ -208,8 +246,8 @@ MenuWeather GameMenu::draw(const std::string& message, std::optional<MenuScreen>
     glDepthMask(GL_TRUE); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearDepth(1);
     glClearColor(.025f,.04f,.055f,1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (!screen) screen = creating_ ? MenuScreen::Character : setupMode_ == GameMode::SinglePlayer ?
-        MenuScreen::SinglePlayer : setupMode_ == GameMode::Host ? MenuScreen::Host : MenuScreen::Choose;
+    if (!screen) screen = subpage_.value_or(setupMode_ == GameMode::SinglePlayer ? MenuScreen::SinglePlayer :
+        setupMode_ == GameMode::Host ? MenuScreen::Host : MenuScreen::Choose);
     const auto weather = view_->draw(*screen, message, characterCreation_ ? characterCreation_->faceName() : "", width, height);
     port = view_->port(); address = view_->address();
     glfwSwapBuffers(window_);

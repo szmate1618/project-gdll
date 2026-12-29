@@ -28,12 +28,19 @@ style at the top right, including in the character preview and loading screen.
 The choice and connection fields survive menu/gameplay transitions during this
 launch; the style is not saved between launches.
 
-Use **1–5** or **Up/Down + Enter** to choose a mode. In Modern, hover over
+Use **1–6** or **Up/Down + Enter** to select a menu item. In Modern, hover over
 **Join Game** or highlight it with the arrow keys to reveal the address.
 **Tab** opens and edits the join
 address, then returns to mode selection; **Shift+Tab** reverses that order.
 **Enter/Escape** ends field editing. Loading supports **Escape**
 or its Cancel button. The character preview retains its paint/orbit controls.
+
+**5** opens **Settings → Privacy**. **6** quits. Click **Enable crash dump generation**
+or press **Space** to change the default-on preference. **Escape** returns to the
+main menu. The client saves changes immediately in `userdata/privacy.toml` beside
+the executable, independently of the in-game **F12** graphics and audio controls.
+This preference covers local dump generation and takes effect on the next launch.
+See [closed beta diagnostics](#closed-beta-diagnostics) for the separate sharing controls.
 
 The shared layout is [main-menu.rml](../ui/main-menu.rml), with common rules in
 [main-menu.rcss](../ui/main-menu.rcss) and separate
@@ -360,16 +367,102 @@ activation, without echo cancellation or noise suppression. Headsets are advised
 for voice activation.
 See [implementation and limits](../docs/AUDIO.md#multiplayer-voice-chat).
 
+## Closed beta diagnostics
+
+The graphical client starts the bundled **GodolloCrashReporter** helper before
+opening the menu, unless **Settings → Privacy → Enable crash dump generation**
+is off. An unreadable preference disables capture. If the helper is unavailable,
+the game continues and the Privacy screen indicates the failure. Crashpad runs
+under the game account with no upload URL. On Linux its client requests tracing
+by the handler PID. Capture can still fail on restricted machines. Headless
+clients and dedicated servers do not start a helper.
+
+On a dedicated server, choose **Send report** from briefing or the **Esc** mission
+menu. After a crash, restart, join the same server and open the form in briefing.
+The form offers the latest interrupted launch found in the retained logs and a
+switch to the current session. A missing clean exit can also mean a power loss.
+Only a dump matching that launch's random ID can be included.
+
+| Attachment | Default | Contents |
+|---|---|---|
+| Diagnostic logs | On | UTC launch, scene, connection, mission, recovery and error events from the selected launch |
+| Game settings | On | Current graphics and audio choices from an explicit list |
+| System information | Off | Current OS, kernel or version, OpenGL driver and available OpenAL version |
+| Hardware information | Off | CPU, logical processors, GPU, memory and available dedicated VRAM |
+| Crash memory dump | Off | Matching binary minidump up to 16 MiB. May contain private data, including paths and in-memory credentials |
+
+An optional comment appears in `manifest.json` alongside the report ID, build,
+protocol, type, creation time and file sizes. **Preview report** freezes the
+selected bytes. Choose a file to read it, scroll within a page, or jump through
+long logs in 4 KiB pages starting at the end. Binary dumps show a size and privacy
+warning. **Back** lets you change the selection. **Send** queues that report for
+the server address shown. The last three checkboxes reset on every opening.
+
+**Future network errors** in the form is a separate, immediate preference,
+off by default. It remembers one numeric server address and port locally.
+Enabling it permits only recent diagnostic events from the current connection
+(up to 7 KiB and the manifest) on unexpected network failures, such as a
+snapshot timeout, malformed packet or invalid authoritative state. Turning it
+off cancels pending automatic reports for that address. Clean quits, ordinary
+resyncs and crash capture never initiate uploads. Events are constructed from
+fixed messages and counters. Raw console output and peer-supplied error text
+are excluded.
+
+The client uses a low-priority reliable GameNetworkingSockets lane on the
+existing connection. Only joined peers can submit reports. A failure report
+gets a best-effort attempt without waiting for delivery before disconnect.
+Approved reports retry on the next welcome from that address. Transfers use
+8 KiB chunks, pause under congestion and are limited to 128 KiB/s per sender.
+The client keeps the local copy until the server confirms the final directory
+was published. A repeat report ID receives another receipt without a second copy.
+
+### Operating the beta server
+
+Run the dedicated server as usual. **Do not use this trust model for public
+servers.** The server advertises support in its welcome. Address matching
+prevents forwarding queued reports to a different address, but does not
+authenticate who runs the server. Integrated hosts and single-player sessions
+do not accept reports. Use `--reports-dir PATH` for a dedicated private folder
+and `--report-retention-days N` to change retention (default 30, zero disables
+reception). Treat received files as untrusted and private. Keep these paths
+outside public shares, game distributions and Steam Cloud save rules.
+
+| Path relative to the executable | Policy |
+|---|---|
+| `userdata/diagnostics/logs/` | One file per launch, last five, 5 MiB each |
+| `userdata/diagnostics/crashpad/` | Local database, newest three dumps up to 14 days old, pruned at launch |
+| `userdata/diagnostics/pending/` | Up to eight approved reports, expired after 14 days at startup or join |
+| `userdata/received-reports/YYYY-MM-DD/<report-id>/` | Server receipt date in UTC, 30 days by default, up to 2,048 reports or 1 GiB |
+
+The server writes on a worker and publishes a complete folder using fixed
+filenames. It checks expiry on startup, periodically and when saving reports.
+At capacity, failed writes remain unacknowledged. The client retries up to
+three attempts per connection. The server console prints the report ID.
+
+For symbolication, retain matching binaries and symbols for every distributed
+build. Use `-DGD_CLIENT_SYMBOLS=ON -DGD_BUILD_ID=beta-001` with a unique ID for
+local Release builds. Private **Build apps** runs archive matching Linux debug
+files and Windows PDBs separately for 90 days. Preserve these in private
+storage before expiration. Use the manifest's build ID to select the archive.
+The report collector, encoding and transport live in [diagnostics/](diagnostics/).
+Another backend can consume the same selected report without changing capture
+or the consent form.
+
 ## Build
 
 Use the [viewer dependencies](../docs/VIEWER.md#linux-dependencies), plus protobuf headers and its compiler.
 On Debian/Ubuntu:
 
 ```sh
-sudo apt install libssl-dev libprotobuf-dev protobuf-compiler
+sudo apt install libssl-dev libcurl4-openssl-dev zlib1g-dev libprotobuf-dev protobuf-compiler
 cmake -S . -B build -DGD_MULTIPLAYER=ON
 cmake --build build -j4
 ```
+
+Graphical multiplayer builds use the [pinned Crashpad CMake port](../cmake/Crashpad.cmake)
+and its nested dependencies. Offline builders can set
+`FETCHCONTENT_SOURCE_DIR_GD_CRASHPAD` to the complete pinned source tree with
+its submodules. Keep the helper next to the executable.
 
 CMake uses an installed GameNetworkingSockets package when available, otherwise
 downloads pinned, SHA-256-checked v1.4.1 sources into `build/`. A normal build
@@ -778,7 +871,7 @@ Open the game menu from the repository root:
 ./build/multiplayer/godollo_client output/godollo.glb
 ```
 
-Click a mode, press 1–5, or use the arrow keys and Enter. The main menu has the
+Click a menu item, press 1–6, or use the arrow keys and Enter. The main menu has the
 join-address field; the UDP port is on Host Game setup. Backspace edits text and
 Enter finishes editing. The map and initial scene options come from the command
 line. Setup options apply to single-player and hosted sessions; joining follows the host's
@@ -891,7 +984,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 135. Rebuild both client and server together.
+The current wire protocol is version 136. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.

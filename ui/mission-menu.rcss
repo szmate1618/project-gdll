@@ -24,6 +24,11 @@ body.mission-menu { background-color: #111315b3; }
 .victory #mission-abandon:focus, .victory #mission-abandon:hover { background-color: #83dcc0; }
 .death #mission-title { color: #ec9690; }
 .death #mission-abandon { display: none; }
+#mission-panel #mission-report { display: none; }
+.reports #mission-panel #mission-report { display: block; }
+.reports #mission-panel { margin-top: -182dp; }
+.reports.campaign #mission-panel { margin-top: -210dp; }
+.reports.debriefing #mission-panel { margin-top: -244dp; }
 #mission-lost-face { display: none; }
 .death #mission-lost-face { display: block; width: 48dp; height: 48dp; margin: 0 auto 9dp auto; image-color: #ec9690; }
 .death #mission-panel { margin-top: -165dp; }

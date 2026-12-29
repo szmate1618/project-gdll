@@ -6,6 +6,8 @@
 #include "server/runtime.hpp"
 #ifdef MP_GRAPHICS
 #include "menu.hpp"
+#include "application_paths.hpp"
+#include "diagnostics/client.hpp"
 #include "settings_file.hpp"
 #include <GLFW/glfw3.h>
 #endif
@@ -15,6 +17,9 @@
 #include <thread>
 
 int main(int argc, char** argv) {
+#ifdef MP_GRAPHICS
+    std::unique_ptr<multiplayer::diagnostics::Client> diagnostics;
+#endif
     try {
 #ifdef MP_GRAPHICS
         const auto settingsFile = viewer::settingsPath();
@@ -29,7 +34,13 @@ int main(int argc, char** argv) {
 #ifdef MP_GRAPHICS
         std::unique_ptr<multiplayer::GameMenu> menu;
         if (!game.scene.headless) {
-            menu = std::make_unique<multiplayer::GameMenu>(game.scene);
+            bool enabled = false;
+            try { enabled = viewer::loadPrivacySettings(viewer::privacySettingsPath()).generateCrashDumps; }
+            catch (const std::exception&) { std::cerr << "Cannot read privacy preferences. Crash capture disabled.\n"; }
+            diagnostics = std::make_unique<multiplayer::diagnostics::Client>(
+                multiplayer::userDataDirectory() / "diagnostics", multiplayer::executableDirectory() / GD_CRASH_HANDLER, enabled);
+            menu = std::make_unique<multiplayer::GameMenu>(game.scene, enabled && !diagnostics->capturing());
+            diagnostics->record("menu ready");
         }
 #endif
         auto mode = game.mode;
@@ -68,6 +79,9 @@ int main(int argc, char** argv) {
 #ifdef MP_GRAPHICS
                 if (menu) {
                     options.address = menu->address;
+                    local.diagnostics = diagnostics.get();
+                    diagnostics->record(mode == multiplayer::GameMode::Join ? "join" :
+                        mode == multiplayer::GameMode::Host ? "host" : "solo");
                     local.menu = menu->view();
                     if (!options.hidden) local.characters = menu->characters();
                 }
@@ -131,8 +145,14 @@ int main(int argc, char** argv) {
                 });
                 else play();
                 message = "Session ended.";
+#ifdef MP_GRAPHICS
+                if (diagnostics) diagnostics->record("session ended");
+#endif
                 stopServer();
             } catch (const std::exception& error) {
+#ifdef MP_GRAPHICS
+                if (diagnostics) diagnostics->record("session ended with error");
+#endif
                 message = error.what();
                 std::cerr << "Game: " << message << std::endl;
                 stopServer();
@@ -148,5 +168,11 @@ int main(int argc, char** argv) {
             mode = multiplayer::GameMode::Menu;
         }
         return 0;
-    } catch (const std::exception& error) { std::cerr << "Game: " << error.what() << '\n'; return 1; }
+    } catch (const std::exception& error) {
+#ifdef MP_GRAPHICS
+        if (diagnostics) diagnostics->record("application error");
+#endif
+        std::cerr << "Game: " << error.what() << '\n';
+        return 1;
+    }
 }

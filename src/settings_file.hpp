@@ -16,4 +16,13 @@ std::optional<Settings> readSettings(const std::filesystem::path& path);
 void saveSettings(const std::filesystem::path& path, const Settings& settings);
 // Runtime fallback: report save failures without interrupting gameplay. Empty paths disable saving.
 void writeSettings(const std::filesystem::path& path, const Settings& settings);
+
+// Keep startup consent independent of graphics/audio resets and in-game saves.
+struct PrivacySettings {
+    bool generateCrashDumps = true;
+};
+std::filesystem::path privacySettingsPath();
+// Missing files use defaults. An unreadable preference must not grant permission.
+PrivacySettings loadPrivacySettings(const std::filesystem::path& path);
+void savePrivacySettings(const std::filesystem::path& path, PrivacySettings privacy);
 }

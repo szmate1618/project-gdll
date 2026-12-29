@@ -24,6 +24,7 @@ button:hover, button:focus { background-color: #505456; border-color: #f5f6f2; }
 
 #briefing-reset { position: absolute; right: 0dp; top: -8dp; margin: 0; padding: 5dp 10dp; font-size: 11dp; color: #efaba4; border-color: #ed8b8055; background-color: #222426; }
 #briefing-reset:hover, #briefing-reset:focus { border-color: #ec6962; }
+#briefing-report { position: absolute; right: 0dp; top: 503dp; margin: 0; padding: 6dp 12dp; font-size: 11dp; }
 #operator-strip, #field-strip { width: 510dp; box-sizing: border-box; padding: 9dp 12dp; background-color: #303335; border-left: 2dp #83dcc0; }
 #operator-strip { top: 258dp; height: 56dp; }
 #field-strip { top: 321dp; height: 58dp; border-left-color: #ffe193; }

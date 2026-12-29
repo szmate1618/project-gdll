@@ -3,7 +3,8 @@ body.classic { font-family: menu-pixel; font-size: 15dp; color: #d9e6f0; backgro
 .classic #header-rule { background-color: #338c73; }
 .classic.creating #menu-title { font-size: 30dp; }
 .classic #menu-subtitle, .classic #connection-title, .classic #connection-note { display: none; }
-.classic .menu-action { font-size: 20dp; background-color: #0f1f26; }
+.classic #menu-actions { top: 125dp; }
+.classic .menu-action { margin-bottom: 5dp; font-size: 20dp; background-color: #0f1f26; }
 .classic .menu-action.selected, .classic .menu-action:hover { background-color: #1f4d42; }
 .classic input { background-color: #142633; caret-color: #d9e6f0; }
 .classic input:focus { background-color: #144d33; }
@@ -15,3 +16,12 @@ body.classic { font-family: menu-pixel; font-size: 15dp; color: #d9e6f0; backgro
 .classic .session-action { background-color: #0f1f26; }
 .classic .session-action:hover { background-color: #1f4d42; }
 .classic input selection { color: #d9e6f0; background-color: #338c73; }
+.classic #settings-tabs tab:selected, .classic #settings-back:focus { background-color: #1f4d42; border-color: #49c89a; }
+.classic #privacy-panel { background-color: #0f1f26; }
+.classic #crash-dump-description { max-width: 100%; }
+.classic #crash-dump-status, .classic .switch-on, .classic .switch-off { font-size: 15dp; }
+.classic #crash-dump-status { color: #99b0bf; }
+.classic #generate-crash-dumps { background-color: #060a0e; border-color: #338c73; }
+.classic #generate-crash-dumps:checked { background-color: #338c73; }
+.classic #generate-crash-dumps:hover, .classic #generate-crash-dumps:focus { border-color: #d9e6f0; }
+.classic .switch-knob { background-color: #d9e6f0; }

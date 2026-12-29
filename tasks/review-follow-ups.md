@@ -98,13 +98,13 @@ Numbers are stable identifiers for review follow-ups.
   and narrow alleys for flicker, gaps or missing openings. Confirm collision
   geometry stays unchanged and entrances remain usable.
 
-- [ ] **10. Add periodic campaign checkpoints and persistent crash diagnostics.**
+- [ ] **10. Add periodic campaign checkpoints.**
   Capture a consistent campaign save at safe points during play, starting with
   a 60-second interval. Defer while an inventory transfer is in progress.
   Encode and write in the background, preserve the last good save on failure,
   and ensure an older save cannot overwrite a later withdrawal or victory.
-  Keep bounded, private logs that distinguish client, transport and server
-  failures. Exclude credentials. Test abrupt exit and recovery, failed writes,
+  Use the [beta diagnostics](../multiplayer/README.md#closed-beta-diagnostics)
+  when investigating interruptions. Test abrupt exit and recovery, failed writes,
   and server tick times during saves. See [campaign saves](../multiplayer/server/world_campaign.cpp).
 
 - [ ] **11. Tentative — Consider running the hosted server in its own process.**
@@ -113,6 +113,18 @@ Numbers are stable identifiers for review follow-ups.
   client crash while the host relaunches and rejoins. Compare total memory use
   and startup time on the same map. Verify deliberate shutdown, host controls
   and cleanup on Linux and Windows before deciding whether to adopt it.
+
+- [ ] **12. Test the Windows 11 beta build with Smart App Control enabled.**
+  Set Smart App Control to **On** and launch the [packaged client](../multiplayer/windows/README.md)
+  as a standard user. Verify that a player can join a session and record any
+  blocked executables or DLLs. Verify that the game remains playable if
+  Windows blocks `GodolloCrashReporter.exe`.
+
+- [ ] **13. Sign Windows executables before the commercial release.**
+  Consider [Certum Standard Code Signing in the Cloud](https://shop.certum.eu/standard-code-signing-in-the-cloud.html)
+  for individual publishing. Sign and timestamp the Windows client, dedicated
+  server and `GodolloCrashReporter.exe`. Verify the signatures in the final
+  release package before publishing on Steam.
 
 - [ ] **14. Review all game objects for definitions still hardcoded in C++.**
   Check where each object's geometry, dimensions, colors, materials and weight

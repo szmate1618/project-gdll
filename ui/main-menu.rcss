@@ -33,9 +33,9 @@ input { tab-index: auto; }
 #controls-hint { top: 460dp; }
 #session-hint { top: 485dp; }
 #menu-message { top: 520dp; max-height: 54dp; overflow: auto; white-space: pre-wrap; word-break: break-word; }
-#character-screen, #loading-screen { display: none; }
-.creating #choose-screen, .loading #choose-screen { display: none; }
-.creating #character-screen, .loading #loading-screen { display: block; }
+#character-screen, #loading-screen, #settings-screen { display: none; }
+.creating #choose-screen, .loading #choose-screen, .configuring #choose-screen { display: none; }
+.creating #character-screen, .loading #loading-screen, .configuring #settings-screen { display: block; }
 .creating #menu-message, .loading #menu-message { display: none; }
 #loading-heading { position: absolute; left: 60dp; top: 145dp; }
 #loading-message { position: absolute; left: 60dp; right: 60dp; top: 185dp; white-space: pre-wrap; word-break: break-word; max-height: 280dp; overflow: auto; }
@@ -43,3 +43,23 @@ input { tab-index: auto; }
 #loading-cancel { top: 500dp; }
 #hosting-rejoin { display: none; top: 440dp; }
 .hosting-only #hosting-rejoin { display: block; }
+
+#settings-tabs { display: block; position: absolute; left: 60dp; top: 132dp; width: 840dp; }
+#settings-tabs tabs, #settings-tabs panels, #settings-tabs panel { display: block; }
+#settings-tabs tab { display: inline-block; width: 130dp; line-height: 38dp; text-align: center; cursor: pointer; }
+#settings-tabs tab:selected { border-bottom-width: 3dp; }
+#privacy-panel { padding: 0dp 24dp 24dp; }
+#crash-dump-label { display: block; position: relative; height: 74dp; line-height: 74dp; cursor: pointer; border-bottom: 1dp #f5f6f226; }
+#crash-dump-title { font-size: 20dp; }
+#generate-crash-dumps { position: absolute; right: 0dp; top: 23dp; width: 54dp; height: 28dp; border-width: 1dp; cursor: pointer; nav-down: #settings-back; }
+.switch-knob { position: absolute; right: 31dp; top: 28dp; width: 18dp; height: 18dp; pointer-events: none; }
+.switch-on, .switch-off { position: absolute; right: 68dp; top: 0dp; font-size: 13dp; pointer-events: none; }
+.switch-on, #generate-crash-dumps:checked ~ .switch-off { display: none; }
+#generate-crash-dumps:checked ~ .switch-on { display: block; }
+#generate-crash-dumps:checked + .switch-knob { right: 5dp; }
+#generate-crash-dumps:disabled, #generate-crash-dumps:disabled ~ span { opacity: 0.5; }
+#crash-dump-description { display: block; margin-top: 18dp; line-height: 23dp; max-width: 620dp; }
+#crash-dump-status { display: block; margin-top: 16dp; font-size: 13dp; line-height: 18dp; }
+#settings-back:focus { border-width: 1dp; }
+#settings-back { top: 520dp; tab-index: auto; line-height: 22dp; nav-up: #generate-crash-dumps; }
+.main-menu.configuring #menu-message { top: 442dp; font-size: 15dp; line-height: 21dp; max-height: 63dp; color: #ffaba4; }

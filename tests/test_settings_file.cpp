@@ -38,6 +38,24 @@ int main() {
         const auto path = scratch.path / std::filesystem::u8path(u8"user data/Áron/settings.toml");
         require(!viewer::loadSettings(path), "Missing settings must use defaults");
         require(!std::filesystem::exists(path.parent_path()), "Reading missing settings must not create directories");
+        const auto privacy = scratch.path / "userdata/privacy.toml";
+        require(viewer::privacySettingsPath() == defaultPath.parent_path() / "privacy.toml",
+                "Privacy preferences must live beside the other user settings");
+        require(viewer::loadPrivacySettings(privacy).generateCrashDumps && !std::filesystem::exists(privacy.parent_path()),
+                "Fresh installs must default to local crash dumps without writing a file");
+        viewer::savePrivacySettings(privacy, {false});
+        viewer::saveSettings(privacy.parent_path() / "settings.toml", {});
+        require(!viewer::loadPrivacySettings(privacy).generateCrashDumps,
+                "Saving graphics and audio defaults must preserve the crash dump opt-out");
+        viewer::savePrivacySettings(privacy, {true});
+        require(viewer::loadPrivacySettings(privacy).generateCrashDumps, "Crash dumps must be re-enableable");
+        for (const auto* invalid : {"schema_version = 1\n", "schema_version = 1\ngenerate_crash_dumps = 'false'\n",
+                                    "schema_version = 2\ngenerate_crash_dumps = true\n"}) {
+            std::ofstream(privacy) << invalid;
+            bool failed = false;
+            try { (void)viewer::loadPrivacySettings(privacy); } catch (const std::exception&) { failed = true; }
+            require(failed, "An invalid privacy file must never silently enable crash dumps");
+        }
         viewer::Settings chosen;
         require(chosen.graphics.sunShadowResolution == 3072, "Sun shadows must default to 3072 pixels");
         chosen.graphics.sunShadowResolution = 1536; // Custom viewer override.

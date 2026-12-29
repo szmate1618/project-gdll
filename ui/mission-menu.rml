@@ -10,6 +10,7 @@
         <div class="mission-choices">
             <button id="mission-resume">RESUME</button>
             <button id="mission-abandon">ABANDON MISSION</button>
+            <button id="mission-report">SEND REPORT</button>
         </div>
         <div class="mission-confirmation">
             <div class="mission-question">Abandon this mission?</div>

@@ -1,5 +1,7 @@
 #include "compressed_map.hpp"
 #include "runtime.hpp"
+#include "application_paths.hpp"
+#include "diagnostics/receiver.hpp"
 #include "player_sessions.hpp"
 #include "snapshot_schedule.hpp"
 #include "ragdoll_pose_codec.hpp"
@@ -109,7 +111,13 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     if (shouldStop()) return;
     if (ready) ready(network.listeningPort());
     using Clock = std::chrono::steady_clock;
+    std::optional<diagnostics::Receiver> reports;
+    if (!settings.loopbackOnly && settings.ownerKey == ResumeToken{} && serverOptions.reportRetentionDays > 0) {
+        reports.emplace(serverOptions.reportsDirectory.empty() ? userDataDirectory() / "received-reports" :
+                        serverOptions.reportsDirectory, serverOptions.reportRetentionDays);
+    }
     struct Peer {
+        diagnostics::Inbox reports;
         std::uint32_t id = 0;
         std::size_t snapshotPhase = 0;
         std::optional<std::uint64_t> lastSnapshot;
@@ -158,6 +166,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         if (p != peers.end()) {
             const auto id = p->second.id;
             if (id) {
+                if (endReason != k_ESteamNetConnectionEnd_App_Generic)
+                    std::cerr << "Connection lost player=" << id << " code=" << endReason
+                              << network.failureStats(c) << '\n';
                 appearances.leave(id);
                 if (endReason == interruptedConnection) {
                     sessions.interrupt(id, Clock::now());
@@ -225,6 +236,14 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     std::cout << "Listening on UDP " << network.listeningPort() << " (maximum " << settings.capacity << " players)" << std::endl;
     while (!shouldStop() && (!options.seconds || std::chrono::duration<double>(Clock::now() - start).count() < options.seconds)) {
         const auto messages = network.receive();
+        if (reports) {
+            for (const auto& [connection, packet] : network.reportPackets) {
+                auto peer = peers.find(connection);
+                if (peer != peers.end() && peer->second.id)
+                    reports->receive(peer->second.reports, connection, packet);
+            }
+            if (const auto ack = reports->poll()) network.sendReport(ack->connection, ack->id);
+        }
         for (const auto id : sessions.expired(Clock::now())) {
             const auto peer = std::find_if(peers.begin(), peers.end(), [id](const auto& entry) { return entry.second.id == id; });
             if (peer != peers.end()) disconnect(peer->first, "Player reconnect window expired", resumeUnavailable);
@@ -237,11 +256,13 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
             // Network emits Connecting only after accepting the peer; Hello may already be queued.
             if (event.state == k_ESteamNetworkingConnectionState_Connecting) peers.try_emplace(event.connection);
             else if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer || event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)
-                disconnect(event.connection, event.reason, canReconnect(event.endReason) ? interruptedConnection : k_ESteamNetConnectionEnd_App_Generic);
+                disconnect(event.connection, event.reason, canReconnect(event.endReason) ? interruptedConnection :
+                    event.endReason == malformedMessage ? malformedMessage : k_ESteamNetConnectionEnd_App_Generic);
         }
         for (const auto& [c, message] : messages) {
             const auto it = peers.find(c);
             if (it == peers.end()) continue;
+            const bool joined = it->second.id != 0;
             try {
                 if (std::holds_alternative<multiplayer::Goodbye>(message)) { disconnect(c, "Client left"); continue; }
                 auto& peer = it->second;
@@ -285,7 +306,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                     }
                     peer.name = world.players().at(peer.id).characterName;
                     appearances.join(peer.id);
-                    if (!sendMessage(c, multiplayer::Welcome{peer.id, token}, true)) {
+                    if (!sendMessage(c, multiplayer::Welcome{peer.id, token, reports.has_value()}, true)) {
                         disconnect(c, "Cannot send welcome", interruptedConnection);
                         continue;
                     }
@@ -329,7 +350,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 }
                 else throw std::runtime_error("Unexpected client message");
                 peer.last = Clock::now();
-            } catch (const std::exception& error) { disconnect(c, error.what()); }
+            } catch (const std::exception& error) {
+                disconnect(c, error.what(), joined ? malformedMessage : k_ESteamNetConnectionEnd_App_Generic);
+            }
         }
         const auto now = Clock::now();
         if (now>=nextBriefing) {

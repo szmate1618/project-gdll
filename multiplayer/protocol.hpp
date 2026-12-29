@@ -60,7 +60,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 135; // Part-local blade edges and thrust points on crafted items.
+constexpr std::uint32_t protocolVersion = 136; // Dedicated server report capability and separate report lane.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -93,7 +93,7 @@ struct Hello {
     ResumeToken ownerKey{}; // Supplied privately to the client that started the integrated server.
     std::string libraryId{}, operatorId{};
 };
-struct Welcome { std::uint32_t player = 0; ResumeToken token{}; };
+struct Welcome { std::uint32_t player = 0; ResumeToken token{}; bool acceptsReports = false; };
 struct Goodbye {};
 struct RequestSessionSettings {};
 // Only world settings travel here. Local paths, graphics and audio stay local;

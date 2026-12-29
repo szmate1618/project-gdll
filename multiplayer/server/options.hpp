@@ -7,6 +7,8 @@ namespace multiplayer {
 // Scenario loading is authoritative. Clients receive poses, never scenario
 // definitions or navigation routes.
 struct ServerOptions {
+    int reportRetentionDays = 30; // Zero disables the dedicated report receiver.
+    std::filesystem::path reportsDirectory;
     Options scene;
     std::filesystem::path scenario, windowSave;
     // Generated races stay in memory; installing or starting one never rewrites a scenario file.

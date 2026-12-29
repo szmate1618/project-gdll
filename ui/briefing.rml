@@ -11,6 +11,7 @@
             <button id="briefing-start">START MISSION</button>
         </div>
         <button id="briefing-reset">RESET MISSION...</button>
+        <button id="briefing-report">SEND REPORT</button>
         <div id="briefing-title">Preparing your mission...</div>
         <div id="failure-debriefing"></div>
         <div id="briefing-description"></div>

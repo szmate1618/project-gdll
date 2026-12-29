@@ -22,6 +22,8 @@ public:
     bool editing() const;
     std::optional<MissionControl> takeControl();
     bool takeLeave();
+    void enableReports(bool enabled);
+    bool takeReport();
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

@@ -38,14 +38,15 @@ target_include_directories(multiplayer_paths PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(multiplayer_paths PUBLIC viewer_application_paths)
 viewer_warnings(multiplayer_paths)
 
-add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playback.cpp client/flashlights.cpp protocol.cpp session_settings.cpp procedural_race_session.cpp race_level.cpp race_progress.cpp server/race_session.cpp client/session_setup.cpp client/host_setup.cpp inventory_state.cpp ragdoll_pose_codec.cpp character_appearance_data.cpp character_appearances.cpp scene.cpp resources.cpp asset_validation.cpp network.cpp fragments.cpp
+add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playback.cpp client/flashlights.cpp protocol.cpp session_settings.cpp procedural_race_session.cpp race_level.cpp race_progress.cpp server/race_session.cpp client/session_setup.cpp client/host_setup.cpp inventory_state.cpp ragdoll_pose_codec.cpp character_appearance_data.cpp character_appearances.cpp scene.cpp resources.cpp asset_validation.cpp diagnostics/report.cpp network.cpp fragments.cpp
     outgoing_snapshots.cpp snapshot_compression.cpp signals.cpp server/birds.cpp server/world.cpp server/vehicle_seats.cpp server/replication.cpp server/zombie_selection.cpp
     server/wound_replication.cpp wound_codec.cpp server/bullet_replication.cpp
     server/sounds.cpp server/vehicle_replication.cpp client/prediction.cpp client/snapshots.cpp client/player_playback.cpp client/vehicle_playback.cpp client/ragdoll_interpolation.cpp
     client/blood_playback.cpp client/ragdoll_playback.cpp client/zombie_prediction.cpp client/zombie_presentation_clock.cpp client/firearm_hits.cpp client/weapon_feedback.cpp client/weapon_audio.cpp client/sound_cues.cpp client/remote_weapon_playback.cpp)
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
-target_sources(multiplayer_core PRIVATE scene_preload.cpp arena.cpp server/arena_session.cpp server/voice_relay.cpp)
+target_sources(multiplayer_core PRIVATE scene_preload.cpp arena.cpp server/arena_session.cpp server/voice_relay.cpp
+    diagnostics/receiver.cpp)
 target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp
     client/punch_prediction.cpp)
 target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto tomlplusplus::tomlplusplus ${GD_ZSTD})
@@ -83,6 +84,27 @@ add_executable(godollo_client client/main.cpp client/session.cpp client/options.
 target_link_libraries(godollo_client PRIVATE multiplayer_server_runtime multiplayer_character_canvas)
 if(GD_VIEWER)
     include("${PROJECT_SOURCE_DIR}/cmake/Voice.cmake")
+    include("${PROJECT_SOURCE_DIR}/cmake/Crashpad.cmake")
+    if(GD_CLIENT_SYMBOLS AND MSVC)
+        target_link_options(godollo_client PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%)
+        target_link_options(crashpad_handler PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%)
+    endif()
+    add_library(multiplayer_crash_capture STATIC diagnostics/crash_capture.cpp)
+    target_link_libraries(multiplayer_crash_capture PRIVATE crashpad::client multiplayer_core)
+    if(NOT GD_BUILD_ID)
+        execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            OUTPUT_VARIABLE revision OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        string(TIMESTAMP stamp "%Y%m%d%H%M%S" UTC)
+        set(GD_BUILD_ID "local-${revision}-${stamp}")
+    endif()
+    add_library(multiplayer_diagnostics STATIC diagnostics/client.cpp diagnostics/outbox.cpp diagnostics/information.cpp)
+    target_compile_definitions(multiplayer_diagnostics PRIVATE GD_BUILD_ID="${GD_BUILD_ID}" GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
+    target_include_directories(multiplayer_diagnostics SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
+    target_link_libraries(multiplayer_diagnostics PUBLIC multiplayer_core PRIVATE multiplayer_crash_capture
+        viewer_settings_preferences viewer_renderer glfw OpenAL::OpenAL)
+    viewer_warnings(multiplayer_diagnostics)
+    target_link_libraries(godollo_client PRIVATE multiplayer_diagnostics)
+    target_compile_definitions(godollo_client PRIVATE GD_CRASH_HANDLER="$<TARGET_FILE_NAME:crashpad_handler>")
     add_library(multiplayer_player_renderer STATIC client/players.cpp client/remote_locomotion.cpp
         client/character_mesh.cpp client/character_paint.cpp)
     target_link_libraries(multiplayer_player_renderer PUBLIC multiplayer_core viewer_player_locomotion viewer_renderer
@@ -108,7 +130,7 @@ if(GD_VIEWER)
 
     set(character_creation_sources client/character_creation.cpp client/character_clothes.cpp)
     set(menu_view_sources client/menu_view.cpp client/menu_video.cpp client/menu_rain.cpp client/host_setup_view.cpp
-        client/campaign_run_view.cpp client/briefing_view.cpp client/character_editor.cpp
+        client/campaign_run_view.cpp client/briefing_view.cpp client/report_view.cpp client/character_editor.cpp
         client/clothes_view.cpp client/character_preview.cpp ${character_creation_sources})
     target_sources(godollo_client PRIVATE client/menu.cpp ${menu_view_sources} client/window.cpp
         client/audio_playback.cpp)
@@ -432,8 +454,19 @@ if(BUILD_TESTING)
         viewer_warnings(test_menu_movie)
         add_test(NAME multiplayer_menu_movie COMMAND test_menu_movie "${PROJECT_SOURCE_DIR}/ui")
         set_tests_properties(multiplayer_menu_movie PROPERTIES TIMEOUT 30)
+        add_executable(test_diagnostics tests/test_diagnostics.cpp)
+        target_link_libraries(test_diagnostics PRIVATE multiplayer_diagnostics)
+        add_dependencies(test_diagnostics crashpad_handler)
+        viewer_warnings(test_diagnostics)
+        add_test(NAME multiplayer_diagnostics COMMAND test_diagnostics)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME multiplayer_crash_capture COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_capture.py"
+                "$<TARGET_FILE:test_diagnostics>" "$<TARGET_FILE:crashpad_handler>")
+            set_tests_properties(multiplayer_crash_capture PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 40)
+        endif()
         add_executable(test_main_menu tests/test_main_menu.cpp ${menu_view_sources})
-        target_link_libraries(test_main_menu PRIVATE multiplayer_menu_movie multiplayer_character_canvas multiplayer_player_renderer viewer_hud RmlUi::Core glfw)
+        target_link_libraries(test_main_menu PRIVATE multiplayer_diagnostics multiplayer_menu_movie multiplayer_character_canvas multiplayer_player_renderer viewer_hud RmlUi::Core glfw)
         target_include_directories(test_main_menu SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
         target_include_directories(test_main_menu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         target_compile_definitions(test_main_menu PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
@@ -512,7 +545,7 @@ if(BUILD_TESTING)
         add_executable(test_client_weapons tests/test_client_weapons.cpp client/window.cpp client/audio_playback.cpp
             ${menu_view_sources})
         target_include_directories(test_client_weapons SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
-        target_link_libraries(test_client_weapons PRIVATE multiplayer_menu_movie multiplayer_player_renderer multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
+        target_link_libraries(test_client_weapons PRIVATE multiplayer_diagnostics multiplayer_menu_movie multiplayer_player_renderer multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
             RmlUi::Core viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
         replay_client(test_client_weapons)
         target_compile_definitions(test_client_weapons PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES

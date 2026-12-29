@@ -5,7 +5,10 @@
 
 namespace viewer {
 void MissionMenu::configure(MissionMenuMode mode,const std::string& name,const std::string& notice,
-                            const std::string& debriefing) {
+                            const std::string& debriefing, bool reports) {
+    const bool enabled = reports && mode != MissionMenuMode::Death;
+    if (reports_ != enabled) { reports_ = enabled; open(); }
+    document_.SetClass("reports", reports_);
     if (mode_!=mode) { mode_=mode; open(); }
     const auto text=[&](const char* id,const std::string& label) {
         auto* element=document_.GetElementById(id);
@@ -32,12 +35,13 @@ void MissionMenu::open() {
 }
 void MissionMenu::updateFocus() {
     const char* chosen = confirming_ ? (selected_ ? "mission-confirm" : "mission-cancel") :
-        (selected_ ? "mission-abandon" : "mission-resume");
-    for (const auto* id : {"mission-resume", "mission-abandon", "mission-cancel", "mission-confirm"})
+        (selected_ == 2 ? "mission-report" : selected_ ? "mission-abandon" : "mission-resume");
+    for (const auto* id : {"mission-resume", "mission-abandon", "mission-report", "mission-cancel", "mission-confirm"})
         document_.GetElementById(id)->SetPseudoClass("focus", std::string(id) == chosen);
 }
 void MissionMenu::activate(const std::string& id) {
     if (id == "mission-resume") action_ = MissionMenuAction::Resume;
+    else if (id == "mission-report" && reports_) action_ = MissionMenuAction::Report;
     else if (id=="mission-abandon" && mode_!=MissionMenuMode::Standard) action_=MissionMenuAction::Abandon;
     else if (id == "mission-confirm") action_ = MissionMenuAction::Abandon;
     else {
@@ -48,8 +52,12 @@ void MissionMenu::activate(const std::string& id) {
 void MissionMenu::key(MissionMenuKey key) {
     if (key == MissionMenuKey::Activate)
         activate(confirming_ ? (selected_ ? "mission-confirm" : "mission-cancel") :
-            (selected_ ? "mission-abandon" : "mission-resume"));
-    else if (mode_!=MissionMenuMode::Death) { selected_ = 1 - selected_; updateFocus(); }
+            (selected_ == 2 ? "mission-report" : selected_ ? "mission-abandon" : "mission-resume"));
+    else if (mode_!=MissionMenuMode::Death) {
+        const int count = reports_ && !confirming_ ? 3 : 2;
+        selected_ = (selected_ + (key == MissionMenuKey::Previous ? count - 1 : 1)) % count;
+        updateFocus();
+    }
 }
 bool MissionMenu::cancelConfirmation() {
     if (!confirming_) return false;
@@ -71,7 +79,7 @@ void MissionMenu::process(const std::vector<HudPointerEvent>& events, int width,
         if (event.action == HudPointerAction::Cancel) pressed_.clear();
         if (event.action == HudPointerAction::Press) {
             pressed_.clear();
-            for (const auto* id : {"mission-resume", "mission-abandon", "mission-cancel", "mission-confirm"})
+            for (const auto* id : {"mission-resume", "mission-abandon", "mission-report", "mission-cancel", "mission-confirm"})
                 if (hit(id)) { pressed_ = id; break; }
         }
         if (event.action != HudPointerAction::Release) continue;
@@ -80,7 +88,7 @@ void MissionMenu::process(const std::vector<HudPointerEvent>& events, int width,
         }
         pressed_.clear();
     }
-    for (const auto* id : {"mission-resume", "mission-abandon", "mission-cancel", "mission-confirm"})
+    for (const auto* id : {"mission-resume", "mission-abandon", "mission-report", "mission-cancel", "mission-confirm"})
         document_.GetElementById(id)->SetPseudoClass("hover", hit(id));
 }
 }

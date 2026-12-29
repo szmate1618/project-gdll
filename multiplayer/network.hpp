@@ -5,6 +5,7 @@
 #include "snapshot_compression.hpp"
 #include <steam/steamnetworkingsockets.h>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace multiplayer {
@@ -13,6 +14,7 @@ class RagdollPosePackets;
 constexpr int interruptedConnection = k_ESteamNetConnectionEnd_App_Min + 1;
 constexpr int resumeUnavailable = k_ESteamNetConnectionEnd_App_Min + 2;
 constexpr int outgoingSizeLimit = k_ESteamNetConnectionEnd_App_Min + 3;
+constexpr int malformedMessage = k_ESteamNetConnectionEnd_App_Min + 4;
 inline bool canReconnect(int reason) {
     return reason == interruptedConnection || reason == k_ESteamNetConnectionEnd_Remote_Timeout ||
         reason == k_ESteamNetConnectionEnd_Misc_Timeout || reason == k_ESteamNetConnectionEnd_Misc_PeerSentNoConnection ||
@@ -33,6 +35,10 @@ public:
     // measurements return zero. Asymmetric links need not match this estimate.
     double estimatedOneWaySeconds(HSteamNetConnection connection) const;
     std::vector<Event> events;
+    // Out-of-band from the gameplay codec. Valid until the next receive().
+    std::vector<std::pair<HSteamNetConnection, std::string>> reportPackets;
+    bool sendReport(HSteamNetConnection connection, std::string_view packet);
+    std::string failureStats(HSteamNetConnection connection) const;
     // Unreliable large messages are accepted into a bounded, replaceable queue.
     // CorpsePose, zombie setups and character appearances require reliable bulk delivery.
     // BirdFrame must be reliable: its watermark completes an ordered tick range.

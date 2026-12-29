@@ -2598,6 +2598,17 @@ int main(int argc, char** argv) {
                 hud.pointerButton(0,true); hud.pointerButton(0,false); draw();
             };
             require(!hud.takeMissionMenuAction(), "Opening the mission menu must not leave the session");
+            require(!page->GetElementById("mission-report")->IsVisible(true), "Local menu offered a report upload");
+            menuState.reportsEnabled = true;
+            draw();
+            click("mission-report");
+            require(hud.takeMissionMenuAction() == viewer::MissionMenuAction::Report, "Send report button was unavailable");
+            hud.missionMenuKey(viewer::MissionMenuKey::Previous);
+            hud.missionMenuKey(viewer::MissionMenuKey::Activate);
+            draw();
+            require(hud.takeMissionMenuAction() == viewer::MissionMenuAction::Report, "Report keyboard action failed");
+            menuState.reportsEnabled = false;
+            draw();
             click("mission-abandon");
             require(!hud.takeMissionMenuAction() && page->GetElementById("mission-confirm")->IsVisible(true),
                 "Abandon must display a confirmation before leaving");

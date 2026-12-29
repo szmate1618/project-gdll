@@ -155,6 +155,8 @@ Network::Network(float, float) {}
 // The frame script begins after discovery; transport startup has its own integration test.
 std::optional<Options> discoverSession(const Options& local, const SessionFeedback&, const std::function<void()>&) { return local; }
 Network::~Network() = default;
+bool Network::sendReport(HSteamNetConnection, std::string_view) { return false; }
+std::string Network::failureStats(HSteamNetConnection) const { return {}; }
 void Network::close(HSteamNetConnection, const std::string&, int) {}
 HSteamNetConnection Network::connect(const std::string&) {
     sessionOrigin = std::chrono::steady_clock::now();

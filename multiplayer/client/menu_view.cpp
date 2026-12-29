@@ -1,3 +1,4 @@
+#include "ui_keys.hpp"
 #include "menu_view.hpp"
 #include "menu_rain.hpp"
 #include "menu_video.hpp"
@@ -10,42 +11,19 @@
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 #include <GLFW/glfw3.h>
 #include <algorithm>
-#include <array>
+#include <iterator>
 #include <stdexcept>
 #include <vector>
 
 namespace multiplayer {
 namespace {
-constexpr std::array<const char*, 5> actionIds{"play-single", "play-host", "play-join", "create-character", "quit-game"};
-constexpr std::array<MenuCommand, 5> commands{MenuCommand::SinglePlayer, MenuCommand::Host, MenuCommand::Join,
-                                           MenuCommand::Character, MenuCommand::Quit};
-int modifiers(int mods) {
-    return ((mods & GLFW_MOD_SHIFT) ? Rml::Input::KM_SHIFT : 0) |
-           ((mods & GLFW_MOD_CONTROL) ? Rml::Input::KM_CTRL : 0) |
-           ((mods & GLFW_MOD_ALT) ? Rml::Input::KM_ALT : 0) |
-           ((mods & GLFW_MOD_SUPER) ? Rml::Input::KM_META : 0);
-}
-Rml::Input::KeyIdentifier inputKey(int code) {
-    using namespace Rml::Input;
-    if (code >= GLFW_KEY_A && code <= GLFW_KEY_Z) return KeyIdentifier(KI_A + code - GLFW_KEY_A);
-    if (code >= GLFW_KEY_0 && code <= GLFW_KEY_9) return KeyIdentifier(KI_0 + code - GLFW_KEY_0);
-    switch (code) {
-    case GLFW_KEY_BACKSPACE: return KI_BACK;
-    case GLFW_KEY_DELETE: return KI_DELETE;
-    case GLFW_KEY_LEFT: return KI_LEFT;
-    case GLFW_KEY_RIGHT: return KI_RIGHT;
-    case GLFW_KEY_HOME: return KI_HOME;
-    case GLFW_KEY_END: return KI_END;
-    case GLFW_KEY_SPACE: return KI_SPACE;
-    case GLFW_KEY_TAB: return KI_TAB;
-    case GLFW_KEY_ENTER: return KI_RETURN;
-    case GLFW_KEY_KP_ENTER: return KI_NUMPADENTER;
-    case GLFW_KEY_ESCAPE: return KI_ESCAPE;
-    case GLFW_KEY_UP: return KI_UP;
-    case GLFW_KEY_DOWN: return KI_DOWN;
-    default: return KI_UNKNOWN;
-    }
-}
+struct MenuAction { const char* id; MenuCommand command; };
+constexpr MenuAction actions[] = {
+    {"play-single", MenuCommand::SinglePlayer}, {"play-host", MenuCommand::Host},
+    {"play-join", MenuCommand::Join}, {"create-character", MenuCommand::Character},
+    {"open-settings", MenuCommand::Settings}, {"quit-game", MenuCommand::Quit}
+};
+constexpr int actionCount = int(std::size(actions));
 void setText(Rml::Element& element, const std::string& value) {
     const auto encoded = Rml::StringUtilities::EncodeRml(value);
     if (element.GetInnerRML() != encoded) element.SetInnerRML(encoded);
@@ -57,7 +35,7 @@ struct MenuView::Impl final : Rml::EventListener {
     Rml::Context* context = nullptr;
     Rml::ElementDocument* document = nullptr;
     MenuVideo* video = nullptr;
-    Rml::ElementFormControlInput *port = nullptr, *address = nullptr;
+    Rml::ElementFormControlInput *port = nullptr, *address = nullptr, *crashDumps = nullptr;
     std::unique_ptr<CharacterEditor> editor;
     std::unique_ptr<HostSetupView> host;
     MenuScreen screen = MenuScreen::Choose;
@@ -89,6 +67,8 @@ struct MenuView::Impl final : Rml::EventListener {
             port = dynamic_cast<Rml::ElementFormControlInput*>(&element("setup-port"));
             address = dynamic_cast<Rml::ElementFormControlInput*>(&element("join-address"));
             if (!port || !address) throw std::runtime_error("Missing main menu connection inputs");
+            crashDumps = dynamic_cast<Rml::ElementFormControlInput*>(&element("generate-crash-dumps"));
+            if (!crashDumps) throw std::runtime_error("Missing crash dump preference");
             document->AddEventListener("click", this);
             document->AddEventListener("mouseover", this);
             document->Show();
@@ -109,10 +89,10 @@ struct MenuView::Impl final : Rml::EventListener {
     }
     void select(int row, bool focus = false) {
         selected = row;
-        document->SetClass("joining", row >= 0 && commands[row] == MenuCommand::Join);
+        document->SetClass("joining", row >= 0 && actions[row].command == MenuCommand::Join);
         element("continue-run").SetClass("selected", row == -1);
-        for (int i = 0; i < int(actionIds.size()); ++i) element(actionIds[i]).SetClass("selected", i == row);
-        if (focus) element(row == -1 ? "continue-run" : actionIds[row]).Focus();
+        for (int i = 0; i < actionCount; ++i) element(actions[i].id).SetClass("selected", i == row);
+        if (focus) element(row == -1 ? "continue-run" : actions[row].id).Focus();
     }
     void refreshContinue() {
         const auto* run = host ? host->latestCampaignRun() : nullptr;
@@ -153,6 +133,7 @@ struct MenuView::Impl final : Rml::EventListener {
             if (event.GetId() == Rml::EventId::Click) {
                 if (id == "theme-classic") { theme(false); return; }
                 if (id == "theme-modern") { theme(true); return; }
+                if (id == "settings-back" && screen == MenuScreen::Settings) { command = MenuCommand::Back; return; }
                 if (id == "character-back" && !editor) { command = MenuCommand::Back; return; }
                 if (id == "loading-cancel") { command = MenuCommand::Cancel; return; }
                 if (id == "hosting-rejoin" && screen == MenuScreen::HostingOnly) { command = MenuCommand::Join; return; }
@@ -168,9 +149,9 @@ struct MenuView::Impl final : Rml::EventListener {
                 if (event.GetId() == Rml::EventId::Click) continueCampaign();
                 return;
             }
-            for (int i = 0; i < int(actionIds.size()); ++i) if (id == actionIds[i]) {
+            for (int i = 0; i < actionCount; ++i) if (id == actions[i].id) {
                 select(i);
-                if (event.GetId() == Rml::EventId::Click) command = commands[i];
+                if (event.GetId() == Rml::EventId::Click) command = actions[i].command;
                 return;
             }
         }
@@ -179,12 +160,19 @@ struct MenuView::Impl final : Rml::EventListener {
         if (auto* focused = context->GetFocusElement()) focused->Blur();
     }
     bool editing() const {
-        return dynamic_cast<Rml::ElementFormControlInput*>(context->GetFocusElement()) != nullptr;
+        const auto* field = dynamic_cast<Rml::ElementFormControlInput*>(context->GetFocusElement());
+        return field && field != crashDumps;
     }
     void focusField(Rml::ElementFormControlInput& field) {
         field.Focus();
         const int end = int(field.GetValue().size());
         field.SetSelectionRange(end, end);
+    }
+    void dispatchKey(const Input& input) {
+        const auto key = inputKey(input.code);
+        if (key == Rml::Input::KI_UNKNOWN) return;
+        if (input.action == GLFW_RELEASE) context->ProcessKeyUp(key, modifiers(input.mods));
+        else context->ProcessKeyDown(key, modifiers(input.mods));
     }
     void campaignDialogKey(const Input& input) {
         const bool pressed = input.action != GLFW_RELEASE;
@@ -221,17 +209,22 @@ struct MenuView::Impl final : Rml::EventListener {
                 return;
             }
         } else if ((input.code == GLFW_KEY_UP || input.code == GLFW_KEY_DOWN) && !editing()) return;
-        const auto translated = inputKey(input.code);
-        if (translated != Rml::Input::KI_UNKNOWN && found != controls.end()) {
-            if (pressed) context->ProcessKeyDown(translated, modifiers(input.mods));
-            else context->ProcessKeyUp(translated, modifiers(input.mods));
-        }
+        if (found != controls.end()) dispatchKey(input);
     }
     void key(const Input& input) {
-        const int code = input.code, mods = modifiers(input.mods);
+        const int code = input.code;
         const bool pressed = input.action != GLFW_RELEASE;
         if (!pressed && suppressCampaignEnterRelease && (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER)) {
             suppressCampaignEnterRelease = false;
+            return;
+        }
+        if (screen == MenuScreen::Settings) {
+            if (input.action == GLFW_REPEAT) return;
+            if (code == GLFW_KEY_ESCAPE) {
+                if (pressed) command = MenuCommand::Back;
+                return;
+            }
+            dispatchKey(input);
             return;
         }
         if (screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer) {
@@ -248,10 +241,7 @@ struct MenuView::Impl final : Rml::EventListener {
                 if (host && host->canStart()) command = MenuCommand::StartHost;
                 return;
             }
-            const auto translated = inputKey(code);
-            if (translated != Rml::Input::KI_UNKNOWN) {
-                if (pressed) context->ProcessKeyDown(translated, mods); else context->ProcessKeyUp(translated, mods);
-            }
+            dispatchKey(input);
             return;
         }
         if (screen == MenuScreen::Character && editor && editor->dialogOpen()) {
@@ -291,10 +281,7 @@ struct MenuView::Impl final : Rml::EventListener {
         }
         if (editing()) {
             if (pressed && (code == GLFW_KEY_ESCAPE || code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER)) { blur(); return; }
-            const auto translated = inputKey(code);
-            if (translated != Rml::Input::KI_UNKNOWN) {
-                if (pressed) context->ProcessKeyDown(translated, mods); else context->ProcessKeyUp(translated, mods);
-            }
+            dispatchKey(input);
             return;
         }
         if (!pressed) return;
@@ -302,16 +289,17 @@ struct MenuView::Impl final : Rml::EventListener {
             if (code == GLFW_KEY_ESCAPE) { if (editor) editor->requestBack(); else command = MenuCommand::Back; }
             return;
         }
+        if (input.action == GLFW_REPEAT && code != GLFW_KEY_UP && code != GLFW_KEY_DOWN) return;
         if (code == GLFW_KEY_ESCAPE) command = MenuCommand::Quit;
         else if (code == GLFW_KEY_UP) {
             const int first = host && host->latestCampaignRun() ? -1 : 0;
-            select(selected == first ? 4 : selected - 1, true);
+            select(selected == first ? actionCount - 1 : selected - 1, true);
         } else if (code == GLFW_KEY_DOWN) {
             const int first = host && host->latestCampaignRun() ? -1 : 0;
-            select(selected == 4 ? first : selected + 1, true);
+            select(selected == actionCount - 1 ? first : selected + 1, true);
         } else if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) {
-            if (selected == -1) continueCampaign(); else command = commands[selected];
-        } else if (code >= GLFW_KEY_1 && code <= GLFW_KEY_5) command = commands[code - GLFW_KEY_1];
+            if (selected == -1) continueCampaign(); else command = actions[selected].command;
+        } else if (code >= GLFW_KEY_1 && code < GLFW_KEY_1 + actionCount) command = actions[code - GLFW_KEY_1].command;
     }
     void processInput() {
         if (editor) editor->focusPendingInput();
@@ -363,17 +351,25 @@ void MenuView::connection(const std::string& port, const std::string& address) {
 }
 std::string MenuView::port() const { return impl_->port->GetValue(); }
 std::string MenuView::address() const { return impl_->address->GetValue(); }
+void MenuView::setGenerateCrashDumps(bool enabled, bool editable) {
+    impl_->crashDumps->SetDisabled(!editable);
+    if (enabled) impl_->crashDumps->SetAttribute("checked", "checked");
+    else impl_->crashDumps->RemoveAttribute("checked");
+}
+bool MenuView::generateCrashDumps() const { return impl_->crashDumps->HasAttribute("checked"); }
 void MenuView::stopBackground() { impl_->video->stop(); }
 MenuWeather MenuView::draw(MenuScreen screen, const std::string& message, const std::string& face, int width, int height) {
     auto& self = *impl_;
     const bool setup = screen == MenuScreen::Host || screen == MenuScreen::SinglePlayer;
     const bool enteringSetup = self.screen != screen && setup;
+    const bool enteringSettings = self.screen != screen && screen == MenuScreen::Settings;
     const bool enteringChoose = self.screen != screen && screen == MenuScreen::Choose;
     if ((enteringSetup || enteringChoose) && self.host) self.host->refreshCampaignProgress();
     if (enteringChoose) self.refreshContinue();
     if (self.screen != screen) { self.blur(); self.screen = screen; }
     self.document->SetClass("choosing", screen == MenuScreen::Choose);
     self.document->SetClass("creating", screen == MenuScreen::Character);
+    self.document->SetClass("configuring", screen == MenuScreen::Settings);
     const bool hostingOnly = screen == MenuScreen::HostingOnly;
     self.document->SetClass("loading", screen == MenuScreen::Loading || hostingOnly);
     self.document->SetClass("hosting-only", hostingOnly);
@@ -382,9 +378,10 @@ MenuWeather MenuView::draw(MenuScreen screen, const std::string& message, const 
     self.document->SetClass("hosting", setup);
     self.document->SetClass("single-player", screen == MenuScreen::SinglePlayer);
     self.document->SetClass("has-message", !message.empty());
-    setText(self.element("menu-title"), screen == MenuScreen::Character ? "CHARACTERS" :
+    setText(self.element("menu-title"), screen == MenuScreen::Settings ? "SETTINGS" : screen == MenuScreen::Character ? "CHARACTERS" :
         screen == MenuScreen::SinglePlayer ? "SINGLE PLAYER" : screen == MenuScreen::Host ? "HOST GAME" : "GODOLLO");
-    setText(self.element("menu-subtitle"), hostingOnly ? "" : screen == MenuScreen::Character ? "YOUR CHARACTERS / LOCAL STUDIO" :
+    setText(self.element("menu-subtitle"), hostingOnly ? "" : screen == MenuScreen::Settings ? "LOCAL PREFERENCES" :
+        screen == MenuScreen::Character ? "YOUR CHARACTERS / LOCAL STUDIO" :
         setup ? "CHOOSE A CATEGORY, SCENARIO AND SESSION OPTIONS" : "CHOOSE YOUR NEXT SESSION");
     setText(self.element("host-network-note"), screen == MenuScreen::SinglePlayer ?
         "A private, offline session. Your scenario and session options are kept when you return." :
@@ -400,6 +397,10 @@ MenuWeather MenuView::draw(MenuScreen screen, const std::string& message, const 
     }
     self.runtime->renderer().render(*self.context, width, height, [&] {
         if (enteringSetup && self.host && self.host->canStart()) self.element("host-start").Focus();
+        if (enteringSettings) {
+            if (self.crashDumps->IsDisabled()) self.element("settings-back").Focus();
+            else self.crashDumps->Focus();
+        }
         self.processInput();
         setText(self.element("host-start"), self.host ? self.host->startLabel(screen == MenuScreen::SinglePlayer) :
             screen == MenuScreen::SinglePlayer ? "START PLAYING" : "START HOSTING");

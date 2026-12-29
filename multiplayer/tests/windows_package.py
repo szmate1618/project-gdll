@@ -40,6 +40,7 @@ def check_contents(package):
             raise RuntimeError(f"Missing packaged sun shadow resolution control for {size}")
     required = [
         "godollo_client.exe", "OpenAL32.dll", "run-game.cmd", "README.md",
+        "GodolloCrashReporter.exe", "licenses/crashpad-notices.txt", "ui/report.rml", "ui/report.rcss",
         "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml",
         "assets/test.glb", "assets/test.navmesh", "inventory.toml", "doors.toml", "skills.toml", "skills/melee/punch.skill.toml",
         "skills/melee/kick.skill.toml",
@@ -95,8 +96,17 @@ def check_contents(package):
     if len(faces) != 20:
         raise RuntimeError("Character creation requires the 20 selected face stamps")
     editor = (package / "ui/main-menu.rml").read_text(encoding="utf-8")
+    for name in ("briefing", "mission-menu", "report"):
+        page = (package / "ui" / (name + ".rml")).read_text(encoding="utf-8")
+        for control in {"briefing": ("briefing-report",), "mission-menu": ("mission-report",),
+                        "report": ("logs", "settings", "system", "hardware", "dump", "auto", "preview", "send")}[name]:
+            if f'id="{control}"' not in page:
+                raise RuntimeError("Missing report control " + control)
     if 'id="hosting-rejoin"' not in editor:
         raise RuntimeError("Packaged hosting menu is missing the rejoin control")
+    for control in ("open-settings", "privacy-tab", "generate-crash-dumps", "settings-back"):
+        if f'id="{control}"' not in editor:
+            raise RuntimeError("Packaged privacy settings are missing " + control)
     for control in ("character-view", "painting-tab", "clothes-tab", "clothes-types", "clothes-list", "clothes-color"):
         if f'id="{control}"' not in editor:
             raise RuntimeError("Packaged character editor is missing " + control)

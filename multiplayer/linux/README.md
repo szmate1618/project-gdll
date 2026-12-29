@@ -6,6 +6,21 @@ clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
 videos. **F6** toggles recording. Clips are silent and stored in
 `userdata/replays/` beside the executable.
 
+During the private beta, **GodolloCrashReporter** starts with the game to
+save local crash dumps. Change this in **Settings → Privacy** and restart.
+If the helper fails to start you can keep playing. The game keeps the last
+five logs and up to three recent dumps in `userdata/diagnostics/`.
+
+On the beta server, choose **Send report** in briefing or the **Esc** menu.
+After a crash, rejoin and select the interrupted session. Logs and current
+game settings start checked. System information, hardware information and
+the dump require your choice every time. Dumps may contain private information.
+**Preview report** shows the text files and the size of any selected dump.
+**Send** queues the report for the displayed server for up to 14 days.
+The separate automatic network error option starts off and sends only recent
+diagnostic events and basic report details. The server normally retains
+reports for 30 days.
+
 Asset and dataset credits are in `credits/assets/README.txt`; bundled software
 licenses are in `licenses/`. For the town: map data © OpenStreetMap contributors,
 ODbL 1.0, https://www.openstreetmap.org/copyright. Imagery and elevation use

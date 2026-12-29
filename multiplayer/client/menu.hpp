@@ -1,6 +1,7 @@
 #pragma once
 #include "options.hpp"
 #include "server/options.hpp"
+#include "settings_file.hpp"
 #include <memory>
 #include <functional>
 #include <optional>
@@ -15,7 +16,7 @@ enum class MenuWeather;
 // its context; all GLFW and GL work remains on the application thread.
 class GameMenu {
 public:
-    explicit GameMenu(const Options& defaults);
+    GameMenu(const Options& defaults, bool captureUnavailable);
     ~GameMenu();
     GameMenu(const GameMenu&) = delete;
     GameMenu& operator=(const GameMenu&) = delete;
@@ -32,6 +33,8 @@ public:
 private:
     void callbacks();
     void handleCommand();
+    void openSettings();
+    bool savePrivacyChange();
     bool prepareCharacter();
     void leaveCharacterCreation();
     MenuWeather draw(const std::string& message, std::optional<MenuScreen> screen = {});
@@ -44,7 +47,9 @@ private:
     GLFWwindow* window_ = nullptr;
     std::unique_ptr<MenuView> view_;
     bool cancelled_ = false;
-    bool creating_ = false;
+    std::optional<MenuScreen> subpage_; // Characters or Settings, over the retained session setup.
+    viewer::PrivacySettings privacy_;
+    bool captureUnavailable_;
     GameMode setupMode_ = GameMode::Menu;
     std::unique_ptr<CharacterCreation> characterCreation_;
     GameMode choice_ = GameMode::Menu;

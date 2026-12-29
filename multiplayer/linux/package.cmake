@@ -8,6 +8,7 @@ if(NOT DEFINED BUILD_DIR)
 endif()
 get_filename_component(BUILD_DIR "${BUILD_DIR}" ABSOLUTE)
 set(client "${BUILD_DIR}/multiplayer/godollo_client")
+set(handler "${BUILD_DIR}/multiplayer/GodolloCrashReporter")
 if(NOT EXISTS "${client}")
     message(FATAL_ERROR "Build godollo_client and viewer_test_asset first")
 endif()
@@ -17,7 +18,7 @@ endif()
 load_cache("${BUILD_DIR}" READ_WITH_PREFIX dependency_ GD_REPLAY_RUNTIME_DIR)
 set(replay "${dependency_GD_REPLAY_RUNTIME_DIR}")
 set(replay_files "${replay}/lib/libavformat.so.61" "${replay}/lib/libavcodec.so.61" "${replay}/lib/libavutil.so.59")
-file(GET_RUNTIME_DEPENDENCIES EXECUTABLES "${client}" LIBRARIES ${replay_files}
+file(GET_RUNTIME_DEPENDENCIES EXECUTABLES "${client}" "${handler}" LIBRARIES ${replay_files}
     RESOLVED_DEPENDENCIES_VAR libraries UNRESOLVED_DEPENDENCIES_VAR missing
     PRE_EXCLUDE_REGEXES "^libav(codec|util|format)\\.so" "^ld-linux" "^lib(c|m|dl|rt|pthread|resolv|util|anl)\\.so"
         "^lib(stdc\\+\\+|gcc_s)\\.so"
@@ -30,7 +31,8 @@ string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef suffix)
 set(staging "${BUILD_DIR}/linux-client-${suffix}")
 set(package "${staging}/godollo-client-linux-x86_64")
 file(MAKE_DIRECTORY "${package}/assets" "${package}/multiplayer/client" "${package}/lib" "${package}/licenses")
-file(COPY "${client}" DESTINATION "${package}")
+file(COPY "${client}" "${handler}" DESTINATION "${package}")
+file(COPY "${BUILD_DIR}/multiplayer/crashpad-notices.txt" DESTINATION "${package}/licenses")
 file(COPY ${replay_files} DESTINATION "${package}/lib")
 file(COPY "${replay}/licenses/" DESTINATION "${package}/licenses")
 file(COPY "${source_root}/shaders" "${source_root}/ui" "${source_root}/storage" "${source_root}/vehicles" "${source_root}/credits" DESTINATION "${package}")

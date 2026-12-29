@@ -32,6 +32,7 @@ struct BriefingView::Impl : Rml::EventListener {
     std::uint32_t self=0;
     std::optional<MissionControl> control;
     bool leave=false,editing=false,focusDialog=false;
+    bool reportsEnabled=false,reportRequested=false;
     int width=960,height=600;
     MenuView* menu=nullptr;
     CharacterCreation* creator=nullptr;
@@ -134,6 +135,7 @@ struct BriefingView::Impl : Rml::EventListener {
             return;
         }
         if (id=="briefing-leave") leave=true;
+        if (id=="briefing-report" && reportsEnabled) reportRequested=true;
         if (id=="briefing-reset" && owner() && status.onHold && !status.savePending) open(Dialog::Reset);
         if (id=="briefing-recall" && owner() && status.victory) {
             if (status.recallSeconds) control=MissionControl{MissionAction::CancelRecall,status.revision};
@@ -245,6 +247,7 @@ struct BriefingView::Impl : Rml::EventListener {
         text("field-names",fieldNames);
         text("briefing-recall",status.recallSeconds?"CANCEL RECALL":"RECALL TO BRIEFING...");
         show("briefing-reset",owner() && status.onHold && !status.savePending);
+        show("briefing-report", reportsEnabled);
         show("briefing-return",status.canReturn);
         show("briefing-save",status.savePending && !status.running);
         text("briefing-ready",dead()?"CHOOSE OPERATOR":join()?(status.rejoining?"REJOIN MISSION":"JOIN MISSION"):ready()?"NOT READY":"READY");
@@ -333,4 +336,6 @@ void BriefingView::wheel(float amount) {
 void BriefingView::focusLost() { impl_->hold.reset(); if (editing()) impl_->menu->focusLost(); }
 std::optional<MissionControl> BriefingView::takeControl() { return std::exchange(impl_->control,{}); }
 bool BriefingView::takeLeave() { return std::exchange(impl_->leave,false); }
+void BriefingView::enableReports(bool enabled) { impl_->reportsEnabled=enabled; }
+bool BriefingView::takeReport() { return std::exchange(impl_->reportRequested,false); }
 } // namespace multiplayer

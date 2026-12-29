@@ -9,6 +9,10 @@ Runtime dependencies (versions are pinned unless described as platform-selected)
 
 GameNetworkingSockets 1.4.1 — Valve and contributors; BSD-3-Clause.
   https://github.com/ValveSoftware/GameNetworkingSockets
+Crashpad — The Crashpad Authors and contributors, Apache License 2.0.
+  Graphical client local crash capture, built from the CMake port at
+  https://github.com/getsentry/crashpad/tree/b4466c079d6031223049b12f481d9d32c467c235
+  See licenses/crashpad-notices.txt for Crashpad and its dependencies.
 Opus 1.5.2 — Xiph.Org Foundation and contributors; BSD-style license.
   Used by graphical multiplayer voice chat; the client package includes COPYING
   as licenses/Opus.txt. https://www.opus-codec.org/

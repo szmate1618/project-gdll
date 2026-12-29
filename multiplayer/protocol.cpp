@@ -506,6 +506,7 @@ void payload(Wire& w, Welcome& welcome) {
     w.integer(welcome.player);
     if (!welcome.player) throw std::runtime_error("Invalid player ID");
     for (auto& byte : welcome.token) w.integer(byte);
+    w.flag(welcome.acceptsReports);
 }
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, MissionControl& control) {

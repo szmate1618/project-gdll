@@ -1,5 +1,7 @@
 #include "client/menu_view.hpp"
 #include "client/briefing_view.hpp"
+#include "client/report_view.hpp"
+#include "diagnostics/client.hpp"
 #include "campaign.hpp"
 #include "client/character_creation.hpp"
 #include "client/character_profile.hpp"
@@ -10,6 +12,7 @@
 #include "opengl.hpp"
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementTabSet.h>
 #include <GLFW/glfw3.h>
 #include <array>
 #include <chrono>
@@ -83,6 +86,15 @@ int main(int argc, char** argv) {
         require(!Rml::GetContext("main-menu")->GetDocument(0)->GetElementById("continue-run")->IsVisible(true),
                 "Continue must stay hidden until an incomplete run has actually been played");
         auto* menuDocument = Rml::GetContext("main-menu")->GetDocument(0);
+        const auto clickElement = [&](Rml::Element& target, multiplayer::MenuScreen screen) {
+            target.ScrollIntoView(); draw(screen);
+            require(target.IsVisible(true), "Menu control must be visible before clicking");
+            const auto low = target.GetAbsoluteOffset(Rml::BoxArea::Border);
+            const auto size = target.GetBox().GetSize(Rml::BoxArea::Border);
+            require(size.x > 0 && size.y > 0, "Menu control must have a clickable area");
+            menu.pointer((low.x + size.x * .5f) / 960, (low.y + size.y * .5f) / 600);
+            menu.button(0, true, 0); menu.button(0, false, 0); draw(screen);
+        };
         const auto ridgeVisible = [&] {
             return menuDocument->GetElementById("menu-scene")->IsVisible(true) &&
                 menuDocument->GetElementById("above-town")->IsVisible(true) &&
@@ -116,6 +128,10 @@ int main(int argc, char** argv) {
                     "Classic title must retain the original pixel glyph");
         key(GLFW_KEY_UP); key(GLFW_KEY_ENTER); draw();
         require(menu.takeCommand() == multiplayer::MenuCommand::Quit, "Arrow navigation must wrap");
+        key(GLFW_KEY_UP); key(GLFW_KEY_ENTER); draw();
+        require(menu.takeCommand() == multiplayer::MenuCommand::Settings, "Settings must come immediately before Quit");
+        key(GLFW_KEY_6); draw();
+        require(menu.takeCommand() == multiplayer::MenuCommand::Quit, "6 must activate Quit");
         key(GLFW_KEY_2); draw();
         require(menu.takeCommand() == multiplayer::MenuCommand::Host, "Host action must open setup without starting a session");
         draw(multiplayer::MenuScreen::Host);
@@ -321,7 +337,8 @@ int main(int argc, char** argv) {
                 glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 const char* message = screen == multiplayer::MenuScreen::HostingOnly ?
-                    "Your reconnect window expired. The server is still running." : screen == multiplayer::MenuScreen::Choose ? "" : "Status <&> stays literal";
+                    "Your reconnect window expired. The server is still running." :
+                    screen == multiplayer::MenuScreen::Choose || screen == multiplayer::MenuScreen::Settings ? "" : "Status <&> stays literal";
                 menu.draw(screen, message, "TEST FACE", captureWidth, captureHeight);
                 std::vector<unsigned char> image(captureWidth * captureHeight * 3);
                 glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -344,6 +361,65 @@ int main(int argc, char** argv) {
         require(color(80,170)[0] > idleNew[0], "Character action buttons must brighten on hover");
         menu.pointer(950.f/960,590.f/600); draw(multiplayer::MenuScreen::Character);
         capture("-title-modern", multiplayer::MenuScreen::Choose);
+        {
+            using multiplayer::MenuCommand;
+            using multiplayer::MenuScreen;
+            const auto settings = MenuScreen::Settings;
+            draw();
+            key(GLFW_KEY_5); draw();
+            require(menu.takeCommand() == MenuCommand::Settings, "5 must open Settings");
+            require(draw(settings) == multiplayer::MenuWeather::Silent, "Settings must stop the title movie and rain");
+            auto* tabs = dynamic_cast<Rml::ElementTabSet*>(menuDocument->GetElementById("settings-tabs"));
+            auto* toggle = menuDocument->GetElementById("generate-crash-dumps");
+            require(tabs && tabs->GetNumTabs() == 1 && menuDocument->GetElementById("privacy-tab")->IsPseudoClassSet("selected") &&
+                    toggle && toggle->IsVisible(true) && !menuDocument->GetElementById("choose-screen")->IsVisible(true),
+                    "Privacy must be the only active tab and replace the main actions");
+            require(menu.generateCrashDumps() && Rml::GetContext("main-menu")->GetFocusElement() == toggle,
+                    "The crash dump preference must default on and accept keyboard input immediately");
+            auto* message = menuDocument->GetElementById("menu-message");
+            auto* back = menuDocument->GetElementById("settings-back");
+            require(message->GetAbsoluteOffset(Rml::BoxArea::Border).y + message->GetBox().GetSize(Rml::BoxArea::Border).y
+                        < back->GetAbsoluteOffset(Rml::BoxArea::Border).y,
+                    "Privacy errors must appear above the Back button");
+            capture("-privacy-modern", settings);
+            key(GLFW_KEY_SPACE); menu.key(GLFW_KEY_SPACE, GLFW_REPEAT, 0); key(GLFW_KEY_6); draw(settings);
+            require(!menu.generateCrashDumps() && menu.takeCommand() == MenuCommand::None,
+                    "Space must toggle once and Settings must consume main menu shortcuts");
+            key(GLFW_KEY_DOWN); draw(settings);
+            require(Rml::GetContext("main-menu")->GetFocusElement() == back, "Down must focus Back");
+            key(GLFW_KEY_UP); draw(settings);
+            require(Rml::GetContext("main-menu")->GetFocusElement() == toggle, "Up must return to the setting");
+            key(GLFW_KEY_TAB); key(GLFW_KEY_ENTER); draw(settings);
+            require(menu.takeCommand() == MenuCommand::Back, "Tab and Enter must activate Back");
+            draw();
+            clickElement(*menuDocument->GetElementById("open-settings"), MenuScreen::Choose);
+            require(menu.takeCommand() == MenuCommand::Settings, "Pointer must open Settings");
+            menu.setGenerateCrashDumps(false);
+            draw(settings);
+            theme(false); draw(settings);
+            require(!menu.generateCrashDumps(), "Changing themes must preserve the saved choice");
+            capture("-privacy-classic", settings);
+            clickElement(*menuDocument->GetElementById("crash-dump-label"), settings);
+            require(menu.generateCrashDumps(), "Clicking the label must enable crash dumps");
+            clickElement(*toggle, settings);
+            require(!menu.generateCrashDumps(), "Clicking the switch must disable crash dumps");
+            key(GLFW_KEY_ESCAPE); draw(settings);
+            require(menu.takeCommand() == MenuCommand::Back, "Escape must leave Settings");
+            draw();
+            menu.key(GLFW_KEY_ESCAPE, GLFW_REPEAT, 0); draw();
+            require(menu.takeCommand() == MenuCommand::None, "Holding Escape when leaving Settings must not quit");
+            capture("-title-classic", MenuScreen::Choose);
+            clickElement(*menuDocument->GetElementById("open-settings"), MenuScreen::Choose);
+            require(menu.takeCommand() == MenuCommand::Settings, "Classic must open Settings");
+            menu.setGenerateCrashDumps(false, false);
+            draw(settings);
+            clickElement(*toggle, settings);
+            require(!menu.generateCrashDumps(), "An unreadable preference must stay disabled");
+            clickElement(*back, settings);
+            require(menu.takeCommand() == MenuCommand::Back && menu.address() == "127.0.0.1:12345",
+                    "Back must return to the menu without editing the join address");
+            theme(true); draw();
+        }
         capture("-empty-modern"); theme(false); draw(multiplayer::MenuScreen::Character);
         click(145,480);
         require(!creation->hasCharacter() && near(color(450,410), {11,17,22}),
@@ -594,15 +670,6 @@ int main(int argc, char** argv) {
                 require(found != nullptr, "Missing campaign menu control");
                 return *found;
             };
-            const auto clickElement = [&](Rml::Element& target, multiplayer::MenuScreen screen) {
-                target.ScrollIntoView(); draw(screen);
-                require(target.IsVisible(true), "Campaign control must be visible before clicking");
-                const auto low = target.GetAbsoluteOffset(Rml::BoxArea::Border);
-                const auto size = target.GetBox().GetSize(Rml::BoxArea::Border);
-                require(size.x > 0 && size.y > 0, "Campaign control must have a clickable area");
-                menu.pointer((low.x + size.x * .5f) / 960, (low.y + size.y * .5f) / 600);
-                menu.button(0, true, 0); menu.button(0, false, 0); draw(screen);
-            };
             const auto runRow = [&](const std::string& id) -> Rml::Element* {
                 auto& list = element("campaign-run-list");
                 for (int i = 0; i < list.GetNumChildren(); ++i) {
@@ -848,6 +915,74 @@ int main(int argc, char** argv) {
             press("briefing-recall");
             const auto cancel=briefing.takeControl();
             require(cancel && cancel->action==multiplayer::MissionAction::CancelRecall,"Could not cancel recall");
+            require(!doc->GetElementById("briefing-report")->IsVisible(true), "Reports offered to a local host");
+            briefing.enableReports(true);
+            render();
+            press("briefing-report");
+            require(briefing.takeReport(), "Briefing report button did not open reports");
+        }
+        {
+            namespace diag = multiplayer::diagnostics;
+            diag::Client log(directory / "diagnostics", {}, false);
+            log.welcome("127.0.0.1:27020");
+            for (int i = 0; i < 250; ++i) log.record("diagnostic line " + std::to_string(i));
+            viewer::Settings preferences;
+            multiplayer::ReportView reports(ui, log, preferences, "127.0.0.1:27020");
+            reports.open();
+            auto* doc = Rml::GetContext("diagnostic-report")->GetDocument(0);
+            const auto render = [&](const std::string& name = "") {
+                glDisable(GL_SCISSOR_TEST); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                reports.draw(960, 600);
+                if (argc <= 2 || name.empty()) return;
+                std::vector<unsigned char> data(960 * 600 * 3);
+                glReadPixels(0, 0, 960, 600, GL_RGB, GL_UNSIGNED_BYTE, data.data());
+                std::ofstream out(std::string(argv[2]) + "-" + name + ".ppm", std::ios::binary);
+                out << "P6\n960 600\n255\n";
+                for (int y = 599; y >= 0; --y) out.write(reinterpret_cast<const char*>(data.data() + y * 960 * 3), 960 * 3);
+            };
+            const auto press = [&](const char* id) {
+                auto* item = doc->GetElementById(id);
+                require(item && item->IsVisible(true), "Missing report action");
+                const auto point = item->GetAbsoluteOffset(Rml::BoxArea::Border) + item->GetBox().GetSize(Rml::BoxArea::Border) * .5f;
+                reports.pointer(point.x/960, point.y/600); reports.button(true); reports.button(false); render();
+            };
+            render("report");
+            const auto checked = [&](const char* id) { return doc->GetElementById(id)->HasAttribute("checked"); };
+            require(checked("logs") && checked("settings") && !checked("system") && !checked("hardware") &&
+                !checked("dump") && !checked("auto") && doc->GetElementById("dump")->HasAttribute("disabled"),
+                "Report default checkboxes changed");
+            press("auto");
+            require(log.outbox.automatic(), "Network reporting opt-in did not persist");
+            press("auto");
+            require(!log.outbox.automatic(), "Network reporting opt-out did not persist");
+            press("comment");
+            for (char c : std::string("Test <message>")) reports.character(c);
+            press("preview");
+            render("preview");
+            require(doc->GetElementById("content")->GetInnerRML().find("game-settings.json") != std::string::npos &&
+                !doc->GetElementById("file3")->IsVisible(true), "Incorrect preview file list");
+            press("file1");
+            require(doc->GetElementById("content")->GetInnerRML().find("line 249") != std::string::npos,
+                "Long log must open on the last page");
+            press("first");
+            require(doc->GetElementById("content")->GetInnerRML().find("line 0") != std::string::npos,
+                "First log page unavailable");
+            reports.key(GLFW_KEY_ESCAPE, GLFW_PRESS, 0); render();
+            press("system");
+            press("hardware");
+            press("preview");
+            log.record("after preview");
+            press("send");
+            diag::Assembly sent;
+            for (int tick = 0; tick < 8; ++tick) log.outbox.pump(tick, [&](auto bytes) { sent.append(bytes); return true; });
+            const auto report = diag::Report::decode(sent.bytes);
+            require(report.comment == "Test <message>" && report.files[diag::Log].find("after preview") == std::string::npos &&
+                !report.files[diag::Hardware].empty() && !report.files[diag::System].empty() && report.files[diag::Dump].empty(),
+                "Preview and queued data differ");
+            press("cancel");
+            require(!reports.visible() && glGetError() == GL_NO_ERROR, "Report window failed to close");
+            reports.open(); render();
+            require(!checked("system") && !checked("hardware"), "Sensitive choices persisted across reports");
         }
         menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(true); capture("-single-player-modern", multiplayer::MenuScreen::SinglePlayer);

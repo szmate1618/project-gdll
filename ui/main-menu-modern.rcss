@@ -28,7 +28,7 @@ body.modern { font-size: 14dp; background-color: #2b2d2f; }
 .modern.choosing .theme-button { background-color: #121b22c9; }
 .modern.choosing .theme-button:hover { background-color: #42505be3; }
 .modern #menu-actions { width: 330dp; }
-.modern .menu-action { height: 56dp; margin-bottom: 6dp; border-left: 3dp transparent; }
+.modern .menu-action { height: 52dp; margin-bottom: 4dp; border-left: 3dp transparent; }
 .modern .menu-action.selected, .modern .menu-action:hover {
     border-left-color: #ec6962; background-color: #e6eeff1f;
 }
@@ -62,3 +62,14 @@ body.modern { font-size: 14dp; background-color: #2b2d2f; }
 .modern #loading-heading { font-size: 11dp; letter-spacing: 2dp; color: #f5f6f280; }
 .modern #loading-message { font-size: 17dp; line-height: 28dp; }
 .modern input selection { color: #2b2d2f; background-color: #f5f6f2; }
+.modern #settings-tabs tab { font-family: plex-heading; letter-spacing: 1dp; }
+.modern #settings-tabs tab:selected { background-color: #383a3c; border-color: #ec6962; }
+.modern #privacy-panel { background-color: #383a3c; }
+.modern #crash-dump-title { font-family: plex-heading; }
+.modern #crash-dump-description { color: #e0e3e5; }
+.modern #crash-dump-status { color: #b6bec2; }
+.modern #generate-crash-dumps { background-color: #232527; border-radius: 14dp; }
+.modern #generate-crash-dumps:checked { background-color: #ec6962; border-color: #ec6962; }
+.modern #generate-crash-dumps:hover, .modern #generate-crash-dumps:focus, .modern #settings-back:focus { border-color: #f5f6f2; }
+.modern .switch-knob { background-color: #f5f6f2; border-radius: 9dp; }
+.modern .switch-on, .modern .switch-off { font-family: plex-mono; }
