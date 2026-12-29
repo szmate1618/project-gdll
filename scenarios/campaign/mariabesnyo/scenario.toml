@@ -263,9 +263,9 @@ finish = "checkpoint"
 reverse_route = "home"
 reverse_until = [-314.7, 95.7]
 kit = "standard_basilica"
-garrison_solo = 16
-garrison_extra_per_survivor = 6
-garrison_cap = 40
+garrison_solo = 32
+garrison_extra_per_survivor = 12
+garrison_cap = 80
 last_seen_threshold = 3
 last_seen_delay_seconds = 20
 # Only IDs placed inside the Basilica count, even when they chase outside.

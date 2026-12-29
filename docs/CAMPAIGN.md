@@ -339,7 +339,7 @@ between endpoints. Ordinary perception can interrupt travel.
 | Western fence patrol | 4 | 1 | 9 |
 | Forest trail patrol | 6 | 2 | 16 |
 | Truck lookouts | 4 | 1 | 8 |
-| Basilica garrison | 16 | 6 | 40 |
+| Basilica garrison | 32 | 12 | 80 |
 | Road patrol | 12 | 4 | 32 |
 
 The loader lives in `multiplayer/campaign_config.*` and shares outdoor group

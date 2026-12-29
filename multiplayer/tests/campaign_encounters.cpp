@@ -6,6 +6,7 @@
 #include "simulation_clock.hpp"
 #include "sleep_threat.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -183,7 +184,7 @@ destination = [37, -437, 57, -412]
     const auto slots="actor_slots = "+std::to_string(campaignConfig().slots);
     reject(slots,"actor_slots = 42");
     reject(slots,"actor_slots = "+std::to_string(maxOutdoorZombies+1));
-    reject("garrison_cap = 40","garrison_cap = 4");
+    reject("garrison_cap = "+std::to_string(campaignConfig().garrison.cap),"garrison_cap = 4");
     reject("cap = 16","cap = 5");
     reject("id = \"supply\"","id = \"escape\"");
     reject("last_seen_delay_seconds = 20","last_seen_delay_seconds = nan");
@@ -410,7 +411,11 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         check(session.update(team),"Returning a driven truck and all supplies did not complete the run");
     }
 
-    session.prepare(2,8);
+    constexpr std::array<std::size_t,maxPlayers> garrison{32,44,56,68,80,80,80,80};
+    for (std::size_t players=2; players<=maxPlayers; ++players) {
+        session.prepare(2,players);
+        check(living(scene)==garrison[players-1]+traveling(scene),"Basilica garrison scaled incorrectly");
+    }
     check(location(status(),"Field HQ")==hq && glm::distance(scene.vehicles->pose(0).chassis.center,hq)<2,
         "Recovered truck or Basilica deployment lost the original extraction");
     const auto& approach=config.basilicaRoad;
@@ -419,15 +424,17 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         glm::distance(approach.back(),xz(session.target()))<110,"Basilica guidance must stop by the church");
     for (std::size_t slot=0; slot<maxPlayers; ++slot)
         check(glm::distance(session.spawn(slot),hq)<config.radius,"Basilica team did not start at field HQ");
-    check(living(scene)==72 && traveling(scene)==32 && scene.groundItems->count()==24,"Full team Basilica deployment changed");
+    check(traveling(scene)==32 && scene.groundItems->count()==24,"Full team Basilica deployment changed");
     session.prepare(2,1);
     survivor.feet=session.spawn(0);
-    check(living(scene)==28 && traveling(scene)==12,"Solo garrison and reserve must be separate");
+    constexpr auto soloGarrison=garrison.front();
+    constexpr std::size_t soloPatrol=12;
+    check(living(scene)==soloGarrison+soloPatrol && traveling(scene)==soloPatrol,"Solo garrison and reserve must be separate");
     truckSupport(scene);
     if (actualMap) walkEntrances(scene,status());
     const auto patrolLayout=[&] {
         std::vector<std::pair<glm::mat4,glm::vec3>> layout;
-        for (std::size_t id=16; id<28; ++id) {
+        for (std::size_t id=soloGarrison; id<soloGarrison+soloPatrol; ++id) {
             const auto* goal=scene.zombies.scenarioDestination(id);
             check(goal && goal->z<92,"Every patrol member must start toward the road at deployment");
             for (const auto& member : layout)
@@ -448,11 +455,12 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         scene.zombies.updateBehavior(tickSeconds,viewer::ZombiePlayer{survivor.feet},*scene.collision);
     }
     scene.zombies.setSleepTravel(false,*scene.collision);
-    check(glm::distance(xz(start),xz(scene.zombies.instances[16].restRoot[3]))>.1f,
+    check(glm::distance(xz(start),xz(scene.zombies.instances[soloGarrison].restRoot[3]))>.1f,
         "The patrol did not move while the team slept at the checkpoint");
     session.prepare(2,1);
     check(patrolLayout()==patrol,"Retry changed the patrol's starting points or destinations");
-    for (std::size_t i=0; i<13; ++i) scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
+    constexpr auto firstOfLastThree=soloGarrison-3;
+    for (std::size_t i=0; i<firstOfLastThree; ++i) scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
     survivor.feet=session.extraction();
     wait(1199);
     const auto early=status();
@@ -460,8 +468,8 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         "Search areas appeared before the lull");
     wait(1);
     const auto area=location(status(),"Last seen");
-    check(glm::distance(xz(area),xz(scene.zombies.instances[13].restRoot[3]))<6,"Last seen area misses the target");
-    scene.zombies.knockDown(13,{},viewer::SimulationClock::instance().seconds());
+    check(glm::distance(xz(area),xz(scene.zombies.instances[firstOfLastThree].restRoot[3]))<6,"Last seen area misses the target");
+    scene.zombies.knockDown(firstOfLastThree,{},viewer::SimulationClock::instance().seconds());
     wait(1);
     const auto cleared=status();
     check(std::none_of(cleared.locations.begin(),cleared.locations.end(),[](auto& p){return p.label=="Last seen";}),
@@ -470,7 +478,8 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     const auto refreshed=status();
     check(std::count_if(refreshed.locations.begin(),refreshed.locations.end(),[](auto& p){return p.label=="Last seen";})==2,
         "Search areas did not refresh for the last two survivors");
-    for (std::size_t i=14; i<16; ++i) scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
+    for (std::size_t i=firstOfLastThree+1; i<soloGarrison; ++i)
+        scene.zombies.knockDown(i,{},viewer::SimulationClock::instance().seconds());
     if (actualMap) driveRoad(scene,true);
-    check(living(scene)==12 && session.update(team),"Optional truck or road patrol blocked completion");
+    check(living(scene)==soloPatrol && session.update(team),"Optional truck or road patrol blocked completion");
 }
