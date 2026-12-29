@@ -11,6 +11,7 @@ struct ServerSettings {
     bool loopbackOnly = false;
     std::size_t capacity = maxPlayers;
     ScenePreload* preload = nullptr; // Borrowed until the server startup thread has joined.
+    ResumeToken ownerKey{};
 };
 // Blocking authoritative server loop, shared by dedicated and integrated hosts.
 // ready is called only after scene validation and successful socket binding.

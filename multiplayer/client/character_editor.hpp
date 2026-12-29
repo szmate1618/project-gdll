@@ -8,7 +8,7 @@ class CharacterEditor {
 public:
     CharacterEditor(Rml::ElementDocument& document, CharacterCreation& creation);
     ~CharacterEditor();
-    void refresh();
+    void refresh(bool inputs = false);
     void requestBack();
     bool takeBackRequested();
     bool dialogOpen() const;

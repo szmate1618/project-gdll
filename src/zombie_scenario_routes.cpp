@@ -41,7 +41,7 @@ void ZombieLayer::clearScenarioRoutes() {
 }
 
 void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations,
-                                    const std::vector<ZombieRouteContinuation>& continuations, std::size_t first) {
+                                    const std::vector<ZombieRouteContinuation>& continuations, std::size_t first, bool append) {
     const auto travelers = std::count_if(destinations.begin(), destinations.end(),
         [](const auto& goal) { return goal.has_value(); });
     if (first > instances.size() || destinations.size() > instances.size() - first || (travelers && !navigation_))
@@ -54,9 +54,9 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
         stopCount += extra.remaining.size() + (extra.mode == ZombieRouteMode::circular);
     }
 
-    clearScenarioRoutes();
-    scenarioRoutes_.reserve(travelers);
-    scenarioStops_.reserve(stopCount);
+    if (!append) clearScenarioRoutes();
+    scenarioRoutes_.reserve(scenarioRoutes_.size()+travelers);
+    scenarioStops_.reserve(scenarioStops_.size()+stopCount);
     auto next = continuations.begin();
     for (std::size_t i = 0; i < destinations.size(); ++i) {
         if (!destinations[i]) continue;
@@ -75,18 +75,19 @@ void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>&
         route.last = scenarioStops_.size() - 1;
     }
     scenarioPopulation_ = instances.size();
-    restartScenarioRoutes();
+    restartScenarioRoutes(append ? first : 0);
 }
 
-void ZombieLayer::restartScenarioRoutes() {
+void ZombieLayer::restartScenarioRoutes(std::size_t first) {
     if (scenarioRoutes_.empty()) return;
     if (scenarioPopulation_ != instances.size()) throw std::logic_error("Scenario population changed before retry");
     ensureSpatialIndex();
     // Keep the sampled stops across fixed-roster retries. Free every old
     // allocation before planning so each actor's legs are contiguous.
-    for (const auto& entry : scenarioRoutes_) navigation_->reset(entry.first);
+    for (const auto& entry : scenarioRoutes_) if (entry.first>=first) navigation_->reset(entry.first);
     try {
         for (auto& [id, route] : scenarioRoutes_) {
+            if (id<first) continue;
             const auto& instance = instances[id];
             if (instance.removed || instance.ragdoll || instance.asset >= assets.size())
                 throw std::runtime_error("Cannot preplan scenario route for inactive zombie " + std::to_string(id));
@@ -102,6 +103,7 @@ void ZombieLayer::restartScenarioRoutes() {
         throw;
     }
     for (const auto& entry : scenarioRoutes_) {
+        if (entry.first<first) continue;
         auto& instance = instances[entry.first];
         instance.chaseNormalization = glm::inverse(instance.restRoot) * instance.restTransform;
         behaviors.remove(entry.first);

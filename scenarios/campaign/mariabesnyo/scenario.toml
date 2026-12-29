@@ -11,7 +11,7 @@ title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
 
 [defaults]
-actor_slots = 5028
+actor_slots = 5192
 retry_layout = "same"
 extraction_radius_m = 15
 extraction_height_m = 5
@@ -190,6 +190,8 @@ placement_search_radius = 1
 
 # 02. Retain all 16 supply tags, the specific truck and all survivors.
 [[mission]]
+# Set rebuild_world = true here to generate a clean world for this mission.
+# By default its encounters add to the previous mission's survivors.
 id = "supply"
 title = "Supply run"
 briefing = "Two of my agents went silent on the ridge north of HQ. Their truck's on the western track. Six guns beside it. Give me those six guns and I'll take the Basilica. Cross Szabadság út behind the patrol. Watch the forest trail. Strip all three racks, 16 items in all. Bring everyone and the truck back to HQ. The cab seats two. Send the runners ahead."

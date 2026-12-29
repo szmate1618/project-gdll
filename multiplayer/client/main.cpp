@@ -2,6 +2,7 @@
 #include "session.hpp"
 #include "scene_preload.hpp"
 #include "hosted_session.hpp"
+#include <openssl/rand.h>
 #include "server/runtime.hpp"
 #ifdef MP_GRAPHICS
 #include "menu.hpp"
@@ -61,9 +62,12 @@ int main(int argc, char** argv) {
             };
             try {
                 auto options = game.scene;
+                multiplayer::LocalSession local;
 #ifdef MP_GRAPHICS
                 if (menu) {
                     options.address = menu->address;
+                    local.menu = menu->view();
+                    if (!options.hidden) local.characters = menu->characters();
                 }
 #endif
                 if (mode == multiplayer::GameMode::SinglePlayer || mode == multiplayer::GameMode::Host) {
@@ -79,8 +83,10 @@ int main(int argc, char** argv) {
 #endif
                     authoritative.scene.seconds = 0;
                     const bool single = mode == multiplayer::GameMode::SinglePlayer;
+                    if (RAND_bytes(local.ownerKey.data(), int(local.ownerKey.size())) != 1)
+                        throw std::runtime_error("Could not create the local host key");
                     server = std::make_unique<multiplayer::LocalServer>(authoritative,
-                        multiplayer::ServerSettings{single, single ? 1u : multiplayer::maxPlayers, &preload});
+                        multiplayer::ServerSettings{single, single ? 1u : multiplayer::maxPlayers, &preload,local.ownerKey});
                     bool cancelled = false;
                     while (!server->state().port && !server->state().finished) {
                         if (feedback && !feedback(single ? "Starting private local server..." : "Starting host server...")) {
@@ -104,7 +110,7 @@ int main(int argc, char** argv) {
                 const auto started = std::chrono::steady_clock::now();
                 const auto play = [&] {
                     multiplayer::runClientSession(options, window, feedback, checkServer,
-                        serverSimulationMilliseconds, server ? nullptr : &preload);
+                        serverSimulationMilliseconds, server ? nullptr : &preload, local);
                 };
                 if (mode == multiplayer::GameMode::Host) multiplayer::runHostingClient(play, [&](const std::string& status) {
                     checkServer();

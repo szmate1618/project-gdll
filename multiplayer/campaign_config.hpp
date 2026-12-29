@@ -9,6 +9,8 @@ using CampaignBounds = viewer::ZombieHordeConfig::Rectangle;
 struct CampaignMission {
     std::string id, title, briefing, debriefing, failureDebriefing;
     viewer::ZombieScenarioConfig zombies;
+    bool rebuildWorld = false;
+    std::size_t firstActor = 0, actorSlots = 0;
 };
 // Absolute runtime X/Z metres. The authority resolves height and validates the
 // authored road, building and spawn regions against the loaded level.

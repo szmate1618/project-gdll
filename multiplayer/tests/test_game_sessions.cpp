@@ -35,8 +35,13 @@ void campaignSessions(const std::filesystem::path& map) {
         options.campaignRun=run.id; options.campaignDirectory=directory;
         std::string fingerprint;
         { multiplayer::Scene scene(options.scene); fingerprint=scene.fingerprint; }
-        multiplayer::LocalServer server(options,{mission==0,mission==0?1u:multiplayer::maxPlayers});
+        multiplayer::ServerSettings settings{mission==0,mission==0?1u:multiplayer::maxPlayers};
+        settings.ownerKey[0]=42;
+        multiplayer::LocalServer server(options,settings);
         Peer player(ready(server),fingerprint,true);
+        if (mission==0) player.hello.ownerKey=settings.ownerKey;
+        player.hello.libraryId="local";
+        player.hello.operatorId="one";
         const auto poll=[&] {
             const auto state=server.state();
             require(!state.finished,"Campaign host stopped: "+state.error);
@@ -44,6 +49,20 @@ void campaignSessions(const std::filesystem::path& map) {
             require(player.ended.empty(),"Campaign connection ended: "+player.ended);
         };
         waitFor([&] { poll(); return player.id && player.mission.revision && player.snapshotState; },"Campaign briefing did not connect");
+        require(player.mission.owner==(mission==0 ? player.id : 0u),"Host authority must follow the embedded server key");
+        player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::ChooseOperator,
+            player.mission.revision,true,"other","Hanna"},true);
+        waitFor([&] { poll(); return player.mission.operatorRevision==1 && player.mission.operatorId=="other"; },
+            "Changing operators was not acknowledged in briefing");
+        require(!player.mission.members.front().ready,"Operator deployed before their appearance arrived");
+        multiplayer::CharacterAppearance look;
+        look.rgb.assign(multiplayer::characterTextureBytes,100);
+        look.outfit=viewer::defaultCharacterOutfit();
+        const auto encoded=multiplayer::encodeCharacterAppearance(look);
+        player.network.send(player.connection,multiplayer::CharacterAppearanceChunk{0,
+            std::uint32_t(encoded.size()),0,encoded,player.mission.operatorRevision},true);
+        waitFor([&] { poll(); return player.mission.members.front().ready; },
+            "The pending ready action did not complete after receiving the operator's look");
         const auto start=[&] {
             const auto revision=player.mission.revision;
             player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Ready,revision,true},true);
@@ -62,8 +81,9 @@ void campaignSessions(const std::filesystem::path& map) {
             waitFor([&] { poll(); return player.snapshots>=received+3; },"Campaign host stopped after its first gameplay snapshot");
         };
         start();
-        player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Abandon,player.mission.revision,false},true);
-        waitFor([&] { poll(); return player.mission.briefing; },"Campaign abandon did not return to briefing");
+        player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Retreat,player.mission.revision,false},true);
+        waitFor([&] { poll(); return player.mission.briefing; },"Campaign retreat did not return to briefing");
+        require(player.mission.onHold && player.mission.rejoining,"Retreat did not keep the mission and operator in place");
         start();
         require(player.snapshotState->missionAttempt==2 && saves.read(run.id).completed==mission,
             "Campaign retry lost attempt/progress state");

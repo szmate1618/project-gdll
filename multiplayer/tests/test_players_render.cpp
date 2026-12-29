@@ -10,6 +10,8 @@
 #include "player_body_renderer.hpp"
 #include "player_fists.hpp"
 #include "physics_world.hpp"
+#include "physics_scene.hpp"
+#include "server/operator_bodies.hpp"
 #include "vehicle_layer.hpp"
 #include "vehicle_player.hpp"
 #include "weapon_overlay.hpp"
@@ -341,7 +343,67 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     scene.setHaze(false);
     scene.setGroundFog(false);
     PlayerRenderer renderer;
-    if (!renderer.loadLocalRig()) throw std::runtime_error("Cannot load the player model and animation clips");
+    if (!renderer.loadLocalRig(nullptr,viewer::playerOutfit(),true))
+        throw std::runtime_error("Cannot load the player model and animation clips");
+    {
+        auto physics=std::make_shared<viewer::PhysicsWorld>();
+        viewer::PhysicsScene floor(physics,world,model.boundsMin,model.boundsMax);
+        OperatorBodies bodies;
+        CharacterAppearance original;
+        original.base=viewer::dye(0x7adac0);
+        original.ink=viewer::dye(0x24102d);
+        original.rgb.resize(characterTextureBytes);
+        for (std::size_t i=0;i<original.rgb.size();++i) original.rgb[i]=original.base[i%3];
+        auto& outfit=original.outfit.emplace();
+        for (const auto* name:{"beret","varsity","work","jeans","socks"}) {
+            const auto& style=*viewer::clothingStyle(name);
+            outfit[style.slot]=viewer::ClothingItem(style);
+        }
+        outfit[viewer::ClothingSlot::Upper].colors[0]=viewer::dye(0xc03751);
+        bodies.add(physics,{0,.1f,0},0,{.5f,0,.4f},
+            std::make_shared<const std::vector<std::uint8_t>>(encodeCharacterAppearance(original)));
+        for (int n=0;n<150;++n) physics->step(tickSeconds,[&](float) { bodies.prepare(floor); });
+        const auto fallen=bodies.nearby(camera.position());
+        if (fallen.size()!=1 || (fallen[0].parts[2]*glm::vec4(0,1.56f,0,1)).y>.8f)
+            throw std::runtime_error("Operator body did not fall on the terrain");
+        const auto bodyId=fallen[0].appearanceId;
+        renderer.setAppearance(bodyId,decodeCharacterAppearance(*fallen[0].appearance));
+        viewer::Camera view;
+        view.setPosition({.45f,2.1f,2.5f});
+        view.setOrientation(-90,-42);
+        scene.render(view,0,[]{});
+        const auto empty=pixels();
+        scene.render(view,0,[&] { renderer.draw(view,{},1,width,height,0,glm::vec3(1),scene.streetlightFrame(),fallen); });
+        if (differences(empty,pixels())<500 || glGetError()!=GL_NO_ERROR)
+            throw std::runtime_error("The fallen player rig did not render");
+        if (!screenshot.empty()) scene.writeScreenshot(screenshot.string()+"-operator.ppm");
+        // A face-up pose keeps the number, dyed sleeves, hat and expression visible.
+        auto pose=fallen;
+        pose[0].parts.fill(glm::rotate(glm::translate(glm::mat4(1),{0,.23f,.95f}),glm::radians(-90.f),{1,0,0}));
+        view.setPosition({0,1.95f,.25f});
+        view=view.aimed(glm::vec3(0,.18f,-.21f)-view.position());
+        const auto drawBody=[&] {
+            scene.render(view,0,[&] { renderer.draw(view,{},1,width,height,0,glm::vec3(1),scene.streetlightFrame(),pose); });
+            return pixels();
+        };
+        const auto withKit=drawBody();
+        if (!screenshot.empty()) scene.writeScreenshot(screenshot.string()+"-outfit.ppm");
+        renderer.setAppearance(2,original);
+        renderer.removeAppearance(2);
+        auto replacement=original;
+        replacement.outfit->slots={};
+        renderer.setAppearance(2,replacement);
+        if (drawBody()!=withKit) throw std::runtime_error("Changing player appearance changed a fallen operator");
+        auto noContrast=original;
+        noContrast.ink=noContrast.base;
+        renderer.setAppearance(bodyId,noContrast);
+        if (differences(withKit,drawBody())<100)
+            throw std::runtime_error("The fallen face stamp did not render in the operator's ink color");
+        renderer.setAppearance(bodyId,replacement);
+        if (differences(withKit,drawBody())<1000) throw std::runtime_error("Fallen operator ignored outfit");
+        renderer.removeAppearance(bodyId);
+        renderer.removeAppearance(2);
+    }
     std::vector<PlayerState> players(3);
     for (int i = 0; i < 3; ++i) {
         auto& p = players[i];

@@ -1078,7 +1078,7 @@ int main(int argc, char** argv) {
             std::filesystem::copy(icons, fixture / "data/assets/game-icons/hud", copy);
         }
         std::filesystem::create_directories(fixture / "multiplayer/client");
-        for (const auto* shader : {"players.vert", "players.frag"})
+        for (const auto* shader : {"players.vert", "players.frag", "character_fabric.glsl"})
             std::filesystem::copy_file(source / "multiplayer/client" / shader, fixture / "multiplayer/client" / shader,
                                        std::filesystem::copy_options::overwrite_existing);
         std::ofstream(fixture / "inventory.toml") <<

@@ -37,6 +37,7 @@ file(COPY "${source_root}/shaders" "${source_root}/ui" "${source_root}/storage" 
 configure_file("${source_root}/credits/assets/IBM_PLEX_OFL.txt" "${package}/licenses/IBM-Plex.txt" COPYONLY)
 file(COPY "${source_root}/inventory.toml" "${source_root}/doors.toml" "${source_root}/skills.toml" "${source_root}/skills" DESTINATION "${package}")
 if(NOT EXISTS "${source_root}/data/assets/game-icons/hud/health.png" OR
+   NOT EXISTS "${source_root}/data/assets/game-icons/hud/dead-head.png" OR
    NOT EXISTS "${source_root}/data/assets/game-icons/character-faces/clown.png")
     message(FATAL_ERROR "Run tools/prepare_hud_icons.py before packaging icons and character faces")
 endif()
@@ -62,6 +63,7 @@ file(COPY "${source_root}/assets/player/locomotion.json" "${source_root}/assets/
 file(COPY "${source_root}/assets/terrain" DESTINATION "${package}/assets")
 file(COPY "${BUILD_DIR}/audio/" DESTINATION "${package}/assets/audio")
 file(COPY "${source_root}/multiplayer/client/players.vert" "${source_root}/multiplayer/client/players.frag"
+    "${source_root}/multiplayer/client/character_fabric.glsl"
     "${source_root}/multiplayer/client/character_creation.vert" "${source_root}/multiplayer/client/character_creation.frag"
     DESTINATION "${package}/multiplayer/client")
 file(COPY "${CMAKE_CURRENT_LIST_DIR}/run-client.sh" DESTINATION "${package}"

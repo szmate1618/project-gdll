@@ -97,21 +97,29 @@ void CharacterCanvas::applyFace(const viewer::ImageData& icon) {
     icon_ = icon;
     rebuild();
 }
-void CharacterCanvas::stampFace() {
-    const auto& icon = *icon_;
+namespace {
+void stamp(std::vector<std::uint8_t>& destination, int channels, const viewer::ImageData& icon,
+           CharacterCanvas::Color base, CharacterCanvas::Color ink) {
     // Square 42 cm stamp centered 1.45 m above the feet on the +Z face.
-    constexpr float size = faceSize, top = faceCenter + size * .5f;
-    auto& destination = images_[0].rgba;
+    constexpr float size = CharacterCanvas::faceSize, top = CharacterCanvas::faceCenter + size * .5f;
+    constexpr auto resolution=CharacterCanvas::resolution;
     for (int y = 0; y < resolution; ++y) for (int x = 0; x < resolution; ++x) {
-        const auto p = surfacePoint(0, {(x + .5f) / resolution, (y + .5f) / resolution});
+        const auto p = CharacterCanvas::surfacePoint(0, {(x + .5f) / resolution, (y + .5f) / resolution});
         const float u = (p.x + size * .5f) / size, v = (top - p.y) / size;
         if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
         const auto source = (static_cast<std::size_t>(int(v * icon.height)) * icon.width + int(u * icon.width)) * 4;
         const unsigned alpha = icon.rgba[source + 3];
-        const auto target = offset(x, y);
+        const auto target = (y*resolution+x)*channels;
         for (int c = 0; c < 3; ++c)
-            destination[target + c] = static_cast<std::uint8_t>((ink_[c] * alpha + destination[target + c] * (255 - alpha) + 127) / 255);
+            destination[target + c] = static_cast<std::uint8_t>((ink[c] * alpha + base[c] * (255 - alpha) + 127) / 255);
     }
+}
+} // namespace
+void CharacterCanvas::stampFace() { stamp(images_[0].rgba,4,*icon_,base_,ink_); }
+void CharacterCanvas::replaceFace(std::vector<std::uint8_t>& rgb,const viewer::ImageData& icon,Color base,Color ink) {
+    if (rgb.size()!=resolution*resolution*faceCount*3 || icon.width<=0 || icon.height<=0 ||
+        icon.rgba.size()!=std::size_t(icon.width)*icon.height*4) throw std::runtime_error("Invalid face stamp dimensions");
+    stamp(rgb,3,icon,base,ink);
 }
 bool CharacterCanvas::paintTexel(int face, int x, int y) {
     // Match GL_CLAMP_TO_EDGE for parts extending past the original box.

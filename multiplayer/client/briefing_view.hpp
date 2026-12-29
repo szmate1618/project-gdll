@@ -5,14 +5,21 @@
 #include <optional>
 
 namespace multiplayer {
+class MenuView;
+class CharacterCreation;
 class BriefingView {
 public:
     explicit BriefingView(const std::filesystem::path& directory);
     ~BriefingView();
     void draw(const MissionStatus& status, std::uint32_t self, int width, int height);
     void pointer(float x,float y);
-    void button(bool pressed);
-    void key(int code,int action);
+    void setEditor(MenuView* menu,CharacterCreation* characters);
+    void button(bool pressed,int button=0,int modifiers=0);
+    void key(int code,int action,int modifiers=0);
+    void character(unsigned codepoint);
+    void wheel(float amount);
+    void focusLost();
+    bool editing() const;
     std::optional<MissionControl> takeControl();
     bool takeLeave();
 private:

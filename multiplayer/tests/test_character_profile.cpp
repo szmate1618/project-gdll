@@ -2,6 +2,7 @@
 #include "client/character_library.hpp"
 #include "client/character_skin.hpp"
 #include "json.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -115,6 +116,18 @@ void check(const std::filesystem::path& path) {
     std::optional<viewer::CharacterOutfit> sessionOutfit;
     const auto nextSession = multiplayer::loadSavedCharacterAppearance(root, path, &sessionName, &sessionOutfit);
     require(sessionOutfit && *sessionOutfit == outfit, "The active session must load all six equipped items and dyes");
+    require(nextSession.outfit==sessionOutfit && nextSession.base==other.base() && nextSession.ink==other.ink(),
+            "Appearance upload lost the original clothes or face colors");
+    auto fallen=nextSession.rgb;
+    viewer::ImageData mask;
+    mask.width=2; mask.height=1; mask.rgba={255,255,255,0,255,255,255,255};
+    multiplayer::CharacterCanvas::replaceFace(fallen,mask,nextSession.base,nextSession.ink);
+    for (int c=0;c<3;++c) {
+        require(fallen[3*(46*256+100)+c]==other.base()[c] && fallen[3*(46*256+156)+c]==other.ink()[c],
+                "Death stamp did not replace the old face with the original colors");
+    }
+    require(std::equal(fallen.begin()+256*256*3,fallen.end(),nextSession.rgb.begin()+256*256*3),
+            "Replacing the face changed other painted surfaces");
     require(sessionName == "Another survivor", "Guard alerts must use the selected roster character's name");
     const auto backCorner = std::size_t(256 * 256 * 3);
     require(nextSession.rgb[backCorner] == 9 && nextSession.rgb[backCorner + 1] == 8 && nextSession.rgb[backCorner + 2] == 7,

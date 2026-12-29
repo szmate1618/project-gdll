@@ -62,6 +62,7 @@ def check_contents(package):
         "ui/inventory.rml", "ui/skills.rml", "ui/skills.rcss", "ui/health.rml", "ui/health-body.png",
         "ui/map.rml", "ui/settings.rml", "ui/settings.rcss", "ui/loadout.rml", "ui/loadout.rcss",
         "multiplayer/client/players.vert", "multiplayer/client/players.frag",
+        "multiplayer/client/character_fabric.glsl", "data/assets/game-icons/hud/dead-head.png",
         "credits/assets/README.txt", "licenses/GameNetworkingSockets.txt",
         "licenses/zstd.txt", "licenses/KTX-Software/LICENSE.md", "licenses/KTX-Software/LICENSES/Apache-2.0.txt",
     ]

@@ -1,5 +1,6 @@
 #pragma once
 #include "window_state.hpp"
+#include "zombie_skeleton.hpp"
 #include "inventory/inventory_action.hpp"
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
@@ -57,7 +58,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 127; // Vehicle horns and glass shatter cues.
+constexpr std::uint32_t protocolVersion = 128; // Campaign controls, fallen operators and outfits.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxWindowUpdates = 128;
@@ -85,6 +86,8 @@ struct Hello {
     bool briefing = false;
     ResumeToken token{};
     std::uint32_t attempt = 0; // Increasing per player, so a late socket cannot replace its successor.
+    ResumeToken ownerKey{}; // Supplied privately to the client that started the integrated server.
+    std::string libraryId{}, operatorId{};
 };
 struct Welcome { std::uint32_t player = 0; ResumeToken token{}; };
 struct Goodbye {};
@@ -343,7 +346,14 @@ struct VehicleState {
 };
 // Zombies and vehicles are partial updates to persistent replicas; absence means
 // no update. Other entity lists retain their complete-snapshot semantics.
+// World-space transforms applied to the player mesh in its bind pose.
+struct OperatorBody {
+    std::array<glm::mat4,viewer::ragdollPartCount> parts{};
+    std::uint32_t appearanceId = 0;
+    AppearanceBytes appearance{}; // Server only. Snapshots carry just the ID, never the texture.
+};
 struct Snapshot {
+    std::vector<OperatorBody> fallen;
     std::uint64_t tick = 0;
     std::vector<PlayerState> players;
     std::vector<DogState> dogs;

@@ -153,18 +153,18 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
     if (layoutChanged) *layoutChanged = changed;
     return true;
 }
-std::vector<GroundItemState> captureGround(const viewer::GroundItems& ground, glm::vec3 observer) {
+static std::vector<GroundItemState> groundState(const viewer::GroundItems& ground, std::optional<glm::vec3> observer) {
     auto poses = ground.poses();
     const auto distanceSquared = [&](const auto& pose) {
-        const auto delta = pose.body.center - observer;
+        const auto delta = pose.body.center - *observer;
         return glm::dot(delta, delta);
     };
-    poses.erase(std::remove_if(poses.begin(), poses.end(), [&](const auto& pose) {
+    if (observer) poses.erase(std::remove_if(poses.begin(), poses.end(), [&](const auto& pose) {
         return !(distanceSquared(pose) <= 80 * 80);
     }), poses.end());
     // Furnished buildings can exceed the complete ground-list limit. Select by
     // proximity so old distant objects cannot hide a newly entered room.
-    if (poses.size() > 512) {
+    if (observer && poses.size() > 512) {
         std::partial_sort(poses.begin(), poses.begin() + 512, poses.end(), [&](const auto& a, const auto& b) {
             const auto first = distanceSquared(a), second = distanceSquared(b);
             return first != second ? first < second : a.entry.id < b.entry.id;
@@ -189,6 +189,12 @@ std::vector<GroundItemState> captureGround(const viewer::GroundItems& ground, gl
         for (const auto& panel : pose.panels) result.back().panels.push_back({panel.center,panel.rotation});
     }
     return result;
+}
+std::vector<GroundItemState> captureGround(const viewer::GroundItems& ground, glm::vec3 observer) {
+    return groundState(ground,observer);
+}
+std::vector<GroundItemState> captureAllGround(const viewer::GroundItems& ground) {
+    return groundState(ground,{});
 }
 void applyGround(viewer::GroundItems& ground, const viewer::PlayerInventory& catalog, const std::vector<GroundItemState>& state) {
     std::vector<viewer::GroundItemPose> poses;

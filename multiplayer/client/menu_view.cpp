@@ -353,8 +353,9 @@ ServerOptions MenuView::hostOptions(bool singlePlayer) {
     if (!impl_->host) throw std::runtime_error("Host setup is not configured");
     return impl_->host->options(singlePlayer);
 }
-void MenuView::editCharacter(CharacterCreation& creation) {
+void MenuView::editCharacter(CharacterCreation& creation,bool reload) {
     if (!impl_->editor) impl_->editor = std::make_unique<CharacterEditor>(*impl_->document, creation);
+    else if (reload) impl_->editor->refresh(true);
     bindCharacterPreview(*impl_->document, creation, impl_->runtime->renderer());
 }
 void MenuView::connection(const std::string& port, const std::string& address) {

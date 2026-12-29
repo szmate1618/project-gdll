@@ -9,6 +9,12 @@ namespace viewer {
 
 class PlayerVitals {
 public:
+    static PlayerVitals restore(const PlayerHealth& health, std::uint64_t damageEvents) {
+        PlayerVitals result;
+        result.health_ = health;
+        result.damageEvents_ = damageEvents;
+        return result;
+    }
     float health() const { return health_.health(); }
     PlayerHealth& healthState() { return health_; }
     const PlayerHealth& healthState() const { return health_; }

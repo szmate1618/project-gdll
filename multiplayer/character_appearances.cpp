@@ -47,6 +47,12 @@ void ServerCharacterAppearances::leave(std::uint32_t player) {
     if (!players_.erase(player)) return;
     for (auto& [id, peer] : players_) { (void)id; peer.outgoing.remove(player); }
 }
+void ServerCharacterAppearances::replace(std::uint32_t player) {
+    auto& owner=players_.at(player);
+    owner.upload={};
+    owner.appearance.reset();
+    for (auto& [id,peer]:players_) { (void)id; peer.outgoing.remove(player); }
+}
 bool ServerCharacterAppearances::receive(std::uint32_t player, const CharacterAppearanceChunk& upload) {
     // The connection's joined ID is authoritative. Clients cannot assign an
     // appearance to another player, remove one, or change it repeatedly.
@@ -54,19 +60,37 @@ bool ServerCharacterAppearances::receive(std::uint32_t player, const CharacterAp
     auto& owner = players_.at(player);
     auto encoded = owner.upload.add(upload);
     if (!encoded) return false;
-    decodeCharacterAppearance(*encoded); // Fully validate before caching or distributing.
+    validateCharacterAppearance(*encoded);
     owner.appearance = std::make_shared<const std::vector<std::uint8_t>>(std::move(*encoded));
     for (auto& [id, peer] : players_) { (void)id; peer.outgoing.push(player, owner.appearance); }
     return true;
 }
+AppearanceBytes ServerCharacterAppearances::appearance(std::uint32_t player) const {
+    return players_.at(player).appearance;
+}
+void ServerCharacterAppearances::trackBodies(std::uint32_t player,const std::vector<OperatorBody>& bodies) {
+    auto& peer=players_.at(player);
+    // Finish the previous ordered batch before comparing visibility again.
+    // At most one removal and one upload per nearby slot can be queued.
+    static_assert(2*maxNearbyBodies<=maxPlayers*4);
+    if (!peer.bodyTransfers.empty() || (bodies.empty() && peer.visibleBodies.empty())) return;
+    std::set<std::uint32_t> visible;
+    for (const auto& body:bodies) if (body.appearance) visible.insert(body.appearanceId);
+    for (auto id:peer.visibleBodies) if (!visible.count(id)) peer.bodyTransfers.remove(id);
+    for (const auto& body:bodies) if (body.appearance && !peer.visibleBodies.count(body.appearanceId))
+        peer.bodyTransfers.push(body.appearanceId,body.appearance);
+    peer.visibleBodies=std::move(visible);
+}
 bool ServerCharacterAppearances::pump(std::uint32_t player, const std::function<bool(const CharacterAppearanceChunk&)>& send) {
-    return players_.at(player).outgoing.pump(send);
+    auto& peer=players_.at(player);
+    return (peer.outgoing.empty() ? peer.bodyTransfers : peer.outgoing).pump(send);
 }
 bool ClientCharacterAppearances::receive(const CharacterAppearanceChunk& chunk) {
     validateCharacterAppearanceChunk(chunk);
     if (!chunk.player) throw std::runtime_error("Server character appearance lacks an owner");
     if (!chunk.totalBytes) { players_.erase(chunk.player); return false; }
-    if (!players_.count(chunk.player) && players_.size() >= maxPlayers) throw std::runtime_error("Too many character appearances");
+    if (!players_.count(chunk.player) && players_.size() >= maxPlayers+maxNearbyBodies)
+        throw std::runtime_error("Too many character appearances");
     auto& player = players_[chunk.player];
     if (const auto bytes = player.assembly.add(chunk)) {
         player.appearance = decodeCharacterAppearance(*bytes);

@@ -22,7 +22,7 @@ public:
                        const std::filesystem::path& campaignDirectory = {});
     std::filesystem::path preloadMap() const;
     ServerOptions hostOptions(bool singlePlayer = false);
-    void editCharacter(CharacterCreation& creation); // Borrows the menu-owned preview until view destruction.
+    void editCharacter(CharacterCreation& creation,bool reload = false); // Borrows the menu-owned preview until view destruction.
     std::string port() const;
     std::string address() const;
     MenuWeather draw(MenuScreen screen, const std::string& message, const std::string& face, int width, int height);

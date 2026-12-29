@@ -17,6 +17,7 @@ public:
     explicit CharacterLibrary(std::filesystem::path legacyProfile);
     const std::vector<CharacterRecord>& characters() const { return characters_; }
     const std::string& activeId() const { return active_; }
+    const std::string& libraryId() const { return libraryId_; }
     const std::string& warning() const { return warning_; }
     const CharacterRecord& get(const std::string& id) const;
     CharacterRecord save(const std::string& id, const std::string& name, const CharacterCanvas& canvas,
@@ -29,7 +30,7 @@ private:
     void selectActive(const std::string& id);
     std::filesystem::path root_;
     std::vector<CharacterRecord> characters_;
-    std::string active_, warning_;
+    std::string active_, warning_, libraryId_;
 };
 // Read-only session lookup. No library yet means the original save still works;
 // an initialized collection with no active character deliberately returns null.

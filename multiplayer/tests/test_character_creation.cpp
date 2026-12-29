@@ -27,6 +27,15 @@ void check(const std::filesystem::path& capture) {
     const auto root = std::filesystem::path("character-creation-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto profile = root / "character.json";
     multiplayer::CharacterCreation creation(profile);
+    const auto libraryId=creation.library().libraryId();
+    for (int i=0;i<8;++i) {
+        creation.randomCharacter();
+        if (creation.name().empty() || !creation.dirty() || !creation.selectedId().empty() ||
+            !creation.library().characters().empty() || creation.faceIndex()>=creation.faces().size())
+            throw std::runtime_error("Random drafts must use a real face and stay unsaved");
+    }
+    if (libraryId.empty() || multiplayer::CharacterLibrary(profile).libraryId()!=libraryId)
+        throw std::runtime_error("Character library identity changed on reopen");
     creation.newCharacter();
     const auto draw = [&](glm::vec2 pointer, bool paint = false, bool orbit = false) {
         glClearColor(.045f,.065f,.085f,1); glClearDepth(1); glDepthMask(GL_TRUE);

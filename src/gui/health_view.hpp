@@ -10,6 +10,9 @@ namespace Rml { class ElementDocument; }
 namespace viewer {
 struct HudState;
 class PlayerInventory;
+class PlayerHealth;
+
+std::string majorInjurySummary(const PlayerHealth& medical);
 
 // Medical presentation and queued treatment requests. Simulation and inventory retain ownership.
 class HealthView final : public Rml::EventListener {

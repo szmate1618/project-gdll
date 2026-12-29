@@ -29,7 +29,10 @@ public:
                         PhysicsScene& scene, BoxLayer& boxes, GroundItems& items,
                         std::size_t maximumBoxes = std::numeric_limits<std::size_t>::max(),
                         const std::vector<glm::vec3>& observers = {});
-    // Mission retries clear ground items while keeping the world and crate IDs.
+    // Checkpoint the rooms that have issued their contents, even if all
+    // items have since been removed or carried to another location.
+    void captureFurniture(std::vector<std::string>& buildings,std::vector<std::string>& apartments) const;
+    void restoreFurniture(const std::vector<std::string>& buildings,const std::vector<std::string>& apartments);
     void resetFurniture();
 private:
     struct Impl;

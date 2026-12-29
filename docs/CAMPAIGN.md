@@ -13,11 +13,59 @@ running attempt. Players still in briefing do not move, receive damage, or becom
 AI targets. Physics, AI and vitals stop when the entire session is in briefing;
 the shared network/event clock and day/night clock continue to advance.
 
-**Escape → Abandon mission → Confirm abandon** returns the whole team to
-briefing without disconnecting. The next start resets player health, loadouts,
-campaign actors, ground equipment, vehicle starting poses and doors. An abandoned
-campaign attempt never advances the save. Scripted/headless clients retain their
-unattended start path for existing command-line sessions and automated checks.
+## Operators and drivers
+
+Open **Stand down / switch** in a campaign briefing. Each player can select
+any available character from their own library before deploying. Race briefings
+offer the same pool under **Switch driver**. An operator who stands down keeps
+their equipment and injuries. Selecting them again resumes that condition.
+Changing their appearance or name preserves their identity.
+
+**Generate** drafts a name, face, colours and clothing using the installed
+character assets. **Reroll** replaces the draft. **Customize** opens the
+character editor without leaving the session. **Use & ready** saves a draft,
+selects the character and readies the player. There is no recruitment cost,
+cooldown or quota. Random generation uses the standard starting stats.
+
+## Campaign decisions
+
+- **Escape → Retreat to briefing** withdraws only you. **Rejoin mission**
+  returns you to the field while teammates are deployed. When the last player
+  withdraws, the mission goes on hold.
+- **Retry mission** continues that mission after the team readies up. Operators
+  retain wounds and equipment. Loot, spent ammunition, cleared enemies, vehicle
+  damage, objective progress and previously issued equipment stay as they were.
+  A blocked return position falls back to safe ground.
+- **Reset mission** is available to the player hosting the campaign while
+  the mission is on hold. It sits above the roster, away from **Retry**.
+  The confirmation opens on **Cancel**. Hold the reset control for two seconds
+  to restore the world and operator records from the start of this mission.
+  Releasing early or losing focus cancels the hold. Earlier wins remain saved.
+  Everyone chooses when to ready up again.
+- **Death** opens an **Operator lost** screen before briefing. It shows the
+  most serious recorded injury, where the gear went and how to continue.
+  Death before victory puts the mission on hold. The fallen operator stays
+  out of this run and remains in the local library. Their body becomes a
+  ragdoll wearing their saved outfit, prints and dyes. The X-eyed expression
+  uses their face colors and also marks the operator in the roster. It leaves
+  the original character save intact. Equipment, including the item in hand, stays at the scene for
+  recovery. Choose another operator or generate one for the retry.
+- **Victory** is saved for the whole team when the objective completes.
+  **Accept victory** sends only you to briefing. **Keep playing** or **Escape**
+  resumes the same live mission. The HUD points back to **Escape** to accept
+  later. Loot, wounds and deaths still count. A death after victory ends only
+  that player's deployment and leaves the win intact.
+- **Recall to briefing** appears for the host alongside the count and names
+  still in the field. Confirm to give them 60 seconds to wrap up, or cancel
+  during the countdown. They may accept early. Players in briefing can prepare
+  for the next mission or return to the field before recall begins. Launch
+  requires everyone back and ready. Recall preserves readiness and never
+  launches the next mission automatically.
+
+The embedded host retains reset and recall authority even if another player
+leads the briefing. Outside campaigns, **Abandon mission** still requires a
+confirmation and returns the team to briefing. Scripted and headless clients
+retain unattended startup.
 
 ## Campaign runs
 
@@ -44,14 +92,19 @@ launch mode. Last played uses Unix milliseconds and updates on launch and missio
 completion; a newly created run has no played time until launched. Older version
 1 saves remain readable and show an unknown last-played time until played again.
 Character selection is independent of the run.
-Clients never receive save paths and cannot choose or edit progress. Completion
-uses validated atomic replacement before announcing the next mission. A write
-failure returns to briefing with an explanation; ready/start retries the save.
-Malformed saves are retained and reported.
+The server uses stable library and character IDs to keep operator records
+separate across players, campaigns and restarts. Clients never receive save
+paths. Version 2 saves include the current checkpoint and a rollback point for
+a held mission. A checkpoint records operator health and equipment, living
+enemies, fallen operators, issued kits, supply progress, doors, windows,
+furniture, ground items and vehicle state. Changes are saved on withdrawal,
+mission completion and orderly shutdown. A save failure displays **Retry
+saving**. Malformed files are retained and reported.
 
-The host saves the completed mission count. Retrying restores the same house
-assignments, outdoor layout and starting kit for the same run and party size.
-Inventory, wounds and kills reset.
+The host saves a copy of each fallen operator's appearance with their body.
+Switching, editing or retiring a character leaves earlier bodies unchanged.
+Older checkpoints with poses alone use the default character colors and the
+same X-eyed icon.
 
 ## The three missions
 
@@ -60,7 +113,7 @@ becomes **Field HQ** for the next two missions. The dashed green line in
 those missions is a suggested driving route. Zoom in for individual labels.
 Every deployed survivor must return alive at the same time, within 15 m
 horizontally and less than 5 m vertically of the centre.
-Death ends the attempt. An interrupted connection retains a place for the
+An interrupted connection retains a place for the
 30-second reconnect window. Leaving explicitly or letting the reservation
 expire removes that survivor. Mission marks are protected from deletion.
 
@@ -137,19 +190,19 @@ three missions. Install matching application and [asset packages](../multiplayer
 The definition orders three compiled mission IDs, `escape`, `supply` and
 `basilica`. Coordinates are runtime metres, X east and Z south.
 
+Colonel Barta gives the orders in each mission's `briefing`. The victory screen
+shows the `debriefing` above the choices. When an operator dies before victory,
+the whole team sees the `failure_debriefing` above the original orders on the
+retry screen. A voluntary retreat or a death after victory skips that advice.
+Use one line of plain text per field, up to 480 UTF-8 bytes for the briefing
+and 240 for each optional debriefing.
+
 | Site | X, Z (m) | Placement |
 | --- | --- | --- |
 | Starting houses | −490 to −250, 900 to 1300 | Southern village, with pairwise spacing checked at each player's feet |
 | Extraction and field HQ | −467, 180 | Open ground 33 m inside the western boundary, over 200 m from the nearest house |
 | Agents' truck | −455, −471.5 | East-facing on the ridge track, 45 m inside the western boundary |
 | Basilica approach | −314.7, 95.7 | Main road south of the front door, serving the original Basilica building |
-
-Colonel Barta gives the orders in each mission's `briefing`. After victory,
-the team sees the completed mission's `debriefing` with the save notice.
-When a survivor dies, the whole team sees the `failure_debriefing` above
-the original orders on the retry screen. Abandoning a mission skips that advice.
-Use one line of plain text per field, up to 480 UTF-8 bytes for the briefing
-and 240 for each optional debriefing.
 
 Version 6 requires `mission.houses.pool_size` eligible houses inside the
 bounds. The server checks supported rooms, clear capsules and street access,
@@ -179,9 +232,29 @@ and set the campaign version to 4 or 5. Omit both fields for a fixed group.
 The server freezes counts at deployment. Late joiners receive their own
 equipment without respawning groups.
 
-`defaults.actor_slots` sets the shared campaign capacity, up to the
-multiplayer limit of 100,000. Each mission must fit its outdoor group caps
-and its reserved house or garrison slots in that capacity. Unused slots
+### Carrying the world forward
+
+This campaign keeps all mission scenarios in one file. Place the optional
+boolean `rebuild_world` directly under the incoming `[[mission]]` header before
+any child tables. It defaults to `false`. Omit all `[mission.zombies.NAME]`
+groups to add no outdoor population. The mission's scripted objectives and
+placements still apply.
+
+```toml
+[[mission]]
+id = "supply"
+rebuild_world = true
+# Other mission fields follow here.
+```
+
+With the default, each new encounter adds to the surviving world, including
+changes made after victory. With `true`, the incoming scenario generates a
+clean world. Both modes carry the operator roster and earlier wins forward.
+Retry always resumes the held field, so it never applies this directive twice.
+
+`defaults.actor_slots` reserves up to 100,000 actors. Budget for the sum of
+group caps and reserved house or garrison slots across consecutive additive
+missions. A clean rebuild starts a new allocation from slot zero. Unused slots
 stay inactive.
 
 ### Density maps
@@ -274,10 +347,10 @@ parsing with `src/zombie_scenario_config.cpp`. Saves live in `multiplayer/campai
 Under `multiplayer/server/`, `campaign_placement.cpp` resolves the level,
 `campaign_encounters.cpp` manages routes and objectives, `campaign_session.cpp`
 handles kits, interactions and guidance, and `world_mission.cpp` owns the
-briefing lifecycle. Mission revisions reject stale controls. Attempt changes
+briefing lifecycle. `world_campaign.cpp` handles deployment records, transfers
+and saves. `operator_bodies.cpp` manages fallen operators in the physics world. Mission revisions reject stale controls. Attempt changes
 clear interpolation history while retaining acknowledged asset metadata and
-monotonic actor revisions. Visibility starts from the new spawn camera. A
-restarted truck returns to parked physics with no pending gear change.
+monotonic actor revisions. Visibility starts from the new spawn camera. A restored truck uses its saved position and damage.
 
 ## Validation
 
@@ -294,12 +367,11 @@ configure time. The real-map test uses the movement controller to walk through
 both open entrances and drives the truck in both directions with steering,
 throttle and braking. It checks wheel support at both truck spawns. The server
 tests cover boarding through both cab doors, reconnecting as the driver and
-retrying after passenger death or voluntary abandonment. They verify that
-the checkpoint survives a failed attempt. They also check
-that a survivor bleeding out on the extraction tick prevents completion
-and that the next deployment starts free of injuries.
+replacing a dead passenger. They check a death on the extraction tick,
+standing down with injuries, post-victory casualties and gear recovery,
+recall cancellation and expiry, host-only reset and restoration after restart.
 
-The loopback test starts, abandons and retries each mission, checking
+The loopback test starts, retreats from and retries each mission, checking
 the connection and saved progress. The campaign fixtures simulate lost and
 delayed commands across two retries, including a full queue of unacknowledged
 inputs. They verify that movement resumes after deployment, a delayed signal

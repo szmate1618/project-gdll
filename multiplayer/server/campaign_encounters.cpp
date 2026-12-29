@@ -32,6 +32,7 @@ std::uint32_t CampaignSession::seed(const std::string& name) const {
 void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
     const auto& mission=config_.missions[mission_];
     auto population=mission.zombies;
+    if (population.hordes.empty()) return;
     population.seed=seed(mission.id);
     auto& zombies=scene_.zombies;
     // Keep stationary crowds away from every reserved start, even for late
@@ -40,7 +41,9 @@ void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
     if (mission_==0) for (const auto& house : houses_) exclusion.idleCenters.push_back(xz(house.feet));
     const auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,zombies.navigation()->mesh(),
         population,deployed,exclusion);
-    viewer::deployZombieScenario(zombies,actors,first);
+    for (std::size_t i=0;i<actors.placements.size();++i)
+        zombies.respawnZombie(first+i,actors.placements[i]);
+    zombies.setScenarioRoutes(actors.destinations,actors.continuations,first,true);
 }
 
 bool CampaignSession::atExtraction(glm::vec3 feet) const {
@@ -51,7 +54,7 @@ void CampaignSession::updateGarrison() {
     std::vector<glm::vec3> last;
     std::size_t alive=0;
     for (std::size_t id=0; id<garrison_; ++id) {
-        const auto& actor=scene_.zombies.instances[id];
+        const auto& actor=scene_.zombies.instances[first_+id];
         if (actor.ragdoll || actor.removed) continue;
         if (++alive<=config_.searchThreshold) {
             // Coarse 8 m cells, refreshed only on another lull.

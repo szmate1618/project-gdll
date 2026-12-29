@@ -50,7 +50,7 @@ target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connec
     client/punch_prediction.cpp)
 target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto tomlplusplus::tomlplusplus)
 target_sources(multiplayer_core PRIVATE campaign.cpp campaign_config.cpp server/campaign_placement.cpp
-    server/campaign_encounters.cpp server/campaign_session.cpp server/world_mission.cpp)
+    server/campaign_encounters.cpp server/campaign_session.cpp server/world_mission.cpp server/world_campaign.cpp server/operator_bodies.cpp)
 target_link_libraries(multiplayer_core PUBLIC viewer_arena)
 target_link_libraries(multiplayer_core PUBLIC viewer_race_generator)
 target_link_libraries(multiplayer_core PUBLIC viewer_procedural_race)
@@ -486,8 +486,9 @@ if(BUILD_TESTING)
         set_tests_properties(multiplayer_players_render PROPERTIES SKIP_RETURN_CODE 77)
 
         add_executable(test_client_weapons tests/test_client_weapons.cpp client/window.cpp client/audio_playback.cpp
-            client/briefing_view.cpp)
-        target_link_libraries(test_client_weapons PRIVATE multiplayer_player_renderer multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
+            ${menu_view_sources})
+        target_include_directories(test_client_weapons SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
+        target_link_libraries(test_client_weapons PRIVATE multiplayer_menu_movie multiplayer_player_renderer multiplayer_character_canvas multiplayer_core viewer_renderer viewer_hud
             RmlUi::Core viewer_undergrowth_audio viewer_audio_cues multiplayer_voice glfw)
         replay_client(test_client_weapons)
         target_compile_definitions(test_client_weapons PRIVATE MP_GRAPHICS GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES

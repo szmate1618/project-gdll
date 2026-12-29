@@ -3,6 +3,14 @@
 <body>
     <div id="briefing-panel">
         <div id="briefing-kicker">MISSION BRIEFING</div>
+        <div id="briefing-actions">
+            <button id="briefing-leave">LEAVE SESSION</button>
+            <button id="briefing-save">RETRY SAVING</button>
+            <button id="briefing-ready">READY</button>
+            <button id="briefing-return">RETURN TO FIELD</button>
+            <button id="briefing-start">START MISSION</button>
+        </div>
+        <button id="briefing-reset">RESET MISSION...</button>
         <div id="briefing-title">Preparing your mission...</div>
         <div id="failure-debriefing"></div>
         <div id="briefing-description"></div>
@@ -11,14 +19,43 @@
             <div id="briefing-count">SURVIVORS</div>
             <div id="briefing-roster"></div>
         </div>
+        <div id="operator-strip">
+            <div id="operator-label">YOUR OPERATOR</div>
+            <div id="operator-name"></div>
+            <button id="briefing-pool">SWITCH OPERATOR</button>
+        </div>
+        <div id="field-strip">
+            <div id="field-title"></div>
+            <div id="field-names"></div>
+            <button id="briefing-recall">RECALL TO BRIEFING...</button>
+        </div>
         <div id="briefing-notice"></div>
         <div id="briefing-hint">Waiting for the host briefing...</div>
-        <div id="briefing-actions">
-            <button id="briefing-leave">LEAVE SESSION</button>
-            <button id="briefing-ready">READY</button>
-            <button id="briefing-start">START MISSION</button>
-        </div>
         <div id="briefing-footer">R · READY / ENTER · START WHEN EVERYONE IS READY / V · VOICE CHAT</div>
+    </div>
+    <div id="briefing-shade">
+        <div id="confirm-panel">
+            <div id="confirm-label"></div>
+            <div id="confirm-title"></div>
+            <div id="confirm-detail"></div>
+            <div id="confirm-copy"></div>
+            <button id="briefing-cancel">CANCEL</button>
+            <button id="briefing-confirm"></button>
+            <div id="hold-track"><div id="hold-progress"></div></div>
+        </div>
+        <div id="pool-panel">
+            <div id="pool-label">OPERATOR POOL</div>
+            <div id="pool-title">Choose your operator</div>
+            <div id="pool-list"></div>
+            <div id="pool-preview"></div>
+            <div id="pool-name"></div>
+            <div id="pool-help"></div>
+            <button id="briefing-random">GENERATE</button>
+            <button id="briefing-editor">CHARACTER EDITOR</button>
+            <button id="briefing-back">BACK</button>
+            <button id="briefing-use">USE OPERATOR</button>
+            <button id="briefing-choose">USE &amp; READY</button>
+        </div>
     </div>
 </body>
 </rml>

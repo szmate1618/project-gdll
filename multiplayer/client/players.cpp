@@ -1,5 +1,8 @@
 #include "scene_depth.hpp"
 #include "players.hpp"
+#include "character_canvas.hpp"
+#include "character_faces.hpp"
+#include "character_skin.hpp"
 #include "player_body_renderer.hpp"
 #include "player_injury_animation.hpp"
 #include "player_dimensions.hpp"
@@ -36,7 +39,7 @@ glm::vec3 fallbackSway(const PlayerState& p, double seconds) {
 } // namespace
 
 PlayerRenderer::Uniforms::Uniforms(GLuint program)
-    : lean(glGetUniformLocation(program, "uLean")), matrix(glGetUniformLocation(program, "uMatrix")),
+    : fabric(program), lean(glGetUniformLocation(program, "uLean")), matrix(glGetUniformLocation(program, "uMatrix")),
       color(glGetUniformLocation(program, "uColor")), textured(glGetUniformLocation(program, "uTextured")),
       dayNightTint(glGetUniformLocation(program, "uDayNightTint")),
       projectionView(glGetUniformLocation(program, "uStreetProjectionView")),
@@ -52,16 +55,17 @@ PlayerRenderer::PlayerRenderer(viewer::WeaponOverlay* sharedWeapon) : weapon_(sh
     plainUniforms_ = Uniforms(program_);
 }
 PlayerRenderer::~PlayerRenderer() {
-    for (const auto& [id, appearance] : appearances_) { (void)id; glDeleteTextures(1, &appearance.texture); }
-    glDeleteBuffers(1, &rigVbo_); glDeleteVertexArrays(1, &rigVao_);
+    clearAppearances();
+    glDeleteTextures(1,&legacyBody_.texture);
     glDeleteBuffers(1, &vbo_); glDeleteVertexArrays(1, &vao_); glDeleteProgram(program_);
 }
-bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson, const viewer::PlayerOutfit& localOutfit) {
+bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson, const viewer::PlayerOutfit& localOutfit,
+                                  bool campaign) {
     try {
         const auto clips = resourceRoot() / "assets/player/locomotion.json";
         const auto skin = localPlayerSkin();
         if (firstPerson) firstPerson->enableRig(skin, clips, localOutfit);
-        enableRig(skin, clips);
+        if (!locomotion_) enableRig(skin, clips, campaign);
         return true;
     } catch (const std::exception& e) {
         std::cerr << "Using the standard player body. " << e.what() << '\n';
@@ -69,13 +73,29 @@ bool PlayerRenderer::loadLocalRig(viewer::PlayerBodyRenderer* firstPerson, const
     }
 }
 
-void PlayerRenderer::enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips) {
+PlayerRenderer::Rig::Rig(const std::vector<viewer::PlayerSkinVertex>& skin,const viewer::CharacterOutfit* clothes) {
+    if (clothes) outfit=*clothes;
+    const CharacterMesh mesh(skin,clothes ? viewer::fitOutfit(*clothes) : viewer::playerOutfit());
+    count=mesh.bodyCount;
+    hands=mesh.hands;
+    GLint oldVao=0,oldBuffer=0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldBuffer);
+    uploadCharacterMesh(vao,vbo,mesh.vertices);
+    glBindVertexArray(oldVao);
+    glBindBuffer(GL_ARRAY_BUFFER,oldBuffer);
+}
+PlayerRenderer::Rig::~Rig() {
+    glDeleteBuffers(1,&vbo);
+    glDeleteVertexArrays(1,&vao);
+}
+void PlayerRenderer::enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh, const std::filesystem::path& clips,
+                               bool campaign) {
     if (locomotion_ || mesh.empty() || mesh.size() % 3) throw std::invalid_argument("Invalid player rig setup");
     auto playback = std::make_unique<RemoteLocomotion>(clips);
-    const CharacterMesh rig(mesh);
-    rigCount_ = rig.bodyCount;
-    hands_ = rig.hands;
-    uploadCharacterMesh(rigVao_, rigVbo_, rig.vertices);
+    skin_=mesh;
+    defaultRig_=std::make_shared<Rig>(skin_,nullptr);
+    if (campaign) uploadAppearance(legacyBody_,defaultCharacterAppearance(),true);
     locomotion_ = std::move(playback);
 }
 
@@ -89,8 +109,36 @@ void PlayerRenderer::resetLocomotion() {
 }
 
 void PlayerRenderer::setAppearance(std::uint32_t player, const CharacterAppearance& appearance) {
-    if (!player || appearance.rgb.size() != characterTextureBytes || (!appearances_.count(player) && appearances_.size() >= maxPlayers))
+    if (!player || appearance.rgb.size() != characterTextureBytes ||
+        (!appearances_.count(player) && appearances_.size() >= maxPlayers+maxNearbyBodies))
         throw std::runtime_error("Invalid player appearance texture");
+    uploadAppearance(appearances_[player],appearance,player>=firstBodyAppearance);
+}
+void PlayerRenderer::uploadAppearance(AppearanceTexture& stored,const CharacterAppearance& appearance,bool fallen) {
+    // A replacement operator may reuse the outfit, never the old one's paint.
+    std::shared_ptr<Rig> rig;
+    if (appearance.outfit && !skin_.empty()) {
+        for (const auto& entry:appearances_) {
+            const auto& candidate=entry.second.rig;
+            if (candidate && candidate->outfit==*appearance.outfit) { rig=candidate; break; }
+        }
+        if (!rig) rig=std::make_shared<Rig>(skin_,&*appearance.outfit);
+    }
+    stored.rig=std::move(rig);
+    std::vector<std::uint8_t> bodyPaint;
+    if (fallen) {
+        static const auto icon=[] {
+            try { return loadCharacterFaceImage(resourceRoot()/"data/assets/game-icons/hud/dead-head.png"); }
+            catch (const std::exception& e) {
+                std::cerr << "Keeping the original face on fallen operators. " << e.what() << '\n';
+                return viewer::ImageData{};
+            }
+        }();
+        if (icon.width>0) {
+            bodyPaint=appearance.rgb;
+            CharacterCanvas::replaceFace(bodyPaint,icon,appearance.base,appearance.ink);
+        }
+    }
     GLint active = 0, texture = 0, buffer = 0;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &active); glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &texture); glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer);
@@ -98,12 +146,11 @@ void PlayerRenderer::setAppearance(std::uint32_t player, const CharacterAppearan
         GL_UNPACK_SKIP_ROWS, GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_IMAGES};
     std::array<GLint, 6> previous{};
     for (std::size_t i = 0; i < settings.size(); ++i) { glGetIntegerv(settings[i], &previous[i]); glPixelStorei(settings[i], i == 0 ? 1 : 0); }
-    auto& stored = appearances_[player];
     if (!stored.texture) glGenTextures(1, &stored.texture);
     stored.base = glm::vec3(appearance.rgb[0], appearance.rgb[1], appearance.rgb[2]) / 255.f;
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0); glBindTexture(GL_TEXTURE_2D_ARRAY, stored.texture);
     glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGB8, characterTextureResolution, characterTextureResolution,
-                 characterTextureFaces, 0, GL_RGB, GL_UNSIGNED_BYTE, appearance.rgb.data());
+                 characterTextureFaces, 0, GL_RGB, GL_UNSIGNED_BYTE, bodyPaint.empty() ? appearance.rgb.data() : bodyPaint.data());
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     for (std::size_t i = 0; i < settings.size(); ++i) glPixelStorei(settings[i], previous[i]);
@@ -112,6 +159,10 @@ void PlayerRenderer::setAppearance(std::uint32_t player, const CharacterAppearan
 void PlayerRenderer::removeAppearance(std::uint32_t player) {
     const auto it = appearances_.find(player);
     if (it != appearances_.end()) { glDeleteTextures(1, &it->second.texture); appearances_.erase(it); }
+}
+void PlayerRenderer::clearAppearances() {
+    for (const auto& entry:appearances_) glDeleteTextures(1,&entry.second.texture);
+    appearances_.clear();
 }
 void PlayerRenderer::receiveShots(const std::vector<SoundEvent>& shots, const std::vector<PlayerState>& players,
                                   double serverSeconds) {
@@ -143,7 +194,8 @@ void PlayerRenderer::prepareStreetlights(const viewer::StreetlightRenderer& ligh
 }
 void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<PlayerState>& players,
                           std::uint32_t self, int width, int height, double serverSeconds,
-                          const glm::vec3& tint, const viewer::StreetlightRenderer* lights) {
+                          const glm::vec3& tint, const viewer::StreetlightRenderer* lights,
+                          const std::vector<OperatorBody>& fallen) {
     if (width <= 0 || height <= 0) return;
     if (lights && !lit_) prepareStreetlights(*lights);
     const auto& uniforms = lights ? litUniforms_ : plainUniforms_;
@@ -161,6 +213,12 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
         vp = glm::mat4(1); // Pass world matrices for both the appearance box and physical limbs.
     }
     glUniform3fv(uniforms.dayNightTint, 1, glm::value_ptr(tint));
+    const auto bindRig=[&](const AppearanceTexture* appearance) -> const Rig& {
+        const auto& rig=appearance && appearance->rig ? *appearance->rig : *defaultRig_;
+        glBindVertexArray(rig.vao);
+        uniforms.fabric.apply(rig.outfit);
+        return rig;
+    };
     for (const auto& p : players) {
         if (p.id == self) continue;
         const auto identity = glm::mat4(1);
@@ -173,21 +231,21 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
         const auto* palette = locomotion_ ? locomotion_->palette(p.id) : nullptr;
         glUniform1i(uniforms.skinned, palette != nullptr);
         if (palette) {
-            glBindVertexArray(rigVao_);
+            const auto& rig=bindRig(textured ? &custom->second : nullptr);
             glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(vp));
             glUniformMatrix4fv(uniforms.joints, palette->size(), GL_FALSE, glm::value_ptr(palette->front()));
             if (p.vehicleStrike) {
-                glDrawArrays(GL_TRIANGLES, 0, rigCount_);
-                for (const auto& hand : hands_) glDrawArrays(GL_TRIANGLES,hand.closed,hand.closedCount);
+                glDrawArrays(GL_TRIANGLES, 0, rig.count);
+                for (const auto& hand : rig.hands) glDrawArrays(GL_TRIANGLES,hand.closed,hand.closedCount);
             } else if (p.vehicle != noVehicle && p.seat == 0 && !p.vehicleClimb) {
-                glDrawArrays(GL_TRIANGLES, 0, rigCount_);
-                glDrawArrays(GL_TRIANGLES, hands_[0].grip, hands_[0].openCount + hands_[1].openCount);
+                glDrawArrays(GL_TRIANGLES, 0, rig.count);
+                glDrawArrays(GL_TRIANGLES, rig.hands[0].grip, rig.hands[0].openCount + rig.hands[1].openCount);
             } else if (!p.melee.enabled || p.movement.vault) {
-                glDrawArrays(GL_TRIANGLES, 0, rigCount_ + hands_[0].openCount + hands_[1].openCount);
+                glDrawArrays(GL_TRIANGLES, 0, rig.count + rig.hands[0].openCount + rig.hands[1].openCount);
             } else {
-                glDrawArrays(GL_TRIANGLES, 0, rigCount_);
+                glDrawArrays(GL_TRIANGLES, 0, rig.count);
                 for (int i = 0; i < 2; ++i) {
-                    const auto& range = hands_[i];
+                    const auto& range = rig.hands[i];
                     const bool closed = p.movement.posture < 1.4f || ((p.melee.striking | p.melee.returning) & (1u << i));
                     glDrawArrays(GL_TRIANGLES, closed ? range.closed : range.open,
                                  closed ? range.closedCount : range.openCount);
@@ -237,6 +295,34 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
                 const auto arm = bodyView * arms.parts[part];
                 glUniformMatrix4fv(uniforms.matrix, 1, GL_FALSE, glm::value_ptr(arm)); glDrawArrays(GL_TRIANGLES, 0, 36);
             }
+        }
+    }
+    if (defaultRig_ && !fallen.empty()) {
+        const glm::mat4 identity(1);
+        glUniform1i(uniforms.textured,true);
+        glUniform1i(uniforms.skinned,true);
+        glUniformMatrix4fv(uniforms.lean,1,GL_FALSE,glm::value_ptr(identity));
+        glUniformMatrix4fv(uniforms.matrix,1,GL_FALSE,glm::value_ptr(vp));
+        for (const auto& body:fallen) {
+            const auto found=appearances_.find(body.appearanceId);
+            if (body.appearanceId && found==appearances_.end()) continue; // Bulk transfer in flight.
+            const auto& look=body.appearanceId ? found->second : legacyBody_;
+            const auto& rig=bindRig(&look);
+            glBindTexture(GL_TEXTURE_2D_ARRAY,look.texture);
+            viewer::PlayerPalette palette;
+            palette.fill(body.parts[0]);
+            palette[viewer::playerRig::chest]=palette[viewer::playerRig::spine]=body.parts[1];
+            palette[viewer::playerRig::neck]=palette[viewer::playerRig::head]=body.parts[2];
+            for (int i=0;i<2;++i) {
+                const viewer::playerRig::Side side(i);
+                palette[side.collar]=body.parts[1];
+                palette[side.arm]=body.parts[3+2*i];
+                palette[side.hand]=palette[side.forearm]=body.parts[4+2*i];
+                palette[side.thigh]=body.parts[7+2*i];
+                palette[side.foot]=palette[side.shin]=body.parts[8+2*i];
+            }
+            glUniformMatrix4fv(uniforms.joints,palette.size(),GL_FALSE,glm::value_ptr(palette.front()));
+            glDrawArrays(GL_TRIANGLES,0,rig.count+rig.hands[0].openCount+rig.hands[1].openCount);
         }
     }
     if (weapon_) for (const auto& player : players) {

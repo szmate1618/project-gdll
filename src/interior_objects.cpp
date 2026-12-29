@@ -239,8 +239,18 @@ std::size_t InteriorObjects::furnish(const FloorplanLayer& floorplans, const Col
     items.collisionBodies().markInitialSettling(firstItem);
     return added;
 }
+void InteriorObjects::captureFurniture(std::vector<std::string>& buildings,std::vector<std::string>& apartments) const {
+    buildings.clear();
+    for (const auto& [name,building]:impl_->buildings) if (building.furnished) buildings.push_back(name);
+    apartments.assign(impl_->furnishedApartments.begin(),impl_->furnishedApartments.end());
+}
+void InteriorObjects::restoreFurniture(const std::vector<std::string>& buildings,const std::vector<std::string>& apartments) {
+    resetFurniture();
+    for (const auto& name:buildings) impl_->buildings.at(name).furnished=true;
+    impl_->furnishedApartments.insert(apartments.begin(),apartments.end());
+}
 void InteriorObjects::resetFurniture() {
-    for (auto& entry : impl_->buildings) entry.second.furnished = false;
+    for (auto& entry : impl_->buildings) entry.second.populated = entry.second.furnished = false;
     impl_->furnishedApartments.clear();
 }
 } // namespace viewer

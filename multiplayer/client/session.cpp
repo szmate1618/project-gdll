@@ -129,7 +129,8 @@ struct Input {
     viewer::replay::Recorder* replay = nullptr;
     viewer::Hud* hud = nullptr; // Borrowed from Graphics on the GL thread.
     multiplayer::BriefingView* briefingView = nullptr;
-    bool briefing = true;
+    bool briefing = true, deathNotice = false, wonBeforeDeath = false;
+    bool choosingVictory = false, dismissedVictory = false;
 #endif
     double lastX = 0, lastY = 0;
     glm::vec2 drag{0};
@@ -236,12 +237,12 @@ void showHudScreen(GLFWwindow* window, Input& in, viewer::HudScreen screen) {
 }
 void key(GLFWwindow* window, int code, int, int action, int modifiers) {
     auto& in = input(window);
-    if (code == GLFW_KEY_V) {
+    if (code == GLFW_KEY_V && !(in.briefing && in.briefingView && in.briefingView->editing())) {
         if (action == GLFW_RELEASE) in.talkHeld = false;
         else if (action == GLFW_PRESS) in.talkHeld = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
         return;
     }
-    if (in.briefing) { if (in.briefingView) in.briefingView->key(code,action); return; }
+    if (in.briefing) { if (in.briefingView) in.briefingView->key(code,action,modifiers); return; }
     if (in.replay && in.replay->key(code,action,modifiers)) return;
     if (code == GLFW_KEY_F && action == GLFW_RELEASE) {
         in.throwHeld = false; in.suppressThrowUntilRelease = false;
@@ -274,8 +275,11 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
             if (code == GLFW_KEY_DOWN) in.hud->missionMenuKey(viewer::MissionMenuKey::Next);
             if (code == GLFW_KEY_ENTER || code == GLFW_KEY_KP_ENTER) in.hud->missionMenuKey(viewer::MissionMenuKey::Activate);
         }
-        if (code == GLFW_KEY_ESCAPE && (!in.hud || !in.hud->cancelMissionConfirmation()))
+        if (code == GLFW_KEY_ESCAPE && (!in.hud || !in.hud->cancelMissionConfirmation())) {
+            in.deathNotice=false;
+            if (in.choosingVictory) in.dismissedVictory=true;
             showHudScreen(window, in, viewer::HudScreen::Gameplay);
+        }
         return;
     }
     if ((code >= GLFW_KEY_F1 && code <= GLFW_KEY_F5) || code == GLFW_KEY_F12 ||
@@ -429,10 +433,10 @@ void mouse(GLFWwindow* window, double x, double y) {
     if (!fists || punchDrag)
         in.drag = glm::clamp(in.drag + glm::vec2(dx, dy), glm::vec2(-2000), glm::vec2(2000));
 }
-void button(GLFWwindow* window, int buttonCode, int action, int) {
+void button(GLFWwindow* window, int buttonCode, int action, int modifiers) {
     auto& in = input(window);
     if (in.briefing && buttonCode!=GLFW_MOUSE_BUTTON_4) {
-        if (buttonCode==GLFW_MOUSE_BUTTON_LEFT && in.briefingView) in.briefingView->button(action==GLFW_PRESS);
+        if (in.briefingView) in.briefingView->button(action==GLFW_PRESS,buttonCode,modifiers);
         return;
     }
     if (buttonCode == GLFW_MOUSE_BUTTON_4) {
@@ -517,7 +521,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int) {
 }
 void scroll(GLFWwindow* window, double, double y) {
     auto& in = input(window);
-    if (in.briefing) return;
+    if (in.briefing) { if (in.briefingView) in.briefingView->wheel(float(y)); return; }
     if (in.wheelOpen) return;
     if (viewer::hudShowsGameplay(in.hudScreen) && (in.capture || in.equipmentCursor) &&
         in.handling() && (in.holdingProp || in.handInventoryActive) && !in.driver.occupied() && !in.inSleepSession && std::isfinite(y) && y != 0) {
@@ -542,6 +546,7 @@ void focus(GLFWwindow* window, int focused) {
         auto& in = input(window); in.cancelInteraction = true; in.capture = false; in.equipmentCursor = false; in.firstMouse = true;
         in.talkHeld = false;
         in.mouseTalkHeld = false;
+        if (in.briefingView) in.briefingView->focusLost();
         in.altHeld.fill(false);
         in.cancelSignal(); in.rightHeld = false;
         in.throwHeld = in.throwPressed = in.suppressThrowUntilRelease = false;
@@ -695,7 +700,7 @@ struct Graphics {
             players->prepareStreetlights(*lamps);
             body->prepareStreetlights(*lamps);
         }
-        players->loadLocalRig(body.get(), outfit);
+        players->loadLocalRig(body.get(), outfit, options.campaignMode);
         viewer::AudioOptions audioOptions;
         audioOptions.directory = multiplayer::audioDirectory();
         audioOptions.enabled = options.audio;
@@ -718,7 +723,10 @@ struct Graphics {
         in.replay = replay.get();
         glfwSetWindowUserPointer(window, &in); glfwSetKeyCallback(window, key); glfwSetCursorPosCallback(window, mouse);
         glfwSetMouseButtonCallback(window, button); glfwSetWindowFocusCallback(window, focus);
-        glfwSetCharCallback(window, nullptr);
+        glfwSetCharCallback(window, [](GLFWwindow* w,unsigned codepoint) {
+            auto& in=input(w);
+            if (in.briefing && in.briefingView) in.briefingView->character(codepoint);
+        });
         glfwSetScrollCallback(window, scroll);
         syncCursor(window, in);
     }
@@ -830,7 +838,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
 int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* window,
                                   const SessionFeedback& feedback, const std::function<void()>& checkServer,
                                   const std::function<std::optional<double>()>& serverSimulationMilliseconds,
-                                  ScenePreload* preload) {
+                                  ScenePreload* preload, LocalSession local) {
 #ifndef MP_GRAPHICS
     (void)serverSimulationMilliseconds;
 #endif
@@ -883,15 +891,24 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     if (!options.headless) {
         inventory.emplace(scene.initialInventory);
         graphics.initialize(scene, in, options, window, *inventory, clothes);
+#ifdef MP_GRAPHICS
+        graphics.briefing->setEditor(local.menu,local.characters);
+#endif
     }
     multiplayer::Network network(options.fakeLagMs, options.fakeLossPercent);
     multiplayer::CharacterAppearanceOutbox appearanceUpload;
     multiplayer::ClientCharacterAppearances appearances;
-    const auto localAppearanceBytes = std::make_shared<const std::vector<std::uint8_t>>(multiplayer::encodeCharacterAppearance(localAppearance));
+    auto localAppearanceBytes = std::make_shared<const std::vector<std::uint8_t>>(multiplayer::encodeCharacterAppearance(localAppearance));
     // A hidden graphics capture has no one to press Ready. Use the same
     // unattended deployment as a headless client on both sides of the link.
     const bool interactiveBriefing = !options.headless && !options.hidden;
-    ClientConnection link(network, options.address, {scene.fingerprint, characterName, interactiveBriefing});
+    Hello hello{scene.fingerprint, characterName, interactiveBriefing};
+    hello.ownerKey=local.ownerKey;
+    if (interactiveBriefing) {
+        CharacterLibrary library(characterProfilePath());
+        hello.libraryId=library.libraryId(); hello.operatorId=library.activeId();
+    }
+    ClientConnection link(network, options.address, std::move(hello));
     auto appearanceConnection = link.handle();
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now(); auto previous = start;
@@ -960,7 +977,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             localPunch = {};
             if (graphics.players) {
                 graphics.players->resetLocomotion();
-                for (const auto& player : voiceRoster.players) graphics.players->removeAppearance(player.player);
+                graphics.players->clearAppearances();
             }
 #endif
             voiceRoster = {};
@@ -1099,6 +1116,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.craftingExitSequence = 0;
                     lastInventoryCommand = localMeleeCommand = 0;
                     scene.doors->reset();
+                    if (scene.campaignMode) while (scene.boxes->count()) scene.boxes->remove(scene.boxes->count()-1);
 #ifdef MP_GRAPHICS
                     in.combatCamera={};
                     graphics.weaponFeedback = {};
@@ -1298,6 +1316,23 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     scene.floorplans->pinBuildings(status->buildings);
                     scene.floorplans->update({in.camera.position()});
                 }
+#ifdef MP_GRAPHICS
+                if (graphics.window && status->operatorRevision!=missionStatus.operatorRevision) {
+                    localAppearance=loadSavedCharacterAppearance(resourceRoot(),characterProfilePath(),&characterName,&clothes);
+                    localAppearanceBytes=std::make_shared<const std::vector<std::uint8_t>>(encodeCharacterAppearance(localAppearance));
+                    appearanceUpload={};
+                    appearanceUpload.push(0,localAppearanceBytes);
+                    const auto outfit=clothes ? viewer::fitOutfit(*clothes) : viewer::playerOutfit();
+                    graphics.weapon->setOutfit(outfit);
+                    graphics.players->loadLocalRig(graphics.body.get(),outfit);
+                }
+                if (graphics.window && status->campaign && status->briefing && !missionStatus.briefing) {
+                    for (const auto& member:status->members) if (member.id==self && member.dead) {
+                        in.deathNotice=true;
+                        in.wonBeforeDeath=missionStatus.victory || status->victory;
+                    }
+                }
+#endif
                 missionStatus=*status;
             } else throw std::runtime_error("Unexpected server message");
         }
@@ -1326,8 +1361,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         }
         if (waiting && feedback && graphics.window && prediction.ready()) graphics.bindInput(in);
 #ifdef MP_GRAPHICS
-        const bool waitingForMissionState=missionStatus.briefing || snapshots.empty() ||
-            snapshots.latest().missionRevision<missionStatus.revision;
+        const bool waitingForMissionState=(!in.deathNotice && missionStatus.briefing) || snapshots.empty() ||
+            (in.briefing && snapshots.latest().missionRevision<missionStatus.revision);
         if (graphics.window && in.briefing!=waitingForMissionState) {
             in.briefing=waitingForMissionState; in.firstMouse=true;
             if (in.briefing) {
@@ -1345,8 +1380,20 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             in.capture=!in.briefing;
             graphics.bindInput(in);
         }
+        if (graphics.window && !in.briefing) {
+            if (in.deathNotice || (missionStatus.choosingVictory && !in.choosingVictory)) {
+                if (in.hudScreen!=viewer::HudScreen::MissionMenu)
+                    showHudScreen(graphics.window,in,viewer::HudScreen::MissionMenu);
+            }
+            in.choosingVictory=missionStatus.choosingVictory;
+            if (std::exchange(in.dismissedVictory,false) && in.choosingVictory)
+                network.send(connection,MissionControl{MissionAction::KeepPlaying,missionStatus.revision},true);
+        } else in.choosingVictory=false;
 #endif
-        if (self) appearanceUpload.pump([&](const auto& chunk) { return network.send(connection, chunk, true); });
+        if (self) appearanceUpload.pump([&](auto chunk) {
+            chunk.operatorRevision=missionStatus.operatorRevision;
+            return network.send(connection,chunk,true);
+        });
 #ifdef MP_GRAPHICS
         if (const auto request=std::exchange(in.requestedMissionAction,std::nullopt);
             request && !in.briefing && request->revision==missionStatus.revision)
@@ -1705,7 +1752,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (in.inSleepSession) renderer.renderBlack();
                 else renderer.render(viewCamera, snapshots.animationSeconds(), [&] {
                     graphics.players->draw(viewCamera, snapshots.players(), self, renderWidth, renderHeight,
-                                           snapshots.animationSeconds(), dayNightTint, renderer.streetlightFrame());
+                                           snapshots.animationSeconds(), dayNightTint, renderer.streetlightFrame(),snapshots.fallen());
                     if (showHandling)
                         graphics.weapon->drawHandling(viewCamera,renderAspect,contacts,showWeapon);
                     if (in.driver.occupied() && handsVisible && !showWeapon)
@@ -1802,7 +1849,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 hudState.reloadDuration = ownState.reloadDuration;
                 if (prediction.ready()) {
                     hudState.health = ownState.health;
-                    if (in.hudScreen == viewer::HudScreen::Health) hudState.medical = ownState.medical;
+                    if (in.hudScreen == viewer::HudScreen::Health || in.deathNotice) hudState.medical = ownState.medical;
                     hudState.stamina = prediction.controller().exertion().stamina;
                     hudState.strain = prediction.controller().exertion().strain;
                     hudState.lastDamageSeconds = lastDamageSeconds;
@@ -1818,6 +1865,30 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.mode="CAMPAIGN";
                     hudState.missionObjective=missionStatus.objective;
                     hudState.missionHint=missionStatus.hint;
+                    hudState.missionName=missionStatus.missionName;
+                    hudState.missionMode=viewer::MissionMenuMode::Campaign;
+                    hudState.missionNotice="Only you return to briefing. Your team can keep going and you can rejoin while the mission is active.";
+                    if (missionStatus.victory) {
+                        hudState.missionMode=viewer::MissionMenuMode::Victory;
+                        // Deployed players still see the mission they won while others brief for the next one.
+                        if (missionStatus.completed<campaignMissionCount)
+                            hudState.missionDebriefing=campaignConfig().missions[missionStatus.completed].debriefing;
+                        hudState.missionHint="Esc  /  Accept victory";
+                        hudState.missionNotice="Accept victory to return to briefing. Stay in the field and all loot, injuries and deaths still count.";
+                        if (missionStatus.recallSeconds) {
+                            const auto seconds=missionStatus.recallSeconds;
+                            const auto countdown="Returning to briefing in 0"+std::to_string(seconds/60)+
+                                (seconds%60<10?":0":":")+std::to_string(seconds%60);
+                            hudState.missionHint=countdown+"  /  Esc to accept now";
+                            hudState.missionNotice=countdown+". Accept victory to return now.";
+                        }
+                    }
+                    if (in.deathNotice) {
+                        hudState.missionMode=viewer::MissionMenuMode::Death;
+                        for (const auto& member:missionStatus.members) if (member.id==self) hudState.missionName=member.name;
+                        hudState.missionNotice=in.wonBeforeDeath?"Victory stands. Your equipment was left where you fell. Choose another operator in briefing.":
+                            "Mission on hold. Your equipment was left where you fell. Choose another operator to retry.";
+                    }
                     if (missionStatus.interaction)
                         in.missionAction=MissionControl{*missionStatus.interaction,missionStatus.revision,false};
                     if (in.hudScreen==viewer::HudScreen::Map) {
@@ -1869,9 +1940,16 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.replay->drawHud(hudState, width, height);
                 if (const auto mark = graphics.hud->takeMapMarkRemoval()) in.removeMapMark = *mark;
                 if (const auto action = graphics.hud->takeMissionMenuAction()) {
-                    if (*action == viewer::MissionMenuAction::Abandon)
-                        network.send(connection,MissionControl{MissionAction::Abandon,missionStatus.revision,false},true);
-                    else showHudScreen(graphics.window, in, viewer::HudScreen::Gameplay);
+                    if (in.deathNotice) in.deathNotice=false;
+                    else if (*action==viewer::MissionMenuAction::Abandon) {
+                        const auto decision=missionStatus.victory ? MissionAction::AcceptVictory :
+                            missionStatus.campaign ? MissionAction::Retreat : MissionAction::Abandon;
+                        network.send(connection,MissionControl{decision,missionStatus.revision},true);
+                    } else {
+                        if (missionStatus.choosingVictory)
+                            network.send(connection,MissionControl{MissionAction::KeepPlaying,missionStatus.revision},true);
+                        showHudScreen(graphics.window,in,viewer::HudScreen::Gameplay);
+                    }
                 }
                 if (const auto requested = graphics.hud->takeScreenRequest()) showHudScreen(graphics.window, in, *requested);
                 intervalRenderSeconds += std::chrono::duration<double>(Clock::now() - renderStart).count();

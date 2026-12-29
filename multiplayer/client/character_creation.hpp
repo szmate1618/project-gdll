@@ -63,6 +63,7 @@ public:
     bool hasCharacter() const { return hasCharacter_; }
     void setName(const std::string& name);
     void newCharacter();
+    void randomCharacter();
     void selectCharacter(const std::string& id);
     void discardChanges();
     void useCharacter();
@@ -74,7 +75,6 @@ private:
     void startDraft(const viewer::CharacterOutfit& outfit);
     void changeDyes(viewer::ClothingSlot slot, const std::array<viewer::Dye, 3>& colors);
     void updateModel();
-    void applyDyes(const viewer::CharacterOutfit& outfit);
     struct Snapshot {
         CharacterCanvas canvas;
         std::size_t face;
@@ -98,7 +98,7 @@ private:
         ~Thumbnail();
     };
     std::map<std::string_view, Thumbnail> thumbnails_;
-    GLint print_ = -1, cuff_ = -1, dyes_ = -1;
+    CharacterFabric fabric_;
     void uploadImages();
     CharacterLibrary library_;
     CharacterCanvas canvas_;

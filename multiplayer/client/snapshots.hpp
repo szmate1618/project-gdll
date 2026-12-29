@@ -23,6 +23,10 @@ public:
     void pushSetups(Scene& scene, const ZombieSetups& setups);
     void pushPose(const Scene& scene, const CorpsePose& pose, double receivedSeconds, double transitSeconds = 0);
     const Snapshot& latest() const { return frames_.back(); }
+    const std::vector<OperatorBody>& fallen() const {
+        static const std::vector<OperatorBody> none;
+        return frames_.empty() ? none : frames_.back().fallen;
+    }
     bool empty() const { return frames_.empty(); }
     void apply(Scene& scene, double now);
     const std::vector<PlayerState>& players() const { return playerPlayback_.players(); }

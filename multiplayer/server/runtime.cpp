@@ -166,7 +166,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         // Construction measures the base state before the final transport encode.
         // Either can exceed the limit. Keep the complete previous update in flight.
         try {
-            if (!network.send(c, world.snapshot(id), false)) return;
+            const auto snapshot=world.snapshot(id);
+            if (!network.send(c, snapshot, false)) return;
+            appearances.trackBodies(id,snapshot.fallen);
             peer.lastSnapshot = world.tick();
         } catch (const OutgoingMessageTooLarge& error) {
             const auto now = Clock::now();
@@ -257,7 +259,9 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                         world.interruptConnection(peer.id);
                     } else {
                         if (world.players().size() >= settings.capacity) throw std::runtime_error("Server full");
-                        peer.id = world.join(hello->characterName);
+                        peer.id = world.join(hello->characterName,hello->libraryId,hello->operatorId,
+                            settings.ownerKey!=ResumeToken{} && hello->ownerKey==settings.ownerKey,
+                            hello->briefing && !hello->libraryId.empty());
                         token = sessions.join(peer.id, c);
                     }
                     peer.briefing=hello->briefing;
@@ -284,11 +288,21 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 } else if (const auto* commands = std::get_if<multiplayer::Commands>(&message); commands && peer.id) {
                     world.submit(peer.id, *commands);
                     sessions.confirm(peer.id);
-                } else if (const auto* control=std::get_if<MissionControl>(&message); control && peer.id)
+                } else if (const auto* control=std::get_if<MissionControl>(&message); control && peer.id) {
+                    const auto previous=world.players().at(peer.id).operatorRevision;
                     world.missionControl(peer.id,*control);
-                else if (const auto* chunk = std::get_if<CharacterAppearanceChunk>(&message); chunk && peer.id) {
-                    if (appearances.receive(peer.id, *chunk))
+                    if (world.players().at(peer.id).operatorRevision!=previous) {
+                        appearances.replace(peer.id);
+                        peer.name=world.players().at(peer.id).characterName;
+                        sendVoiceRoster();
+                    }
+                } else if (const auto* chunk = std::get_if<CharacterAppearanceChunk>(&message); chunk && peer.id) {
+                    const auto revision=world.players().at(peer.id).operatorRevision;
+                    if (chunk->operatorRevision>revision) throw std::runtime_error("Invalid operator revision");
+                    if (chunk->operatorRevision==revision && appearances.receive(peer.id, *chunk)) {
+                        world.setAppearance(peer.id,appearances.appearance(peer.id));
                         std::cout << "Character appearance accepted for player " << peer.id << std::endl;
+                    }
                 }
                 else if (const auto* ack = std::get_if<multiplayer::PoseAck>(&message); ack && peer.id)
                     world.acknowledgePose(peer.id, *ack);
@@ -350,6 +364,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
         if (world.simulationRate() == 1) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         else if (next > Clock::now()) std::this_thread::sleep_until(next);
     }
+    world.closeSession();
     windowSave.flush();
     std::cout << "SERVER ticks=" << world.tick() << " players=" << world.players().size() << '\n';
 }

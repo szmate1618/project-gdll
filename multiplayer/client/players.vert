@@ -5,6 +5,9 @@ layout(location = 2) in float aFace;
 layout(location = 3) in vec4 aBones;
 layout(location = 4) in vec4 aWeights;
 layout(location = 5) in vec4 aGarment;
+layout(location = 6) in float aFabric;
+flat out int vFabric;
+out vec3 vBindPosition;
 uniform mat4 uMatrix;
 uniform mat4 uLean;
 uniform bool uSkinned;
@@ -32,6 +35,8 @@ void main() {
     vPosition = position.xyz;
     vUV = aUV; vFace = int(aFace);
     vGarment = aGarment;
+    vFabric = int(aFabric);
+    vBindPosition = aPosition;
 #ifdef STREETLIGHT_RECEIVER
     const vec3 normals[6] = vec3[6](vec3(0,0,1), vec3(0,0,-1), vec3(1,0,0),
                                      vec3(-1,0,0), vec3(0,1,0), vec3(0,-1,0));

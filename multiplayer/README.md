@@ -53,8 +53,9 @@ Both Linux and Windows packages include the menu and font resources.
 **Single Player** and **Host Game** open a shared setup screen before starting the
 session. Choose a category: **Test scenarios**, **Racing**, **Training missions**, **Arena**, or **Campaign**.
 **Campaign** offers Máriabesnyő with separate named runs and host-owned mission
-progress. Loaded sessions open a shared readiness briefing; abandoning a mission
-returns the team there. See the [briefing and campaign guide](../docs/CAMPAIGN.md).
+progress. Choose an operator in briefing. Retreat individually, rejoin while
+the team is deployed or retry from the saved field. After victory the host
+can recall players who choose to keep playing. See the [briefing and campaign guide](../docs/CAMPAIGN.md).
 **Arena** provides an enclosed futsal stadium with axe-only cooperative zombie
 waves and saved personal bests. See the [Arena guide](../docs/ARENA.md).
 Existing scenarios, including **Default session** for the launcher's ordinary
@@ -232,15 +233,17 @@ also set `GD_CHARACTER_PROFILE` to the old `character.json` path to keep using
 that location. Existing user files are not moved automatically.
 
 The active character's outfit supplies local first-person clothing, including
-gloves and sleeves. The network still carries only the composed face and paint
-textures. Other clients use their own [local clothing setting](../assets/player/README.md#player-clothing)
-for remote models. Clothing has no effect on inventory or collision.
+gloves and sleeves. Other players see the saved clothes, prints, dyes, face
+and painted textures. Clothing has no effect on inventory or collision.
 
-Each client uploads its saved textures once after joining a session. The
-server validates and retains it for the active player, distributes it to every
-connected client, and sends existing appearances to late arrivals. It removes
-cached appearances on disconnect. Save before starting/joining to use the latest
-draft; saving during a session does not update that session's appearance.
+Clients upload their appearance on joining and when choosing a new operator.
+The server validates the texture, clothing IDs, slots and dye channels before
+publishing them. Interactive campaign deployment waits for the selected
+operator's upload. Each fallen operator keeps an independent copy in the host
+checkpoint. Nearby clients receive it even after the player changes operators
+or disconnects. The renderer replaces only the face stamp with an X-eyed
+expression in the operator's colors. The saved character stays unchanged.
+
 Remote players use the [full player model](../tasks/player-locomotion.md#try-the-rig-in-multiplayer)
 included in the client. The rig preserves the six painted textures and face
 icons while players walk, crouch, crawl, lean and ride in vehicles. Punch
@@ -263,6 +266,8 @@ Clients publish a complete validated appearance together, so a partial transfer
 keeps the existing placeholder. Upload ownership comes from the joined
 session connection, and clients cannot change another player's appearance.
 The appearance is cosmetic and is separate from collision and map fingerprints.
+The editor and gameplay renderer share [the fabric shader](client/character_fabric.glsl)
+so prints stay aligned with the mesh during motion and ragdoll simulation.
 The RmlUi controls live in [character_editor.cpp](client/character_editor.cpp)
 and [clothes_view.cpp](client/clothes_view.cpp), with styles in
 [character-editor.rcss](../ui/character-editor.rcss) and
@@ -1080,9 +1085,10 @@ Wake notices show a short story reason above **Sleep ended**
 for eight seconds, with distinct radio announcements for arrivals and departures.
 
 F12 opens/closes Settings; Home releases/recaptures the mouse.
-Escape opens the in-game mission menu with **Resume** and **Abandon mission**.
-Abandon requires a second confirmation before leaving the session; Escape from
-the confirmation returns to the mission menu, and Escape there resumes play. Losing focus releases
+In campaigns, Escape offers **Retreat to briefing** or, after the win,
+**Accept victory**. Outside campaigns the menu offers **Resume** and
+**Abandon mission**. Confirming abandonment sends the team to briefing.
+Escape from confirmation goes back to the menu, then Escape resumes play. Losing focus releases
 controls. The window title shows ammo, mode, rendered FPS, GPU render time,
 CPU render time and client simulation time, refreshed about once per second.
 CPU times are mean wall milliseconds per rendered frame; client simulation

@@ -14,13 +14,17 @@ using Json = nlohmann::json;
 bool validId(const std::string& id) {
     return !id.empty() && id.size() <= 64 && id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") == std::string::npos;
 }
-std::string readSelection(const std::filesystem::path& path) {
+std::string readSelection(const std::filesystem::path& path,std::string* library=nullptr) {
     if (std::filesystem::file_size(path) > 4096) throw std::runtime_error("Invalid character library size");
     std::ifstream input(path);
     const auto document = Json::parse(input);
     if (document.at("schema") != "godollo.characters" || document.at("version") != 1) throw std::runtime_error("Unsupported character library");
     const auto id = document.at("active").get<std::string>();
     if (!id.empty() && !validId(id)) throw std::runtime_error("Invalid active character ID");
+    if (library) {
+        *library=document.value("library",std::string{});
+        if (!library->empty() && !validId(*library)) throw std::runtime_error("Invalid character library ID");
+    }
     return id;
 }
 CharacterRecord readRecord(const std::filesystem::path& path) {
@@ -74,7 +78,10 @@ CharacterLibrary::CharacterLibrary(std::filesystem::path legacy) : root_(legacy.
             } catch (const std::exception& error) { warning_ = std::string("Original save kept: ") + error.what(); }
         }
         selectActive(active_);
-    } else active_ = readSelection(root_ / "library.json");
+    } else {
+        active_ = readSelection(root_ / "library.json",&libraryId_);
+        if (libraryId_.empty()) selectActive(active_);
+    }
     scan();
     if (!active_.empty() && std::none_of(characters_.begin(), characters_.end(), [&](const auto& c) { return c.id == active_; })) {
         warning_ = "The active save is unavailable. Choose another character.";
@@ -114,11 +121,17 @@ CharacterRecord CharacterLibrary::save(const std::string& id, const std::string&
     return get(stableId);
 }
 void CharacterLibrary::selectActive(const std::string& id) {
+    if (libraryId_.empty()) {
+        std::random_device random;
+        std::ostringstream key;
+        key << std::hex << random() << random() << random() << random();
+        libraryId_=key.str();
+    }
     std::filesystem::create_directories(root_);
     const auto temporary = root_ / "library.json.tmp";
     {
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-        const Json document{{"schema", "godollo.characters"}, {"version", 1}, {"active", id}};
+        const Json document{{"schema", "godollo.characters"}, {"version", 1}, {"active", id}, {"library",libraryId_}};
         if (!output || !(output << document.dump() << '\n') || !output.flush()) throw std::runtime_error("Cannot save character selection");
     }
     readSelection(temporary);

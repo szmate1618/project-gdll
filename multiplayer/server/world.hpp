@@ -21,6 +21,7 @@
 #include "birds.hpp"
 #include "sounds.hpp"
 #include "player_body.hpp"
+#include "operator_bodies.hpp"
 #include "player_vitals.hpp"
 #include "melee_combat.hpp"
 #include "sword_combat.hpp"
@@ -31,6 +32,7 @@
 #include "sleep_watch.hpp"
 #include <map>
 #include <deque>
+#include <chrono>
 #include <set>
 
 namespace multiplayer {
@@ -73,7 +75,14 @@ struct ServerPlayer {
     std::uint64_t sleepDamageEvents = 0;
     std::string characterName;
     viewer::SleepGuardWatch sleepWatch;
-    bool missionReady = false, deployed = true;
+    bool missionReady = false, deployed = true, choosingVictory = false;
+    bool playing() const { return deployed && !choosingVictory; }
+    std::string libraryId, operatorId;
+    std::string key() const { return libraryId+":"+operatorId; }
+    std::uint32_t operatorRevision = 0;
+    AppearanceBytes appearance;
+    bool expectsAppearance = false;
+    std::optional<MissionControl> pendingDeployment;
     std::optional<std::size_t> campaignSlot;
 };
 struct MissionOptions {
@@ -88,11 +97,14 @@ struct MissionOptions {
 class World {
 public:
     explicit World(Scene& scene, MissionOptions mission = {});
-    std::uint32_t join(const std::string& characterName = {});
+    std::uint32_t join(const std::string& characterName = {}, const std::string& library = {},
+                       const std::string& character = {}, bool owner = false, bool expectsAppearance = false);
+    void setAppearance(std::uint32_t id, AppearanceBytes appearance);
+    void closeSession();
     void interruptConnection(std::uint32_t id);
     void leave(std::uint32_t id);
     void submit(std::uint32_t id, const Commands& commands);
-    void step();
+    void step(std::chrono::steady_clock::time_point wallTime = std::chrono::steady_clock::now());
     Snapshot snapshot(std::uint32_t id);
     std::optional<DogFrame> nextDogs(std::uint32_t id) const;
     void dogsSent(std::uint32_t id, const DogFrame& frame);
@@ -112,6 +124,15 @@ public:
     void missionControl(std::uint32_t player, const MissionControl& control);
 private:
     void prepareMission();
+    void loadOperator(ServerPlayer& player);
+    void storeOperator(ServerPlayer& player);
+    void dropOperator(ServerPlayer& player);
+    void withdraw(std::uint32_t id);
+    void finishField(const std::string& reason);
+    bool saveCampaign(bool advance = false);
+    void resetMission();
+    void restoreEnvironment();
+    void updateRecall(std::chrono::steady_clock::time_point now);
     void prepareScenario();
     void deployPlayer(std::uint32_t id, ServerPlayer& player);
     void returnToBriefing(const std::string& notice);
@@ -137,7 +158,14 @@ private:
     std::vector<std::size_t> sleepThreatCandidates_;
     MissionOptions missionOptions_;
     bool missionRunning_ = false, missionStarted_ = false;
-    bool campaignCompletionPending_ = false;
+    bool campaignCompletionPending_ = false, savePending_ = false, saveDeferred_ = false;
+    bool won_ = false, held_ = false, liveWorld_ = false;
+    std::uint32_t owner_ = 0;
+    CampaignCheckpoint checkpoint_;
+    OperatorBodies fallen_;
+    std::string baseline_;
+    using Clock = std::chrono::steady_clock;
+    std::optional<Clock::time_point> recall_;
     std::uint32_t missionRevision_ = 1;
     std::uint32_t missionAttempt_ = 0;
     std::string missionNotice_, retryHint_;

@@ -72,10 +72,13 @@ void GameMenu::handleCommand() {
     case MenuCommand::None: break;
     }
 }
+CharacterCreation* GameMenu::characters() {
+    if (!characterCreation_) characterCreation_=std::make_unique<CharacterCreation>();
+    return characterCreation_.get();
+}
 bool GameMenu::prepareCharacter() {
     try {
-        if (!characterCreation_) characterCreation_ = std::make_unique<CharacterCreation>();
-        view_->editCharacter(*characterCreation_);
+        view_->editCharacter(*characters());
         if (!characterCreation_->library().activeId().empty()) return true;
         status_ = "Create or choose a character before playing.";
         creating_ = true; glfwSetWindowTitle(window_, "Godollo | Characters");

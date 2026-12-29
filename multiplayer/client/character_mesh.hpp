@@ -19,6 +19,16 @@ struct CharacterVertex {
 std::vector<viewer::PlayerSkinVertex> localPlayerSkin();
 std::vector<CharacterVertex> characterBox();
 
+// The editor, live operators and ragdolls share the same bind-pose prints.
+class CharacterFabric {
+public:
+    CharacterFabric() = default;
+    explicit CharacterFabric(GLuint program);
+    void apply(const viewer::CharacterOutfit& outfit) const;
+private:
+    GLint print_ = -1, cuff_ = -1, dyes_ = -1;
+};
+
 // Contiguous body, open hands, then alternative closed and gripping hands.
 struct CharacterMesh {
     struct HandRange { int open, closed, grip, openCount, closedCount; };

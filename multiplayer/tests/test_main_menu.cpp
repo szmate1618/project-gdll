@@ -757,19 +757,97 @@ int main(int argc, char** argv) {
             }
             briefing.pointer(120.f/960,505.f/600); briefing.button(true); briefing.button(false);
             require(briefing.takeLeave(),"Briefing leave button is not clickable");
+            briefing.setEditor(&menu,creation.get());
+            status.owner=1; status.onHold=true; status.missionName="Supply run";
             status.title="Máriabesnyő / Friday friends / 02 / Supply run";
             status.description=multiplayer::campaignMissionBriefing(1);
+            status.progress="6/16 supplies   /   Return truck   /   1/3 home";
+            status.notice="Operator lost. Choose a replacement to retry.";
             status.hint=multiplayer::campaignConfig().missions[1].failureDebriefing;
-            briefing.draw(status,1,960,600);
+            status.operatorId=creation->library().activeId();
+            status.operators.push_back({status.operatorId,.74f,true});
             auto* doc=Rml::GetContext("mission-briefing")->GetDocument(0);
+            const auto render=[&](const std::string& name="") {
+                glDisable(GL_SCISSOR_TEST); glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+                briefing.draw(status,1,960,600);
+                if (argc<=2 || name.empty()) return;
+                std::vector<unsigned char> data(960*600*3);
+                glReadPixels(0,0,960,600,GL_RGB,GL_UNSIGNED_BYTE,data.data());
+                std::ofstream out(std::string(argv[2])+"-"+name+".ppm",std::ios::binary);
+                out<<"P6\n960 600\n255\n";
+                for (int y=599;y>=0;--y) out.write(reinterpret_cast<const char*>(data.data()+y*960*3),960*3);
+            };
+            const auto press=[&](const char* id) {
+                auto* item=doc->GetElementById(id);
+                require(item && item->IsVisible(true),"Missing campaign briefing action");
+                const auto point=item->GetAbsoluteOffset(Rml::BoxArea::Border)+item->GetBox().GetSize(Rml::BoxArea::Border)*.5f;
+                briefing.pointer(point.x/960,point.y/600); briefing.button(true); briefing.button(false);
+                render();
+            };
+            briefing.draw(status,2,960,600);
+            require(!doc->GetElementById("briefing-reset")->IsVisible(true),"Guest can see the host reset control");
+            render("retry");
             auto* debrief=doc->GetElementById("failure-debriefing");
             require(debrief && debrief->IsVisible(true) && !status.hint.empty() &&
                     debrief->GetInnerRML()==Rml::StringUtilities::EncodeRml(status.hint) &&
                     debrief->GetScrollHeight()<=debrief->GetClientHeight(),
                 "The supply debriefing must be readable in full on the retry screen");
-            status.hint.clear();
-            briefing.draw(status,1,960,600);
+            press("briefing-reset");
+            render("reset");
+            require(doc->GetElementById("briefing-cancel")==Rml::GetContext("mission-briefing")->GetFocusElement(),
+                "Reset confirmation did not focus Cancel");
+            press("briefing-confirm");
+            require(!briefing.takeControl(),"One click reset a mission");
+            briefing.button(true);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2050));
+            render();
+            briefing.button(false);
+            const auto reset=briefing.takeControl();
+            require(reset && reset->action==multiplayer::MissionAction::Reset,
+                "A sustained hold did not confirm the owner's reset");
+            render();
+            press("briefing-pool");
+            render("pool");
+            const auto count=creation->library().characters().size();
+            briefing.key(GLFW_KEY_ESCAPE,GLFW_PRESS);
+            status.members.front().dead=true;
+            status.operators.front().health=0;
+            render("loss-roster");
+            require(doc->GetElementById("briefing-roster")->GetInnerRML().find("dead-head.png")!=std::string::npos,
+                "The briefing roster lost the fallen operator icon");
+            press("briefing-pool");
+            render("replacement");
+            require(doc->GetElementById("pool-list")->GetInnerRML().find("dead-head.png")!=std::string::npos,
+                "Fallen character still has a living portrait in the operator pool");
+            press("briefing-random");
+            press("briefing-random");
+            require(creation->library().characters().size()==count,"Rerolls created unwanted operators");
+            render("random");
+            press("briefing-choose");
+            const auto selected=briefing.takeControl();
+            require(selected && selected->action==multiplayer::MissionAction::ChooseOperator && selected->ready &&
+                selected->operatorId==creation->library().activeId() && creation->library().characters().size()==count+1,
+                "Use and ready must save exactly one operator");
+            status.operatorId=selected->operatorId;
+            status.onHold=false; status.running=status.victory=status.canReturn=true;
+            status.title="Máriabesnyő / Friday friends / 03 / Basilica";
+            status.description=multiplayer::campaignMissionBriefing(2);
+            status.notice="Victory saved.";
+            status.objective="Progress: 2 / 3 missions completed";
+            status.members={{1,"Mara",true,false},{2,"Dániel",false,true},{3,"Eszter",false,true},
+                {4,"Anna",true,false},{5,"Nóra",true,false},{6,"Sam",false,false},{7,"Miki",false,true},{8,"Péter",false,false}};
+            render("recall");
             require(!debrief->IsVisible(true),"The failure debriefing leaked into the next mission");
+            press("briefing-recall");
+            render("confirm-recall");
+            press("briefing-confirm");
+            const auto recall=briefing.takeControl();
+            require(recall && recall->action==multiplayer::MissionAction::Recall,"Recall confirmation did not send");
+            status.recallSeconds=40;
+            render();
+            press("briefing-recall");
+            const auto cancel=briefing.takeControl();
+            require(cancel && cancel->action==multiplayer::MissionAction::CancelRecall,"Could not cancel recall");
         }
         menu.pointer(200.f / 960,150.f / 600); menu.button(0,true,0); menu.button(0,false,0);
         theme(true); capture("-single-player-modern", multiplayer::MenuScreen::SinglePlayer);

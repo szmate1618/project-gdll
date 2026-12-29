@@ -65,6 +65,9 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
     constexpr const char* ids[] = {"escape","supply","basilica"};
     expect(t,"id",ids[i]);
     m.id = ids[i];
+    require(!t.contains("rebuild_world") || t["rebuild_world"].is_boolean(),"rebuild_world must be a boolean");
+    m.rebuildWorld = t["rebuild_world"].value_or(false);
+    if (i && !m.rebuildWorld) m.firstActor = c.missions[i-1].firstActor + c.missions[i-1].actorSlots;
     m.title = text(t,"title");
     m.briefing = text(t,"briefing",480);
     if (t.contains("debriefing")) m.debriefing = text(t,"debriefing",240);
@@ -76,7 +79,7 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
     }
     std::size_t required = 0;
     if (i == 0) {
-        keys(t,{"id","title","briefing","debriefing","failure_debriefing","finish","houses","zombies"});
+        keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","finish","houses","zombies"});
         const auto& h = table(t,"houses");
         keys(h,{"bounds","pool_size","max_separation_m","interior_per_house","safe_room","min_enemy_distance_m","starting_item"});
         c.houses = bounds(h,"bounds");
@@ -89,13 +92,13 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
         expect(h,"starting_item","hunting_knife");
         required = maxPlayers * c.perHouse;
     } else if (i == 1) {
-        keys(t,{"id","title","briefing","debriefing","failure_debriefing","start","target","finish","truck","zombies"});
+        keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","start","target","finish","truck","zombies"});
         const auto& truck = table(t,"truck");
         keys(truck,{"route","cargo_layout"});
         expect(truck,"route","home");
         expect(truck,"cargo_layout","three_racks");
     } else {
-        keys(t,{"id","title","briefing","debriefing","failure_debriefing","start","target","finish","sanctuary","zombies"});
+        keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","start","target","finish","sanctuary","zombies"});
         const auto& s = table(t,"sanctuary");
         keys(s,{"reverse_route","reverse_until","kit","garrison_solo","garrison_extra_per_survivor","garrison_cap",
                 "last_seen_threshold","last_seen_delay_seconds"});
@@ -116,8 +119,10 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
         c.searchDelay = positive(s,"last_seen_delay_seconds");
         required = c.garrison.cap;
     }
-    m.zombies.hordes = viewer::parseZombieHordes(table(t,"zombies"),path,m.zombies.version);
-    (void)m.zombies.count();
+    if (t.contains("zombies")) {
+        m.zombies.hordes = viewer::parseZombieHordes(table(t,"zombies"),path,m.zombies.version);
+        (void)m.zombies.count();
+    }
     for (const auto& horde : m.zombies.hordes) {
         require(horde.spawn || !horde.spawnDensity.empty(), "missing spawn region for " + horde.name);
         const bool travel = horde.movement == viewer::ZombieScenarioMovement::travel;
@@ -125,7 +130,8 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
         require(hasGoal == travel, "movement for " + horde.name);
         required += horde.scaling ? horde.scaling->cap : horde.count;
     }
-    require(required <= c.slots,"actor budget for " + m.id);
+    m.actorSlots = required;
+    require(m.firstActor + required <= c.slots,"actor budget for " + m.id);
 }
 }
 

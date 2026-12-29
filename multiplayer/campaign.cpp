@@ -1,4 +1,5 @@
 #include "campaign.hpp"
+#include "campaign_checkpoint.hpp"
 #include "application_paths.hpp"
 #include "compressed_map.hpp"
 #include "race_level.hpp"
@@ -47,11 +48,11 @@ std::filesystem::path CampaignSaves::path(const std::string& id) const {
 }
 CampaignRun CampaignSaves::read(const std::string& id) const {
     const auto file=path(id);
-    if (std::filesystem::file_size(file)>4096) throw std::runtime_error("Campaign save is too large");
+    if (std::filesystem::file_size(file)>64*1024*1024) throw std::runtime_error("Campaign save is too large");
     std::ifstream input(file);
     if (!input) throw std::runtime_error("Cannot read campaign save");
     const auto data=nlohmann::json::parse(input);
-    if (data.at("schema")!="godollo.campaign-run" || data.at("version")!=1 ||
+    if (data.at("schema")!="godollo.campaign-run" || (data.at("version")!=1 && data.at("version")!=2) ||
         data.at("campaign")!="mariabesnyo" || !data.at("completed").is_number_unsigned() ||
         data.at("completed").get<std::uint64_t>()>campaignMissionCount)
         throw std::runtime_error("Unsupported campaign save");
@@ -64,6 +65,10 @@ CampaignRun CampaignSaves::read(const std::string& id) const {
     }
     run.archived=data.value("archived",false);
     run.singlePlayer=data.value("single_player",false);
+    if (data.at("version")==2) {
+        run.checkpoint=data.at("state").get<std::string>();
+        run.baseline=data.at("baseline").get<std::string>();
+    }
     validate(run);
     if (run.id!=id) throw std::runtime_error("Campaign save ID does not match its filename");
     return run;
@@ -86,7 +91,8 @@ void CampaignSaves::write(const CampaignRun& run) const {
     auto temporary=file; temporary+=".tmp";
     {
         std::ofstream output(temporary,std::ios::trunc);
-        output << nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},{"campaign","mariabesnyo"},
+        output << nlohmann::json{{"schema","godollo.campaign-run"},{"version",2},{"campaign","mariabesnyo"},
+            {"state",run.checkpoint},{"baseline",run.baseline},
             {"id",run.id},{"name",run.name},{"completed",run.completed},{"last_played",run.lastPlayed},
             {"archived",run.archived},{"single_player",run.singlePlayer}}.dump(2) << '\n';
         output.close();
@@ -121,10 +127,25 @@ CampaignRun CampaignSaves::played(const std::string& id,bool singlePlayer) const
     if (run.archived) throw std::runtime_error("Restore this archived run before continuing it.");
     run.lastPlayed=playedTime(); run.singlePlayer=singlePlayer; write(run); return run;
 }
+CampaignRun CampaignSaves::checkpoint(const CampaignRun& previous,std::string state,std::string baseline,bool advance) const {
+    auto run=read(previous.id);
+    if (previous.completed!=run.completed || previous.checkpoint!=run.checkpoint ||
+        previous.baseline!=run.baseline || (advance && run.completed>=campaignMissionCount))
+        throw std::runtime_error("Campaign progress changed; reopen this run");
+    // Both the retry and reset images must be readable before replacing a good save.
+    decodeCheckpoint(state);
+    if (baseline!=run.baseline && baseline!=run.checkpoint) decodeCheckpoint(baseline);
+    run.checkpoint=std::move(state);
+    run.baseline=std::move(baseline);
+    if (advance) ++run.completed;
+    run.lastPlayed=playedTime();
+    write(run);
+    return run;
+}
 CampaignRun CampaignSaves::complete(const std::string& id,std::uint32_t mission) const {
     auto run=read(id);
     if (mission!=run.completed || mission>=campaignMissionCount) throw std::runtime_error("Campaign progress changed; reopen this run");
-    ++run.completed; run.lastPlayed=playedTime(); write(run); return run;
+    return checkpoint(run,run.checkpoint,{},true);
 }
 std::string campaignMissionTitle(std::uint32_t mission) {
     if (mission>=campaignMissionCount) return "Campaign completed";

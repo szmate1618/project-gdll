@@ -136,19 +136,6 @@ void CharacterCreation::updateModel() {
     rendered_ = outfit;
 }
 
-void CharacterCreation::applyDyes(const viewer::CharacterOutfit& outfit) {
-    const auto* shirt = outfit[ClothingSlot::Upper].style;
-    const auto* legs = outfit[ClothingSlot::Lower].style;
-    glUniform1i(print_, shirt ? shirt->print : 0);
-    glUniform1f(cuff_, legs && legs->id == "shorts" ? .615f : legs && legs->id == "underwear" ? .79f : .164f);
-    std::array<float, 36> palette;
-    auto out = palette.begin();
-    for (auto slot : {ClothingSlot::Face, ClothingSlot::Upper, ClothingSlot::Lower, ClothingSlot::Feet})
-        for (const auto& color : outfit[slot].colors)
-            for (int i = 0; i < 3; ++i) *out++ = color[i] / 255.f;
-    glUniform3fv(dyes_, 12, palette.data());
-}
-
 CharacterCreation::Thumbnail::~Thumbnail() {
     glDeleteBuffers(1, &vbo);
     glDeleteVertexArrays(1, &vao);
@@ -197,7 +184,7 @@ void CharacterCreation::drawGarment(glm::ivec4 viewport, const viewer::ClothingS
     glUniformMatrix4fv(matrix_, 1, GL_FALSE, glm::value_ptr(matrix));
     glUniformMatrix3fv(view_, 1, GL_FALSE, glm::value_ptr(glm::mat3(view)));
     glUniform1i(hover_, false);
-    applyDyes(single);
+    fabric_.apply(single);
     glDrawArrays(GL_TRIANGLES, 0, thumb.count);
 }
 } // namespace multiplayer

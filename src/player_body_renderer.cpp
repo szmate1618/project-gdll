@@ -122,7 +122,6 @@ struct PlayerBodyRenderer::Traversal {
 
 void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips,
                                    const PlayerOutfit& outfit) {
-    if (rigVao_) return;
     const PlayerFistMesh parts(skin, outfit);
     if (parts.arms[0].empty() || parts.arms[1].empty()) return;
     std::vector<OverlayVertex> vertices;
@@ -159,6 +158,7 @@ void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, co
         ranges.hands = static_cast<GLsizei>(vertices.size()) - ranges.arms;
         for (int i = 0; i < 2; ++i) append(parts.grip(i));
     }
+    glDeleteBuffers(1,&rigBuffer_); glDeleteVertexArrays(1,&rigVao_);
     upload(rigVao_, rigBuffer_, vertices);
 }
 

@@ -1,4 +1,5 @@
 #include "protocol.hpp"
+#include "campaign_checkpoint.hpp"
 #include "race_level.hpp"
 #include "interaction_camera.hpp"
 #include "weapons.hpp"
@@ -23,10 +24,11 @@ struct Wire {
     const std::uint8_t* input = nullptr;
     std::size_t size = 0, offset = 0;
     bool reading = false;
+    std::size_t capacity = maxMessageBytes;
     void requireWriteSpace(std::size_t count) const {
-        if (count > maxMessageBytes || bytes.size() > maxMessageBytes - count)
+        if (count > capacity || bytes.size() > capacity - count)
             throw OutgoingMessageTooLarge("Multiplayer message exceeds the " +
-                std::to_string(maxMessageBytes / 1024) + " KiB limit");
+                std::to_string(capacity / 1024) + " KiB limit");
     }
     template<class T> void integer(T& value) {
         static_assert(std::is_unsigned_v<T>);
@@ -471,6 +473,11 @@ void characterName(Wire& w, std::string& name) {
     }
     if (characters > 32) throw std::runtime_error("Character name too long");
 }
+void operatorId(Wire& w, std::string& id) {
+    w.text(id,64);
+    if (id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_")!=std::string::npos)
+        throw std::runtime_error("Invalid operator identity");
+}
 void payload(Wire& w, Hello& hello) {
     if (w.reading) hello.fingerprint.resize(64);
     if (hello.fingerprint.size() != 64) throw std::runtime_error("Invalid content fingerprint");
@@ -482,6 +489,8 @@ void payload(Wire& w, Hello& hello) {
     w.flag(hello.briefing);
     for (auto& byte : hello.token) w.integer(byte);
     w.integer(hello.attempt);
+    for (auto& byte : hello.ownerKey) w.integer(byte);
+    operatorId(w,hello.libraryId); operatorId(w,hello.operatorId);
     if ((hello.token == ResumeToken{}) != (hello.attempt == 0))
         throw std::runtime_error("Invalid reconnect handshake");
 }
@@ -493,9 +502,14 @@ void payload(Wire& w, Welcome& welcome) {
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, MissionControl& control) {
     auto action=static_cast<std::uint8_t>(control.action); w.integer(action);
-    if (action>static_cast<std::uint8_t>(MissionAction::TakeSupplies)) throw std::runtime_error("Invalid mission action");
+    if (action==4 || action==5 || action>static_cast<std::uint8_t>(MissionAction::ReturnToField))
+        throw std::runtime_error("Invalid mission action");
     control.action=static_cast<MissionAction>(action);
     w.integer(control.revision); w.flag(control.ready);
+    if (control.action==MissionAction::ChooseOperator) {
+        operatorId(w,control.operatorId); characterName(w,control.name);
+        if (control.operatorId.empty() || control.name.empty()) throw std::runtime_error("Empty operator selection");
+    }
 }
 void payload(Wire& w, MissionStatus& status) {
     w.integer(status.revision); w.integer(status.coordinator);
@@ -503,10 +517,20 @@ void payload(Wire& w, MissionStatus& status) {
     w.text(status.title,256); w.text(status.description,2048); w.text(status.objective,512); w.text(status.notice,512);
     w.list(status.members,maxPlayers,[&](MissionMember& member) {
         w.integer(member.id); characterName(w,member.name); w.flag(member.ready); w.flag(member.deployed);
+        w.flag(member.dead);
         if (!member.id) throw std::runtime_error("Invalid mission member");
     });
     w.list(status.buildings,32,[&](std::string& building) { w.text(building,128); });
     w.flag(status.campaign); w.integer(status.completed);
+    w.integer(status.owner); w.flag(status.onHold); w.flag(status.victory); w.flag(status.choosingVictory);
+    w.flag(status.canReturn); w.flag(status.savePending); w.flag(status.race); w.flag(status.rejoining);
+    w.integer(status.recallSeconds); w.integer(status.operatorRevision); operatorId(w,status.operatorId);
+    w.text(status.missionName,128); w.text(status.progress,512);
+    w.list(status.operators,4096,[&](OperatorCondition& record) {
+        operatorId(w,record.id); w.number(record.health); w.flag(record.injured);
+        if (record.id.empty() || record.health<0 || record.health>1)
+            throw std::runtime_error("Invalid operator condition");
+    });
     w.vector(status.extraction); w.vector(status.target);
     std::uint8_t action = status.interaction ? static_cast<std::uint8_t>(*status.interaction) : 0;
     w.integer(action);
@@ -961,6 +985,144 @@ void playerGrip(Wire& w, PlayerState& player) {
     throw std::runtime_error("Invalid player grip reference");
 }
 
+void inventoryRecords(Wire& w, InventoryState& inventory) {
+    w.list(inventory.items, 1024, [&](InventoryEntryState& entry) {
+        w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.quantity);
+        inventoryPlacement(w, entry.placement);
+        craftedItem(w,entry.crafted);
+        liquidFill(w,entry.liquidFillLitres);
+        itemTagState(w,entry.tagState);
+        bool hasWeapon = entry.weapon.has_value();
+        w.flag(hasWeapon);
+        if (hasWeapon) {
+            if (w.reading) entry.weapon.emplace();
+            auto& weapon = *entry.weapon;
+            if (weapon.slot >= viewer::weaponIds.size())
+                throw std::runtime_error("Invalid carried weapon slot");
+            auto slot = static_cast<std::uint8_t>(weapon.slot);
+            auto loaded = static_cast<std::uint32_t>(weapon.loaded);
+            w.integer(slot); w.integer(loaded); w.number(weapon.readyAt);
+            if (entry.crafted || entry.quantity || slot >= viewer::weaponIds.size() || entry.prototype != viewer::weaponIds[slot] ||
+                loaded > std::uint32_t(std::numeric_limits<int>::max()) || weapon.readyAt < 0)
+                throw std::runtime_error("Invalid carried weapon");
+            weapon.slot = slot;
+            weapon.loaded = static_cast<int>(loaded);
+        }
+        if (entry.crafted && (entry.crafted->id!=entry.id || entry.crafted->prototype!=entry.prototype || entry.quantity!=0))
+            throw std::runtime_error("Custom inventory definition disagrees with its instance");
+    });
+    for (auto& shortcut : inventory.hotbar) w.text(shortcut, 128);
+    w.list(inventory.shortcutItems, 10, [&](InventoryShortcutState& entry) {
+        w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.ground); craftedItem(w, entry.crafted);
+        if (entry.crafted && (entry.crafted->id != entry.id || entry.crafted->prototype != entry.prototype))
+            throw std::runtime_error("Shortcut definition disagrees with its instance");
+    });
+}
+void groundItemsRecords(Wire& w, std::vector<GroundItemState>& values, std::size_t maximum) {
+    w.list(values, maximum, [&](GroundItemState& entry) {
+        w.integer(entry.id); w.text(entry.item, 128); w.text(entry.prototype, 128);
+        w.integer(entry.quantity); w.integer(entry.loaded); w.number(entry.readyAt); w.integer(entry.slot);
+        w.vector(entry.center); w.vector(entry.halfExtents);
+        w.number(entry.rotation.w); w.number(entry.rotation.x); w.number(entry.rotation.y); w.number(entry.rotation.z);
+        w.list(entry.panels,36,[&](GroundPanelState& panel) {
+            w.vector(panel.center);
+            w.number(panel.rotation.w); w.number(panel.rotation.x); w.number(panel.rotation.y); w.number(panel.rotation.z);
+            if (std::abs(glm::length(panel.rotation)-1)>.001f) throw std::runtime_error("Invalid canopy panel rotation");
+        });
+        craftedItem(w,entry.crafted);
+        liquidFill(w,entry.liquidFillLitres);
+        itemTagState(w,entry.tagState);
+        if (entry.crafted && (entry.crafted->id!=entry.item || entry.crafted->prototype!=entry.prototype || entry.quantity!=0 || entry.slot!=255 || !entry.panels.empty()))
+            throw std::runtime_error("Custom ground definition disagrees with its instance");
+        if (!entry.panels.empty() && entry.panels.size()!=36) throw std::runtime_error("Invalid canopy panel count");
+        if (!entry.id || (entry.slot != 255 && entry.slot >= viewer::weaponIds.size()) || entry.readyAt < 0 ||
+            std::abs(glm::length(entry.rotation) - 1) > .001f ||
+            // Authored parts such as nails are thinner than one centimetre.
+            glm::any(glm::lessThanEqual(entry.halfExtents, glm::vec3(0))) ||
+            glm::any(glm::greaterThan(entry.halfExtents, glm::vec3(2)))) throw std::runtime_error("Invalid ground item");
+    });
+}
+void vehiclesRecords(Wire& w, std::vector<VehicleState>& values, std::size_t maximum) {
+    w.list(values, maximum, [&](VehicleState& v) {
+        w.integer(v.id); w.integer(v.type); w.vector(v.velocity);
+        std::uint8_t flags = (v.brakeLights ? 1 : 0) | (v.reverseLights ? 2 : 0) | (v.stalled ? 4 : 0) |
+            (v.panels.changed() ? 8 : 0) | (v.radioOn ? 16 : 0) | (v.hornOn ? 32 : 0);
+        w.integer(flags);
+        if (flags > 63) throw std::runtime_error("Invalid vehicle flags");
+        v.brakeLights = (flags & 1) != 0;
+        v.reverseLights = (flags & 2) != 0;
+        v.stalled = (flags & 4) != 0;
+        v.radioOn = (flags & 16) != 0;
+        v.hornOn = (flags & 32) != 0;
+        w.number(v.cabinFill);
+        if (!(v.cabinFill >= 0 && v.cabinFill <= 1)) throw std::runtime_error("Invalid vehicle cabin fill");
+        w.integer(v.damage);
+        if (flags & 8) {
+            w.integer(v.panels.broken);
+            if (v.panels.broken >= (1u<<10)) throw std::runtime_error("Invalid vehicle glass mask");
+            for (auto& amount:v.panels.travel) w.integer(amount);
+        } else v.panels={};
+        const auto pose = [&](RigidPose& p) {
+            w.vector(p.center);
+            w.number(p.rotation.w); w.number(p.rotation.x); w.number(p.rotation.y); w.number(p.rotation.z);
+            if (std::abs(glm::length(p.rotation) - 1) > .001f)
+                throw std::runtime_error("Invalid vehicle rotation");
+        };
+        pose(v.chassis);
+        for (auto& wheel : v.wheels) pose(wheel);
+        if (v.id >= maxVehicles || v.type >= viewer::maxVehicleTypes) throw std::runtime_error("Invalid vehicle ID");
+    });
+}
+void windowsRecords(Wire& w, std::vector<viewer::WindowState>& values, std::size_t maximum) {
+    w.list(values, maximum, [&](viewer::WindowState& state) {
+        w.integer(state.id); w.integer(state.angle); w.integer(state.breakAngle);
+        w.integer(state.u); w.integer(state.v); w.flag(state.outward); w.integer(state.breakTick);
+        if (!state.valid()) throw std::runtime_error("Invalid window snapshot");
+    });
+}
+void doorsRecords(Wire& w, std::vector<DoorState>& values, std::size_t maximum) {
+    w.list(values, maximum, [&](DoorState& d) {
+        // Keep ordinary door records at eight bytes for the full-fleet/player
+        // snapshot budget: 1/8191-radian angles and 0.1 mm permanent stretch.
+        constexpr std::uint16_t brokenBit = 0x8000, stretchEscape = 0x7fff;
+        if (!w.reading && (!std::isfinite(d.angle) || std::abs(d.angle) > 4 ||
+            !std::isfinite(d.maxFlexMeters) || d.maxFlexMeters < 0 || d.maxFlexMeters > 1e8f))
+            throw std::runtime_error("Invalid door snapshot");
+        std::uint16_t angle = 0, stretch = 0;
+        if (!w.reading) {
+            angle = static_cast<std::uint16_t>(static_cast<int>(std::lround(double(d.angle) * 8191)));
+            const double units = std::round(double(d.maxFlexMeters) * 10000);
+            stretch = units >= stretchEscape ? stretchEscape : static_cast<std::uint16_t>(units);
+            if (d.restraintBroken) stretch |= brokenBit;
+        }
+        w.integer(d.id); w.integer(angle); w.integer(stretch);
+        if (w.reading) {
+            const int signedAngle = angle < 32768 ? int(angle) : int(angle) - 65536;
+            d.angle = static_cast<float>(signedAngle / 8191.0);
+            d.restraintBroken = (stretch & brokenBit) != 0;
+            stretch &= stretchEscape;
+        } else stretch &= stretchEscape;
+        if (stretch == stretchEscape) w.number(d.maxFlexMeters);
+        else if (w.reading) d.maxFlexMeters = static_cast<float>(stretch / 10000.0);
+        if (std::abs(d.angle) > 4 || d.maxFlexMeters < 0) throw std::runtime_error("Invalid door snapshot");
+    });
+}
+void boxesRecords(Wire& w,std::vector<BoxState>& values) {
+    w.list(values, maxBoxes, [&](BoxState& b) {
+        // IDs use only nine bits. Pack retirement into the high bit to retain
+        // the existing full-fleet snapshot byte budget.
+        constexpr std::uint32_t removedBit = 0x80000000u;
+        if (!w.reading && b.id >= maxBoxes) throw std::runtime_error("Invalid box snapshot ID");
+        std::uint32_t id = b.id | (b.removed ? removedBit : 0);
+        w.integer(id);
+        if (w.reading) { b.id = id & ~removedBit; b.removed = (id & removedBit) != 0; }
+        w.vector(b.center); w.vector(b.halfExtents);
+        w.number(b.rotation.w); w.number(b.rotation.x); w.number(b.rotation.y); w.number(b.rotation.z);
+        if (b.id >= maxBoxes || glm::any(glm::lessThan(b.halfExtents, glm::vec3(.05f))) ||
+            glm::any(glm::greaterThan(b.halfExtents, glm::vec3(2))) || std::abs(glm::length(b.rotation) - 1) > .001f)
+            throw std::runtime_error("Invalid box snapshot");
+    });
+}
 void payload(Wire& w, Snapshot& s) {
     w.integer(s.tick);
     w.list(s.players, maxPlayers, [&](PlayerState& p) {
@@ -1131,37 +1293,7 @@ void payload(Wire& w, Snapshot& s) {
         if (hasInventory) {
             if (w.reading) p.inventoryState.emplace();
             auto& inventory = *p.inventoryState;
-            w.list(inventory.items, 1024, [&](InventoryEntryState& entry) {
-                w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.quantity);
-                inventoryPlacement(w, entry.placement);
-                craftedItem(w,entry.crafted);
-                liquidFill(w,entry.liquidFillLitres);
-                itemTagState(w,entry.tagState);
-                bool hasWeapon = entry.weapon.has_value();
-                w.flag(hasWeapon);
-                if (hasWeapon) {
-                    if (w.reading) entry.weapon.emplace();
-                    auto& weapon = *entry.weapon;
-                    if (weapon.slot >= viewer::weaponIds.size())
-                        throw std::runtime_error("Invalid carried weapon slot");
-                    auto slot = static_cast<std::uint8_t>(weapon.slot);
-                    auto loaded = static_cast<std::uint32_t>(weapon.loaded);
-                    w.integer(slot); w.integer(loaded); w.number(weapon.readyAt);
-                    if (entry.crafted || entry.quantity || slot >= viewer::weaponIds.size() || entry.prototype != viewer::weaponIds[slot] ||
-                        loaded > std::uint32_t(std::numeric_limits<int>::max()) || weapon.readyAt < 0)
-                        throw std::runtime_error("Invalid carried weapon");
-                    weapon.slot = slot;
-                    weapon.loaded = static_cast<int>(loaded);
-                }
-                if (entry.crafted && (entry.crafted->id!=entry.id || entry.crafted->prototype!=entry.prototype || entry.quantity!=0))
-                    throw std::runtime_error("Custom inventory definition disagrees with its instance");
-            });
-            for (auto& shortcut : inventory.hotbar) w.text(shortcut, 128);
-            w.list(inventory.shortcutItems, 10, [&](InventoryShortcutState& entry) {
-                w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.ground); craftedItem(w, entry.crafted);
-                if (entry.crafted && (entry.crafted->id != entry.id || entry.crafted->prototype != entry.prototype))
-                    throw std::runtime_error("Shortcut definition disagrees with its instance");
-            });
+            inventoryRecords(w, inventory);
         }
         if (p.inventoryDragging && hasInventory) throw std::runtime_error("Held complete inventory snapshot");
         if (p.inventoryDragging && !p.inventoryPlacements.empty()) throw std::runtime_error("Invalid held inventory snapshot");
@@ -1170,75 +1302,13 @@ void payload(Wire& w, Snapshot& s) {
             (p.vehicle == noVehicle && p.seat != noVehicleSeat))
             throw std::runtime_error("Invalid player snapshot");
     });
-    w.list(s.groundItems, 512, [&](GroundItemState& entry) {
-        w.integer(entry.id); w.text(entry.item, 128); w.text(entry.prototype, 128);
-        w.integer(entry.quantity); w.integer(entry.loaded); w.number(entry.readyAt); w.integer(entry.slot);
-        w.vector(entry.center); w.vector(entry.halfExtents);
-        w.number(entry.rotation.w); w.number(entry.rotation.x); w.number(entry.rotation.y); w.number(entry.rotation.z);
-        w.list(entry.panels,36,[&](GroundPanelState& panel) {
-            w.vector(panel.center);
-            w.number(panel.rotation.w); w.number(panel.rotation.x); w.number(panel.rotation.y); w.number(panel.rotation.z);
-            if (std::abs(glm::length(panel.rotation)-1)>.001f) throw std::runtime_error("Invalid canopy panel rotation");
-        });
-        craftedItem(w,entry.crafted);
-        liquidFill(w,entry.liquidFillLitres);
-        itemTagState(w,entry.tagState);
-        if (entry.crafted && (entry.crafted->id!=entry.item || entry.crafted->prototype!=entry.prototype || entry.quantity!=0 || entry.slot!=255 || !entry.panels.empty()))
-            throw std::runtime_error("Custom ground definition disagrees with its instance");
-        if (!entry.panels.empty() && entry.panels.size()!=36) throw std::runtime_error("Invalid canopy panel count");
-        if (!entry.id || (entry.slot != 255 && entry.slot >= viewer::weaponIds.size()) || entry.readyAt < 0 ||
-            std::abs(glm::length(entry.rotation) - 1) > .001f ||
-            // Authored parts such as nails are thinner than one centimetre.
-            glm::any(glm::lessThanEqual(entry.halfExtents, glm::vec3(0))) ||
-            glm::any(glm::greaterThan(entry.halfExtents, glm::vec3(2)))) throw std::runtime_error("Invalid ground item");
-    });
+    groundItemsRecords(w, s.groundItems, 512);
     dogStates(w,s.dogs);
     w.list(s.zombies, maxZombieUpdatesPerSnapshot, [&](ZombieState& z) { zombieMotion(w, z); });
-    w.list(s.windows, maxWindowUpdates, [&](viewer::WindowState& state) {
-        w.integer(state.id); w.integer(state.angle); w.integer(state.breakAngle);
-        w.integer(state.u); w.integer(state.v); w.flag(state.outward); w.integer(state.breakTick);
-        if (!state.valid()) throw std::runtime_error("Invalid window snapshot");
-    });
+    windowsRecords(w, s.windows, maxWindowUpdates);
     uniqueIds(s.windows);
-    w.list(s.doors, maxDoors, [&](DoorState& d) {
-        // Keep ordinary door records at eight bytes for the full-fleet/player
-        // snapshot budget: 1/8191-radian angles and 0.1 mm permanent stretch.
-        constexpr std::uint16_t brokenBit = 0x8000, stretchEscape = 0x7fff;
-        if (!w.reading && (!std::isfinite(d.angle) || std::abs(d.angle) > 4 ||
-            !std::isfinite(d.maxFlexMeters) || d.maxFlexMeters < 0 || d.maxFlexMeters > 1e8f))
-            throw std::runtime_error("Invalid door snapshot");
-        std::uint16_t angle = 0, stretch = 0;
-        if (!w.reading) {
-            angle = static_cast<std::uint16_t>(static_cast<int>(std::lround(double(d.angle) * 8191)));
-            const double units = std::round(double(d.maxFlexMeters) * 10000);
-            stretch = units >= stretchEscape ? stretchEscape : static_cast<std::uint16_t>(units);
-            if (d.restraintBroken) stretch |= brokenBit;
-        }
-        w.integer(d.id); w.integer(angle); w.integer(stretch);
-        if (w.reading) {
-            const int signedAngle = angle < 32768 ? int(angle) : int(angle) - 65536;
-            d.angle = static_cast<float>(signedAngle / 8191.0);
-            d.restraintBroken = (stretch & brokenBit) != 0;
-            stretch &= stretchEscape;
-        } else stretch &= stretchEscape;
-        if (stretch == stretchEscape) w.number(d.maxFlexMeters);
-        else if (w.reading) d.maxFlexMeters = static_cast<float>(stretch / 10000.0);
-        if (std::abs(d.angle) > 4 || d.maxFlexMeters < 0) throw std::runtime_error("Invalid door snapshot");
-    });
-    w.list(s.boxes, maxBoxes, [&](BoxState& b) {
-        // IDs use only nine bits. Pack retirement into the high bit to retain
-        // the existing full-fleet snapshot byte budget.
-        constexpr std::uint32_t removedBit = 0x80000000u;
-        if (!w.reading && b.id >= maxBoxes) throw std::runtime_error("Invalid box snapshot ID");
-        std::uint32_t id = b.id | (b.removed ? removedBit : 0);
-        w.integer(id);
-        if (w.reading) { b.id = id & ~removedBit; b.removed = (id & removedBit) != 0; }
-        w.vector(b.center); w.vector(b.halfExtents);
-        w.number(b.rotation.w); w.number(b.rotation.x); w.number(b.rotation.y); w.number(b.rotation.z);
-        if (b.id >= maxBoxes || glm::any(glm::lessThan(b.halfExtents, glm::vec3(.05f))) ||
-            glm::any(glm::greaterThan(b.halfExtents, glm::vec3(2))) || std::abs(glm::length(b.rotation) - 1) > .001f)
-            throw std::runtime_error("Invalid box snapshot");
-    });
+    doorsRecords(w, s.doors, maxDoors);
+    boxesRecords(w,s.boxes);
     w.list(s.grenades, viewer::Grenades::maxActive, [&](viewer::GrenadePose& g) {
         w.integer(g.id); w.vector(g.center);
         w.number(g.rotation.w); w.number(g.rotation.x); w.number(g.rotation.y); w.number(g.rotation.z);
@@ -1306,35 +1376,7 @@ void payload(Wire& w, Snapshot& s) {
     });
     uniqueIds(s.bloodSpurts);
 
-    w.list(s.vehicles, maxVehicles, [&](VehicleState& v) {
-        w.integer(v.id); w.integer(v.type); w.vector(v.velocity);
-        std::uint8_t flags = (v.brakeLights ? 1 : 0) | (v.reverseLights ? 2 : 0) | (v.stalled ? 4 : 0) |
-            (v.panels.changed() ? 8 : 0) | (v.radioOn ? 16 : 0) | (v.hornOn ? 32 : 0);
-        w.integer(flags);
-        if (flags > 63) throw std::runtime_error("Invalid vehicle flags");
-        v.brakeLights = (flags & 1) != 0;
-        v.reverseLights = (flags & 2) != 0;
-        v.stalled = (flags & 4) != 0;
-        v.radioOn = (flags & 16) != 0;
-        v.hornOn = (flags & 32) != 0;
-        w.number(v.cabinFill);
-        if (!(v.cabinFill >= 0 && v.cabinFill <= 1)) throw std::runtime_error("Invalid vehicle cabin fill");
-        w.integer(v.damage);
-        if (flags & 8) {
-            w.integer(v.panels.broken);
-            if (v.panels.broken >= (1u<<10)) throw std::runtime_error("Invalid vehicle glass mask");
-            for (auto& amount:v.panels.travel) w.integer(amount);
-        } else v.panels={};
-        const auto pose = [&](RigidPose& p) {
-            w.vector(p.center);
-            w.number(p.rotation.w); w.number(p.rotation.x); w.number(p.rotation.y); w.number(p.rotation.z);
-            if (std::abs(glm::length(p.rotation) - 1) > .001f)
-                throw std::runtime_error("Invalid vehicle rotation");
-        };
-        pose(v.chassis);
-        for (auto& wheel : v.wheels) pose(wheel);
-        if (v.id >= maxVehicles || v.type >= viewer::maxVehicleTypes) throw std::runtime_error("Invalid vehicle ID");
-    });
+    vehiclesRecords(w, s.vehicles, maxVehicles);
     w.list(s.signals, maxSignals, [&](SignalState& signal) {
         w.integer(signal.id);
         auto kind = static_cast<std::uint8_t>(signal.kind); w.integer(kind);
@@ -1399,6 +1441,12 @@ void payload(Wire& w, Snapshot& s) {
     w.list(s.bindingLines,maxBindingLineVertices,[&](glm::vec3& point) { w.vector(point); });
     if (s.bindingLines.size() % 2) throw std::runtime_error("Incomplete binding line endpoint pair");
     w.integer(s.missionRevision); w.integer(s.missionAttempt);
+    w.list(s.fallen,maxNearbyBodies,[&](OperatorBody& body) {
+        w.integer(body.appearanceId);
+        if (body.appearanceId && body.appearanceId<firstBodyAppearance)
+            throw std::runtime_error("Invalid fallen operator appearance");
+        for (auto& m:body.parts) w.matrix(m);
+    });
     // Mission targets have no player owner. Validate that context after the
     // attempt field has been read, so encoding and decoding apply the same rule.
     if (!s.missionAttempt && std::any_of(s.mapMarks.begin(),s.mapMarks.end(),[](const auto& mark) { return !mark.player; }))
@@ -1497,11 +1545,110 @@ void payload(Wire& w, ZombieSetupAck& ack) {
     });
     uniqueIds(ack.zombies);
 }
+// Disk format version is independent of the session protocol. Only the durable
+// record codecs are shared. Packet budgets never apply to a whole campaign.
+constexpr std::size_t checkpointLimit=15*1024*1024;
+void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
+    std::uint32_t version=2;
+    w.integer(version);
+    if (version!=1 && version!=2) throw std::runtime_error("Unsupported campaign checkpoint");
+    w.text(state.fingerprint,64);
+    w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
+    if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<16)
+        throw std::runtime_error("Invalid campaign deployment");
+    w.list(state.actors,maxOutdoorZombies,[&](CampaignActor& actor) {
+        w.integer(actor.id); w.bodyPart(actor.placement); w.number(actor.health);
+        if (actor.id>=maxOutdoorZombies || !(actor.health>0 && actor.health<=1))
+            throw std::runtime_error("Invalid campaign actor");
+        bool moving=actor.destination.has_value();
+        w.flag(moving);
+        if (moving) {
+            if (w.reading) actor.destination.emplace();
+            w.vector(*actor.destination);
+        }
+    });
+    uniqueIds(state.actors);
+    w.list(state.fallen,16384,[&](OperatorBody& body) {
+        for (auto& m:body.parts) w.matrix(m);
+        if (version==1) return; // Old poses predate preserved appearances.
+        const auto count=w.recordCount(body.appearance ? body.appearance->size() : 0,
+                                       maxCharacterAppearanceBytes,"Invalid saved appearance size");
+        if (!count) return;
+        if (w.reading) {
+            if (count>w.size-w.offset) throw std::runtime_error("Truncated operator appearance");
+            body.appearance=std::make_shared<const std::vector<std::uint8_t>>(w.input+w.offset,w.input+w.offset+count);
+            w.offset+=count;
+            validateCharacterAppearance(*body.appearance);
+        } else {
+            w.requireWriteSpace(count);
+            w.bytes.insert(w.bytes.end(),body.appearance->begin(),body.appearance->end());
+        }
+    });
+    const auto table=[&](auto& records,auto visit) {
+        const auto count=w.recordCount(records.size(),100000,"Invalid campaign record count");
+        auto it=records.begin();
+        for (std::uint32_t i=0;i<count;++i) {
+            std::string key=w.reading?std::string{}:it->first;
+            w.text(key,129);
+            if (key.empty() || (w.reading && records.count(key))) throw std::runtime_error("Invalid operator key");
+            if (w.reading) visit(records[key]);
+            else { visit(it->second); ++it; }
+        }
+    };
+    table(state.positions,[&](glm::vec3& feet){w.vector(feet);});
+    table(state.operators,[&](CampaignOperator& entry){
+        playerAttributes(w,entry.health.attributes());
+        std::optional<viewer::PlayerHealth> medical=entry.health;
+        medicalRecords(w,medical,entry.health.attributes());
+        if (!medical) throw std::runtime_error("Missing operator health");
+        if (w.reading) entry.health=std::move(*medical);
+        w.integer(entry.damageEvents);
+        inventoryRecords(w,entry.inventory);
+        craftedItem(w,entry.inHand);
+    });
+    groundItemsRecords(w,state.ground,65536);
+    vehiclesRecords(w,state.vehicles,maxVehicles);
+    windowsRecords(w,state.windows,100000);
+    doorsRecords(w,state.doors,100000);
+    boxesRecords(w,state.boxes);
+    w.list(state.furnishedBuildings,100000,[&](std::string& id){w.text(id,256);});
+    w.list(state.furnishedApartments,100000,[&](std::string& id){w.text(id,256);});
+    uniqueIds(state.windows); uniqueIds(state.doors); uniqueIds(state.vehicles);
+}
 void payload(Wire& w, CharacterAppearanceChunk& chunk) {
-    w.integer(chunk.player); w.integer(chunk.totalBytes); w.integer(chunk.offset);
+    w.integer(chunk.player); w.integer(chunk.totalBytes); w.integer(chunk.offset); w.integer(chunk.operatorRevision);
     w.list(chunk.bytes, characterAppearanceChunkBytes, [&](std::uint8_t& byte) { w.integer(byte); });
     validateCharacterAppearanceChunk(chunk);
 }
+}
+std::string encodeCheckpoint(const CampaignCheckpoint& checkpoint) {
+    auto state=checkpoint;
+    Wire w;
+    w.capacity=checkpointLimit;
+    checkpointRecords(w,state);
+    constexpr char digits[]="0123456789abcdef";
+    std::string result;
+    result.reserve(w.bytes.size()*2);
+    for (auto byte:w.bytes) {result+=digits[byte>>4]; result+=digits[byte&15];}
+    return result;
+}
+CampaignCheckpoint decodeCheckpoint(const std::string& encoded) {
+    if (encoded.empty()) return {};
+    if (encoded.size()%2 || encoded.size()>2*checkpointLimit) throw std::runtime_error("Invalid campaign checkpoint size");
+    const auto digit=[](char c) {
+        if (c>='0' && c<='9') return c-'0';
+        if (c>='a' && c<='f') return c-'a'+10;
+        throw std::runtime_error("Invalid campaign checkpoint data");
+    };
+    Wire w;
+    w.bytes.reserve(encoded.size()/2);
+    for (std::size_t i=0;i<encoded.size();i+=2)
+        w.bytes.push_back(static_cast<std::uint8_t>(digit(encoded[i])*16+digit(encoded[i+1])));
+    w.reading=true; w.input=w.bytes.data(); w.size=w.bytes.size();
+    CampaignCheckpoint state;
+    checkpointRecords(w,state);
+    if (w.offset!=w.size) throw std::runtime_error("Trailing campaign checkpoint data");
+    return state;
 }
 std::vector<std::uint8_t> encode(const Message& message) {
     Wire w;

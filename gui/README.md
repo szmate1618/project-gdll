@@ -30,6 +30,10 @@ Health uses Delapouite's Rod of Asclepius (snake and staff), tinted green with
 the health bar. Stamina is blue. Strain uses Delapouite's heart-beats icon in red.
 Yellow and the tired-eye icon remain reserved for weariness when it is added to
 the Health screen.
+Delapouite's [Dead Head](https://game-icons.net/1x1/delapouite/dead-head.html)
+marks fallen operators on the death screen, briefing roster and operator list.
+The ragdoll uses this stamp with the character's own base and ink colors.
+The selectable faces in the character editor stay separate.
 Standing, kneeling and crawling symbols represent the three player stances;
 the minimap uses a position dot, without implying a facing direction.
 

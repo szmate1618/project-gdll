@@ -144,7 +144,8 @@
             <button id="clothes-tab" class="studio-tab">CLOTHES</button>
             <div id="character-roster" class="panel">
                 <div class="editor-heading">YOUR CHARACTERS</div>
-                <button id="character-new">+ NEW CHARACTER</button>
+                <button id="character-new">+ NEW</button>
+                <button id="character-random">RANDOM</button>
                 <div id="character-list"></div>
                 <button id="character-retire">RETIRE...</button>
             </div>

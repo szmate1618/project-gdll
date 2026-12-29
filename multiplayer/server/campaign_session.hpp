@@ -1,5 +1,6 @@
 #pragma once
 #include "campaign.hpp"
+#include "campaign_checkpoint.hpp"
 #include <map>
 #include <random>
 #include <set>
@@ -17,7 +18,9 @@ struct CampaignParticipant {
 class CampaignSession {
 public:
     CampaignSession(Scene& scene, const std::string& run);
-    void prepare(std::uint32_t mission, std::size_t players);
+    void prepare(std::uint32_t mission, std::size_t players,
+                 const CampaignCheckpoint* prior = nullptr, bool live = false);
+    void capture(CampaignCheckpoint& state) const;
     glm::vec3 spawn(std::size_t slot);
     bool update(const std::vector<CampaignParticipant>& players);
     void describe(MissionStatus& result, glm::vec3 feet, bool onFoot) const;
@@ -68,13 +71,13 @@ private:
     std::optional<std::size_t> truck_;
     viewer::VehiclePose initialTruck_{};
 
-    std::size_t home_ = 0, team_ = 0;
+    std::size_t home_ = 0, team_ = 0, teamAtStart_ = 0;
     std::vector<Supply> supplies_;
     std::array<glm::vec3,3> racks_{};
     std::map<std::string, std::size_t> itemCounts_;
     std::set<std::string> collected_;
     bool truckHome_ = false;
-    std::size_t garrison_ = 0, remaining_ = 0; // Original garrison always owns [0,garrison_).
+    std::size_t first_ = 0, garrison_ = 0, remaining_ = 0;
     double lull_ = 0;
     std::vector<glm::vec3> search_;
 };

@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 
 namespace multiplayer {
 class CharacterAppearanceAssembly {
@@ -20,6 +21,7 @@ class CharacterAppearanceOutbox {
 public:
     void push(std::uint32_t player, std::shared_ptr<const std::vector<std::uint8_t>> bytes);
     void remove(std::uint32_t player);
+    bool empty() const { return pending_.empty(); }
     bool pump(const std::function<bool(const CharacterAppearanceChunk&)>& send);
 private:
     struct Transfer { std::uint32_t player = 0, offset = 0; std::shared_ptr<const std::vector<std::uint8_t>> bytes; };
@@ -30,13 +32,18 @@ class ServerCharacterAppearances {
 public:
     void join(std::uint32_t player);
     void leave(std::uint32_t player);
+    void replace(std::uint32_t player);
     bool receive(std::uint32_t player, const CharacterAppearanceChunk& upload);
+    AppearanceBytes appearance(std::uint32_t player) const;
+    void trackBodies(std::uint32_t player,const std::vector<OperatorBody>& bodies);
     bool pump(std::uint32_t player, const std::function<bool(const CharacterAppearanceChunk&)>& send);
 private:
     struct Player {
         CharacterAppearanceAssembly upload;
         std::shared_ptr<const std::vector<std::uint8_t>> appearance;
         CharacterAppearanceOutbox outgoing;
+        CharacterAppearanceOutbox bodyTransfers;
+        std::set<std::uint32_t> visibleBodies;
     };
     std::map<std::uint32_t, Player> players_;
 };

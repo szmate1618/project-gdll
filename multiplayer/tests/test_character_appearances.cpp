@@ -22,11 +22,31 @@ void check() {
     auto noise = first; std::mt19937 random(42);
     for (auto& byte : noise.rgb) byte = std::uint8_t(random());
     const auto raw = encodeCharacterAppearance(noise);
-    require(raw.size() == maxCharacterAppearanceBytes && raw.front() == 0 && decodeCharacterAppearance(raw).rgb == noise.rgb,
+    require(raw.size() == maxCharacterTextureBytes && raw.front() == 0 && decodeCharacterAppearance(raw).rgb == noise.rgb,
             "Incompressible painting must fall back to bounded raw RGB");
     rejects([&] { decodeCharacterAppearance({}); }); rejects([&] { decodeCharacterAppearance({1,0,0,3,4,5}); });
     rejects([&] { decodeCharacterAppearance({1,1,0,3,4,5}); }); rejects([&] { decodeCharacterAppearance({2}); });
     rejects([&] { encodeCharacterAppearance(CharacterAppearance{}); });
+    auto dressed=noise;
+    dressed.outfit.emplace();
+    dressed.base=viewer::dye(0x3980f8);
+    dressed.ink=viewer::dye(0x483929);
+    for (const auto* name:{"beret","balaclava","varsity","work","jeans","socks"}) {
+        const auto& style=*viewer::clothingStyle(name);
+        auto& item=(*dressed.outfit)[style.slot];
+        item=viewer::ClothingItem(style);
+        for (int i=0;i<style.channels();++i) item.colors[i]=viewer::dye(0x22ff99+i*0x000117);
+    }
+    const auto bodyBytes=std::make_shared<const std::vector<std::uint8_t>>(encodeCharacterAppearance(dressed));
+    const auto restored=decodeCharacterAppearance(*bodyBytes);
+    require(bodyBytes->size()<=maxCharacterAppearanceBytes && restored.rgb==noise.rgb &&
+        restored.outfit==dressed.outfit && restored.base==dressed.base && restored.ink==dressed.ink,
+        "Lossless upload changed paint, outfit, dyes or face colors");
+    auto invalid=*bodyBytes;
+    invalid[8]='x';
+    rejects([&] { validateCharacterAppearance(invalid); });
+    invalid.resize(10);
+    rejects([&] { decodeCharacterAppearance(invalid); });
     ServerCharacterAppearances server; server.join(1);
     CharacterAppearanceOutbox upload;
     upload.push(0, std::make_shared<const std::vector<std::uint8_t>>(compressed));
@@ -59,6 +79,19 @@ void check() {
     const CharacterAppearanceChunk spoof{1, std::uint32_t(compressed.size()), 0, compressed};
     rejects([&] { server.receive(3, spoof); });
     rejects([&] { server.receive(3, {1,0,0,{}}); });
+    server.replace(1);
+    CharacterAppearanceOutbox changed;
+    changed.push(0,std::make_shared<const std::vector<std::uint8_t>>(raw));
+    for (int n=0;n<100;++n) changed.pump([&](auto chunk) {
+        chunk.operatorRevision=1;
+        const auto packet=encode(chunk);
+        const auto received=std::get<CharacterAppearanceChunk>(decode(packet.data(),packet.size()));
+        require(received.operatorRevision==1,"Operator change lost its upload revision");
+        server.receive(1,received);
+        return true;
+    });
+    for (int n=0;n<100;++n) server.pump(2,[&](const auto& chunk) { client2.receive(chunk); return true; });
+    require(client2.get(1).rgb==noise.rgb,"Switching operator kept the previous appearance");
     server.leave(1);
     server.pump(2, [&](const auto& chunk) { client2.receive(chunk); return true; });
     rejects([&] { client2.get(1); });
@@ -66,6 +99,20 @@ void check() {
     for (int n = 0; n < 100; ++n) server.pump(3, [&](const auto& chunk) { client3.receive(chunk); return true; });
     require(client3.get(2).rgb == noise.rgb, "Disconnect cleanup must preserve the other active player's appearance");
     rejects([&] { client3.get(1); });
+    // This late arrival never saw the original player or their active texture.
+    OperatorBody body;
+    body.appearanceId=firstBodyAppearance;
+    body.appearance=bodyBytes;
+    for (int n=0;n<100;++n) {
+        server.trackBodies(3,{body});
+        server.pump(3,[&](const auto& chunk) { client3.receive(chunk); return true; });
+    }
+    require(client3.get(body.appearanceId).outfit==dressed.outfit && client3.get(body.appearanceId).rgb==noise.rgb,
+        "Late arrival did not receive the fallen operator independently");
+    server.trackBodies(3,{});
+    server.pump(3,[&](const auto& chunk) { client3.receive(chunk); return true; });
+    rejects([&] { client3.get(body.appearanceId); });
+    require(client3.get(2).rgb==noise.rgb,"Removing a fallen operator erased a live player");
     CharacterAppearanceAssembly partial;
     partial.add({0, std::uint32_t(raw.size()), 0, {raw.begin(), raw.begin() + characterAppearanceChunkBytes}});
     rejects([&] { partial.add({0, std::uint32_t(raw.size()), 0, {raw.begin(), raw.begin() + characterAppearanceChunkBytes}}); });

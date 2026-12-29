@@ -18,7 +18,7 @@ constexpr std::array<const char*, 8> presets{"46B2BE", "EB4370", "121C24", "F5F6
 } // namespace
 
 struct CharacterEditor::Impl final : Rml::EventListener {
-    enum class Action { None, New, Select, Back, Discard, Retire };
+    enum class Action { None, New, Random, Select, Back, Discard, Retire };
     enum class Dialog { None, Unsaved, Retire };
     Rml::ElementDocument& document;
     CharacterCreation& creation;
@@ -165,6 +165,7 @@ struct CharacterEditor::Impl final : Rml::EventListener {
     void perform(Action action, const std::string& id = {}) {
         error.clear();
         switch (action) {
+        case Action::Random: creation.randomCharacter(); break;
         case Action::New: creation.newCharacter(); break;
         case Action::Select: creation.selectCharacter(id); break;
         case Action::Back: creation.cancelPreview(); backRequested = true; break;
@@ -218,6 +219,7 @@ struct CharacterEditor::Impl final : Rml::EventListener {
                     else if (id == "dialog-save" && valid()) resolve(2);
                     continue;
                 }
+                if (id == "character-random") { request(Action::Random); return; }
                 if (id == "character-new" || (id == "character-empty" && !creation.hasCharacter())) { request(Action::New); return; }
                 if (id == "character-back") { request(Action::Back); return; }
                 if (id == "character-cancel") { request(Action::Discard); return; }
@@ -262,7 +264,7 @@ struct CharacterEditor::Impl final : Rml::EventListener {
 CharacterEditor::CharacterEditor(Rml::ElementDocument& document, CharacterCreation& creation)
     : impl_(std::make_unique<Impl>(document, creation)) {}
 CharacterEditor::~CharacterEditor() = default;
-void CharacterEditor::refresh() { impl_->refresh(); }
+void CharacterEditor::refresh(bool inputs) { impl_->refresh(inputs); }
 void CharacterEditor::requestBack() { impl_->request(Impl::Action::Back); }
 bool CharacterEditor::takeBackRequested() { const bool result = impl_->backRequested; impl_->backRequested = false; return result; }
 bool CharacterEditor::dialogOpen() const { return impl_->dialog != Impl::Dialog::None; }

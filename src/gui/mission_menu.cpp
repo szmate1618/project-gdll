@@ -4,6 +4,28 @@
 #include <utility>
 
 namespace viewer {
+void MissionMenu::configure(MissionMenuMode mode,const std::string& name,const std::string& notice,
+                            const std::string& debriefing) {
+    if (mode_!=mode) { mode_=mode; open(); }
+    const auto text=[&](const char* id,const std::string& label) {
+        auto* element=document_.GetElementById(id);
+        const auto value=Rml::StringUtilities::EncodeRml(label);
+        if (element->GetInnerRML()!=value) element->SetInnerRML(value);
+    };
+    const bool victory=mode==MissionMenuMode::Victory, death=mode==MissionMenuMode::Death;
+    const bool campaign=mode!=MissionMenuMode::Standard;
+    document_.SetClass("campaign",campaign);
+    document_.SetClass("victory",victory);
+    document_.SetClass("debriefing",(victory || death) && !debriefing.empty());
+    document_.SetClass("death",death);
+    text("mission-name",name);
+    text("mission-title",victory?"MISSION COMPLETE":death?"OPERATOR LOST":"MISSION MENU");
+    text("mission-debriefing",victory || death ? debriefing : "");
+    text("mission-copy",notice);
+    text("mission-resume",victory?"KEEP PLAYING":death?"RETURN TO BRIEFING":"RESUME");
+    text("mission-abandon",victory?"ACCEPT VICTORY":campaign?"RETREAT TO BRIEFING":"ABANDON MISSION");
+    text("mission-footer",victory?"ESC  ·  KEEP PLAYING":death?"ENTER  ·  CONTINUE":"ESC  ·  BACK");
+}
 void MissionMenu::open() {
     confirming_ = false; selected_ = 0; action_.reset(); pressed_.clear();
     document_.SetClass("confirming", false); updateFocus();
@@ -16,6 +38,7 @@ void MissionMenu::updateFocus() {
 }
 void MissionMenu::activate(const std::string& id) {
     if (id == "mission-resume") action_ = MissionMenuAction::Resume;
+    else if (id=="mission-abandon" && mode_!=MissionMenuMode::Standard) action_=MissionMenuAction::Abandon;
     else if (id == "mission-confirm") action_ = MissionMenuAction::Abandon;
     else {
         confirming_ = id == "mission-abandon"; selected_ = 0;
@@ -26,7 +49,7 @@ void MissionMenu::key(MissionMenuKey key) {
     if (key == MissionMenuKey::Activate)
         activate(confirming_ ? (selected_ ? "mission-confirm" : "mission-cancel") :
             (selected_ ? "mission-abandon" : "mission-resume"));
-    else { selected_ = 1 - selected_; updateFocus(); }
+    else if (mode_!=MissionMenuMode::Death) { selected_ = 1 - selected_; updateFocus(); }
 }
 bool MissionMenu::cancelConfirmation() {
     if (!confirming_) return false;

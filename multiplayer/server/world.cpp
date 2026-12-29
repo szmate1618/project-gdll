@@ -228,6 +228,11 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
         if (!missionOptions_.enabled || missionOptions_.campaignRun.empty()) throw std::runtime_error("Campaign requires a host save and briefing");
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).read(missionOptions_.campaignRun);
         campaign_=std::make_unique<CampaignSession>(scene,campaignRun_->id);
+        checkpoint_=decodeCheckpoint(campaignRun_->checkpoint);
+        if (!checkpoint_.fingerprint.empty() && checkpoint_.fingerprint!=scene_.fingerprint)
+            throw std::runtime_error("Campaign checkpoint belongs to a different world configuration");
+        held_=checkpoint_.deployedCount!=0;
+        baseline_=campaignRun_->baseline;
     }
     if (missionOptions_.enabled) {
         if (!campaign_ && !missionOptions_.scaledScenario) {
@@ -238,15 +243,24 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
         for (std::size_t car=0;car<scene.vehicles->count();++car) startingVehicles_.push_back(scene.vehicles->pose(car));
     }
 }
-std::uint32_t World::join(const std::string& characterName) {
-    if (players_.size() >= maxPlayers || nextPlayer_ == 0) throw std::runtime_error("Server full");
+std::uint32_t World::join(const std::string& characterName,const std::string& library,const std::string& character,
+                          bool owner,bool expectsAppearance) {
+    if (players_.size() >= maxPlayers || nextPlayer_ >= firstBodyAppearance) throw std::runtime_error("Server full");
     const auto id = nextPlayer_++;
     auto& player = players_.try_emplace(id, scene_.initialWeapons, scene_.initialInventory, scene_.physics).first->second;
     player.controller.setDayLengthSeconds(scene_.dayNight.dayLengthSeconds);
     player.characterName = characterName.empty() ? "Player " + std::to_string(id) : characterName;
+    player.libraryId=library.empty() ? "session-"+std::to_string(id) : library;
+    player.operatorId=character.empty() ? "default" : character;
+    player.expectsAppearance=campaign_ && expectsAppearance;
     player.undergrowth = viewer::UndergrowthEmitter(id);
     player.deployed = !missionOptions_.enabled;
     try {
+        if (campaign_) {
+            for (const auto& [otherId,other]:players_)
+                if (id!=otherId && other.key()==player.key()) throw std::runtime_error("Operator already in use");
+            loadOperator(player);
+        }
         if (race_ && player.deployed) race_->join(id, vehicleSeats_, player.controller, player.camera, viewer::SimulationClock::instance().seconds());
         else {
             auto spawn = scene_.spawnEye;
@@ -259,6 +273,7 @@ std::uint32_t World::join(const std::string& characterName) {
     player.held.movement.yawDegrees = player.camera.yawDegrees();
     player.held.pitch = player.camera.pitchDegrees();
     player.lastPacketTick = tick_;
+    if (owner && !owner_) owner_=id;
     if (player.deployed) sleepPlan_.join(id, viewer::SimulationClock::instance().seconds());
     return id;
 }
@@ -291,6 +306,13 @@ void World::interruptConnection(std::uint32_t id) {
 void World::leave(std::uint32_t id) {
     const auto it = players_.find(id);
     if (it != players_.end()) {
+        if (id==owner_) { owner_=0; recall_.reset(); }
+        if (campaign_ && it->second.deployed) {
+            withdraw(id);
+            if (std::none_of(players_.begin(),players_.end(),[](const auto& p){return p.second.deployed;}))
+                finishField("The team returned to briefing.");
+            else saveCampaign();
+        }
         vehicleSeats_.leave(id);
         if (race_) race_->leave(id);
         it->second.handInventory.release(it->second.interaction, *scene_.groundItems, it->second.weapons);
@@ -325,31 +347,32 @@ void World::emitNoise(const viewer::NoiseEvent& noise, double now) {
         if (sleepPlan_.state().inSleepSession(id) && sleepPlan_.hearNoise(noise, player.controller.eyePosition(), now)) break;
     }
 }
-void World::step() {
+void World::step(Clock::time_point wallTime) {
     ++tick_;
     // Network ticks and animation/event timestamps share this clock, including
     // time spent in briefing. Physics, AI and vitals remain suspended below.
     auto& clock = viewer::SimulationClock::instance();
     clock.advance(tickSeconds);
     if (missionOptions_.enabled) {
-        for (auto& [id,player]:players_) if (!missionRunning_ || !player.deployed) {
+        updateRecall(wallTime);
+        for (auto& [id,player]:players_) if (!missionRunning_ || !player.playing()) {
             (void)id;
             if (!player.pending.empty()) player.resolved=player.pending.rbegin()->first;
             player.pending.clear(); player.held={}; player.held.sequence=player.resolved;
         }
-        if (!missionRunning_) return;
+        if (!missionRunning_ || (won_ && std::none_of(players_.begin(),players_.end(),[](const auto& p){return p.second.playing();}))) return;
     }
     sounds_.expire(tick_);
     std::vector<glm::vec3> interiorObservers;
     interiorObservers.reserve(players_.size());
     for (auto& [id, player] : players_) {
-        if (!player.deployed) continue;
+        if (!player.playing()) continue;
         interiorObservers.push_back(player.controller.feet());
         player.vitals.advance(tickSeconds, scene_.dayNight, sleepPlan_.state().asleep(id));
     }
     if (auto* windows=scene_.collision->windows()) {
         std::vector<viewer::WindowView> views;
-        for (const auto& [id,p]:players_) if (p.deployed) {
+        for (const auto& [id,p]:players_) if (p.playing()) {
             const float fov=p.replicationView && p.weapons.equipped().config.hasScope ?
                 p.replicationView->verticalFov:60.f;
             views.push_back({p.camera.position(),1.f/std::tan(glm::radians(fov*.5f))});
@@ -398,7 +421,7 @@ void World::step() {
             sounds_.emit(tick_, SoundKind::doorLatch, id, scene_.doors->panel(*door).center);
     };
     for (auto& [id, player] : players_) {
-        if (!player.deployed) continue;
+        if (!player.playing()) continue;
         player.inventoryDrag.advance(tickSeconds);
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
         const auto previousDoor = player.interaction.grabbedDoor();
@@ -435,7 +458,7 @@ void World::step() {
     if (scene_.zombies.takeSleepTravelThreat()) sleepPlan_.wake(viewer::SleepWakeReason::Threat, now);
     for (const auto& hit : scene_.zombies.attackHits()) receiveAttack(hit);
     for (auto& [id, player] : players_) {
-        if (!player.deployed) continue;
+        if (!player.playing()) continue;
         auto movementOrigin = player.controller.feet();
         player.controller.setMovementHealth(player.vitals.healthState());
         player.controller.setMovementAttributes(player.vitals.attributes());
@@ -842,7 +865,7 @@ void World::step() {
         player.velocity = (player.controller.feet() - movementOrigin) / tickSeconds;
     }
     for (auto& [id,player] : players_) {
-        if (!player.deployed) continue;
+        if (!player.playing()) continue;
         (void)id;
         if (player.body.enabled()) physicsScene_.ensureNear(player.camera.position()-glm::vec3(3),player.camera.position()+glm::vec3(3));
     }
@@ -858,6 +881,7 @@ void World::step() {
     scene_.dogs.prepareFetchPhysics(physicsScene_,scene_.doors.get());
     scene_.zombies.prepareWoundPhysics(tickSeconds, now, &physicsScene_);
     scene_.physics->step(tickSeconds, [&](float seconds) {
+        fallen_.prepare(physicsScene_);
         scene_.dogs.prepareRagdolls(physicsScene_,scene_.doors.get());
         scene_.vehicles->beforeStep(seconds, &scene_.collision->water());
         viewer::prepareVehicleScene(*scene_.vehicles, physicsScene_);
@@ -873,7 +897,7 @@ void World::step() {
         vehicleZombies_.resolve(*scene_.vehicles,scene_.zombies,*scene_.collision,seconds,now);
         melee_.finish(bodies.data(),bodies.size(),&scene_.zombies,now);
         for (auto& [id, player] : players_) {
-            if (!player.deployed) continue;
+            if (!player.playing()) continue;
             auto& body = player.body;
             const auto prior = body.outcomeEvents();
             body.afterStep();
@@ -887,7 +911,7 @@ void World::step() {
         }
     });
     for (auto& [id, player] : players_) {
-        if (!player.deployed) continue;
+        if (!player.playing()) continue;
         vehicleSeats_.updateSeat(id, player.controller, player.camera);
         player.punchHistory.record(tick_, player.body.pose());
         const auto car = vehicleSeats_.car(id);
@@ -941,13 +965,13 @@ void World::step() {
                      static_cast<std::uint32_t>(reaction.zombie), reaction.position);
     if (birds_.active()) {
         std::vector<viewer::BirdFlockPlayer> birdPlayers;
-        for (const auto& [id,player]:players_) if (player.deployed)
+        for (const auto& [id,player]:players_) if (player.playing())
             birdPlayers.push_back({player.controller.feet(),player.controller.bodyHeight(),player.controller.bodyRadius(),
                 player.vitals.health()>0 && vehicleSeats_.car(id)==noVehicle, player.controller.collisionBox(),id});
         const auto birdHits=birds_.step(birdPlayers);
         std::size_t birdPlayer=0;
         for (auto& [id,player]:players_) {
-            if (!player.deployed) continue;
+            if (!player.playing()) continue;
             (void)id;
             if (viewer::receiveBirdHits(player.vitals, player.controller, player.body, birdHits[birdPlayer++]))
                 player.controller.setMovementHealth(player.vitals.healthState());
@@ -1001,6 +1025,7 @@ Snapshot World::snapshot(std::uint32_t id) {
     auto& observer = players_.at(id);
     Snapshot s; s.tick = tick_;
     if (missionOptions_.enabled) { s.missionRevision=missionRevision_; s.missionAttempt=missionAttempt_; }
+    s.fallen=fallen_.nearby(observer.controller.feet());
     s.sleepPlan = sleepPlan_.state();
     s.mapMarks = mapMarks_;
     s.sounds = sounds_.forListener(tick_, id, observer.camera.position());

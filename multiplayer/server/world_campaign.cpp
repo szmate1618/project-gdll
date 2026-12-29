@@ -1,0 +1,195 @@
+#include "world.hpp"
+#include "inventory_state.hpp"
+#include "simulation_clock.hpp"
+#include "window_layer.hpp"
+#include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
+
+namespace multiplayer {
+void World::loadOperator(ServerPlayer& p) {
+    p.vitals={};
+    p.weapons=scene_.initialWeapons;
+    p.inventory=scene_.initialInventory;
+    const auto found=checkpoint_.operators.find(p.key());
+    if (found==checkpoint_.operators.end()) return;
+    const auto& saved=found->second;
+    p.vitals=viewer::PlayerVitals::restore(saved.health,saved.damageEvents);
+    if (!applyInventory(p.inventory,scene_.initialInventory,saved.inventory))
+        throw std::runtime_error("Invalid saved operator inventory");
+    std::map<std::string,viewer::WeaponItem> magazines;
+    for (const auto& entry:saved.inventory.items)
+        if (entry.weapon) magazines.emplace(entry.id,*entry.weapon);
+    p.weapons.synchronizeOwnership(p.inventory,viewer::punchSlot,0,{},magazines);
+    if (saved.inHand) p.weapons.equipCrafted(viewer::restoreCraftedItem(*saved.inHand));
+}
+void World::storeOperator(ServerPlayer& p) {
+    auto& saved=checkpoint_.operators[p.key()];
+    saved.health=p.vitals.healthState();
+    saved.damageEvents=p.vitals.damageEvents();
+    saved.inventory=captureInventory(p.inventory,&p.weapons);
+    saved.inHand.reset();
+    if (const auto* item=p.weapons.craftedItem(); item && !p.inventory.find(item->id()))
+        saved.inHand=viewer::captureCraftedItem(*item);
+}
+void World::dropOperator(ServerPlayer& p) {
+    fallen_.add(scene_.physics,p.controller.feet(),glm::radians(90.f-p.camera.yawDegrees()),p.velocity,p.appearance);
+    // HandInventory::release has already unreserved any physical prop and
+    // removed its inventory reservation. Guns and hotbar slots reference the
+    // same physical items by ID. Only a loose crafted item can be additional.
+    std::size_t n=0;
+    const auto drop=[&](const viewer::Item& item,int quantity,std::optional<viewer::WeaponItem> magazine) {
+        const auto offset=glm::vec3((int(n%4)-1.5f)*.2f,.45f+.08f*(n/16),(int(n/4%4)-1.5f)*.2f);
+        scene_.groundItems->add(item,quantity,magazine,p.controller.feet()+offset);
+        ++n;
+    };
+    for (const auto& [id,item]:p.inventory.items()) {
+        const int quantity=item.inventory().stackable ? p.inventory.quantity(id) : 0;
+        if (!item.inventory().stackable || quantity) drop(item,quantity,p.weapons.carriedWeapon(id));
+    }
+    if (const auto* item=p.weapons.craftedItem(); item && !p.inventory.find(item->id())) drop(*item,0,{});
+    p.weapons=scene_.initialWeapons;
+    p.inventory=scene_.initialInventory;
+}
+void World::withdraw(std::uint32_t id) {
+    auto& p=players_.at(id);
+    if (!p.deployed) return;
+    p.handInventory.release(p.interaction,*scene_.groundItems,p.weapons);
+    p.inventoryDrag.cancel();
+    p.pendingInventoryActions.clear();
+    p.weaponReload.cancel(p.weapons);
+    p.weaponSwitch={};
+    p.interaction.cancel();
+    p.context={};
+    p.body.follow(p.camera.position(),p.camera.direction(),false);
+    vehicleSeats_.leave(id);
+    sleepPlan_.leave(id,viewer::SimulationClock::instance().seconds());
+    p.weapons.cancelTrigger();
+    p.deployed=p.missionReady=p.choosingVictory=false;
+    p.campaignSlot.reset();
+    p.pending.clear(); p.held={}; p.started=false;
+    if (p.vitals.health()<=0) {
+        checkpoint_.positions.erase(p.key());
+        dropOperator(p);
+    } else checkpoint_.positions[p.key()]=p.controller.feet();
+    storeOperator(p);
+}
+
+void World::restoreEnvironment() {
+    fallen_.restore(scene_.physics,checkpoint_.fallen);
+    interiors_.restoreFurniture(checkpoint_.furnishedBuildings,checkpoint_.furnishedApartments);
+    for (const auto& box:checkpoint_.boxes) {
+        if (box.id!=scene_.boxes->count()) throw std::runtime_error("Invalid saved box ID");
+        scene_.boxes->add(box.center,box.halfExtents*2.f);
+        scene_.boxes->setPose(box.id,box.center,box.rotation);
+        if (box.removed) scene_.boxes->retire(box.id);
+    }
+    for (const auto& d:checkpoint_.doors) {
+        scene_.doors->setRestraint(d.id,{d.maxFlexMeters,d.restraintBroken});
+        if (scene_.doors->present(d.id)) scene_.doors->setAngle(d.id,d.angle);
+    }
+    if (auto* windows=scene_.collision->windows())
+        for (const auto& window:checkpoint_.windows) windows->apply(window);
+    for (const auto& s:checkpoint_.vehicles) {
+        if (s.id>=scene_.vehicles->count()) throw std::runtime_error("Missing campaign vehicle");
+        auto pose=scene_.vehicles->pose(s.id);
+        pose.chassis.center=s.chassis.center;
+        pose.chassis.rotation=s.chassis.rotation;
+        pose.damage.bits=s.damage;
+        pose.panels=s.panels;
+        pose.water={s.cabinFill,s.stalled};
+        for (std::size_t i=0;i<pose.wheels.size();++i)
+            pose.wheels[i]=glm::translate(glm::mat4(1),s.wheels[i].center)*glm::mat4_cast(s.wheels[i].rotation);
+        scene_.vehicles->resetParked(s.id,pose);
+        scene_.vehicles->setRadioOn(s.id,s.radioOn);
+    }
+}
+bool World::saveCampaign(bool advance) {
+    // A held item can temporarily exist both in storage and as a reserved
+    // body. Never combine a stale inventory with a newer world snapshot.
+    saveDeferred_=std::any_of(players_.begin(),players_.end(),[](const auto& entry) {
+        const auto& p=entry.second;
+        return p.deployed && (p.inventory.held() || p.handInventory.active());
+    });
+    if (saveDeferred_) return false;
+    try {
+        for (auto& [id,p]:players_) if (p.deployed) {
+            (void)id;
+            storeOperator(p);
+            checkpoint_.positions[p.key()]=p.controller.feet();
+        }
+        checkpoint_.fingerprint=scene_.fingerprint;
+        campaign_->capture(checkpoint_);
+        checkpoint_.fallen=fallen_.capture();
+        interiors_.captureFurniture(checkpoint_.furnishedBuildings,checkpoint_.furnishedApartments);
+        checkpoint_.boxes.clear();
+        for (std::size_t i=0;i<scene_.boxes->count();++i) {
+            const auto pose=scene_.boxes->pose(i);
+            checkpoint_.boxes.push_back({std::uint32_t(i),pose.center,pose.halfExtents,pose.rotation,!scene_.boxes->active(i)});
+        }
+        checkpoint_.ground=captureAllGround(*scene_.groundItems);
+        checkpoint_.vehicles.clear();
+        VehicleReplication{}.append(*scene_.vehicles,tick_,checkpoint_.vehicles);
+        checkpoint_.doors.clear();
+        for (auto id:scene_.doors->activeDoors()) {
+            const auto restraint=scene_.doors->restraint(id);
+            checkpoint_.doors.push_back({static_cast<std::uint32_t>(id),scene_.doors->angle(id),
+                                         restraint.maxFlexMeters,restraint.broken});
+        }
+        checkpoint_.windows.clear();
+        if (auto* windows=scene_.collision->windows())
+            for (const auto& change:windows->changes()) checkpoint_.windows.push_back(windows->state(change.second));
+        auto disk=checkpoint_;
+        if (advance || won_ || (!missionRunning_ && !held_)) {
+            disk.positions.clear();
+            disk.deployedCount=disk.issued=disk.collected=0;
+        }
+        campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,
+            encodeCheckpoint(disk),advance || won_ ? std::string{} : baseline_,advance);
+        if (savePending_) missionNotice_="Progress saved.";
+        savePending_=campaignCompletionPending_=false;
+        return true;
+    } catch (const std::exception& e) {
+        savePending_=true;
+        campaignCompletionPending_=advance;
+        missionNotice_=std::string("Cannot save campaign. Retry saving. ")+e.what();
+        return false;
+    }
+}
+void World::finishField(const std::string& reason) {
+    for (auto& [id,p]:players_) if (p.deployed) withdraw(id);
+    missionRunning_=false;
+    recall_.reset();
+    ++missionRevision_;
+    missionNotice_=reason;
+    held_=!won_;
+    saveCampaign(campaignCompletionPending_);
+    if (won_) {
+        checkpoint_.positions.clear();
+        checkpoint_.deployedCount=checkpoint_.issued=checkpoint_.collected=0;
+        won_=false;
+    }
+}
+void World::closeSession() {
+    if (campaign_ && missionRunning_) finishField("Session closed.");
+    if (savePending_) throw std::runtime_error(missionNotice_);
+}
+void World::resetMission() {
+    try {
+        auto restored=decodeCheckpoint(baseline_);
+        campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,baseline_,{},false);
+        checkpoint_=std::move(restored);
+        held_=liveWorld_=false;
+        retryHint_.clear();
+        for (auto& [id,p]:players_) {
+            (void)id;
+            p.missionReady=false;
+            loadOperator(p);
+        }
+        ++missionRevision_;
+        missionNotice_="Mission reset. Choose your operator and ready up.";
+    } catch (const std::exception& e) { missionNotice_=std::string("Cannot reset mission. ")+e.what(); }
+}
+void World::updateRecall(Clock::time_point now) {
+    if (recall_ && now>=*recall_) finishField("Team recalled. Progress saved.");
+}
+} // namespace multiplayer

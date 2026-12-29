@@ -8,6 +8,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <iostream>
 #include <stdexcept>
 
@@ -32,9 +33,7 @@ CharacterCreation::CharacterCreation(std::filesystem::path profilePath)
         std::cerr << "Using the box character preview. " << e.what() << '\n';
     }
     program_ = viewer::createShaderProgram(path / "character_creation.vert", path / "character_creation.frag");
-    print_ = glGetUniformLocation(program_, "uPrint");
-    cuff_ = glGetUniformLocation(program_, "uCuff");
-    dyes_ = glGetUniformLocation(program_, "uDyes[0]");
+    fabric_=CharacterFabric(program_);
     view_ = glGetUniformLocation(program_, "uView");
     matrix_ = glGetUniformLocation(program_, "uMatrix");
     brush_ = glGetUniformLocation(program_, "uBrush"); hover_ = glGetUniformLocation(program_, "uHover");
@@ -73,6 +72,37 @@ void CharacterCreation::newCharacter() {
     status_ = "Name your new character";
     if (texture_) uploadImages();
     releasePointer(); yaw_ = initialYaw; pitch_ = initialPitch;
+}
+void CharacterCreation::randomCharacter() {
+    static thread_local std::mt19937 rng(std::random_device{}());
+    const auto pick=[](std::size_t n) { return std::uniform_int_distribution<std::size_t>(0,n-1)(rng); };
+    static constexpr const char* first[]={"Anna","Bence","Eva","Felix","Hanna","Imre","Kata","Levi",
+        "Mira","Noel","Olga","Peter","Reka","Soma","Vera","Zita"};
+    static constexpr const char* last[]={"Balog","Boros","Farkas","Feher","Hegyi","Kiss","Molnar",
+        "Nagy","Orban","Papp","Simon","Szabo","Toth","Varga","Veres","Vincze"};
+    static constexpr unsigned colors[]={0x70c7be,0xe49d73,0x93afdf,0xe0bb64,0x8db476,0xd18d97,0xc0a1d9,0xc2b395};
+    const auto base=std::string(first[pick(std::size(first))])+" "+last[pick(std::size(last))];
+    name_=base;
+    const auto& roster=library_.characters();
+    for (unsigned i=2;std::any_of(roster.begin(),roster.end(),[&](const auto& r){return r.name==name_;});++i)
+        name_=base+" "+std::to_string(i);
+    faceIndex_=pick(faces_.size());
+    faceName_=faces_[faceIndex_].name;
+    canvas_=CharacterCanvas{};
+    canvas_.setBaseColor(viewer::dye(colors[pick(std::size(colors))]));
+    canvas_.applyFace(loadCharacterFaceImage(faces_[faceIndex_].image));
+    auto outfit=viewer::defaultCharacterOutfit();
+    for (auto slot:{viewer::ClothingSlot::Upper,viewer::ClothingSlot::Lower,viewer::ClothingSlot::Feet,
+                   viewer::ClothingSlot::Head}) {
+        if (slot==viewer::ClothingSlot::Head && pick(2)) continue;
+        std::size_t choices=0;
+        for (const auto& style:viewer::clothingStyles)
+            if (style.slot==slot && !pick(++choices)) outfit[slot]=viewer::ClothingItem(style);
+    }
+    selected_.clear(); hasCharacter_=true;
+    startDraft(outfit);
+    changed(); releasePointer(); yaw_=initialYaw; pitch_=initialPitch;
+    if (texture_) uploadImages();
 }
 void CharacterCreation::selectCharacter(const std::string& id) {
     const auto record = library_.get(id);
@@ -200,7 +230,7 @@ void CharacterCreation::draw(glm::ivec4 viewport, glm::vec2 pointer, bool paint,
     glUseProgram(program_); glBindVertexArray(vao_); glBindTexture(GL_TEXTURE_2D_ARRAY, texture_);
     glUniformMatrix4fv(matrix_, 1, GL_FALSE, glm::value_ptr(matrix));
     glUniformMatrix3fv(view_, 1, GL_FALSE, glm::value_ptr(glm::mat3(view)));
-    applyDyes(rendered_);
+    fabric_.apply(rendered_);
     glUniform1i(hover_, hit.has_value());
     if (hit) glUniform4f(brush_, hit->x, hit->y, hit->z, canvas_.radius);
     const auto count = static_cast<GLsizei>(model_.size());

@@ -1,7 +1,9 @@
 /* Roster and studio share one screen; draft selection and game selection differ. */
 #character-roster { position: absolute; left: 60dp; top: 125dp; width: 190dp; height: 380dp; border-width: 1dp; box-sizing: border-box; }
 .editor-heading { position: absolute; left: 12dp; top: 12dp; font-size: 10dp; letter-spacing: 1dp; }
-#character-new { position: absolute; left: 10dp; right: 10dp; top: 37dp; height: 30dp; border-width: 1dp; text-align: center; font-size: 10dp; line-height: 26dp; }
+#character-new, #character-random { position: absolute; left: 10dp; right: 10dp; top: 37dp; height: 30dp; border-width: 1dp; text-align: center; font-size: 10dp; line-height: 26dp; }
+#character-new { right: 91dp; }
+#character-random { left: 103dp; }
 #character-list { position: absolute; left: 10dp; right: 10dp; top: 77dp; height: 252dp; overflow-y: auto; }
 .roster-character { display: block; position: relative; width: 100%; height: 78dp; margin-bottom: 7dp; border-width: 1dp; border-left-width: 2dp; box-sizing: border-box; }
 .roster-avatar { position: absolute; left: 10dp; top: 9dp; width: 19dp; height: 57dp; }

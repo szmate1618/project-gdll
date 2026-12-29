@@ -18,7 +18,8 @@ and a fitted pad pattern. A padded item equips its base layer and pads in one
 slot. Its third color controls both the pads and trim.
 To add another colorway, copy a row, choose a new unique ID, name and colors,
 and rebuild the client. Keep IDs and channel ordering stable across releases.
-Shirt prints use bind-pose coordinates in `multiplayer/client/character_creation.frag`.
+The editor, live operators and ragdolls share the shirt prints and dye rules
+in `multiplayer/client/character_fabric.glsl`. Prints use bind-pose coordinates.
 The build embeds styles and geometry. Players only need the packaged client,
 which saves equipped items and dyes under `userdata/characters/current/`.
 

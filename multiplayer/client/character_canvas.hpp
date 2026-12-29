@@ -2,6 +2,7 @@
 #include "model.hpp"
 #include <array>
 #include <optional>
+#include <vector>
 
 namespace multiplayer {
 // CPU painting surface. Six independent images avoid shared UVs and filtering
@@ -24,6 +25,8 @@ public:
     static std::optional<Hit> intersect(glm::vec3 origin, glm::vec3 direction);
     // Tint the icon's alpha mask onto the fixed, square front-face location.
     void applyFace(const viewer::ImageData& icon);
+    // Replace the face on a flattened RGB upload without changing the saved canvas.
+    static void replaceFace(std::vector<std::uint8_t>& rgb, const viewer::ImageData& icon, Color base, Color ink);
     void setBaseColor(Color color);
     void setBrushColor(Color color) { color[3] = 255; brush_ = color; }
     void setFaceColor(Color color);

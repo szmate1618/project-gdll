@@ -19,9 +19,18 @@ def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
     if not (package / "assets/terrain/Grass004_1K-JPG_Color.jpg").is_file():
         raise RuntimeError("Package is missing terrain grass detail")
-    briefing = (package / "ui/briefing.rml").read_text(encoding="utf-8")
-    if 'id="failure-debriefing"' not in briefing:
-        raise RuntimeError("Missing packaged campaign failure debriefing")
+    for document, controls in {
+        "briefing": ("briefing-reset", "briefing-recall", "briefing-return", "briefing-pool", "briefing-random",
+                     "failure-debriefing"),
+        "mission-menu": ("mission-title", "mission-debriefing", "mission-copy", "mission-resume", "mission-abandon"),
+        "main-menu": ("character-random", "character-use"),
+    }.items():
+        page = (package / "ui" / (document + ".rml")).read_text(encoding="utf-8")
+        if not (package / "ui" / (document + ".rcss")).is_file() or any(
+                f'id="{control}"' not in page for control in controls):
+            raise RuntimeError(f"Missing packaged campaign UI in {document}")
+    if not (package / "scenarios/campaign/mariabesnyo/scenario.toml").is_file():
+        raise RuntimeError("Missing packaged campaign configuration")
     map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
     for layer in ("satellite", "forest", "vegetation", "water", "fences"):
         if f'id="layer-{layer}"' not in map_ui:
@@ -82,7 +91,9 @@ def check_credits(package):
     for name in faces:
         if not (package / "data/assets/game-icons/character-faces" / (name + ".png")).is_file():
             raise RuntimeError("Package is missing character face " + name)
-    for name in ("character_creation.vert", "character_creation.frag"):
+    if "dead-head" not in icons:
+        raise RuntimeError("Missing fallen operator icon")
+    for name in ("character_creation.vert", "character_creation.frag", "character_fabric.glsl"):
         if not (package / "multiplayer/client" / name).is_file():
             raise RuntimeError("Package is missing character preview shader " + name)
     editor = (package / "ui/main-menu.rml").read_text(encoding="utf-8")

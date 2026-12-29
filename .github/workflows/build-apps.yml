@@ -185,7 +185,7 @@ jobs:
           Copy-Item build/multiplayer/Release/OpenAL32.dll $package
           Copy-Item build/replay-libs/bin/*.dll $package
           Copy-Item build/replay-libs/licenses/* "$package/licenses"
-          Copy-Item multiplayer/client/players.vert, multiplayer/client/players.frag, multiplayer/client/character_creation.vert, multiplayer/client/character_creation.frag "$package/multiplayer/client"
+          Copy-Item multiplayer/client/players.vert, multiplayer/client/players.frag, multiplayer/client/character_creation.vert, multiplayer/client/character_creation.frag, multiplayer/client/character_fabric.glsl "$package/multiplayer/client"
           Copy-Item multiplayer/windows/README.md "$package/README.md"
           Copy-Item docs/REPLAY.md "$package/REPLAY.md"
           Get-ChildItem build/vcpkg_installed/x64-windows-static-md/share/*/copyright | ForEach-Object {

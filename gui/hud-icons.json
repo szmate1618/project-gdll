@@ -3,6 +3,11 @@
   "archive_sha256": "488ffcdc5e77faefd19c9d60ce1340130487cddb0f90b91e525ebe972d14315b",
   "texture_size": 128,
   "icons": {
+    "dead-head": {
+      "source": "delapouite/dead-head.png",
+      "author": "Delapouite",
+      "page": "https://game-icons.net/1x1/delapouite/dead-head.html"
+    },
     "health": {
       "source": "delapouite/rod-of-asclepius.png",
       "author": "Delapouite",

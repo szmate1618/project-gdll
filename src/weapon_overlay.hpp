@@ -23,6 +23,7 @@ public:
     WeaponOverlay(const std::filesystem::path& shaders, const std::filesystem::path& models,
                   WeaponViewBody body = {}, const PlayerOutfit& outfit = playerOutfit());
     ~WeaponOverlay();
+    void setOutfit(const PlayerOutfit& outfit) { outfit_=outfit; }
     void setLighting(const DayNightLighting& lighting, const Camera& camera);
     WeaponOverlay(const WeaponOverlay&) = delete;
     WeaponOverlay& operator=(const WeaponOverlay&) = delete;

@@ -234,6 +234,21 @@ std::string medicalItems(const PlayerInventory& inventory, const PlayerInjury* t
 }
 } // namespace
 
+std::string majorInjurySummary(const PlayerHealth& medical) {
+    // The final snapshot can contain multiple impacts and ongoing blood loss.
+    // Report the largest remaining injury without guessing the killing blow.
+    if (medical.health()>0 || medical.injuries().empty()) return {};
+    const auto& injuries=medical.injuries();
+    const auto& worst=*std::max_element(injuries.begin(),injuries.end(),
+        [](const auto& a,const auto& b) { return a.damage()<b.damage(); });
+    std::string summary="Most serious injury   /   ";
+    summary+=worst.cause()==InjuryCause::Unspecified ?
+        injuryNames.at(static_cast<std::size_t>(worst.type())) : injuryCause(worst.cause());
+    for (const auto& region:bodyDiagram::body)
+        if (region.part==worst.bodyPart()) summary+=" · "+std::string(region.name);
+    return summary;
+}
+
 HealthView::HealthView(Rml::ElementDocument& document) : document_(document) {
     for (const auto* event : {"click", "mouseover", "mouseout"}) document_.AddEventListener(event, this);
 }

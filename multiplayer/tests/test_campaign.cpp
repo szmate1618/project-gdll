@@ -46,6 +46,10 @@ void saveManagement(const std::filesystem::path& base) {
         saves.read(other.id).name==other.name,"Renaming changed run identity, metadata or another run");
     rejects([&] { saves.rename(first.id,""); });
     require(saves.read(first.id).name==updated.name,"Invalid rename damaged the original save");
+    rejects([&] { saves.checkpoint(updated,"ff",{},false); });
+    rejects([&] { saves.checkpoint(updated,{},"ff",false); });
+    require(saves.read(first.id).checkpoint.empty() && saves.read(first.id).baseline.empty(),
+        "Invalid checkpoint replaced the original save");
     updated=saves.complete(first.id,0);
     require(updated.completed==1 && updated.singlePlayer && updated.lastPlayed>=played && saves.read(other.id).completed==0,
         "Mission checkpoint lost launch metadata or changed another run");
@@ -236,6 +240,7 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
     };
     for (int i = 0; i < 12; ++i) world.step();
     for (const auto& pose : scene.groundItems->poses()) {
+        if (glm::distance(pose.body.center,world.missionStatus(id).target)>16) continue;
         player.controller.teleport(pose.body.center - glm::vec3(0, .3f, 0));
         const auto& entry = pose.entry;
         const auto placement = [&]() -> viewer::InventoryDragAction {
@@ -430,7 +435,7 @@ void passengerLoss(Scene& scene,World& world,std::uint32_t driver) {
     const auto failed=world.missionStatus(driver);
     roundtrip(failed);
     require(failed.briefing && !failed.running && failed.completed==2 && !failed.finished &&
-        failed.notice.find("survivor")!=std::string::npos && world.missionStatus(guest).notice==failed.notice,
+        failed.notice.find("Operator lost")!=std::string::npos && world.missionStatus(guest).notice==failed.notice,
         "Passenger death did not explain the failed attempt to both players");
     require(!failed.hint.empty() && failed.hint==campaignConfig().missions[2].failureDebriefing &&
             world.missionStatus(guest).hint==failed.hint,
@@ -445,23 +450,37 @@ void passengerLoss(Scene& scene,World& world,std::uint32_t driver) {
         world.missionControl(id,{MissionAction::Ready,failed.revision,true});
     }
     world.missionControl(driver,{MissionAction::Start,failed.revision,false});
+    require(!world.missionStatus(driver).running && world.missionStatus(guest).members.back().dead,
+        "Ready resurrected a dead passenger");
+    world.missionControl(guest,{MissionAction::ChooseOperator,failed.revision,true,"replacement","Rider"});
+    world.missionControl(driver,{MissionAction::Start,failed.revision,false});
     world.step();
     const auto recovered=observed(world,guest);
     require(world.missionStatus(guest).running && world.missionStatus(guest).notice.empty() &&
         world.snapshot(guest).missionAttempt==moving.missionAttempt+1 && recovered.health==1 &&
         !recovered.damageEvents && recovered.vehicle==noVehicle && scene.groundItems->count()==6,
-        "Retry failed to restore the passenger's health or both Basilica kits");
+        "Replacement was not healthy or retry duplicated the Basilica kits");
     world.leave(guest);
+    world.missionControl(driver,{MissionAction::Retreat,world.missionStatus(driver).revision});
+    require(world.missionStatus(driver).hint.empty(),"A retreat repeated the previous failure debriefing");
+    world.missionControl(driver,{MissionAction::Reset,world.missionStatus(driver).revision});
+    auto revision=world.missionStatus(driver).revision;
+    world.missionControl(driver,{MissionAction::Ready,revision,true});
+    world.missionControl(driver,{MissionAction::Start,revision});
+    world.step();
 }
 
 void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
     const auto& player=world.players().at(id);
     const auto start=scene.vehicles->pose(0);
     const auto moving=departForBasilica(scene,world,id);
-    world.missionControl(id,{MissionAction::Abandon,moving.missionRevision,false});
+    world.missionControl(id,{MissionAction::Retreat,moving.missionRevision,false});
+    const auto held=world.missionStatus(id);
+    require(held.onHold && scene.vehicles->pose(0).chassis.center!=start.chassis.center,
+        "Retreat reset the truck");
+    world.missionControl(id,{MissionAction::Reset,held.revision});
     const auto briefing=world.missionStatus(id);
-    require(briefing.briefing && briefing.completed==2,"Abandoning the moving truck advanced the campaign");
-    require(briefing.hint.empty(),"A retreat repeated the previous failure debriefing");
+    require(briefing.briefing && briefing.completed==2,"Resetting the moving truck advanced the campaign");
     world.missionControl(id,{MissionAction::Ready,briefing.revision,true});
     world.missionControl(id,{MissionAction::Start,briefing.revision,false});
     world.step();
@@ -470,7 +489,7 @@ void retryBasilicaDrive(Scene& scene,World& world,std::uint32_t id) {
     require(world.missionStatus(id).running && retry.missionAttempt==moving.missionAttempt+1 &&
         onFoot.vehicle==noVehicle && onFoot.seat==noVehicleSeat && !onFoot.driving &&
         scene.vehicles->pose(0).chassis.center==start.chassis.center && !scene.vehicles->simulating(0),
-        "Retry failed to separate the driver and restore the parked truck");
+        "Reset failed to separate the driver and restore the parked truck");
     require(!player.replicationView,"Retry retained the driver's old camera for visibility");
 }
 
@@ -488,7 +507,7 @@ void bleedOutAtExtraction(World& world,ServerPlayer& leader,ServerPlayer& friend
     const auto failed=world.missionStatus(id);
     require(vitals.health()==0 && vitals.damageEvents()==1 && vitals.healthState().bloodLoss()>0,
             "The survivor should bleed out without another direct hit");
-    require(failed.briefing && !failed.running && failed.completed==0 && failed.notice.find("survivor")!=std::string::npos,
+    require(failed.briefing && !failed.running && failed.completed==0 && failed.notice.find("Operator lost")!=std::string::npos,
             "Extraction won over a death during the same tick");
     require(!failed.hint.empty() && failed.hint==campaignConfig().missions[0].failureDebriefing &&
             failed.description==campaignMissionBriefing(0),"Escape failure lost the advice or the original orders");
@@ -632,11 +651,19 @@ int main(int argc,char** argv) {
         Options options; options.map=argc>3?argv[3]:argv[1]; options.campaignMode=true;
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
         options.zombieCount=campaignConfig().slots;
+        CharacterAppearance look;
+        look.rgb.assign(characterTextureBytes,123);
+        look.base=viewer::dye(0x10acbf);
+        look.ink=viewer::dye(0x234567);
+        look.outfit=viewer::defaultCharacterOutfit();
+        (*look.outfit)[viewer::ClothingSlot::Upper]=viewer::ClothingItem(*viewer::clothingStyle("rugby"));
+        (*look.outfit)[viewer::ClothingSlot::Upper].colors[1]=viewer::dye(0xee2973);
+        const auto encodedLook=std::make_shared<const std::vector<std::uint8_t>>(encodeCharacterAppearance(look));
         {
             Scene scene(options);
             if (argc<=3) fixture(scene);
             World world(scene,{true,"Campaign","",run.id,argv[2]});
-            const auto a=world.join("Leader"),b=world.join("Friend");
+            const auto a=world.join("Leader","host","one",true),b=world.join("Friend","guest","two");
             const auto start=[&] {
                 const auto revision=world.missionStatus(a).revision;
                 world.missionControl(a,{MissionAction::Ready,revision,true});
@@ -678,11 +705,42 @@ int main(int argc,char** argv) {
                 scene.zombies.setInteriorSleeping(actor, true);
             auto& players=const_cast<std::map<std::uint32_t,ServerPlayer>&>(world.players());
             unarmedCombat(world, a, players.at(a));
-            world.missionControl(a,{MissionAction::Abandon,world.missionStatus(a).revision,false});
-            require(saves.read(run.id).completed==0,"Abandon advanced campaign progress");
+            const auto send=[&](std::uint32_t id,MissionAction action) {
+                world.missionControl(id,{action,world.missionStatus(id).revision});
+            };
+            const auto retreat=[&] {
+                send(a,MissionAction::Retreat);
+                require(world.missionStatus(a).briefing && !world.missionStatus(b).briefing,
+                    "Retreat interrupted another player");
+                send(b,MissionAction::Retreat);
+                const auto held=world.missionStatus(a);
+                if (!held.onHold || held.savePending) throw std::runtime_error("Holding mission: "+held.notice);
+            };
+            const auto priorKnives=scene.groundItems->count();
+            players.at(a).vitals.applyDamage(.12f,viewer::InjuryBodyPart::LeftForearm);
+            const auto injury=players.at(a).vitals.health();
+            retreat();
+            send(b,MissionAction::Reset);
+            require(world.missionStatus(a).onHold && saves.read(run.id).completed==0,"Guest reset a campaign");
+            const auto change=[&](std::uint32_t id,const std::string& op) {
+                world.missionControl(id,{MissionAction::ChooseOperator,world.missionStatus(id).revision,false,op,op});
+            };
+            change(a,"alternate");
+            require(players.at(a).vitals.health()==1,"Replacement inherited injuries");
+            change(a,"one");
+            require(players.at(a).vitals.health()==injury,"Standing down healed a wounded operator");
             start();
+            require(players.at(a).vitals.health()==injury,"Retry healed wounds");
+            require(scene.groundItems->count()==priorKnives,"Retry reissued knives");
+            world.setAppearance(b,encodedLook);
             bleedOutAtExtraction(world,players.at(a),players.at(b),a);
             require(saves.read(run.id).completed==0,"A death at extraction advanced the saved checkpoint");
+            require(world.snapshot(b).fallen.size()==1,"Missing operator ragdoll at the checkpoint");
+            change(b,"three");
+            require(!players.at(b).appearance && world.snapshot(b).fallen.front().appearance==encodedLook,
+                "Switching operators replaced a fallen operator's appearance");
+            change(b,"two");
+            require(world.missionStatus(b).operatorId=="three","A player could reselect a dead operator");
             start();
             const auto retry=observed(world,b);
             require(retry.health==1 && !retry.damageEvents && retry.medical && retry.medical->injuries().empty() &&
@@ -692,13 +750,31 @@ int main(int argc,char** argv) {
             players.at(a).controller.teleport(extract); world.step();
             require(world.missionStatus(a).running,"Mission completed with only one survivor extracted");
             players.at(b).controller.teleport(extract+glm::vec3(1,0,0)); world.step();
-            require(!world.missionStatus(a).running && saves.read(run.id).completed==1,"Extraction did not persist campaign progress");
-            const auto& debriefing=campaignConfig().missions[0].debriefing;
-            require(!debriefing.empty() && world.missionStatus(a).notice.find(debriefing)!=std::string::npos,
-                "The next briefing lost the completed mission's debriefing");
+            if (!world.missionStatus(a).choosingVictory || saves.read(run.id).completed!=1)
+                throw std::runtime_error("Extraction did not persist campaign progress: "+world.missionStatus(a).notice);
+            send(b,MissionAction::KeepPlaying);
+            send(a,MissionAction::AcceptVictory);
+            require(world.missionStatus(a).completed==1 && world.missionStatus(b).completed==0 &&
+                world.missionStatus(a).canReturn && !world.missionStatus(b).choosingVictory,
+                "Personal victory choices did not keep the field live");
+            send(b,MissionAction::Recall);
+            require(!world.missionStatus(b).recallSeconds,"Non-owner started recall");
+            send(a,MissionAction::Recall);
+            require(world.missionStatus(b).recallSeconds && !world.missionStatus(a).canReturn,"Recall was not announced");
+            send(a,MissionAction::CancelRecall);
+            send(a,MissionAction::ReturnToField);
+            require(!world.missionStatus(a).briefing,"Could not return to ongoing field");
+            send(a,MissionAction::AcceptVictory);
+            world.missionControl(a,{MissionAction::Ready,world.missionStatus(a).revision,true});
+            send(a,MissionAction::Recall);
+            world.step(std::chrono::steady_clock::now()+std::chrono::seconds(61));
+            require(!world.missionStatus(a).running && world.missionStatus(b).briefing &&
+                    players.at(a).missionReady && !players.at(b).missionReady && saves.read(run.id).completed==1,
+                    "Timed recall changed the waiting team or started the next mission");
+            const auto prior=scene.groundItems->count();
             start();
             require(scene.vehicles->count()==1 && scene.vehicles->config(0).id=="japanese_kei_truck_1990s","Supply mission did not create kei truck");
-            require(scene.groundItems->count()==16,"Supply mission has wrong cache contents");
+            require(scene.groundItems->count()==prior+16,"Supply mission has wrong cache contents");
             viewer::GroundItems replica(scene.physics,true);
             applyGround(replica,scene.initialInventory,captureGround(*scene.groundItems,world.missionStatus(a).target));
             require(replica.count()==16,"An empty-inventory replica could not receive campaign supplies");
@@ -708,12 +784,21 @@ int main(int argc,char** argv) {
                 players.at(a).controller.teleport(rack.position);
             world.missionControl(a,{MissionAction::TakeSupplies,supply.revision-1,false});
             world.missionControl(b,{MissionAction::TakeSupplies,supply.revision,false});
-            require(scene.groundItems->count()==16,"Remote or stale rack action succeeded");
+            require(scene.groundItems->count()==prior+16,"Remote or stale rack action succeeded");
             world.missionControl(a,{MissionAction::TakeSupplies,supply.revision,false});
-            require(scene.groundItems->count()==10,"The server did not collect one tagged rack");
+            require(scene.groundItems->count()==prior+10,"The server did not collect one tagged rack");
             roundtrip(world.snapshot(a));
-            world.missionControl(a,{MissionAction::Abandon,world.missionStatus(a).revision,false});
-            start(); require(scene.vehicles->count()==1 && scene.groundItems->count()==16,"Retry duplicated supply equipment");
+            retreat();
+            start();
+            require(scene.vehicles->count()==1 && scene.groundItems->count()==prior+10 &&
+                players.at(a).inventory.items().size()==6,"Retry duplicated supply equipment");
+            retreat();
+            send(a,MissionAction::Reset);
+            require(!world.missionStatus(a).onHold && players.at(a).inventory.items().empty() &&
+                players.at(a).vitals.health()<1 && saves.read(run.id).completed==1,
+                "Reset did not roll back to mission start");
+            start();
+            require(scene.groundItems->count()==prior+16,"Reset did not restore the looted rack");
             collectAndUseSupplies(world, a, players.at(a), scene);
             auto truck=scene.vehicles->pose(0);
             const auto displacement=extract+glm::vec3(0,1,0)-truck.chassis.center;
@@ -722,13 +807,85 @@ int main(int argc,char** argv) {
             scene.vehicles->setPose(0,truck,{});
             players.at(a).controller.teleport(extract); players.at(b).controller.teleport(extract+glm::vec3(1,0,0));
             world.step();
-            require(!world.missionStatus(a).running && saves.read(run.id).completed==2,"Gathering supplies and returning the team/truck did not complete mission two");
+            require(world.missionStatus(a).victory && saves.read(run.id).completed==2,"Gathering supplies and returning the team/truck did not complete mission two");
+            send(b,MissionAction::AcceptVictory);
+            send(a,MissionAction::KeepPlaying);
+            const auto before=scene.groundItems->count();
+            const auto carried=players.at(a).inventory.items().size();
+            require(carried==15 && players.at(a).weapons.slot()==1,"Death fixture needs an equipped SMG");
+            // Temporary hand mode can hold a physical preview while a gun is
+            // equipped. The preview still reserves its original inventory slot.
+            auto& survivor=players.at(a);
+            require(survivor.handInventory.begin("pistol_3"),"Could not retrieve the stowed pistol");
+            survivor.handInventory.update(10,survivor.camera,survivor.interaction,*scene.boxes,
+                *scene.groundItems,survivor.weapons,*scene.collision);
+            const auto grip=survivor.interaction.heldProp();
+            const auto* pistol=grip ? scene.groundItems->find(*grip) : nullptr;
+            require(pistol && survivor.inventory.held() && scene.groundItems->count()==before+1,
+                "Death fixture did not establish the physical hand reservation");
+            const auto pistolId=pistol->id;
+            players.at(a).vitals.applyDamage(1,viewer::InjuryBodyPart::UpperTorso);
+            world.step();
+            const auto drops=scene.groundItems->poses();
+            require(drops.size()==before+carried && players.at(a).inventory.items().empty() &&
+                std::count_if(drops.begin(),drops.end(),[](const auto& pose) {
+                    return pose.entry.item.id()=="submachine_gun" && pose.entry.weapon && pose.entry.weapon->loaded==28;
+                })==1,"Death duplicated or lost the equipped weapon, its ammo or a carried item");
+            require(!survivor.handInventory.active() && !survivor.interaction.heldProp() &&
+                std::count_if(drops.begin(),drops.end(),[&](const auto& pose) {
+                    return pose.entry.id==pistolId && pose.entry.item.id()=="pistol_3" &&
+                           pose.entry.weapon && pose.entry.weapon->loaded==12;
+                })==1,"Death must release the original held pistol and preserve its magazine");
+            world.step();
+            require(scene.groundItems->count()==drops.size() && world.snapshot(a).fallen.size()==2 &&
+                    saves.read(run.id).completed==2,"Death repeated drops or revoked victory");
+            require(world.missionStatus(a).hint.empty(),"A death after victory triggered a failure debriefing");
+        }
+        {
+            // A new server must load the finished field, including changes
+            // made after the objective completed, before adding the Basilica.
+            Scene scene(options); if (argc<=3) fixture(scene);
+            World world(scene,{true,"Campaign","",run.id,argv[2]});
+            const auto owner=world.join("Leader","host","one",true);
+            auto status=world.missionStatus(owner);
+            require(status.completed==2 && status.members.front().dead,"Reopening revived a fallen operator");
+            world.missionControl(owner,{MissionAction::ChooseOperator,status.revision,true,"fresh","Fresh"});
+            world.missionControl(owner,{MissionAction::Start,status.revision});
+            status=world.missionStatus(owner);
+            if (!status.running) throw std::runtime_error("Restart with additive scenario: "+status.notice);
+            const auto bodies=world.snapshot(owner).fallen;
+            require(std::any_of(bodies.begin(),bodies.end(),[&](const auto& body){
+                return body.appearanceId>=firstBodyAppearance && body.appearance && *body.appearance==*encodedLook;
+            }),"Reopening a campaign lost the fallen operator's appearance");
+            const auto checkpoint=decodeCheckpoint(saves.read(run.id).checkpoint);
+            const auto garrison=campaignConfig().missions[2].firstActor;
+            require(scene.groundItems->count()==checkpoint.ground.size()+3 && scene.vehicles->count()==1 &&
+                    scene.vehicles->pose(0).chassis.center==checkpoint.vehicles.front().chassis.center &&
+                    !scene.zombies.instances.at(garrison).removed && !checkpoint.actors.empty() &&
+                    !scene.zombies.instances.at(checkpoint.actors.front().id).removed,
+                    "New scenario overwrote the inherited world or omitted the new encounter");
+            world.missionControl(owner,{MissionAction::Retreat,status.revision});
+            require(world.missionStatus(owner).onHold && !world.missionStatus(owner).savePending,
+                    "Could not save an additive scenario");
+        }
+        {
+            Scene scene(options); if (argc<=3) fixture(scene);
+            World world(scene,{true,"Campaign","",run.id,argv[2]});
+            const auto owner=world.join("Fresh","host","fresh",true);
+            const auto held=world.missionStatus(owner);
+            require(held.onHold,"Reopening lost a held mission");
+            world.missionControl(owner,{MissionAction::Ready,held.revision,true});
+            world.missionControl(owner,{MissionAction::Start,held.revision});
+            const auto checkpoint=decodeCheckpoint(saves.read(run.id).checkpoint);
+            require(world.missionStatus(owner).running && scene.groundItems->count()==checkpoint.ground.size() &&
+                    !scene.zombies.instances.at(campaignConfig().missions[2].firstActor).removed,
+                    "A reopened retry reissued gear or regenerated actors");
         }
         auto third=saves.create("Church"); saves.complete(third.id,0); saves.complete(third.id,1);
         {
             Scene scene(options); if (argc<=3) fixture(scene);
             World world(scene,{true,"Campaign","",third.id,argv[2]});
-            const auto id=world.join(); auto revision=world.missionStatus(id).revision;
+            const auto id=world.join("Driver","host","driver",true); auto revision=world.missionStatus(id).revision;
             world.missionControl(id,{MissionAction::Ready,revision,true});
             world.missionControl(id,{MissionAction::Start,revision,false});
             if (!world.missionStatus(id).running) throw std::runtime_error(world.missionStatus(id).notice);
@@ -753,6 +910,7 @@ int main(int argc,char** argv) {
             for (std::size_t actor=0;actor<scene.zombies.instances.size();++actor)
                 if (!scene.zombies.instances[actor].removed) scene.zombies.knockDown(actor,{},viewer::SimulationClock::instance().seconds());
             world.step();
+            world.missionControl(id,{MissionAction::AcceptVictory,world.missionStatus(id).revision});
             require(world.missionStatus(id).finished && saves.read(third.id).completed==3,"Church completion did not finish the campaign");
         }
         {

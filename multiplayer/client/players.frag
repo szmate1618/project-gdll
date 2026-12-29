@@ -11,10 +11,12 @@ in float vStreetlight;
 in vec2 vUV;
 flat in int vFace;
 flat in vec4 vGarment;
+in vec3 vBindPosition;
+#include "character_fabric.glsl"
 out vec4 fragColor;
 void main() {
     vec3 color = uTextured ? texture(uAppearance, vec3(vUV, vFace)).rgb : uColor;
-    color = mix(color, vGarment.rgb, vGarment.a);
+    color = mix(color, fabric(vBindPosition), vGarment.a);
     if (uSkinned) {
         vec3 normal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
         color *= 0.72 + 0.32 * max(0.0, dot(normal, normalize(vec3(0.5, 0.9, 0.4)))) + 0.1 * normal.y;

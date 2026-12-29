@@ -115,6 +115,24 @@ CharacterMesh::CharacterMesh(const std::vector<viewer::PlayerSkinVertex>& skin, 
     }
 }
 
+CharacterFabric::CharacterFabric(GLuint program)
+    : print_(glGetUniformLocation(program, "uPrint")), cuff_(glGetUniformLocation(program, "uCuff")),
+      dyes_(glGetUniformLocation(program, "uDyes[0]")) {}
+
+void CharacterFabric::apply(const viewer::CharacterOutfit& outfit) const {
+    using viewer::ClothingSlot;
+    const auto* shirt = outfit[ClothingSlot::Upper].style;
+    const auto* legs = outfit[ClothingSlot::Lower].style;
+    glUniform1i(print_, shirt ? shirt->print : 0);
+    glUniform1f(cuff_, legs && legs->id == "shorts" ? .615f : legs && legs->id == "underwear" ? .79f : .164f);
+    std::array<float, 36> palette;
+    auto out = palette.begin();
+    for (auto slot : {ClothingSlot::Face, ClothingSlot::Upper, ClothingSlot::Lower, ClothingSlot::Feet})
+        for (const auto& color : outfit[slot].colors)
+            for (int i = 0; i < 3; ++i) *out++ = color[i] / 255.f;
+    glUniform3fv(dyes_, 12, palette.data());
+}
+
 void uploadCharacterMesh(GLuint& vao, GLuint& vbo, const std::vector<CharacterVertex>& vertices) {
     if (!vao) glGenVertexArrays(1, &vao);
     if (!vbo) glGenBuffers(1, &vbo);

@@ -10,3 +10,23 @@ body.mission-menu { background-color: #111315b3; }
 .mission-question { font-size: 18dp; text-align: center; }
 .mission-description { font-size: 13dp; margin-top: 8dp; text-align: center; }
 .mission-hint { font-size: 11dp; margin-top: 20dp; text-align: center; }
+
+#mission-copy, #mission-name, #mission-debriefing { display: none; }
+.campaign #mission-panel { margin-top: -180dp; border-top: 3dp #ec6962; }
+.campaign #mission-title { margin-bottom: 12dp; }
+.campaign #mission-name { display: block; color: #ffe193; text-align: center; margin-bottom: 9dp; font-size: 13dp; }
+.campaign #mission-copy { display: block; min-height: 48dp; line-height: 19dp; font-size: 13dp; text-align: center; color: #d3d8d5; }
+.victory #mission-panel { border-top-color: #83dcc0; }
+.debriefing #mission-panel { width: 440dp; margin-left: -249dp; margin-top: -218dp; }
+.debriefing #mission-debriefing { display: block; padding: 14dp 16dp; margin: 6dp 0dp 16dp; border-left: 2dp #83dcc0; background-color: #222426; font-size: 15dp; line-height: 21dp; word-break: break-word; }
+.victory #mission-title, .victory #mission-name { color: #83dcc0; }
+.victory #mission-abandon { background-color: #f5f6f2; color: #222426; }
+.victory #mission-abandon:focus, .victory #mission-abandon:hover { background-color: #83dcc0; }
+.death #mission-title { color: #ec9690; }
+.death #mission-abandon { display: none; }
+#mission-lost-face { display: none; }
+.death #mission-lost-face { display: block; width: 48dp; height: 48dp; margin: 0 auto 9dp auto; image-color: #ec9690; }
+.death #mission-panel { margin-top: -165dp; }
+.death.debriefing #mission-panel { margin-top: -198dp; }
+.death.debriefing #mission-debriefing { border-left-color: #ec6962; font-size: 14dp; text-align: center; }
+.victory #mission-abandon { border-color: #83dcc0; }

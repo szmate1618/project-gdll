@@ -10,6 +10,8 @@ namespace {
 CharacterAppearance flatten(const CharacterCanvas& canvas) {
     static_assert(CharacterCanvas::resolution == characterTextureResolution && CharacterCanvas::faceCount == characterTextureFaces);
     CharacterAppearance appearance; appearance.rgb.reserve(characterTextureBytes);
+    appearance.base=canvas.base();
+    appearance.ink=canvas.ink();
     for (const auto& side : canvas.images())
         for (std::size_t i = 0; i < side.rgba.size(); i += 4)
             appearance.rgb.insert(appearance.rgb.end(), side.rgba.begin() + i, side.rgba.begin() + i + 3);
@@ -32,6 +34,8 @@ CharacterAppearance loadSavedCharacterAppearance(const std::filesystem::path& ro
     }
     canvas.applyFace(loadCharacterFaceImage(icon->image));
     if (outfit) *outfit = clothes;
-    return flatten(canvas);
+    auto appearance=flatten(canvas);
+    appearance.outfit=clothes.value_or(viewer::defaultCharacterOutfit());
+    return appearance;
 }
 } // namespace multiplayer

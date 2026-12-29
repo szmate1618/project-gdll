@@ -237,9 +237,9 @@ struct ZombieLayer {
     void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations);
     // Population-local IDs are offset by first for reserved campaign slots.
     void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations,
-                           const std::vector<ZombieRouteContinuation>& continuations, std::size_t first = 0);
+                           const std::vector<ZombieRouteContinuation>& continuations, std::size_t first = 0, bool append = false);
     // Fixed-roster retry after restoring original spawns, including interrupted routes.
-    void restartScenarioRoutes();
+    void restartScenarioRoutes(std::size_t first = 0);
     // Comparison/diagnostic control. Nearby and ordinary behavior actors always
     // retain full movement; switching modes discards pending traveler segments.
     void setDistantScenarioTravelEnabled(bool enabled);
@@ -261,7 +261,7 @@ struct ZombieLayer {
                                 ZombieState initialState = ZombieState::idle, double wakeSeconds = 0);
     void setInteriorSleeping(std::size_t id, bool sleeping);
     // Fresh life in a retired slot, preserving asset normalization and network revisions.
-    void respawnZombie(std::size_t id, const glm::mat4& placement);
+    void respawnZombie(std::size_t id, const glm::mat4& placement, float health = 1.f);
     // Borrows the streamed interior registry; neither player membership nor
     // graph lookup depends on camera visibility.
     void setHouseNavigation(const FloorplanLayer* floorplans) { houseInvestigations_.setFloorplans(floorplans); }

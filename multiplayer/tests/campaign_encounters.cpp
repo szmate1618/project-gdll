@@ -138,6 +138,21 @@ destination = [37, -437, 57, -412]
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
     reject("version = 6","version = 7");
+    reject("id = \"supply\"","id = \"supply\"\nrebuild_world = 1");
+    auto rebuild=original;
+    rebuild.insert(rebuild.find("id = \"supply\""),"rebuild_world = true\n");
+    { std::ofstream out(path); out<<rebuild; }
+    const auto fresh=loadCampaignConfig(path);
+    check(fresh.missions[1].rebuildWorld && !fresh.missions[1].firstActor &&
+        fresh.missions[2].firstActor==fresh.missions[1].actorSlots,"Rebuild must replace the population");
+    auto empty=original;
+    const auto firstGroup=empty.find("[mission.zombies.crossing]");
+    empty.erase(firstGroup,empty.find("[[mission]]",firstGroup)-firstGroup);
+    { std::ofstream out(path); out<<empty; }
+    const auto additive=loadCampaignConfig(path);
+    check(additive.missions[1].zombies.hordes.empty() && !additive.missions[1].rebuildWorld &&
+        additive.missions[2].firstActor==additive.missions[0].actorSlots,
+        "An omitted population must retain all earlier slots");
     for (const std::string key:{"debriefing","failure_debriefing"}) {
         const auto position=original.find("\n"+key+" = ");
         check(position!=std::string::npos,"Campaign fixture missing "+key);

@@ -4,6 +4,7 @@
 #include "zombie_navigation.hpp"
 #include "zombie_scenario.hpp"
 #include <algorithm>
+#include <utility>
 
 namespace multiplayer {
 MissionStatus World::missionStatus(std::uint32_t observer) const {
@@ -14,19 +15,49 @@ MissionStatus World::missionStatus(std::uint32_t observer) const {
     result.briefing=!missionRunning_ || !players_.at(observer).deployed;
     result.title=missionOptions_.title; result.description=missionOptions_.description;
     result.notice=missionNotice_;
-    for (const auto& [id,player]:players_) result.members.push_back({id,player.characterName,player.missionReady,player.deployed});
+    const auto& viewer=players_.at(observer);
+    if (viewer.pendingDeployment) result.notice="Receiving operator appearance...";
+    result.owner=owner_;
+    result.operatorId=viewer.operatorId;
+    result.operatorRevision=viewer.operatorRevision;
+    result.race=race_!=nullptr;
+    for (const auto& [id,player]:players_)
+        result.members.push_back({id,player.characterName,player.missionReady,player.deployed,campaign_ && player.vitals.health()<=0});
     if (campaign_) {
-        result.campaign=true; result.completed=campaignRun_->completed;
-        result.finished=campaignRun_->completed==campaignMissionCount;
-        result.title=campaignConfig().title+" / "+campaignRun_->name+" / "+campaignMissionTitle(campaignRun_->completed);
-        result.description=campaignMissionBriefing(campaignRun_->completed);
-        if (missionRunning_) {
-            const auto& player=players_.at(observer);
-            campaign_->describe(result, player.controller.feet(), vehicleSeats_.car(observer)==noVehicle);
+        result.campaign=true;
+        result.onHold=held_ && !missionRunning_;
+        result.savePending=savePending_;
+        result.victory=won_;
+        result.choosingVictory=viewer.choosingVictory;
+        result.rejoining=!viewer.deployed && checkpoint_.positions.count(viewer.key());
+        result.canReturn=won_ && result.rejoining && !recall_ && viewer.vitals.health()>0;
+        if (recall_) result.recallSeconds=std::max(1,int(std::ceil(std::chrono::duration<double>(*recall_-Clock::now()).count())));
+        const auto field=campaignRun_->completed-(won_ ? 1u : 0u);
+        result.completed=viewer.deployed ? field : campaignRun_->completed;
+        result.finished=result.completed==campaignMissionCount;
+        if (field<campaignMissionCount) result.missionName=campaignConfig().missions[field].title;
+        result.title=campaignConfig().title+" / "+campaignRun_->name+" / "+campaignMissionTitle(result.completed);
+        result.description=campaignMissionBriefing(result.completed);
+        if (!viewer.deployed) {
+            const auto prefix=viewer.libraryId+":";
+            for (const auto& [key,record]:checkpoint_.operators) if (key.compare(0,prefix.size(),prefix)==0)
+                result.operators.push_back({key.substr(prefix.size()),float(record.health.health()/
+                    record.health.attributes().baseStats().health),!record.health.injuries().empty()});
+        }
+        if (missionRunning_ && (!won_ || viewer.deployed)) {
+            campaign_->describe(result,viewer.controller.feet(),vehicleSeats_.car(observer)==noVehicle);
+            if (won_) { result.objective="Mission complete"; result.interaction.reset(); }
         } else {
-            result.hint=retryHint_;
             result.objective="Progress: "+std::to_string(campaignRun_->completed)+" / "+
                 std::to_string(campaignMissionCount)+" missions completed";
+        }
+        if (result.onHold) {
+            result.hint=retryHint_;
+            if (liveWorld_) {
+                MissionStatus held;
+                campaign_->describe(held,viewer.controller.feet(),true);
+                result.progress=held.objective;
+            } else result.progress="Saved field positions, equipment and injuries";
         }
         result.extraction=campaign_->extraction(); result.target=campaign_->target();
         result.buildings=campaign_->buildings();
@@ -54,9 +85,12 @@ void World::prepareMission() {
         player.context = {};
         if (race_) race_->leave(id);
         player.body.follow(player.camera.position(),player.camera.direction(),false);
-        player.vitals={}; player.combatFeedback={}; player.velocity={};
+        player.combatFeedback={}; player.velocity={};
         player.inventoryDrag.cancel(); player.pendingInventoryActions.clear();
-        player.weapons=scene_.initialWeapons; player.inventory=scene_.initialInventory;
+        if (!campaign_) {
+            player.vitals={};
+            player.weapons=scene_.initialWeapons; player.inventory=scene_.initialInventory;
+        }
         player.weaponSwitch={}; player.weaponReload={};
         player.kick = {};
         player.punchSequence = player.punchTick = 0;
@@ -74,15 +108,32 @@ void World::prepareMission() {
         player.signals.clear(); player.campaignSlot.reset();
     }
     sleepPlan_=viewer::SleepPlan{};
-    scene_.dogs.behaviors.clear(); // Releases fetch joints before retiring corpses.
-    scene_.dogs.instances=startingDogs_; scene_.dogs.rebuildSpatialIndex();
-    scene_.grenades=std::make_unique<viewer::Grenades>(scene_.physics);
-    scene_.doors->reset();
-    if (auto* windows=scene_.collision->windows(); windows && !missionOptions_.persistentWindows) windows->reset();
-    for (std::size_t box=0;box<scene_.boxes->count();++box) scene_.boxes->retire(box);
-    if (campaign_) campaign_->prepare(campaignRun_->completed,players_.size());
-    else if (missionStarted_ || missionOptions_.scaledScenario) prepareScenario();
-    interiors_.resetFurniture();
+    const bool retry=campaign_ && held_;
+    const bool rebuild=campaign_ && !retry && campaignConfig().missions.at(campaignRun_->completed).rebuildWorld;
+    const bool keep=campaign_ && liveWorld_ && !rebuild;
+    if (!keep) {
+        fallen_.clear();
+        scene_.dogs.behaviors.clear();
+        scene_.dogs.instances=startingDogs_; scene_.dogs.rebuildSpatialIndex();
+        scene_.grenades=std::make_unique<viewer::Grenades>(scene_.physics);
+        scene_.doors->reset();
+        if (auto* windows=scene_.collision->windows(); windows && (campaign_ || !missionOptions_.persistentWindows)) windows->reset();
+        if (campaign_) {
+            while (scene_.boxes->count()) scene_.boxes->remove(scene_.boxes->count()-1);
+        } else for (std::size_t box=0;box<scene_.boxes->count();++box) scene_.boxes->retire(box);
+        interiors_.resetFurniture();
+    }
+    if (campaign_) {
+        if (!retry) baseline_=campaignRun_->checkpoint;
+        if (!(retry && keep)) {
+            const bool inherit=!rebuild && !checkpoint_.fingerprint.empty();
+            campaign_->prepare(campaignRun_->completed,retry ? checkpoint_.deployedCount : players_.size(),
+                               inherit ? &checkpoint_ : nullptr,keep);
+            if (inherit && !keep) restoreEnvironment();
+        }
+        liveWorld_=true;
+        held_=false;
+    } else if (missionStarted_ || missionOptions_.scaledScenario) prepareScenario();
     mapMarks_.clear();
     if (campaign_) {
         mapMarks_.push_back({nextMapMark_++,0,campaign_->extraction()});
@@ -128,8 +179,14 @@ void World::deployPlayer(std::uint32_t id, ServerPlayer& player) {
             if (std::none_of(players_.begin(),players_.end(),[&](const auto& p) { return p.second.campaignSlot==slot; })) break;
         }
         player.campaignSlot=slot;
-        const auto feet=campaign_->spawn(slot);
-        if (!player.controller.startFalling(feet+glm::vec3(0,player.controller.eyeHeight(),0),*scene_.collision))
+        const auto start=campaign_->spawn(slot);
+        const auto saved=checkpoint_.positions.find(player.key());
+        const auto place=[&](glm::vec3 feet) {
+            return player.controller.startFalling(feet+glm::vec3(0,player.controller.eyeHeight(),0),*scene_.collision);
+        };
+        // The previous spot can now contain a truck, a body or a closed door.
+        if ((saved==checkpoint_.positions.end() || !place(saved->second)) && !place(start) &&
+            !player.controller.spawn(start+glm::vec3(0,player.controller.eyeHeight(),0),*scene_.collision))
             throw std::runtime_error("Campaign starting position became obstructed");
         player.camera.setPosition(player.controller.eyePosition());
     } else if (race_) race_->join(id,vehicleSeats_,player.controller,player.camera,viewer::SimulationClock::instance().seconds());
@@ -146,78 +203,148 @@ void World::deployPlayer(std::uint32_t id, ServerPlayer& player) {
     player.held.pitch=player.camera.pitchDegrees();
     sleepPlan_.join(id,viewer::SimulationClock::instance().seconds());
 }
+void World::setAppearance(std::uint32_t id, AppearanceBytes appearance) {
+    auto& player=players_.at(id);
+    player.appearance=std::move(appearance);
+    if (const auto pending=std::exchange(player.pendingDeployment,{})) missionControl(id,*pending);
+}
 void World::missionControl(std::uint32_t id,const MissionControl& control) {
     if (!missionOptions_.enabled || control.revision!=missionRevision_ || !players_.count(id)) return;
     auto& player=players_.at(id);
-    if (control.action==MissionAction::Abandon) {
-        if (missionRunning_ && player.deployed) returnToBriefing(player.characterName+" abandoned the mission. Ready up to retry.");
-        return;
-    }
-    if (campaignRun_ && campaignRun_->completed==campaignMissionCount) return;
-    if (control.action==MissionAction::Ready) {
-        if (!player.deployed) {
-            player.missionReady=control.ready;
-            if (missionRunning_ && control.ready) {
-                try { deployPlayer(id,player); ++missionRevision_; }
-                catch (const std::exception& e) {
-                    player.campaignSlot.reset();
-                    player.missionReady=false;
-                    missionNotice_=e.what();
-                }
-            }
+    const auto action=control.action;
+    if (action==MissionAction::ChooseOperator && !player.deployed && !control.operatorId.empty() && !control.name.empty()) {
+        const auto key=player.libraryId+":"+control.operatorId;
+        if (campaign_) {
+            const auto stored=checkpoint_.operators.find(key);
+            if (stored!=checkpoint_.operators.end() && stored->second.health.health()<=0) return;
+            for (const auto& [otherId,other]:players_) if (id!=otherId && other.key()==key) return;
         }
+        player.operatorId=control.operatorId;
+        player.characterName=control.name;
+        player.appearance.reset();
+        player.pendingDeployment.reset();
+        if (campaign_) loadOperator(player);
+        ++player.operatorRevision;
+        player.missionReady=false;
+        if (control.ready && (!missionRunning_ || won_))
+            missionControl(id,{MissionAction::Ready,control.revision,true});
         return;
     }
-    if (control.action!=MissionAction::Start) {
-        if (campaign_ && missionRunning_ && player.deployed && player.vitals.health()>0 &&
-            !player.weaponSwitch.pending() && !player.weaponReload.pending() &&
-            !player.inventoryDrag.held() && !player.handInventory.active())
-            campaign_->interact(control.action,player.controller.feet(),vehicleSeats_.car(id)==noVehicle,
-                                player.inventory,player.weapons);
+    // The control lane can overtake a large painting on the bulk lane.
+    // Don't deploy this operator until we can preserve their actual look.
+    if (!player.deployed && player.expectsAppearance && !player.appearance &&
+        (action==MissionAction::Ready || action==MissionAction::ReturnToField)) {
+        if (action==MissionAction::Ready && !control.ready) player.pendingDeployment.reset();
+        else player.pendingDeployment=control;
         return;
     }
-    if (missionRunning_ || id!=players_.begin()->first ||
-        std::any_of(players_.begin(),players_.end(),[](const auto& p) { return !p.second.missionReady; })) return;
-    try {
-        if (campaignCompletionPending_) {
-            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
-            campaignCompletionPending_=false;
-            returnToBriefing("Mission completion saved. Ready up for the next mission.");
-            const auto& debriefing=campaignConfig().missions.at(campaignRun_->completed-1).debriefing;
-            if (!debriefing.empty()) missionNotice_+=" "+debriefing;
+    if (action==MissionAction::Abandon) {
+        if (!campaign_ && missionRunning_ && player.deployed)
+            returnToBriefing(player.characterName+" abandoned the mission. Ready up to retry.");
+        return;
+    }
+    const auto rejoin=[&] {
+        try { deployPlayer(id,player); }
+        catch (const std::exception& e) {
+            player.campaignSlot.reset();
+            player.missionReady=false;
+            missionNotice_=e.what();
+        }
+    };
+    if (campaign_) {
+        if (action==MissionAction::RetrySave && savePending_ && !missionRunning_) {
+            const bool advance=campaignCompletionPending_;
+            if (saveCampaign(advance)) {
+                if (advance) { held_=false; checkpoint_.positions.clear(); }
+                missionNotice_="Progress saved."; ++missionRevision_;
+            }
             return;
         }
+        if (!player.deployed && id==owner_) {
+            if (action==MissionAction::Reset && held_ && !missionRunning_ && !savePending_) resetMission();
+            if (won_ && action==MissionAction::Recall && !recall_) recall_=Clock::now()+std::chrono::seconds(60);
+            if (action==MissionAction::CancelRecall) recall_.reset();
+        }
+        if (player.deployed && (action==MissionAction::Retreat || (won_ && action==MissionAction::AcceptVictory))) {
+            withdraw(id);
+            if (std::none_of(players_.begin(),players_.end(),[](const auto& p){return p.second.deployed;}))
+                finishField(won_ ? "Victory saved. Everyone is back." : "Mission on hold. Retry when ready.");
+            else saveCampaign();
+            return;
+        }
+        if (won_ && player.choosingVictory && action==MissionAction::KeepPlaying) {
+            player.choosingVictory=false;
+            sleepPlan_.join(id,viewer::SimulationClock::instance().seconds());
+        }
+        if (won_ && action==MissionAction::ReturnToField && !player.deployed && !recall_ &&
+            checkpoint_.positions.count(player.key()) && player.vitals.health()>0) {
+            rejoin();
+            return;
+        }
+        if (campaignRun_->completed==campaignMissionCount || savePending_) return;
+    }
+    if (action==MissionAction::Ready) {
+        if (!player.deployed && (!campaign_ || player.vitals.health()>0)) {
+            player.missionReady=control.ready;
+            if (missionRunning_ && !won_ && control.ready) rejoin();
+        }
+        return;
+    }
+    if (action==MissionAction::TakeSupplies && campaign_ && missionRunning_ && player.playing() &&
+        player.vitals.health()>0 && !player.weaponSwitch.pending() && !player.weaponReload.pending() &&
+        !player.inventoryDrag.held() && !player.handInventory.active())
+        campaign_->interact(action,player.controller.feet(),vehicleSeats_.car(id)==noVehicle,player.inventory,player.weapons);
+    if (action!=MissionAction::Start || missionRunning_ || id!=players_.begin()->first ||
+        std::any_of(players_.begin(),players_.end(),[](const auto& p) { return !p.second.missionReady; })) return;
+    try {
         prepareMission();
         for (auto& [memberId,member]:players_) deployPlayer(memberId,member);
         missionRunning_=true; missionNotice_.clear(); retryHint_.clear(); ++missionRevision_;
     } catch (const std::exception& error) {
+        if (campaign_) { liveWorld_=false; held_=checkpoint_.deployedCount!=0; }
         returnToBriefing(std::string("Cannot start mission: ")+error.what());
     }
 }
 void World::updateMission() {
     std::vector<CampaignParticipant> participants;
-    bool allAlive=true;
-    for (const auto& [id,player]:players_) if (player.deployed) {
-        allAlive &= player.vitals.health()>0;
-        participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons});
+    bool loss=false;
+    for (auto& [id,player]:players_) if (player.deployed) {
+        if (campaign_ && player.vitals.health()<=0) {
+            loss=true;
+            withdraw(id);
+        } else participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons});
     }
-    if (participants.empty()) { returnToBriefing("The mission team left. Ready up to start again."); return; }
-    if (campaign_ && !allAlive) {
-        retryHint_=campaignConfig().missions.at(campaignRun_->completed).failureDebriefing;
-        returnToBriefing("A survivor was lost. Mission failed; campaign progress is unchanged.");
+    if (!campaign_) {
+        if (participants.empty()) returnToBriefing("The mission team left. Ready up to start again.");
         return;
     }
-    if (campaign_ && campaign_->update(participants)) {
-        try {
-            // Persist before advertising the next briefing.
-            campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).complete(campaignRun_->id,campaignRun_->completed);
-            returnToBriefing(campaignRun_->completed==campaignMissionCount ? "Máriabesnyő campaign complete. Progress saved." : "Mission complete. Progress saved. Prepare for the next mission.");
-            const auto& debriefing=campaignConfig().missions.at(campaignRun_->completed-1).debriefing;
-            if (!debriefing.empty()) missionNotice_+=" "+debriefing;
-        } catch (const std::exception& error) {
-            campaignCompletionPending_=true;
-            returnToBriefing(std::string("Mission complete; cannot save progress. Ready/start to retry saving: ")+error.what());
-        }
+    if (loss && !won_) {
+        retryHint_=campaignConfig().missions.at(campaignRun_->completed).failureDebriefing;
+        finishField("Operator lost. Choose a replacement to retry.");
+        return;
+    }
+    if (participants.empty()) { finishField("Everyone returned to briefing."); return; }
+    if (saveDeferred_ || loss) saveCampaign();
+    if (won_) {
+        return;
+    }
+    if (!campaign_->update(participants)) return;
+    for (auto& [id,p]:players_) if (p.deployed) {
+        p.handInventory.release(p.interaction,*scene_.groundItems,p.weapons);
+        p.inventoryDrag.cancel();
+        p.pendingInventoryActions.clear();
+        p.weapons.cancelTrigger();
+        p.choosingVictory=true;
+        sleepPlan_.leave(id,viewer::SimulationClock::instance().seconds());
+    }
+    if (saveCampaign(true)) {
+        won_=true;
+        ++missionRevision_;
+        missionNotice_="Victory saved.";
+    } else {
+        for (auto& [id,p]:players_) if (p.deployed) withdraw(id);
+        missionRunning_=false;
+        ++missionRevision_;
     }
 }
 } // namespace multiplayer

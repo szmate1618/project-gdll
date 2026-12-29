@@ -2604,6 +2604,43 @@ int main(int argc, char** argv) {
             click("mission-abandon"); click("mission-confirm");
             require(hud.takeMissionMenuAction() == viewer::MissionMenuAction::Abandon && !hud.takeMissionMenuAction(),
                 "Confirmed abandonment must be emitted once");
+            menuState.missionMode=viewer::MissionMenuMode::Campaign;
+            menuState.missionName="Supply run";
+            menuState.missionNotice="Only you return to briefing. Your team can keep going and you can rejoin while the mission is active.";
+            draw();
+            require(page->GetElementById("mission-abandon")->GetInnerRML()=="RETREAT TO BRIEFING","Missing personal retreat");
+            click("mission-abandon");
+            require(hud.takeMissionMenuAction()==viewer::MissionMenuAction::Abandon,"Retreat did not return to briefing");
+            menuState.missionMode=viewer::MissionMenuMode::Victory;
+            menuState.missionDebriefing="All sixteen accounted for. Good work.";
+            menuState.missionNotice="Accept victory to return to briefing. Stay in the field and all loot, injuries and deaths still count.";
+            draw();
+            if (argc>1) capture((std::string(argv[1])+"-victory.ppm").c_str(),pixels(1280,720),1280,720);
+            menuState.missionNotice="Returning to briefing in 00:30.";
+            draw();
+            auto* debrief=page->GetElementById("mission-debriefing");
+            require(debrief && debrief->IsVisible(true) && debrief->GetInnerRML()==menuState.missionDebriefing &&
+                    page->GetElementById("mission-copy")->GetInnerRML()==menuState.missionNotice,
+                "The debriefing and recall countdown must be visible together");
+            hud.missionMenuKey(viewer::MissionMenuKey::Activate);
+            draw();
+            require(hud.takeMissionMenuAction()==viewer::MissionMenuAction::Resume,"Keep playing must be the victory default");
+            click("mission-abandon");
+            require(hud.takeMissionMenuAction()==viewer::MissionMenuAction::Abandon,"Accept victory was unavailable");
+            menuState.missionMode=viewer::MissionMenuMode::Death;
+            menuState.missionName="Mara";
+            menuState.missionNotice="Mission on hold. Your equipment was left where you fell. Choose another operator to retry.";
+            draw();
+            require(!page->GetElementById("mission-abandon")->IsVisible(true),"Dead players cannot resume");
+            require(page->GetElementById("mission-lost-face")->IsVisible(true),"The loss screen needs the fallen face");
+            require(!debrief->IsVisible(true),"A victory debriefing must not appear on the loss screen");
+            auto& report=menuState.medical.emplace();
+            report.addInjury(viewer::PlayerInjury::impact(viewer::InjuryBodyPart::UpperTorso,viewer::InjuryCause::ZombieStrike,.8));
+            report.addInjury(viewer::PlayerInjury::impact(viewer::InjuryBodyPart::LeftHand,viewer::InjuryCause::DogBite,.25));
+            draw();
+            require(debrief->IsVisible(true) && debrief->GetInnerRML().find("Zombie strike · Upper torso")!=std::string::npos,
+                "The loss screen should explain the largest injury in the final medical record");
+            if (argc>1) capture((std::string(argv[1])+"-death.ppm").c_str(),pixels(1280,720),1280,720);
         }
         glDeleteSamplers(1, &sampler); glDeleteTextures(1, &texture); glDeleteTextures(1, &color);
         glDeleteTextures(1, &mapTexture);
