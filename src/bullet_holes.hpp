@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/vec3.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -11,21 +12,19 @@ struct BuildingHit {
 };
 struct BulletHole {
     BuildingHit hit;
-    std::uint32_t id; // Unique within the current world, also seeds the chipped edge.
-    std::uint64_t tick; // Original impact, including on late join.
+    std::uint32_t id; // Increasing within the current world, also seeds the chipped edge.
 };
-constexpr std::uint64_t bulletLifetimeTicks = 120 * 60;
 constexpr float bulletDistance = 60.f;
 
 // Render-side history. Predictions last only until their input resolves.
 class BulletHoles {
 public:
+    static constexpr std::size_t capacity=1024;
     struct Preview {
         BuildingHit hit;
         std::uint64_t command;
     };
     void insert(const BulletHole& hole);
-    void advance(std::uint64_t tick);
     void acknowledge(std::uint64_t command);
     void clear();
     const std::vector<BulletHole>& marks() const { return marks_; }

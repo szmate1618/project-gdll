@@ -14,21 +14,15 @@ void BulletHistory::retire() {
     const auto& oldest=history_.front().hole;
     const auto it=cells_.find(cell(oldest.hit.point));
     auto& ids=it->second;
-    if (ids.front()==oldest.id) ids.pop_front();
+    ids.pop_front();
     if (ids.empty()) cells_.erase(it);
     history_.pop_front();
 }
 
 void BulletHistory::add(viewer::BuildingHit hit,std::uint32_t shooter,std::uint64_t tick) {
-    if (history_.size()==4096) retire();
-    auto& ids=cells_[cell(hit.point)];
-    if (ids.size()==nearbyLimit) ids.pop_front();
-    ids.push_back(next_);
-    history_.push_back({{hit,next_++,tick},shooter});
-}
-
-void BulletHistory::advance(std::uint64_t tick) {
-    while (!history_.empty() && tick-history_.front().hole.tick>=viewer::bulletLifetimeTicks) retire();
+    if (history_.size()==capacity) retire();
+    cells_[cell(hit.point)].push_back(next_);
+    history_.push_back({{hit,next_++},shooter,tick});
 }
 
 void BulletHistory::nearby(glm::vec3 feet,std::uint32_t observer,std::uint64_t tick,
@@ -43,13 +37,17 @@ void BulletHistory::nearby(glm::vec3 feet,std::uint32_t observer,std::uint64_t t
     for (int i=x-1;i<=x+1;++i) for (int j=z-1;j<=z+1;++j) {
         const auto it=cells_.find({i,j});
         if (it==cells_.end()) continue;
-        for (auto id:it->second) {
-            const auto& mark=history_[id-firstId()].hole;
+        // Limit catch-up after filtering by distance. A busy far corner of
+        // the same cell must not hide an older hit right beside the player.
+        const auto& ids=it->second;
+        const auto end=out.size()+nearbyLimit;
+        for (auto id=ids.rbegin();id!=ids.rend() && out.size()<end;++id) {
+            const auto& mark=history_[*id-firstId()].hole;
             if (close(mark)) out.push_back(&mark);
         }
     }
     // A shooter looking through a scope can confirm a distant hit too.
-    for (auto it=history_.rbegin();it!=history_.rend() && tick-it->hole.tick<120;++it)
+    for (auto it=history_.rbegin();it!=history_.rend() && tick-it->firedAt<120;++it)
         if (it->shooter==observer && !close(it->hole)) out.push_back(&it->hole);
     const auto newer=[](const auto* a,const auto* b) { return a->id>b->id; };
     if (out.size()>nearbyLimit) {

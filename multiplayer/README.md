@@ -1316,21 +1316,23 @@ When the input resolves the client retires its preview. The server traces only
 pellets left over after actor hits, using the accepted weapon and aim. The
 existing shot input and snapshot acknowledgement carry all client information.
 
-Each snapshot uses one count byte. A new mark uses 21 bytes for the server ID,
-original age in ticks, world position in metres and compressed normal. At most
+Each snapshot uses one count byte. A new mark uses 19 bytes for the server ID,
+world position in metres and compressed normal. At most
 16 marks fit in an update, after the gameplay budget. Confirmed marks stay in
 the client's local cache. If an acknowledgement skips the update that carried
 a mark, the server can send it once more. Peers deduplicate by ID. Losing both
 copies can hide a cosmetic mark without affecting damage or glass breakage.
 
-The [server history](server/bullet_replication.cpp) retains up to 4,096 impacts
-for at most 120 simulation seconds. A 60 m grid indexes up to 128 recent marks
-per cell. Each peer receives up to the 128 newest eligible marks within 60 m,
-including when joining or approaching an area. Distant shots are also eligible
-for the shooter for two seconds. Clients use the original impact time for
-expiry. World resets clear the history. Spray drawings keep their independent
-ordered replay. The wire change requires matching protocol version 130 clients
-and servers.
+Marks have no time limit. The [server history](server/bullet_replication.cpp)
+stores the latest 4,096 impacts in the current world. Each client keeps its
+latest 1,024 received marks. Each buffer evicts the oldest ID when full, so a
+delayed update cannot displace a newer mark. World resets clear the history.
+
+On joining or approaching an area, a client can catch up on up to the 128
+newest eligible marks within 60 m. The server also sends distant impacts to
+the shooter during the first two seconds for scope feedback. The hit stays
+in history after that delivery window closes. Spray drawings keep their
+independent ordered replay. Clients and servers must both use protocol 131.
 
 ### Snapshot delivery
 

@@ -351,7 +351,6 @@ void World::emitNoise(const viewer::NoiseEvent& noise, double now) {
 }
 void World::step(Clock::time_point wallTime) {
     ++tick_;
-    bulletHistory_.advance(tick_);
     // Network ticks and animation/event timestamps share this clock, including
     // time spent in briefing. Physics, AI and vitals remain suspended below.
     auto& clock = viewer::SimulationClock::instance();

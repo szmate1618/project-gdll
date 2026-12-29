@@ -1129,21 +1129,11 @@ void bulletRecords(Wire& w,Snapshot& s) {
     w.integer(count);
     if (count>maxBulletUpdates) throw std::runtime_error("Invalid building impact count");
     if (w.reading) s.bulletHoles.resize(count);
-    // 4-byte ID, 2-byte age, world point and three signed normalized bytes.
-    // Send original age so a retry or a late join cannot extend a mark's life.
+    // Serial order is sufficient for eviction, even on a very late join.
     for (auto& h:s.bulletHoles) {
         w.integer(h.id);
-        std::uint16_t age=0;
-        if (!w.reading) {
-            if (h.tick>s.tick || s.tick-h.tick>=viewer::bulletLifetimeTicks ||
-                !(std::abs(glm::length(h.hit.normal)-1)<.001f))
-                throw std::runtime_error("Invalid building impact");
-            age=static_cast<std::uint16_t>(s.tick-h.tick);
-        }
-        w.integer(age);
-        if (!h.id || age>s.tick || age>=viewer::bulletLifetimeTicks)
-            throw std::runtime_error("Invalid building impact ID or age");
-        h.tick=s.tick-age;
+        if (!h.id || (!w.reading && !(std::abs(glm::length(h.hit.normal)-1)<.001f)))
+            throw std::runtime_error("Invalid building impact");
         w.vector(h.hit.point);
         for (int i=0;i<3;++i) {
             std::uint8_t value=0;

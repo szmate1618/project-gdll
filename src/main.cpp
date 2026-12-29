@@ -1364,9 +1364,9 @@ bool updateWeapons(AppState& app, double seconds) {
             if (dog && !nearerZombie) app.dogs->damage(dog->dog,config.caliber == viewer::ShotCaliber::high ? .2f : .1f,
                 direction*(config.caliber == viewer::ShotCaliber::high ? 6.f : 3.f));
             else if (!app.zombies || !app.zombies->shootWithOcclusion(origin,direction,app.displayedAnimationSeconds,app.world,config.caliber)) {
-                const auto tick=std::uint64_t(std::llround(seconds*60));
-                const auto impact=app.world.tracePellet(origin,direction,aim.projection(1)[1][1],std::uint32_t(tick));
-                if (impact.building) app.paint.bullets.insert({*impact.building,app.nextBulletHole++,tick});
+                const auto impact=app.world.tracePellet(origin,direction,aim.projection(1)[1][1],
+                                                        std::uint32_t(std::llround(seconds*60)));
+                if (impact.building) app.paint.bullets.insert({*impact.building,app.nextBulletHole++});
             }
         }
     }
@@ -2878,7 +2878,6 @@ int run(const Options& options) {
         };
         const auto fireWeapons = [&] {
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::weapons);
-            app.paint.bullets.advance(std::uint64_t(std::llround(simulationClock.seconds()*60)));
             if (updateWeapons(app, simulationClock.seconds())) {
                 muzzleSlot = app.weapons.slot();
                 muzzleModelPosition = app.weapons.equipped().config.muzzlePosition;

@@ -75,26 +75,63 @@ void protocol() {
     const auto base=encode(s).size();
     const auto normal=glm::normalize(glm::vec3(-.25f,.31f,-.89f));
     const BuildingHit hit{{-1012.35f,43.53f,2500.f},normal};
-    for (unsigned i=1;i<=maxBulletUpdates;++i) s.bulletHoles.push_back({hit,i,s.tick-100+i});
-    check(encode(s).size()==base+16*21,"Building impact wire budget");
+    for (unsigned i=1;i<=maxBulletUpdates;++i) s.bulletHoles.push_back({hit,i});
+    check(encode(s).size()==base+16*19,"Building impact wire budget");
     const auto decoded=wire(s);
-    check(decoded.bulletHoles.size()==16 && decoded.bulletHoles.front().tick==9901 &&
+    check(decoded.bulletHoles.size()==16 && decoded.bulletHoles.front().id==1 &&
           decoded.bulletHoles.front().hit.point==hit.point &&
-          glm::distance(decoded.bulletHoles.front().hit.normal,normal)<.008f,"Impact wire precision or age");
+          glm::distance(decoded.bulletHoles.front().hit.normal,normal)<.008f,"Impact wire precision or ID");
     const auto rejects=[](Snapshot invalid) {
         try { encode(invalid); } catch (const std::runtime_error&) { return true; }
         return false;
     };
-    auto bad=s; bad.bulletHoles.push_back({hit,17,10000});
+    auto bad=s; bad.bulletHoles.push_back({hit,17});
     check(rejects(bad),"Excess impacts");
     bad=s; bad.bulletHoles[0].id=2;
     check(rejects(bad),"Duplicate impact");
     bad=s; bad.bulletHoles[0].hit.normal={};
     check(rejects(bad),"Degenerate normal");
-    bad=s; bad.bulletHoles[0].tick=s.tick-bulletLifetimeTicks;
-    check(rejects(bad),"Expired impact");
-    bad=s; bad.bulletHoles[0].tick=s.tick+1;
-    check(rejects(bad),"Future impact");
+    bad=s; bad.bulletHoles[0].id=0;
+    check(rejects(bad),"Invalid zero impact ID");
+}
+
+constexpr std::uint64_t oneDay=24*60*60*60;
+
+void capacity() {
+    const BuildingHit wall{{0,1,1},{0,0,-1}},far{{200,1,1},{0,0,-1}};
+    BulletHoles cache;
+    for (unsigned i=1;i<=BulletHoles::capacity;++i) cache.insert({wall,i});
+    check(cache.marks().size()==1024 && cache.marks().front().id==1,"Local capacity");
+    cache.insert({far,42});
+    check(cache.marks().front().id==1 && cache.marks()[41].hit.point==wall.point,
+          "Duplicate evicted or overwrote an impact");
+    cache.insert({wall,1026});
+    check(cache.marks().size()==1024 && cache.marks().front().id==2,"Local oldest-first eviction");
+    cache.insert({wall,1});
+    cache.insert({wall,1025});
+    check(cache.marks().size()==1024 && cache.marks().front().id==3 &&
+          cache.marks()[1022].id==1025 && cache.marks().back().id==1026,
+          "Reordered delivery must keep the newest impact IDs");
+
+    // Both positions share a 60 m grid cell. Only the first impact is
+    // within 60 m of the origin, even after the opposite corner fills up.
+    BulletHistory history;
+    const BuildingHit corner{{59,1,59},{0,0,-1}};
+    history.add(wall,1,1);
+    for (unsigned i=2;i<=BulletHistory::capacity;++i) history.add(corner,1,i);
+    const auto join=[&](glm::vec3 feet) {
+        BulletReplication peer;
+        Snapshot batch; batch.tick=oneDay;
+        peer.append(history,feet,2,4096,batch);
+        return wire(batch).bulletHoles;
+    };
+    const auto full=join({});
+    check(history.firstId()==1 && full.size()==1 && full.front().id==1,
+          "One-day-old mark missing before server overflow");
+    history.add(corner,1,oneDay);
+    check(history.firstId()==2 && join({}).empty(),"Server failed to evict the oldest mark");
+    const auto recent=join(corner.point);
+    check(recent.size()==16 && recent.front().id==4097,"Eviction corrupted spatial index");
 }
 
 void replication() {
@@ -103,32 +140,31 @@ void replication() {
     BulletReplication peer;
     Snapshots client;
     const auto send=[&](std::uint64_t tick,glm::vec3 feet=glm::vec3(0),std::size_t budget=4096) {
-        history.advance(tick);
         Snapshot s; s.tick=tick;
         peer.append(history,feet,2,budget,s);
         return wire(s);
     };
     history.add(hit,1,1);
-    check(send(1,{},20).bulletHoles.empty(),"Marks exceeded leftover budget");
+    check(send(1,{},18).bulletHoles.empty(),"Marks exceeded leftover budget");
     const auto dropped=send(4);
     check(dropped.bulletHoles.size()==1,"Unsent mark lost to byte budget");
     check(send(7).bulletHoles.empty(),"Repeated while awaiting acknowledgement");
     peer.acknowledge(7);
     history.add(hit,1,8);
-    const auto fresh=send(10,{},21);
+    const auto fresh=send(10,{},19);
     check(fresh.bulletHoles.size()==1 && fresh.bulletHoles[0].id==2,"Fresh impact delayed by retry");
     peer.acknowledge(10);
     check(client.push(fresh,.2),"Missing live impact");
     const auto retry=send(13);
     check(retry.bulletHoles.size()==1 && retry.bulletHoles.front().id==1 &&
-          retry.bulletHoles.front().tick==1 && client.push(retry,.3),"Skipped snapshot did not retry");
+          client.push(retry,.3),"Skipped snapshot did not retry");
     const auto idle=send(16);
     peer.acknowledge(16);
     check(idle.bulletHoles.empty() && send(19).bulletHoles.empty(),"Old impacts on idle link");
     // Simulate a skipped acknowledgement of an update the client did receive.
     auto duplicate=retry; duplicate.tick=22;
     check(client.push(duplicate,.4) && client.paint().bullets.marks().size()==2 &&
-          client.paint().bullets.marks()[0].id==1,"Duplicate mark or reordered lifetime");
+          client.paint().bullets.marks()[0].id==1,"Duplicate mark or reordered impact");
     const glm::vec3 far(200,2,0);
     history.add({far,{1,0,0}},1,23);
     check(send(25).bulletHoles.empty(),"Distant player received impact");
@@ -141,26 +177,34 @@ void replication() {
     check(entry.bulletHoles.size()==1 && entry.bulletHoles[0].id==3,"Area entry missed older mark");
     peer.acknowledge(28);
     check(send(31).bulletHoles.empty() && send(34,far).bulletHoles.empty(),"Resent on unchanged re-entry");
-    auto expired=send(1+bulletLifetimeTicks);
-    check(client.push(expired,121) && client.paint().bullets.marks().size()==1 &&
-          client.paint().bullets.marks()[0].id==2,"Expiry must use original server tick");
+    const auto later=send(oneDay);
+    check(later.bulletHoles.empty() && client.push(later,86400) &&
+          client.paint().bullets.marks().size()==2,"Idle time removed or resent confirmed marks");
+    BulletReplication visitor;
+    Snapshot old; old.tick=oneDay;
+    visitor.append(history,{},4,4096,old);
+    const auto replay=wire(old);
+    check(replay.bulletHoles.size()==2 && replay.bulletHoles.back().id==1,
+          "Very late join lost older marks");
+    Snapshot retryOld; retryOld.tick=oneDay*2;
+    visitor.acknowledge(oneDay+3);
+    visitor.append(history,{},4,4096,retryOld);
+    check(wire(retryOld).bulletHoles.size()==2,"Retry lost old impacts");
     client.bulletHoles().previews.push_back({hit,33});
-    auto reset=send(2+bulletLifetimeTicks); reset.missionAttempt=1;
-    check(client.push(reset,122) && client.paint().bullets.marks().empty() &&
+    auto reset=send(oneDay+3); reset.missionAttempt=1;
+    check(client.push(reset,86401) && client.paint().bullets.marks().empty() &&
           client.paint().bullets.previews.empty(),"Mission change left stale marks");
-    for (unsigned i=0;i<5000;++i) history.add(hit,1,8000);
+    for (unsigned i=0;i<5000;++i) history.add(hit,1,oneDay+4);
     BulletReplication late;
     std::set<std::uint32_t> ids;
     for (unsigned i=0;i<9;++i) {
-        Snapshot batch; batch.tick=8000+i*3;
+        Snapshot batch; batch.tick=oneDay*2+i*3;
         late.append(history,{},4,4096,batch);
         check(batch.bulletHoles.size()==(i<8?16:0),"Late join batch bound");
         for (const auto& hole:wire(batch).bulletHoles) ids.insert(hole.id);
         late.acknowledge(batch.tick);
     }
     check(ids.size()==128 && *ids.begin()==4876 && *ids.rbegin()==5003,"Late join did not receive newest 128");
-    history.advance(8000+bulletLifetimeTicks);
-    check(send(16000).bulletHoles.empty(),"Expired history replayed");
 }
 
 void gameplay(const char* map) {
@@ -194,7 +238,8 @@ void gameplay(const char* map) {
           "Repeated input or unconfirmed shot duplicated the mark");
     const auto late=world.join();
     const auto replay=wire(world.snapshot(late));
-    check(replay.bulletHoles.size()==1 && replay.bulletHoles[0].tick==own.tick,"Late join lost shot origin time");
+    check(replay.bulletHoles.size()==1 && replay.bulletHoles[0].id==own.bulletHoles[0].id,
+          "Late join lost original impact ID");
     Snapshots playback;
     playback.bulletHoles().previews.push_back({own.bulletHoles[0].hit,1});
     check(playback.push(own,.1),"Shooter playback rejected");
@@ -208,7 +253,7 @@ void gameplay(const char* map) {
 int main(int argc,char** argv) {
     try {
         check(argc==2,"Expected a synthetic map");
-        surfaces(); protocol(); replication(); gameplay(argv[1]);
-        std::cout<<"Building impacts, wire size, area replay, retries and expiry passed\n";
+        surfaces(); protocol(); capacity(); replication(); gameplay(argv[1]);
+        std::cout<<"Building impacts, wire size, area replay, retries and buffer eviction passed\n";
     } catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }
