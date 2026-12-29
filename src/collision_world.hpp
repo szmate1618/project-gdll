@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model.hpp"
+#include "bullet_holes.hpp"
 #include "doorway.hpp"
 #include "map_limits.hpp"
 #include "water_world.hpp"
@@ -27,6 +28,7 @@ struct StaticCollisionFace {
     bool terrain = false; // Rendered terrain/roads; excludes buildings and vegetation.
     std::size_t windowWall = SIZE_MAX; // Original wall draw for locally replaceable masonry.
     bool paintable = false; // Ground, masonry wall or floor, excluding roofs and props.
+    bool building = false; // Visible building surfaces that can receive bullet marks.
 };
 
 // Permanent openings cut from the same world-space wall as the hinged doors.
@@ -173,7 +175,13 @@ public:
     // Install once, after door splitting and before constructing visibility or physics meshes.
     void enableWindows(Model& model);
     WindowLayer* windows() const;
-    // Cast one otherwise unclaimed pellet. Stop at the first opaque obstruction.
+    struct PelletImpact {
+        std::optional<BuildingHit> building;
+        bool shattered = false;
+    };
+    // Omit the damage tick for a read-only prediction. Actor hits are resolved first.
+    PelletImpact tracePellet(glm::vec3 origin, glm::vec3 direction, float projectionY,
+                             std::optional<std::uint32_t> damageTick = {}, float range = 10000.f) const;
     bool shootWindow(glm::vec3 origin, glm::vec3 direction, float projectionY,
                      std::uint32_t tick, float range = 10000.f) const;
     // Include vehicle panels for bullets without changing doorway, seat or camera sight tests.

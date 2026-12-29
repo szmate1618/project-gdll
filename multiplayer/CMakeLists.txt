@@ -40,7 +40,7 @@ viewer_warnings(multiplayer_paths)
 
 add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playback.cpp client/flashlights.cpp protocol.cpp session_settings.cpp procedural_race_session.cpp race_level.cpp race_progress.cpp server/race_session.cpp client/session_setup.cpp client/host_setup.cpp inventory_state.cpp ragdoll_pose_codec.cpp character_appearance_data.cpp character_appearances.cpp scene.cpp resources.cpp asset_validation.cpp network.cpp fragments.cpp
     outgoing_snapshots.cpp signals.cpp server/birds.cpp server/world.cpp server/vehicle_seats.cpp server/replication.cpp server/zombie_selection.cpp
-    server/wound_replication.cpp wound_codec.cpp
+    server/wound_replication.cpp wound_codec.cpp server/bullet_replication.cpp
     server/sounds.cpp server/vehicle_replication.cpp client/prediction.cpp client/snapshots.cpp client/player_playback.cpp client/vehicle_playback.cpp client/ragdoll_interpolation.cpp
     client/blood_playback.cpp client/ragdoll_playback.cpp client/zombie_prediction.cpp client/zombie_presentation_clock.cpp client/firearm_hits.cpp client/weapon_feedback.cpp client/weapon_audio.cpp client/sound_cues.cpp client/remote_weapon_playback.cpp)
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -222,6 +222,12 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:godollo_server>" "$<TARGET_FILE:godollo_client>"
         "${CMAKE_CURRENT_BINARY_DIR}/zombie-loopback-fixture")
     set_tests_properties(multiplayer_zombie_loopback PROPERTIES TIMEOUT 90)
+
+    add_executable(test_bullet_holes tests/test_bullet_holes.cpp)
+    target_link_libraries(test_bullet_holes PRIVATE multiplayer_core)
+    viewer_warnings(test_bullet_holes)
+    add_dependencies(test_bullet_holes viewer_test_asset)
+    add_test(NAME multiplayer_bullet_holes COMMAND test_bullet_holes "${VIEWER_TEST_ASSET}")
 
     add_executable(test_spray_paint tests/test_spray_paint.cpp)
     target_link_libraries(test_spray_paint PRIVATE multiplayer_core)

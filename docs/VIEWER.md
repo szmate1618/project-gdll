@@ -4731,6 +4731,19 @@ Its 2.88 kg sheet uses thin visible fabric with continuous collision plates.
 Sheet self-collision is disabled to keep the closed hinge grid stable.
 Multiplayer simulates the sheet on the server and replicates all 36 panel poses.
 
+### Building bullet holes
+
+Firearms leave small chipped marks on building walls, roofs and solid interior
+surfaces. Each shotgun pellet can leave its own mark. Glass still shatters,
+and a pellet can reach a wall through an open or broken pane. Closed doors,
+window frames, trees and movable props block shots without taking marks.
+
+These decals are cosmetic. They share the spray-paint renderer's lighting and
+clipping and leave collision intact. Marks last up to two minutes of simulation
+time, with up to 1,024 held locally. A scope extends the normal 60 m drawing
+range. See [multiplayer delivery](../multiplayer/README.md#building-bullet-holes)
+for the limits on rejoining and viewing older marks.
+
 ### Spray paint
 
 Look beside the starting bottle and gasoline can for red, yellow, blue, white

@@ -22,6 +22,7 @@ public:
     }
     void pushSetups(Scene& scene, const ZombieSetups& setups);
     void pushPose(const Scene& scene, const CorpsePose& pose, double receivedSeconds, double transitSeconds = 0);
+    viewer::BulletHoles& bulletHoles() { return paint_.bullets; }
     const viewer::PaintLayer& paint() const { return paint_; }
     const Snapshot& latest() const { return frames_.back(); }
     const std::vector<OperatorBody>& fallen() const {

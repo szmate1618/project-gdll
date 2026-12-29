@@ -1458,7 +1458,8 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
         }
     }
     if (ambientOcclusion_) ambientOcclusion_->draw(gpuProjection, sceneReversedDepth, framebuffer_);
-    if (paintLayer_ && (!paintLayer_->strokes.empty() || (paintPreview_ && !paintPreview_->empty()))) {
+    if (paintLayer_ && (!paintLayer_->strokes.empty() || (paintPreview_ && !paintPreview_->empty()) ||
+                        !paintLayer_->bullets.marks().empty() || !paintLayer_->bullets.previews.empty())) {
         if (!paintRenderer_) paintRenderer_=std::make_unique<PaintRenderer>(shaderDirectory_);
         bindBasicProgram(paintRenderer_->program(),paintRenderer_->uniforms());
         applyBasicSamplersAndVisibility();

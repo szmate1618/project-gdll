@@ -3,6 +3,7 @@
 #include "basic_shader_uniforms.hpp"
 #include "paint_geometry.hpp"
 #include <filesystem>
+#include <unordered_map>
 
 namespace viewer {
 class Camera;
@@ -27,6 +28,8 @@ private:
     };
     std::vector<Batch> batches_;
     std::vector<PaintVertex> visible_;
+    std::unordered_map<std::uint32_t,std::vector<PaintVertex>> bulletMeshes_;
+    std::uint64_t bulletRevision_=0;
     const PaintLayer* layer_=nullptr;
     std::uint64_t generation_=0;
     GLuint program_=0,vao_=0,buffer_=0;

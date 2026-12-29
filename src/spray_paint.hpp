@@ -2,6 +2,7 @@
 
 #include "inventory/spray_can.hpp"
 #include "noise.hpp"
+#include "bullet_holes.hpp"
 #include <optional>
 #include <vector>
 
@@ -25,8 +26,9 @@ bool validPaintStroke(const PaintStroke& stroke);
 
 struct PaintLayer {
     std::vector<PaintStroke> strokes;
+    BulletHoles bullets;
     std::uint64_t generation=0;
-    void clear() { strokes.clear(); ++generation; }
+    void clear() { strokes.clear(); bullets.clear(); ++generation; }
 };
 
 // Same read-only aim sampling on authority, standalone and local preview.

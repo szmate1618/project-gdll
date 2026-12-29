@@ -21,6 +21,7 @@
 #include "punch_prediction.hpp"
 #include "snapshots.hpp"
 #include "firearm_hits.hpp"
+#include "pellet_impacts.hpp"
 #include "signals.hpp"
 #include "boid/replica.hpp"
 #include "camera.hpp"
@@ -1169,6 +1170,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.combatCamera.reconcile(p.combatFeedback, now);
 #endif
                     spray.acknowledge(p.resolved);
+                    snapshots.bulletHoles().acknowledge(p.resolved);
                     const auto crafted = p.equippedCrafted ?
                         std::optional<viewer::Item>(viewer::restoreCraftedItem(*p.equippedCrafted)) : std::nullopt;
                     weaponDefinitions.synchronizeCrafted(crafted);
@@ -1538,6 +1540,17 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     feedback = graphics.weaponFeedback.advance(nextCommand, now, weaponDefinitions, *inventory);
                     if (feedback.firearmSlot) {
                         const auto slot = *feedback.firearmSlot;
+                        if (nextCommand.firearmShot) {
+                            auto aim=firingCamera;
+                            aim.setOrientation(nextCommand.movement.yawDegrees,nextCommand.pitch);
+                            const auto& shot=*nextCommand.firearmShot;
+                            const auto pellets=viewer::weaponShotDirections(equipped.config,
+                                viewer::inaccurateShotDirection(aim.direction(),shot.aimOffsetDegrees));
+                            tracePelletImpacts(*scene.collision,aim.position(),pellets,shot,{},
+                                [&](viewer::BuildingHit hit) {
+                                    snapshots.bulletHoles().previews.push_back({hit,nextCommand.sequence});
+                                });
+                        }
                         // The hit trace above used the displayed pre-shot aim.
                         // Recoil now changes presentation and the actual muzzle
                         // sent to observers, without changing that shot's ray.

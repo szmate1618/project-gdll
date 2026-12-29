@@ -59,10 +59,11 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 129; // Spray can slots, nozzle state and paint strokes.
+constexpr std::uint32_t protocolVersion = 130; // Sparse building bullet impacts.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
+constexpr std::size_t maxBulletUpdates = 16, bulletUpdateBytes = 21;
 constexpr std::size_t maxWindowUpdates = 128;
 constexpr std::uint64_t ragdollUpdateTicks = 3; // Uniform 20 Hz at the authoritative 60 Hz tick.
 constexpr std::size_t maxFirearmHits = 64; // Matches the weapon configuration's pellet limit.
@@ -384,6 +385,7 @@ struct Snapshot {
     std::uint32_t missionRevision = 0, missionAttempt = 0;
     std::uint32_t paintOffset = 0; // First index in the session's append-only paint layer.
     std::vector<viewer::PaintStroke> paint{};
+    std::vector<viewer::BulletHole> bulletHoles{}; // New hits and selective retries only.
     std::vector<viewer::WindowState> windows{}; // Sparse, retained until superseded or world reset.
 };
 using Message = std::variant<Hello, Welcome, Commands, Snapshot, Goodbye, Fragment, CorpsePose, PoseAck, BirdFrame, BirdResync,

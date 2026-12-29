@@ -1123,6 +1123,42 @@ void boxesRecords(Wire& w,std::vector<BoxState>& values) {
             throw std::runtime_error("Invalid box snapshot");
     });
 }
+void bulletRecords(Wire& w,Snapshot& s) {
+    if (s.bulletHoles.size()>maxBulletUpdates) throw std::runtime_error("Too many building impacts");
+    auto count=static_cast<std::uint8_t>(s.bulletHoles.size());
+    w.integer(count);
+    if (count>maxBulletUpdates) throw std::runtime_error("Invalid building impact count");
+    if (w.reading) s.bulletHoles.resize(count);
+    // 4-byte ID, 2-byte age, world point and three signed normalized bytes.
+    // Send original age so a retry or a late join cannot extend a mark's life.
+    for (auto& h:s.bulletHoles) {
+        w.integer(h.id);
+        std::uint16_t age=0;
+        if (!w.reading) {
+            if (h.tick>s.tick || s.tick-h.tick>=viewer::bulletLifetimeTicks ||
+                !(std::abs(glm::length(h.hit.normal)-1)<.001f))
+                throw std::runtime_error("Invalid building impact");
+            age=static_cast<std::uint16_t>(s.tick-h.tick);
+        }
+        w.integer(age);
+        if (!h.id || age>s.tick || age>=viewer::bulletLifetimeTicks)
+            throw std::runtime_error("Invalid building impact ID or age");
+        h.tick=s.tick-age;
+        w.vector(h.hit.point);
+        for (int i=0;i<3;++i) {
+            std::uint8_t value=0;
+            if (!w.reading) value=std::uint8_t(127+std::lround(127*h.hit.normal[i]));
+            w.integer(value);
+            if (w.reading) h.hit.normal[i]=(int(value)-127)/127.f;
+        }
+        if (w.reading) {
+            if (std::abs(glm::length(h.hit.normal)-1)>.007f)
+                throw std::runtime_error("Invalid building impact normal");
+            h.hit.normal=glm::normalize(h.hit.normal);
+        }
+    }
+    uniqueIds(s.bulletHoles);
+}
 void payload(Wire& w, Snapshot& s) {
     w.integer(s.tick);
     w.list(s.players, maxPlayers, [&](PlayerState& p) {
@@ -1309,6 +1345,7 @@ void payload(Wire& w, Snapshot& s) {
     w.list(s.zombies, maxZombieUpdatesPerSnapshot, [&](ZombieState& z) { zombieMotion(w, z); });
     windowsRecords(w, s.windows, maxWindowUpdates);
     uniqueIds(s.windows);
+    bulletRecords(w,s);
     w.integer(s.paintOffset);
     w.list(s.paint,maxPaintUpdates,[&](viewer::PaintStroke& stroke) {
         w.vector(stroke.from); w.vector(stroke.to); w.vector(stroke.normal);

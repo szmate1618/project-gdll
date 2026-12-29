@@ -108,7 +108,7 @@ std::optional<WindowHit> WindowLayer::wallHit(std::size_t wall,glm::vec3 p,Windo
     if (!b || !detailed(*b,view)) return {};
     // Adjoining mapped buildings sometimes share a wall plane. At equal
     // depth prefer the pane facing the shooter, independent of BVH ordering.
-    std::optional<WindowHit> back;
+    std::optional<WindowHit> back,frame;
     for (const auto first:query(p,p,cells_)) {
         const auto& candidate=building(first);
         const bool same=candidate.wall==wall;
@@ -116,6 +116,10 @@ std::optional<WindowHit> WindowLayer::wallHit(std::size_t wall,glm::vec3 p,Windo
         const bool facing=glm::dot(w.outward(),view.eye-p)>0;
         if (!same && (!facing || !detailed(candidate,view))) continue;
         if (std::abs(glm::dot(w.outward(),p-w.center))>(same?.025f:.0005f)) continue;
+        // The collision wall also spans the fixed frame and center post.
+        // They block a pellet but cannot support a masonry mark.
+        if (same && inside({glm::dot(w.right(),p-w.center),p.y-w.center.y},glm::vec2(w.width,w.height)*.5f))
+            frame=WindowHit{first,p,glm::length(p-view.eye),false};
         for (auto id=first;id<=first+unsigned(candidate.paired);++id) {
             const auto s=state(id);
             if (s.angle || s.broken()) continue;
@@ -126,7 +130,7 @@ std::optional<WindowHit> WindowLayer::wallHit(std::size_t wall,glm::vec3 p,Windo
             back=hit;
         }
     }
-    return back;
+    return back ? back : frame;
 }
 bool WindowLayer::shatter(const WindowHit& hit,glm::vec3 direction,std::uint32_t tick) {
     if (!hit.glass || !present(hit.id)) return false;

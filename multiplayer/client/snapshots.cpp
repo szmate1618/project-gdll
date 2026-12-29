@@ -131,6 +131,9 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     snapshot.woundContents.clear();
     snapshot.woundContents.reserve(woundContents_.size());
     for (const auto& item : woundContents_) snapshot.woundContents.push_back(item.second);
+    paint_.bullets.advance(snapshot.tick);
+    for (const auto& hole:snapshot.bulletHoles) paint_.bullets.insert(hole);
+    snapshot.bulletHoles.clear();
     if (!snapshot.paint.empty()) {
         const auto overlap=std::min(snapshot.paint.size(),paint_.strokes.size()-snapshot.paintOffset);
         paint_.strokes.insert(paint_.strokes.end(),snapshot.paint.begin()+overlap,snapshot.paint.end());

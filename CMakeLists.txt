@@ -571,7 +571,7 @@ target_sources(viewer_objects PRIVATE src/apartment_rooms.cpp src/apartment_comm
 target_sources(viewer_objects PRIVATE src/shop_floorplan.cpp src/shop_furnishing.cpp)
 target_sources(viewer_objects PRIVATE src/industrial_floorplan.cpp src/utility_service_rooms.cpp)
 target_sources(viewer_objects PRIVATE src/industrial_furnishing.cpp src/interior_prop_placement.cpp)
-target_sources(viewer_objects PRIVATE src/ground_weapon_shortcuts.cpp src/spray_paint.cpp src/paint_geometry.cpp src/ground_item_liquids.cpp src/liquid_effects.cpp src/ground_item_absorption.cpp)
+target_sources(viewer_objects PRIVATE src/ground_weapon_shortcuts.cpp src/spray_paint.cpp src/paint_geometry.cpp src/bullet_holes.cpp src/ground_item_liquids.cpp src/liquid_effects.cpp src/ground_item_absorption.cpp)
 target_link_libraries(viewer_objects PUBLIC viewer_collision viewer_physics viewer_weapons viewer_visibility viewer_interaction viewer_item_models viewer_application_paths viewer_liquid_geometry)
 viewer_warnings(viewer_objects)
 include(cmake/Doodads.cmake)

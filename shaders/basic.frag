@@ -533,8 +533,8 @@ float alphaMaskCutoff() {
 uniform vec2 uWetness; // Road water and current rainfall.
 #endif
 
-#if defined(RAIN_PUDDLES) || defined(CANOPY_COLOR)
-// Anchor both the crown lighting and the puddle outlines in world space.
+#if defined(RAIN_PUDDLES) || defined(CANOPY_COLOR) || defined(SPRAY_PAINT)
+// Stable noise in world space or the local coordinates of a decal.
 float cellHash(vec2 cell) {
     vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
     p += dot(p, p.yzx + 33.33);
@@ -1298,19 +1298,38 @@ void main() {
 #else
     vec4 color = uBaseColor * vColor;
 #ifdef SPRAY_PAINT
-    // A soft capsule footprint with stationary, stroke-local droplets. Blend
-    // subpixel grain toward the expected coverage so distant paint stays still.
-    vec2 local = vec2(vUV.x - clamp(vUV.x, 0., vBrush.x), vUV.y);
-    float radius = length(local);
-    float grainScale = 1. - smoothstep(.015, .07, length(fwidth(vUV)));
-    if (radius >= 1.) discard;
-    vec2 cell = floor(vUV * 46.);
-    uint grain = uint(int(cell.x)) * 48271u + uint(int(cell.y)) * 69621u + uint(vBrush.y) * 16777619u;
-    grain = (grain ^ (grain >> 13u)) * 2246822519u;
-    float noise = float(grain >> 16u) / 65536.;
-    float coverage = 1. - smoothstep(.28, 1., radius);
-    float droplets = step(noise, coverage);
-    color.a *= mix(coverage, droplets, grainScale * .84);
+    if (vBrush.x < 0.) {
+        // Bullet crater. A dark core, chipped rim and dust share the surface lighting.
+        float radius = length(vUV);
+        float pixel = length(fwidth(vUV));
+        vec2 seed = vec2(vBrush.y, .37 * vBrush.y);
+        float roughness = worldNoise(vUV * 6. + seed) - .5;
+        float grain = cellHash(floor(vUV * 29.) + seed) - .5;
+        grain *= 1. - smoothstep(.045, .17, pixel);
+        float r = radius * (1. + (.43 * roughness + .20 * grain) * (1. - smoothstep(.1, .4, pixel)));
+        float aa = clamp(.36 * pixel, .012, .12);
+        float core = 1. - smoothstep(.225 - aa, .225 + aa, r);
+        float rim = 1. - smoothstep(.37 - aa, .42 + aa, r);
+        float edge = .35 + .26 * grain + .22 * roughness - .20 * vUV.y / max(.1, radius);
+        vec3 chip = edge * vec3(1., .92, .78);
+        color.rgb = mix(mix(vec3(.028, .021, .016), chip, rim), vec3(.005, .004, .003), core);
+        float soot = (1. - smoothstep(.23, .86, r)) * (.71 + .42 * grain);
+        color.a = mix(soot, 1., rim) * (1. - smoothstep(.85, 1., radius));
+    } else {
+        // A soft capsule footprint with stationary, stroke-local droplets. Blend
+        // subpixel grain toward the expected coverage so distant paint stays still.
+        vec2 local = vec2(vUV.x - clamp(vUV.x, 0., vBrush.x), vUV.y);
+        float radius = length(local);
+        float grainScale = 1. - smoothstep(.015, .07, length(fwidth(vUV)));
+        if (radius >= 1.) discard;
+        vec2 cell = floor(vUV * 46.);
+        uint grain = uint(int(cell.x)) * 48271u + uint(int(cell.y)) * 69621u + uint(vBrush.y) * 16777619u;
+        grain = (grain ^ (grain >> 13u)) * 2246822519u;
+        float noise = float(grain >> 16u) / 65536.;
+        float coverage = 1. - smoothstep(.28, 1., radius);
+        float droplets = step(noise, coverage);
+        color.a *= mix(coverage, droplets, grainScale * .84);
+    }
 #endif
     if (uHasTexture && uWallFinish == 0 && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
 #endif

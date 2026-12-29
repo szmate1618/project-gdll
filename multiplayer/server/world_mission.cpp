@@ -114,6 +114,7 @@ void World::prepareMission() {
     const bool keep=campaign_ && liveWorld_ && !rebuild;
     if (!keep) {
         scene_.paint.clear();
+        bulletHistory_={};
         fallen_.clear();
         scene_.dogs.behaviors.clear();
         scene_.dogs.instances=startingDogs_; scene_.dogs.rebuildSpatialIndex();

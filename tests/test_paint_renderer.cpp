@@ -66,6 +66,30 @@ void checkPaint(const std::filesystem::path& root,const std::filesystem::path& m
         layer.clear(); brush.lift();
         renderer.render(camera);
         require(center()==clean,"World reset retained paint");
+        const auto impact=world.tracePellet(camera.position(),{0,0,-1},1.732f);
+        require(impact.building.has_value(),"Missing bullet receiver");
+        layer.bullets.previews.push_back({*impact.building,1});
+        renderer.render(camera);
+        require(center()[0]<clean[0]/2,"Bullet preview missing");
+        layer.bullets.acknowledge(1);
+        layer.bullets.insert({*impact.building,1,1});
+        renderer.render(camera);
+        require(center()[0]<clean[0]/2,"Confirmed bullet mark missing");
+        if (!capture.empty()) {
+            for (int i=1;i<=12;++i) {
+                const auto mark=world.tracePellet(camera.position(),
+                    {.09f*std::sin(17.f*i),.08f*std::cos(3.f*i),-1.f},1.732f);
+                require(mark.building.has_value(),"Missing wall in impact pattern");
+                layer.bullets.insert({*mark.building,std::uint32_t(1+i),1});
+            }
+            auto close=camera;
+            close.setPosition({0,1.5f,.39f});
+            renderer.render(close);
+            renderer.writeScreenshot(capture+"-bullets.ppm");
+        }
+        layer.bullets.advance(1+bulletLifetimeTicks);
+        renderer.render(camera);
+        require(center()==clean,"Expired bullet decal remained");
     }
     const auto down=camera.aimed({0,-1,-.15f});
     for (int i=0;i<20;++i) {

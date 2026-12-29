@@ -38,6 +38,8 @@ def check_credits(package):
     for shader in ("basic.vert", "basic.frag"):
         if "SPRAY_PAINT" not in (package / "shaders" / shader).read_text(encoding="utf-8"):
             raise RuntimeError(f"Missing spray paint support in {shader}")
+    if "vBrush.x < 0." not in (package / "shaders/basic.frag").read_text(encoding="utf-8"):
+        raise RuntimeError("Missing building bullet decal shader")
     map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
     for layer in ("satellite", "forest", "vegetation", "water", "fences"):
         if f'id="layer-{layer}"' not in map_ui:

@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "pellet_impacts.hpp"
 #include "window_layer.hpp"
 #include "player_medical.hpp"
 #include "player_fighting.hpp"
@@ -350,6 +351,7 @@ void World::emitNoise(const viewer::NoiseEvent& noise, double now) {
 }
 void World::step(Clock::time_point wallTime) {
     ++tick_;
+    bulletHistory_.advance(tick_);
     // Network ticks and animation/event timestamps share this clock, including
     // time spent in briefing. Physics, AI and vitals remain suspended below.
     auto& clock = viewer::SimulationClock::instance();
@@ -398,10 +400,8 @@ void World::step(Clock::time_point wallTime) {
         glm::vec3 origin;
         std::vector<glm::vec3> directions;
         viewer::ShotCaliber caliber;
-        std::vector<FirearmHit> hits;
-        std::vector<DogFirearmHit> dogHits;
-        std::uint32_t excludedMistObserver = 0;
-        std::uint8_t scope = 0;
+        FirearmShot report;
+        std::uint32_t shooter;
     };
     std::vector<Shot> shots;
     std::vector<viewer::MeleePlayer> bodies;
@@ -856,7 +856,7 @@ void World::step(Clock::time_point wallTime) {
                 } else if (!viewer::unarmedSlot(player.weapons.slot()))
                     shots.push_back({player.camera.position(), viewer::weaponShotDirections(config,
                         viewer::inaccurateShotDirection(player.camera.direction(), command.firearmShot->aimOffsetDegrees)),
-                        config.caliber, command.firearmShot->hits, command.firearmShot->dogHits, command.firearmShot->predictedMist ? id : 0,command.firearmShot->scope});
+                        config.caliber, *command.firearmShot, id});
             }
             player.held = command;
         }
@@ -935,24 +935,13 @@ void World::step(Clock::time_point wallTime) {
     }
     for (const auto& shot : shots) {
         emitNoise({shot.origin,110}, now);
-        // Intersection comes from the displayed client pose. Weapon identity,
-        // origin, pellet directions and caliber were captured when this command
-        // fired, before any later input could switch weapons or change aim.
-        // Actor intersections come from the displayed pose. Trace unclaimed
-        // pellets against the authoritative geometry, including explicit misses.
-        if (scene_.collision->windows() || scene_.vehicles->count()) {
-            std::array<bool,maxFirearmHits> claimed{};
-            for (const auto& h:shot.hits) claimed[h.pellet]=true;
-            for (const auto& h:shot.dogHits) claimed[h.pellet]=true;
-            const float fov=shot.scope==2?1.f:shot.scope==1?10.f:60.f;
-            const float projectionY=1.f/std::tan(glm::radians(fov*.5f));
-            for (std::size_t i=0;i<shot.directions.size();++i)
-                if (!claimed[i]) scene_.collision->shootWindow(shot.origin,shot.directions[i],projectionY,std::uint32_t(tick_));
-        }
-        for (const auto& report : shot.hits)
+        // Use the weapon and aim captured when this command actually fired.
+        tracePelletImpacts(*scene_.collision,shot.origin,shot.directions,shot.report,std::uint32_t(tick_),
+            [&](viewer::BuildingHit hit) { bulletHistory_.add(hit,shot.shooter,tick_); });
+        for (const auto& report : shot.report.hits)
             scene_.zombies.applyReportedShot(report.hit, shot.origin, shot.directions[report.pellet],
-                                            now, *scene_.collision, shot.caliber, shot.excludedMistObserver);
-        for (const auto& report : shot.dogHits) {
+                                            now, *scene_.collision, shot.caliber, shot.report.predictedMist ? shot.shooter : 0);
+        for (const auto& report : shot.report.dogHits) {
             // Dog reports contain an ID only. Use the authoritative torso height.
             const auto point = glm::vec3(scene_.dogs.instances[report.dog].root[3]) + glm::vec3(0,.4f,0);
             if (!scene_.collision->water().stopsShot(shot.origin,point))
@@ -1129,7 +1118,7 @@ Snapshot World::snapshot(std::uint32_t id) {
     // must not retain the old 180 m cutoff or suppress a newly recovered range.
     // Replication applies the reported scope FOV to this unscoped distance.
     view.maxDistance = viewer::eyesightRenderSettings(observer.vitals.attributes(), std::sqrt(3.f)).invisibleDistance;
-    return observer.replication.snapshot(scene_, observer.controller.feet(), std::move(s), view);
+    return observer.replication.snapshot(scene_, observer.controller.feet(), std::move(s), view, &bulletHistory_, id);
 }
 std::optional<DogFrame> World::nextDogs(std::uint32_t id) const {
     return players_.at(id).replication.nextDogs(scene_,tick_);

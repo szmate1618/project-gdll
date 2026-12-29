@@ -1309,6 +1309,31 @@ to the car. Parked fleets never activate native living-zombie capsules. The same
 collision module runs in the standalone viewer; clients only consume the
 authoritative movement and corpse poses.
 
+### Building bullet holes
+
+The shooter immediately previews [building impacts](../docs/VIEWER.md#building-bullet-holes).
+When the input resolves the client retires its preview. The server traces only
+pellets left over after actor hits, using the accepted weapon and aim. The
+existing shot input and snapshot acknowledgement carry all client information.
+
+Each snapshot uses one count byte. A new mark uses 21 bytes for the server ID,
+original age in ticks, world position in metres and compressed normal. At most
+16 marks fit in an update, after the gameplay budget. Confirmed marks stay in
+the client's local cache. If an acknowledgement skips the update that carried
+a mark, the server can send it once more. Peers deduplicate by ID. Losing both
+copies can hide a cosmetic mark without affecting damage or glass breakage.
+
+The [server history](server/bullet_replication.cpp) retains up to 4,096 impacts
+for at most 120 simulation seconds. A 60 m grid indexes up to 128 recent marks
+per cell. Each peer receives up to the 128 newest eligible marks within 60 m,
+including when joining or approaching an area. Distant shots are also eligible
+for the shooter for two seconds. Clients use the original impact time for
+expiry. World resets clear the history. Spray drawings keep their independent
+ordered replay. The wire change requires matching protocol version 130 clients
+and servers.
+
+### Snapshot delivery
+
 The server runs at 60 Hz, including two existing 120 Hz player substeps. It
 targets 20 essential world snapshots per second per player. The
 [snapshot schedule](server/snapshot_schedule.hpp) assigns each new connection

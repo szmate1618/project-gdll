@@ -1,5 +1,6 @@
 #pragma once
 #include "scene.hpp"
+#include "bullet_replication.hpp"
 #include "vehicle_replication.hpp"
 #include "wound_replication.hpp"
 #include "dog_replication.hpp"
@@ -21,7 +22,8 @@ public:
     Replication& operator=(Replication&&) noexcept = default;
     static constexpr std::size_t maxPoseTransfers = 100;
     Snapshot snapshot(Scene& scene, glm::vec3 feet, Snapshot state,
-                      const std::optional<ReplicationView>& view = {});
+                      const std::optional<ReplicationView>& view = {},
+                      const BulletHistory* history=nullptr,std::uint32_t observer=0);
     std::optional<DogFrame> nextDogs(const Scene& scene, std::uint64_t tick) const { return dogs_.nextFrame(scene.dogs,tick); }
     void dogsSent(const DogFrame& frame) { dogs_.frameSent(frame); }
     void acknowledgeSnapshot(std::uint64_t tick);
@@ -37,6 +39,7 @@ public:
 private:
     VehicleReplication vehicles_;
     WoundReplication contents_;
+    BulletReplication bullets_;
     // A receipt confirms exactly the revision prefix sent in that snapshot.
     std::uint32_t acknowledgedPaint_=0;
     std::deque<std::pair<std::uint64_t,std::uint32_t>> paintReceipts_;

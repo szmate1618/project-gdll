@@ -69,6 +69,7 @@ struct Triangle {
     bool wall : 1;
     bool hardSurface : 1;
     bool paintable : 1;
+    bool building : 1;
 
     // Exact world-space bounds, needed only for candidates within a leaf.
     Bounds bounds() const {
@@ -375,7 +376,7 @@ struct CollisionWorld::Impl {
     StaticCollisionFace staticFace(const Triangle& t) const {
         const auto draw=wall(t);
         return {faceIds[&t - triangles.data()],{t.a,t.b,t.c},t.hardSurface,t.terrain,
-                windows && windows->forDraw(draw) ? draw : SIZE_MAX,t.paintable};
+                windows && windows->forDraw(draw) ? draw : SIZE_MAX,t.paintable,t.building};
     }
     template<class Visitor>
     bool visitMasonry(const Triangle& t,const Bounds& region,Visitor visit) const {
@@ -466,7 +467,7 @@ struct CollisionWorld::Impl {
     std::uint64_t runtimeRevision = 0;
 
     void addTriangle(const CollisionFace& face, float winding, int group, bool terrain, bool roof,
-                     bool wallBase, bool road, bool hardSurface, bool paintStructure) {
+                     bool wallBase, bool road, bool hardSurface, bool paintStructure, bool buildingInterior) {
         Triangle triangle{};
         triangle.a = face[0]; triangle.b = face[1]; triangle.c = face[2];
         const auto cross = glm::cross(glm::dvec3(triangle.b) - glm::dvec3(triangle.a),
@@ -492,11 +493,61 @@ struct CollisionWorld::Impl {
         const float slope=std::abs(triangle.normal.y);
         triangle.paintable=(triangle.terrain && slope>.25f) || triangle.wall || triangle.foundation ||
             (paintStructure && (slope<.01f || slope>.999f));
+        triangle.building=roof || triangle.wall || triangle.foundation ||
+            (buildingInterior && (slope<.01f || slope>.999f));
         bounds.include(extent);
         if (group >= 0) groups[static_cast<std::size_t>(group)].bounds.include(extent);
         triangles.push_back(triangle);
         stats.terrainTriangles += triangle.terrain;
         stats.buildingTriangles += group >= 0 && groups[static_cast<std::size_t>(group)].namedBuilding;
+    }
+
+    const Triangle* pelletSurface(WindowView view,glm::vec3 end,double& nearest) const {
+        const auto origin=view.eye;
+        // Visit the nearer child first and shorten the search at every blocker.
+        // Long scoped misses must not enumerate the AABB of a town-wide ray.
+        struct Visit { std::uint32_t node; double enter; };
+        const auto delta=glm::dvec3(end)-glm::dvec3(origin);
+        const auto entry=[&](std::uint32_t id) {
+            const auto& bounds=nodes[id].bounds;
+            double low=0, high=nearest;
+            for (int d=0;d<3;++d) {
+                if (std::abs(delta[d])<1e-12) {
+                    if (origin[d]<bounds.low[d]-epsilon || origin[d]>bounds.high[d]+epsilon) return 2.;
+                    continue;
+                }
+                const double a=(double(bounds.low[d])-epsilon-origin[d])/delta[d];
+                const double b=(double(bounds.high[d])+epsilon-origin[d])/delta[d];
+                low=std::max(low,std::min(a,b)); high=std::min(high,std::max(a,b));
+                if (low>high) return 2.;
+            }
+            return low;
+        };
+        std::array<Visit,64> stack{};
+        unsigned count=nodes.empty()?0:1;
+        const Triangle* result=nullptr;
+        while (count) {
+            const auto v=stack[--count];
+            if (v.enter>nearest) continue;
+            const auto& node=nodes[v.node];
+            if (!node.count) {
+                const auto left = v.node + 1, right = node.firstOrRight;
+                Visit a{left,entry(left)},b{right,entry(right)};
+                if (a.enter>b.enter) std::swap(a,b);
+                if (b.enter<=nearest) stack[count++]=b;
+                if (a.enter<=nearest) stack[count++]=a;
+                continue;
+            }
+            for (auto i=node.firstOrRight;i<node.firstOrRight+node.count;++i) {
+                const auto& t=triangles[i];
+                double f;
+                if (!segmentTriangle(origin,end,t,&f) || f>nearest) continue;
+                const auto draw=wall(t);
+                if (t.wall && windows && windows->aperture(draw,glm::vec3(glm::dvec3(origin)+delta*f),view)) continue;
+                nearest=f; result=&t;
+            }
+        }
+        return result;
     }
 
     // Traverse only nodes crossed by the segment, stopping on the first
@@ -657,8 +708,9 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
                               draw.name.compare(draw.name.size() - 6, 6, "_walls") == 0;
         const bool importedGroundDraw = draw.name == "ground" || draw.name == "Ground" ||
             draw.name.find(" ground") != std::string::npos;
-        const bool paintStructure = importedGroundDraw || draw.name=="house_interior" ||
-            draw.name=="building_interior_floor" || draw.name=="wall" || draw.name=="walls" || draw.name=="floor";
+        const bool buildingInterior = draw.name=="house_interior" || draw.name=="building_interior_floor" ||
+            draw.name=="wall" || draw.name=="walls";
+        const bool paintStructure = importedGroundDraw || buildingInterior || draw.name=="floor";
         int group = -1;
         if (!terrain) {
             if (!namedBuilding.empty()) {
@@ -697,9 +749,9 @@ CollisionWorld::CollisionWorld(const Model& model, const std::vector<TrunkCollid
             const CollisionFace original{{glm::vec3(draw.transform * glm::vec4(mesh.position(ia), 1)),
                                           glm::vec3(draw.transform * glm::vec4(mesh.position(ib), 1)),
                                           glm::vec3(draw.transform * glm::vec4(mesh.position(ic), 1))}};
-            if (openings[drawIndex].empty()) data.addTriangle(original, winding, group, terrain, roof, wallBase, road || bridge, hardSurface, paintStructure);
+            if (openings[drawIndex].empty()) data.addTriangle(original, winding, group, terrain, roof, wallBase, road || bridge, hardSurface, paintStructure, buildingInterior);
             else for (const auto& face : cutCollisionDoorways(original, openings[drawIndex]))
-                data.addTriangle(face, winding, group, terrain, roof, wallBase, road, hardSurface, paintStructure);
+                data.addTriangle(face, winding, group, terrain, roof, wallBase, road, hardSurface, paintStructure, buildingInterior);
         }
         // Roads and scenery may overhang the terrain. Imported scenes can
         // instead have a named floor, such as the checker ground.
@@ -804,68 +856,42 @@ bool CollisionWorld::clearShot(glm::vec3 origin,glm::vec3 target) const {
 }
 bool CollisionWorld::shootWindow(glm::vec3 origin,glm::vec3 direction,float projectionY,
                                   std::uint32_t tick,float range) const {
-    auto* layer=windows();
+    return tracePellet(origin,direction,projectionY,tick,range).shattered;
+}
+
+CollisionWorld::PelletImpact CollisionWorld::tracePellet(glm::vec3 origin,glm::vec3 direction,float projectionY,
+        std::optional<std::uint32_t> damageTick,float range) const {
     if (!finite(origin) || !finite(direction) || glm::length(direction)<epsilon ||
-        !(range>0 && std::isfinite(range)) || !std::isfinite(projectionY)) return false;
+        !(range>0 && std::isfinite(range)) || !std::isfinite(projectionY)) return {};
     direction=glm::normalize(direction);
     if (auto* cars=vehicles()) {
         const auto panel=cars->panelHit(origin,direction,range);
         if (panel && lineOfSight(origin,panel->point,projectionY))
-            return !water().stopsShot(origin,panel->point) && cars->breakPane(panel->car,panel->part);
+            return {{},damageTick && !water().stopsShot(origin,panel->point) && cars->breakPane(panel->car,panel->part)};
     }
-    if (!layer) return false;
     const WindowView view{origin,projectionY};
     const auto end=origin+direction*range;
-    // Visit the nearer child first and shorten the search at every blocker.
-    // Long scoped misses must not enumerate the AABB of a town-wide ray.
-    struct Visit { std::uint32_t node; double enter; };
-    const auto delta=glm::dvec3(end)-glm::dvec3(origin);
     double nearest=1;
-    const auto entry=[&](std::uint32_t id) {
-        const auto& bounds=impl_->nodes[id].bounds;
-        double low=0, high=nearest;
-        for (int d=0;d<3;++d) {
-            if (std::abs(delta[d])<1e-12) {
-                if (origin[d]<bounds.low[d]-epsilon || origin[d]>bounds.high[d]+epsilon) return 2.;
-                continue;
-            }
-            const double a=(double(bounds.low[d])-epsilon-origin[d])/delta[d];
-            const double b=(double(bounds.high[d])+epsilon-origin[d])/delta[d];
-            low=std::max(low,std::min(a,b)); high=std::min(high,std::max(a,b));
-            if (low>high) return 2.;
-        }
-        return low;
-    };
-    std::array<Visit,64> stack{};
-    unsigned count=impl_->nodes.empty()?0:1;
-    std::size_t wall=SIZE_MAX;
-    while (count) {
-        const auto v=stack[--count];
-        if (v.enter>nearest) continue;
-        const auto& node=impl_->nodes[v.node];
-        if (!node.count) {
-            const auto left = v.node + 1, right = node.firstOrRight;
-            Visit a{left,entry(left)},b{right,entry(right)};
-            if (a.enter>b.enter) std::swap(a,b);
-            if (b.enter<=nearest) stack[count++]=b;
-            if (a.enter<=nearest) stack[count++]=a;
-            continue;
-        }
-        for (auto i=node.firstOrRight;i<node.firstOrRight+node.count;++i) {
-            const auto& t=impl_->triangles[i];
-            double f;
-            if (!segmentTriangle(origin,end,t,&f) || f>nearest) continue;
-            const auto draw=impl_->wall(t);
-            if (t.wall && layer->aperture(draw,glm::vec3(glm::dvec3(origin)+delta*f),view)) continue;
-            nearest=f; wall=draw;
+    auto* surface=impl_->pelletSurface(view,end,nearest);
+    auto wall=surface ? impl_->wall(*surface) : SIZE_MAX;
+    if (impl_->runtime) {
+        if (const auto* inside=impl_->runtime->impl_->pelletSurface(view,end,nearest)) {
+            surface=inside;
+            wall=SIZE_MAX;
         }
     }
-    auto hit=layer->movedHit(view,direction,float(nearest*range));
-    if (!hit && wall!=SIZE_MAX)
-        hit=layer->wallHit(wall,glm::vec3(glm::dvec3(origin)+delta*nearest),view);
-    // Also reject nearer streamed partitions, trunks, doors and props.
-    return hit && hit->glass && lineOfSight(origin,hit->point,projectionY) &&
-           !water().stopsShot(origin,hit->point) && layer->shatter(*hit,direction,tick);
+    const auto point=glm::vec3(glm::dvec3(origin)+(glm::dvec3(end)-glm::dvec3(origin))*nearest);
+    if (auto* layer=windows()) {
+        auto hit=layer->movedHit(view,direction,float(nearest*range));
+        if (!hit && wall!=SIZE_MAX) hit=layer->wallHit(wall,point,view);
+        if (hit) return {{},damageTick && hit->glass && lineOfSight(origin,hit->point,projectionY) &&
+            !water().stopsShot(origin,hit->point) && layer->shatter(*hit,direction,*damageTick)};
+    }
+    // Trunks, door leaves and props block the pellet without receiving a decal.
+    if (!surface || !surface->building || !lineOfSight(origin,point,projectionY) ||
+        water().stopsShot(origin,point)) return {};
+    const auto n=surface->normal;
+    return {BuildingHit{point,glm::dot(direction,n)>0 ? -n : n},false};
 }
 
 std::optional<Contact> CollisionWorld::staticSurface(glm::vec3 start, glm::vec3 end) const {

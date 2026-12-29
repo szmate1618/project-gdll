@@ -15,6 +15,7 @@ void Replication::resetMission() {
     resetWindows();
     acknowledgedPaint_=0; paintReceipts_.clear();
     contents_ = {};
+    bullets_ = {};
     dogs_ = {};
     // The client retires motion on a retry. Recompute visibility from the
     // new spawn and publish fresh motion even for actors on a slow cadence.
@@ -29,6 +30,7 @@ void Replication::resetMission() {
 void Replication::acknowledgeSnapshot(std::uint64_t tick) {
     vehicles_.acknowledge(tick);
     contents_.acknowledge(tick);
+    bullets_.acknowledge(tick);
     while (!paintReceipts_.empty() && paintReceipts_.front().first<=tick) {
         const auto [sent,count]=paintReceipts_.front();
         if (sent==tick) acknowledgedPaint_=std::max(acknowledgedPaint_,count);
@@ -43,7 +45,7 @@ void Replication::acknowledgeSnapshot(std::uint64_t tick) {
 }
 
 Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
-        const std::optional<ReplicationView>& view) {
+        const std::optional<ReplicationView>& view,const BulletHistory* history,std::uint32_t observer) {
     poseTick_ = s.tick;
     dogs_.append(scene.dogs,feet,s.tick,s.dogs,view ? &*view : nullptr);
     const auto population = scene.zombies.instances.size();
@@ -200,6 +202,8 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
     std::sort(interestedCorpses_.begin(), interestedCorpses_.end());
     const auto contentsBudget = std::min<std::size_t>(16*1024, available - s.zombies.size()*30);
     contents_.append(scene.zombies.woundContents(selected_,maxWoundContents),contentsBudget,s);
+    // Leave the entire gameplay allocation intact, including wound contents.
+    if (history) bullets_.append(*history,feet,observer,available-s.zombies.size()*30-contentsBudget,s);
     return s;
 }
 

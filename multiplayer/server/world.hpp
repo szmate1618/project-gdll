@@ -155,6 +155,7 @@ private:
     std::uint64_t tick_ = 0, nextMapMark_ = 1;
     std::vector<viewer::MapMark> mapMarks_;
     ServerSounds sounds_;
+    BulletHistory bulletHistory_;
     viewer::SleepPlan sleepPlan_;
     std::vector<std::size_t> sleepThreatCandidates_;
     MissionOptions missionOptions_;

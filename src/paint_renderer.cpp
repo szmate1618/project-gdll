@@ -2,6 +2,7 @@
 #include "collision_world.hpp"
 #include "particle_draw_state.hpp"
 #include "scene_depth.hpp"
+#include "player_eyesight.hpp"
 #include "shader_program.hpp"
 #include "visibility.hpp"
 #include <glm/gtc/type_ptr.hpp>
@@ -30,7 +31,7 @@ PaintRenderer::~PaintRenderer() {
 void PaintRenderer::draw(const Camera& camera,float aspect,const CollisionWorld& world,const PaintLayer& paint,
                          const std::vector<PaintStroke>* preview) {
     if (&paint!=layer_ || generation_!=paint.generation) {
-        batches_.clear(); layer_=&paint; generation_=paint.generation;
+        batches_.clear(); bulletMeshes_.clear(); layer_=&paint; generation_=paint.generation;
     }
     const auto& strokes=paint.strokes;
     for (std::size_t i=batches_.empty()?0:batches_.back().end;i<strokes.size();++i) {
@@ -45,7 +46,9 @@ void PaintRenderer::draw(const Camera& camera,float aspect,const CollisionWorld&
     }
     const auto eye=camera.position();
     const auto view=camera.view();
-    const Frustum frustum(camera.projection(aspect)*view);
+    const auto lens=camera.projection(aspect);
+    const Frustum frustum(lens*view);
+    const auto bulletRange=bulletDistance*eyesightMagnification(lens[1][1]);
     visible_.clear();
     for (auto& batch:batches_) {
         if (glm::distance(glm::clamp(eye,batch.low,batch.high),eye)>60 ||
@@ -61,6 +64,27 @@ void PaintRenderer::draw(const Camera& camera,float aspect,const CollisionWorld&
         auto id=strokes.size();
         for (const auto& stroke:*preview) appendPaintGeometry(world,stroke,id++,visible_);
     }
+    // Interiors can unload and reload while the authoritative marks remain.
+    if (bulletRevision_!=world.runtimeRevision()) {
+        bulletMeshes_.clear();
+        bulletRevision_=world.runtimeRevision();
+    }
+    const auto& marks=paint.bullets.marks();
+    for (auto it=bulletMeshes_.begin();it!=bulletMeshes_.end();) {
+        if (marks.empty() || it->first<marks.front().id) it=bulletMeshes_.erase(it);
+        else ++it;
+    }
+    for (const auto& mark:marks) {
+        const auto p=mark.hit.point;
+        if (glm::distance(p,eye)>bulletRange || !frustum.intersects(p-glm::vec3(.03f),p+glm::vec3(.03f)))
+            continue;
+        auto [it,added]=bulletMeshes_.try_emplace(mark.id);
+        if (added) appendBulletGeometry(world,mark.hit,mark.id,it->second);
+        visible_.insert(visible_.end(),it->second.begin(),it->second.end());
+    }
+    for (const auto& p:paint.bullets.previews)
+        if (glm::distance(p.hit.point,eye)<=bulletRange)
+            appendBulletGeometry(world,p.hit,std::uint32_t(p.command),visible_);
     if (visible_.empty()) return;
     const ParticleDrawState restore;
     glUseProgram(program_);
