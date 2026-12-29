@@ -149,6 +149,7 @@ private:
     viewer::InteriorObjects interiors_;
     viewer::ZombieDoorCollision zombieDoors_;
     viewer::MeleeCombat melee_;
+    viewer::PlayerGaits kickGaits_;
     viewer::VehicleZombieCollision vehicleZombies_;
     std::map<std::uint32_t, ServerPlayer> players_;
     std::uint32_t nextPlayer_ = 1;

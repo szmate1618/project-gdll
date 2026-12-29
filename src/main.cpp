@@ -779,6 +779,7 @@ struct AppState {
     viewer::WeaponMotion weaponMotion;
     viewer::CombatCameraFeedback combatCamera;
     std::uint64_t lastMeleeHitEvents = 0;
+    viewer::PlayerGaits kickGaits{VIEWER_PLAYER_GAITS};
     viewer::PlayerKick kick;
     viewer::SprayEmitter spray;
     viewer::PaintLayer paint;
@@ -1312,8 +1313,11 @@ bool updateWeapons(AppState& app, double seconds) {
     }
     if (kicking) {
         const auto player = app.rig.player().movementState();
-        app.weapons.fireAttempt(seconds, [&] { return app.kick.start(app.rig, player, seconds); });
-        const auto contact = app.kick.update(seconds, player, app.world, app.zombies, app.displayedAnimationSeconds);
+        const viewer::PlayerGround ground(app.world, app.floorplans ? &app.floorplans->stairs() : nullptr);
+        app.weapons.fireAttempt(seconds, [&] {
+            return app.kick.start(app.rig, player, seconds, app.rig.camera().pitchDegrees(), app.kickGaits, ground);
+        });
+        const auto contact = app.kick.update(seconds, player, ground, app.zombies, app.displayedAnimationSeconds);
         if (contact && app.audio) {
             if (contact->hit) app.audio->impact(contact->impact());
             else app.audio->punchMiss(contact->point);
@@ -3131,7 +3135,8 @@ int run(const Options& options) {
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling());
         if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
         const auto escape = app.driver.traversalPose(cars);
-        const bool traversing = bodyRenderer.updateTraversal(escape ? *escape : movement, app.world, dt, viewCamera.position(),
+        const bool traversing = bodyRenderer.updateTraversal(escape ? *escape : movement,
+            {app.world, &floorplans.stairs()}, dt, viewCamera.position(),
             handsVisible && !showWeapon && (escape || (app.rig.walking() && !app.driver.occupied() &&
             (movement.vault || (!app.handling() && viewer::unarmedSlot(app.weapons.slot()))))),
             app.kick.pose(simulationClock.seconds()));

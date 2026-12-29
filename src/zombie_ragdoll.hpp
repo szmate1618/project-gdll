@@ -77,6 +77,9 @@ public:
     [[nodiscard]] glm::mat4 rootTransform(std::size_t handle) const;
     [[nodiscard]] std::array<glm::vec3, ragdollPartCount> bodyPositions(std::size_t handle) const;
     [[nodiscard]] std::array<glm::mat4, ragdollPartCount> bodyTransforms(std::size_t handle) const;
+    // World-space colliders of a loose rig, indexed by RagdollPart.
+    struct Capsule { glm::vec3 a, b; float radius; };
+    [[nodiscard]] std::array<Capsule, ragdollPartCount> corpseCapsules(std::size_t handle) const;
     // Body transforms at activation, for applying subsequent physics deltas
     // to the exact animation pose captured by the caller.
     [[nodiscard]] std::array<glm::mat4, ragdollPartCount> restBodyTransforms(std::size_t handle) const;

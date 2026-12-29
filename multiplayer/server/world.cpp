@@ -16,6 +16,7 @@
 #include "grip_placement.hpp"
 #include "torch_item.hpp"
 #include "player_eyesight.hpp"
+#include "resources.hpp"
 #include <random>
 #include <algorithm>
 #include <cmath>
@@ -198,7 +199,8 @@ ServerPlayer::ServerPlayer(const viewer::Weapons& initialWeapons, const viewer::
 World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene), vehicleSeats_(scene),
     physicsScene_(scene.physics, *scene.collision, scene.model.boundsMin, scene.model.boundsMax),
     stakes_(*scene.groundItems,scene.physics,*scene.collision,&scene.zombies),
-    interiors_(scene.model, *scene.doors, 1), zombieDoors_(scene.physics), melee_(scene.physics), missionOptions_(std::move(mission)) {
+    interiors_(scene.model, *scene.doors, 1), zombieDoors_(scene.physics), melee_(scene.physics),
+    kickGaits_(resourceRoot() / "assets/player/locomotion.json"), missionOptions_(std::move(mission)) {
     viewer::SimulationClock::instance().reset();
     // Synthetic scenes can replace their collision world after construction.
     if (!scene.zombieCollisions) scene.zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(scene.zombies);
@@ -827,8 +829,11 @@ void World::step(Clock::time_point wallTime) {
                     scene_.paint,player.camera.position(),player.camera.direction(),tickSeconds/inputs))
                 noises.push_back(*hiss);
             if (canThrow && player.weapons.fireAttempt(now, [&] {
-                    if (player.weapons.slot() == viewer::kickSlot)
-                        return consumed && canKick && player.kick.start(player.controller, player.controller.movementState(), now);
+                    if (player.weapons.slot() == viewer::kickSlot) {
+                        if (!consumed || !canKick) return false;
+                        return player.kick.start(player.controller, player.controller.movementState(), now,
+                            player.camera.pitchDegrees(), kickGaits_, {*scene_.collision, &scene_.floorplans->stairs()});
+                    }
                     if (player.weapons.slot() != viewer::punchSlot)
                         return config.grenade || (consumed && validFirearmReport(scene_, player, command));
                     const auto style = player.weapons.punchStyle();
@@ -860,8 +865,8 @@ void World::step(Clock::time_point wallTime) {
             player.held = command;
         }
         if (player.weapons.slot() == viewer::kickSlot) {
-            const auto contact = player.kick.update(now, player.controller.movementState(), *scene_.collision,
-                                                    &scene_.zombies, now, id);
+            const auto contact = player.kick.update(now, player.controller.movementState(),
+                {*scene_.collision, &scene_.floorplans->stairs()}, &scene_.zombies, now, id);
             if (contact && contact->hit) sounds_.impact(tick_, contact->impact());
             else if (contact) sounds_.emit(tick_, SoundKind::punchAir, id, contact->point);
         }

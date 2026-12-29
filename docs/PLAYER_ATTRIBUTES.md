@@ -106,7 +106,10 @@ Let `K` be the striking leg's impairment and `S` the supporting leg's. Let
 
 - Power is `max(0.25, 1 + 0.55 × (M − 1) − 0.55 × K − 0.30 × S)`.
 - Base torso damage is `0.20 × power` in zombie health units. The usual hit
-  location multipliers apply. Unobstructed travel is `1.5 × power` metres.
+  location multipliers apply.
+- The unobstructed waist push travels `1.5 × power` metres. Multiply by
+  `1 − abs(height)` when blending the motion. Height goes from −1 for a
+  full stomp through 0 at the waist to +1 for a full snap.
 - A kick spends `0.085 × (1 + 0.30 × K + 0.50 × S)` stamina units at windup.
   A quarter of any stamina shortfall becomes strain. Strain at windup
   reduces damage and push distance linearly by up to 8% and adds up to

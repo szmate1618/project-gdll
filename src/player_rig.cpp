@@ -122,6 +122,11 @@ void poseArm(Arm& arm, const playerRig::Side& side, vec3 shoulder, const PlayerL
 }
 } // namespace
 
+glm::mat4 playerRig::soleFrame(const PlayerFootPose& foot) {
+    const auto toe = yaw(foot.yawDegrees - 90.f) * front;
+    return place({}, foot.sole, frame(foot.normal, toe));
+}
+
 PlayerUpperBody::Target punchTarget(const PlayerBodyPose& pose, int hand) {
     const auto fist = std::size_t(hand ? PlayerBodyPart::rightFist : PlayerBodyPart::leftFist);
     PlayerUpperBody::Target goal;

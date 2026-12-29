@@ -21,9 +21,9 @@ vec3 heading(float yaw) {
 std::array<vec3, 4> footprint(vec3 point, vec3 normal, vec3 front) {
     const auto left = glm::normalize(glm::cross(normal, front));
     const auto along = glm::cross(left, normal);
-    const auto toe = point + .20f * along;
-    const auto heel = point - .07f * along;
-    return {toe + .05f * left, toe - .05f * left, heel + .05f * left, heel - .05f * left};
+    auto corners = playerSoleCorners;
+    for (auto& p : corners) p = point + p.z * along + p.x * left;
+    return corners;
 }
 
 float rise(vec3 normal, vec3 offset) {

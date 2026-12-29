@@ -1001,8 +1001,11 @@ or number-row 0 for slot 0; mouse wheel up previews the next assigned action and
 previous, and left click confirms.
 Weapon changes show server-timed progress. Select **7** and left-click to equip
 [Kick](../docs/VIEWER.md#front-kick). Stand on solid ground, face a zombie and
-left-click again. The server checks stamina, leg injuries and strength, resolves
-contact at extension and sends the kicking side and elapsed time to observers.
+left-click again. Aim level for a snap to the head, at the waist for a push
+or steeply down for a stomp. The server locks the blend and heading at
+windup, checks stamina, leg injuries and strength, and sweeps the animated
+sole through extension. Observers receive the same aim, side and elapsed
+time. The content check includes the shared player locomotion clips.
 The same shortcut is available when starting a campaign.
 
 The starter Punch shortcut is **1** in free play and **0** in the campaign.
@@ -1341,7 +1344,7 @@ On joining or approaching an area, a client can catch up on up to the 128
 newest eligible marks within 60 m. The server also sends distant impacts to
 the shooter during the first two seconds for scope feedback. The hit stays
 in history after that delivery window closes. Spray drawings keep their
-independent ordered replay. Clients and servers must both use protocol 131.
+independent ordered replay. Clients and servers must both use protocol 132.
 
 ### Snapshot delivery
 

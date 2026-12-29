@@ -217,17 +217,19 @@ def main():
                         raise RuntimeError("Server startup failed:\n" + log.read_text())
                     time.sleep(.05)
                 common = ["assets/test.glb", "--connect", f"127.0.0.1:{port}", "--no-trees", "--zombie-count", "0"]
-                inventory = package / "inventory.toml"
-                original = inventory.read_bytes()
-                inventory.write_bytes(original + b"\n# Relocated resource lookup check\n")
-                try:
-                    rejected = subprocess.run([client, *common, "--headless", "--seconds", "2"], cwd=destination,
-                                              capture_output=True, text=True, timeout=10, env=environment)
-                    if rejected.returncode == 0 or "Content mismatch" not in rejected.stdout + rejected.stderr:
-                        raise RuntimeError("Client ignored its packaged inventory or failed unexpectedly:\n" +
-                                           rejected.stdout + rejected.stderr)
-                finally:
-                    inventory.write_bytes(original)
+                for resource in ("inventory.toml", "assets/player/locomotion.json"):
+                    path = package / resource
+                    original = path.read_bytes()
+                    # Preserve valid syntax while changing the handshake fingerprint.
+                    path.write_bytes(original + b"\n")
+                    try:
+                        rejected = subprocess.run([client, *common, "--headless", "--seconds", "2"], cwd=destination,
+                                                  capture_output=True, text=True, timeout=10, env=environment)
+                        if rejected.returncode == 0 or "Content mismatch" not in rejected.stdout + rejected.stderr:
+                            raise RuntimeError(f"Client ignored its packaged {resource} or failed unexpectedly:\n" +
+                                               rejected.stdout + rejected.stderr)
+                    finally:
+                        path.write_bytes(original)
                 if args.graphics:
                     screenshot = destination / "frame.ppm"
                     # Exercise all three Balanced AO passes from the relocated package.

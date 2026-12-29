@@ -4278,18 +4278,31 @@ The fallback box shows the weight shift and dip using its upper body.
 ### Front kick
 
 Press **7** and **left-click** to equip Kick. Face a nearby zombie while
-standing on the ground and **left-click again** to kick. Each press starts
-one attempt. The knee lifts for 0.25 seconds before the foot strikes. Losing
-your footing, crouching or changing equipment during windup cancels the hit.
-The leg returns by 0.65 seconds. You can start another kick after one second.
+standing on the ground and **left-click again** to kick. The direction locks
+when the kick starts. Aim between the following angles to blend the motions.
 
-The foot sweeps forward at waist height and hits at most one visible zombie
-within 1.35 m. A clear torso hit at zero strain with default attributes costs 0.085 stamina,
-removes 20% of a zombie's full health and pushes it back 1.5 m on open ground.
-Limb hits do half damage. Misses still cost stamina. The zombie recoils and
-slides to a stop over 0.25 seconds, with terrain, obstacles and other zombies
-limiting its travel. A survivor spends 0.6 seconds staggered from impact before
-it can chase or attack again.
+| Aim from eye level | Motion |
+| --- | --- |
+| Up, level or up to 5° down | Raise the knee high, snap the ball of the foot toward the head and immediately fold the shin back. |
+| 25–40° down | Push forward at waist or stomach height with the full sole. |
+| 75° down or steeper | Lift the knee and drive the sole almost straight down just in front of you. |
+
+Each press starts one attempt. Contact resolves at 0.25 seconds. Losing your
+footing, crouching or changing equipment during windup cancels the hit. The
+leg returns by 0.65 seconds. You can start another kick after one second.
+
+Only the striking part of the boot's path can hit. A low obstacle can sit
+below a snap, and a raised tread can catch a stomp early. The first clear
+contact counts, with a 1.35 m limit on the distance to a standing zombie.
+Actual reach depends on the motion. A downward kick can also move a fallen
+zombie's loose limb without dealing damage again.
+
+With default attributes and no strain, a kick costs 0.085 stamina even on
+a miss. A torso hit removes 20% of full health, a head hit 40% and a limb hit
+10%. The waist kick pushes a zombie back 1.5 m on open ground over 0.25
+seconds. Terrain, obstacles and other zombies limit its travel. The shove
+fades to zero at a full snap or stomp. A survivor staggers for 0.6 seconds
+from impact before it can chase or attack again.
 
 The player kicks with the healthier leg. [Leg strength and injuries](PLAYER_ATTRIBUTES.md#front-kicks)
 affect the strike and the effort of balancing on the other foot.

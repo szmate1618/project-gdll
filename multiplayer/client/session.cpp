@@ -1746,7 +1746,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
                 if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
                 const auto escape = in.driver.traversalPose(*scene.vehicles);
-                graphics.body->updateTraversal(escape ? *escape : movement, *scene.collision, float(dt), viewCamera.position(),
+                graphics.body->updateTraversal(escape ? *escape : movement,
+                    {*scene.collision, &scene.floorplans->stairs()}, float(dt), viewCamera.position(),
                     handsVisible && !showWeapon && (escape || (!in.driver.occupied() &&
                     (movement.vault || (!in.handling() && viewer::unarmedSlot(in.equippedSlot))))),
                     ownState.kick.advanced(now - ownStateReceivedAt));

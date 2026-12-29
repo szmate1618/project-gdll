@@ -1193,6 +1193,10 @@ void payload(Wire& w, Snapshot& s) {
             if (p.kick.elapsed != -1) {
                 if (!p.kick.active()) throw std::runtime_error("Invalid kick pose");
                 w.flag(p.kick.right);
+                w.number(p.kick.height);
+                w.number(p.kick.yawDegrees);
+                if (std::abs(p.kick.height) > 1 || std::abs(p.kick.yawDegrees) > 180)
+                    throw std::runtime_error("Invalid kick aim");
             }
         } else if (w.reading) p.kick = {};
         if (viewer::directionalMeleeSlot(p.slot)) {

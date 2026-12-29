@@ -153,7 +153,7 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         actor.feet = movement.feet;
         actor.time = seconds;
         auto pose = actor.motion.pose();
-        viewer::playerRig::applyKick(pose, p.kick, movement.bodyYawDegrees);
+        viewer::playerRig::applyKick(pose, p.kick, ground);
         actor.palette = viewer::playerSkinMatrices(pose, actor.upper);
     }
 }

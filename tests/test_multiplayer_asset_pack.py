@@ -47,6 +47,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.write("assets/dry_tree_impostor.glb", glb({"extras": {"dry_tree": True}}))
         self.zombie = self.write("assets/zombies/models/Zombie.glb", glb({}))
         self.write("assets/pigeon/flock.json", b'{"schema":"godollo.pigeon-flock","version":1}\n')
+        self.write("assets/player/locomotion.json", b'{"version":6}\n')
         repository = Path(__file__).resolve().parents[1]
         for name in ("README.md", "sources.json"):
             self.write(f"assets/pigeon/{name}", (repository / "assets/pigeon" / name).read_bytes())
@@ -700,7 +701,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         expected = {"output/town.glb", "output/ATTRIBUTION.md", "output/trees.instances.json", "output/poles.instances.json", "output/guardrails.glb",
                     "output/water.glb", "assets/tree.glb", "assets/dry_tree_impostor.glb", "output/osm/forest_patches.json", "assets/side.png", "assets/top.png", "assets/shrub.png", "inventory.toml",
                     "assets/zombies/models/Zombie.glb", "assets/zombies/models/lods.json"}
-        expected.update({"vehicles/car.toml", "assets/pigeon/flock.json",
+        expected.update({"vehicles/car.toml", "assets/player/locomotion.json", "assets/pigeon/flock.json",
                          "assets/pigeon/README.md", "assets/pigeon/sources.json"})
         expected.update({"doors.toml", "skills.toml", "skills/melee/punch.skill.toml", "skills/melee/kick.skill.toml",
                          "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml"})

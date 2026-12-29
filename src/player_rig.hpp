@@ -10,6 +10,8 @@ namespace viewer {
 // GDRIG001 bind pose, in metres. Slot zero leaves unskinned debug geometry alone.
 // tools/player_locomotion/prepare.py binds the matching FBX control points.
 namespace playerRig {
+// Upright player's boot, including pitch and roll, at the sole below the ankle.
+glm::mat4 soleFrame(const PlayerFootPose& foot);
 constexpr int pelvis = 1, chest = 2, head = 3, spine = 14, neck = 15;
 struct Side {
     explicit Side(int i) : s(i == 0 ? 1.f : -1.f), thigh(4 + 5 * i), collar(16 + i), hand(18 + i) {}

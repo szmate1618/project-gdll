@@ -1,23 +1,30 @@
 #pragma once
 
 #include "acoustics.hpp"
+#include "player_locomotion.hpp"
 #include <glm/vec3.hpp>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <vector>
 
 namespace viewer {
 struct FPSState;
 struct ZombieLayer;
-class CollisionWorld;
 
 inline constexpr float kickImpactSeconds = .25f, kickDurationSeconds = .65f;
 inline constexpr double kickCooldownSeconds = 1.;
 struct KickPose {
     float elapsed = -1;
     bool right = true;
+    float height = 0; // -1 stomp, 0 waist push, +1 head snap.
+    float yawDegrees = -90; // World heading captured at windup, including strain.
     bool active() const { return elapsed >= 0 && elapsed < kickDurationSeconds; }
     KickPose advanced(double seconds) const {
-        return active() ? KickPose{elapsed + float(seconds), right} : KickPose{};
+        if (!active()) return {};
+        auto next = *this;
+        next.elapsed += float(seconds);
+        return next;
     }
 };
 struct KickProfile {
@@ -36,24 +43,30 @@ struct KickContact {
 // The weapon trigger owns the cooldown. Only an accepted press spends stamina.
 class PlayerKick {
 public:
+    // The shared clips must outlive the windup. Ground is borrowed for this step.
     template<class Movement>
-    bool start(Movement& movement, const FPSState& player, double now) {
-        if (!begin(player, now)) return false;
+    bool start(Movement& movement, const FPSState& player, double now, float pitchDegrees,
+               const PlayerGaits& clips, PlayerGround ground) {
+        if (!begin(player, now, pitchDegrees, clips, ground)) return false;
         movement.spendCombatStamina(profile_.stamina);
         return true;
     }
-    void cancel() { started_.reset(); }
+    void cancel() { started_.reset(); motion_.reset(); }
     KickPose pose(double now) const;
     std::uint64_t hitEvents() const { return hits_; }
-    // Sample the current positions at extension, once per kick, even across a skipped tick.
-    std::optional<KickContact> update(double now, const FPSState& player, const CollisionWorld& scene,
+    // Trace the extension, then resolve one hit against the current targets at impact.
+    std::optional<KickContact> update(double now, const FPSState& player, PlayerGround ground,
                                       ZombieLayer* zombies, double animationSeconds, std::uint32_t attacker = 0);
 private:
-    bool begin(const FPSState& player, double now);
+    bool begin(const FPSState& player, double now, float pitchDegrees, const PlayerGaits& clips, PlayerGround ground);
+    void trace(const FPSState& player, PlayerGround ground, float elapsed);
     KickProfile profile_{};
-    float yawError_ = 0;
+    KickPose strike_;
     std::optional<double> started_;
-    bool resolved_ = false;
+    std::unique_ptr<PlayerLocomotion> motion_;
+    glm::vec3 previousFeet_{};
+    float previousTime_ = 0;
+    std::vector<PlayerFootPose> path_;
     std::uint64_t hits_ = 0;
 };
 } // namespace viewer

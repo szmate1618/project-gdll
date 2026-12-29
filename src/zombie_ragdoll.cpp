@@ -521,6 +521,25 @@ public:
         return result;
     }
 
+    std::array<ZombieRagdollWorld::Capsule, partCount> corpseCapsules() const {
+        std::array<ZombieRagdollWorld::Capsule, partCount> result{};
+        for (std::size_t i = 0; i < bodies_.size(); ++i) {
+            const auto body = bodies_[i];
+            b3ShapeId shape{};
+            // Releasing a living rig removes its extra attacking hand shapes.
+            if (b3Body_GetShapes(body, &shape, 1) != 1) continue;
+            const auto point = [body](b3Vec3 p) { return fromB3(b3Body_GetWorldPoint(body, p)); };
+            if (b3Shape_GetType(shape) == b3_capsuleShape) {
+                const auto c = b3Shape_GetCapsule(shape);
+                result[i] = {point(c.center1), point(c.center2), c.radius};
+            } else if (b3Shape_GetType(shape) == b3_sphereShape) {
+                const auto s = b3Shape_GetSphere(shape);
+                result[i] = {point(s.center), point(s.center), s.radius};
+            }
+        }
+        return result;
+    }
+
     const std::array<glm::mat4, partCount>& inverseRestBodyTransforms() const { return inverseRestBodies_; }
 
 private:
@@ -815,6 +834,11 @@ std::array<glm::vec3, ragdollPartCount> ZombieRagdollWorld::bodyPositions(std::s
 std::array<glm::mat4, ragdollPartCount> ZombieRagdollWorld::bodyTransforms(std::size_t handle) const {
     if (!valid(handle)) return {};
     return impl_->entries[handle].ragdoll->bodyTransforms();
+}
+
+std::array<ZombieRagdollWorld::Capsule, ragdollPartCount> ZombieRagdollWorld::corpseCapsules(std::size_t handle) const {
+    if (!valid(handle)) return {};
+    return impl_->entries[handle].ragdoll->corpseCapsules();
 }
 
 std::array<glm::mat4, ragdollPartCount> ZombieRagdollWorld::restBodyTransforms(std::size_t handle) const {

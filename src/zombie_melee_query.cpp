@@ -1,5 +1,6 @@
 #include "zombie_melee_query.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_layer_physics.hpp"
 #include "zombie_animation.hpp"
 #include "skinning_palette.hpp"
 #include <algorithm>
@@ -78,6 +79,28 @@ void ZombieMeleeQuery::refresh(std::size_t id) {
             boneFrame(joint.bone) * glm::dmat4(joint.boneFromMeters)), {}, glm::dmat4(1), static_cast<int>(j)});
     }
 }
+void ZombieMeleeQuery::includeCorpses(glm::vec3 center, float radius) {
+    if (!layer_ || !layer_->physics_ || !layer_->ragdollCount()) return;
+    // The standing root can be far from a fallen head, even in a different
+    // cell. The replication index follows the bounds of the loose parts.
+    layer_->visitReplicationNear(center, radius, [&](std::size_t id) {
+        const auto& instance = layer_->instances[id];
+        if (!instance.ragdoll || !instance.physicsRagdoll || instance.removed) return true;
+        const auto& bounds = layer_->replicationBounds(id);
+        if (glm::distance(center, glm::clamp(center, bounds.minimum, bounds.maximum)) > radius) return true;
+        const auto capsules = layer_->physics_->world.corpseCapsules(instance.ragdollHandle);
+        Target target{id, {}};
+        for (std::size_t i = 0; i < capsules.size(); ++i) {
+            const auto& c = capsules[i];
+            if (c.radius <= 0) continue;
+            const glm::vec3 points[]{c.a, c.b};
+            target.parts.push_back({meleeCollider(points, c.a == c.b ? 1 : 2, c.radius, MeleeFrame{}),
+                                    {}, glm::dmat4(1), -1, static_cast<RagdollPart>(i)});
+        }
+        targets_.push_back(std::move(target));
+        return true;
+    });
+}
 std::vector<ZombieMeleeContact> ZombieMeleeQuery::cast(const MeleeSweep& sweep, bool jointsOnly) const {
     std::vector<ZombieMeleeContact> result;
     for (const auto& target : targets_) {
@@ -88,7 +111,7 @@ std::vector<ZombieMeleeContact> ZombieMeleeQuery::cast(const MeleeSweep& sweep, 
             if (!hit) continue;
             auto claim = part.body;
             if (claim) claim->point = glm::vec3(part.claimInverse * glm::dvec4(hit->point, 1));
-            result.push_back({target.id, *hit, claim, part.joint});
+            result.push_back({target.id, *hit, claim, part.joint, part.corpsePart});
         }
     }
     return result;

@@ -29,7 +29,7 @@ public:
     void enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips = {},
                    const PlayerOutfit& outfit = playerOutfit());
     // Traversal and kicks share the full first-person limb mesh.
-    bool updateTraversal(const FPSState& player, const CollisionWorld& world, float dt, glm::vec3 eye,
+    bool updateTraversal(const FPSState& player, PlayerGround ground, float dt, glm::vec3 eye,
                          bool visible = true, KickPose kick = {});
     void captureBody(const PlayerBody& body, float seconds);
     void drawBody(const PlayerBody& body, const glm::mat4& projectionView, int width, int height);

@@ -240,6 +240,7 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
     # Preserve its provenance without shipping source archives or editing models.
     for name in ("flock.json", "README.md", "sources.json"):
         assets.add(root / "assets/pigeon" / name)
+    assets.add(root / "assets/player/locomotion.json")
     collect_level_assets(assets, map_path, trees=trees, forests=forests, vegetation=vegetation, write_credits=True)
     if zombies is not None:
         models = zombie_sources(assets, zombies)

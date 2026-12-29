@@ -205,6 +205,9 @@ void authoritativeKick(const Options& options) {
     const auto command = [](std::uint64_t sequence, bool held) {
         auto c = fists(sequence, held);
         c.slot = static_cast<std::uint8_t>(viewer::kickSlot);
+        // Aim at the torso for the original push, then look down and turn away.
+        c.pitch = sequence <= 2 ? -30.f : -80.f;
+        if (sequence > 2) c.movement.yawDegrees = -45;
         return c;
     };
     world.submit(id, Commands{{command(1, false)}});
@@ -223,6 +226,14 @@ void authoritativeKick(const Options& options) {
     require(winding.kick.active() && winding.kick.right && !winding.melee.enabled && winding.shots == 1 &&
             winding.weaponCoolingDown && player.controller.exertion().stamina < stamina && !scene.zombies.damage().injury(0),
             "Kick windup must replicate before the hit and charge once");
+    require(winding.kick.height == 0 && winding.kick.yawDegrees == -90 && winding.pitch == -80 && winding.yaw == -45,
+            "Changing view redirected the accepted kick");
+    auto invalid = snapshot;
+    invalid.players[0].kick.height = -1.01f;
+    rejects([&] { wire(invalid); }, "Invalid kick height accepted");
+    invalid.players[0].kick = winding.kick;
+    invalid.players[0].kick.yawDegrees = 190;
+    rejects([&] { wire(invalid); }, "Invalid kick heading accepted");
     snapshot.players[0].kick.elapsed = viewer::kickDurationSeconds;
     rejects([&] { wire(snapshot); }, "Expired kick pose accepted");
     for (std::uint64_t seq = 9; seq <= 80; ++seq) {
@@ -236,6 +247,19 @@ void authoritativeKick(const Options& options) {
             injury && std::abs(injury->health - .8f) < .001f && !scene.zombies.damage().injury(1) &&
             !target.hasPhysicalPose() && target.restRoot[3].z < -2,
             "Held multiplayer kick must push, injure and release only one target");
+    std::uint64_t sequence = 80;
+    for (const float pitch : {0.f, -80.f, -15.f}) {
+        world.submit(id, Commands{{command(++sequence, false)}});
+        world.step();
+        auto press = command(++sequence, true);
+        press.pitch = pitch;
+        world.submit(id, Commands{{press}});
+        world.step();
+        const auto kick = wire(world.snapshot(id)).players.at(0).kick.advanced(.1);
+        require(kick.active() && kick.yawDegrees == -45 && kick.height == (pitch == 0 ? 1.f : pitch == -80 ? -1.f : .5f),
+                "Local playback or the wire lost the snap, stomp or intermediate aim");
+        for (int tick = 0; tick < 65; ++tick) world.step();
+    }
 }
 void rejectedPunches(const Options& options) {
     Scene scene(options); openScene(scene);

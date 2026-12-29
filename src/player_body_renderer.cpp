@@ -162,7 +162,7 @@ void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, co
     upload(rigVao_, rigBuffer_, vertices);
 }
 
-bool PlayerBodyRenderer::updateTraversal(const FPSState& player, const CollisionWorld& world, float dt,
+bool PlayerBodyRenderer::updateTraversal(const FPSState& player, PlayerGround ground, float dt,
                                          glm::vec3 eye, bool visible, KickPose kick) {
     if (!traversal_) return false;
     auto& t = *traversal_;
@@ -170,10 +170,10 @@ bool PlayerBodyRenderer::updateTraversal(const FPSState& player, const Collision
         t.visible = false;
         return false;
     }
-    if (!t.visible) t.motion.reset(player,world);
-    else t.motion.update(dt,player,world);
+    if (!t.visible) t.motion.reset(player,ground);
+    else t.motion.update(dt,player,ground);
     auto pose = t.motion.pose();
-    if (!player.vault) playerRig::applyKick(pose, kick, player.bodyYawDegrees);
+    if (!player.vault) playerRig::applyKick(pose, kick, ground);
     PlayerUpperBody body;
     if (player.vault && !player.vault->foldsFlat()) {
         // Lift the hands into the lower view on approach. Relinquish them
@@ -193,9 +193,20 @@ bool PlayerBodyRenderer::updateTraversal(const FPSState& player, const Collision
             target.elbow = player.feet + .31f*across + .16f*facing + glm::vec3(0,1.19f,0);
         }
     }
-    t.skin = playerSkinMatrices(pose,body);
     const auto yaw = glm::radians(player.bodyYawDegrees);
-    fitViewArms(t.skin,eye,{std::cos(yaw),0,std::sin(yaw)});
+    const glm::vec3 facing{std::cos(yaw),0,std::sin(yaw)};
+    if (kick.active() && kick.height < 0) {
+        // Looking straight down exposes the cut edge of the first-person
+        // waist. Frame it below the camera, keeping both boots in world space.
+        const auto offset = .68f * glm::smoothstep(.15f, 1.f, -kick.height) * facing;
+        pose.pelvis -= offset;
+        for (auto& leg : pose.legs) {
+            leg.hip -= offset;
+            leg.knee -= .35f * offset;
+        }
+    }
+    t.skin = playerSkinMatrices(pose,body);
+    fitViewArms(t.skin,eye,facing);
     t.grip = player.vault && player.vault->fence() && pose.vaultSupport > .65f;
     t.visible = true;
     return true;

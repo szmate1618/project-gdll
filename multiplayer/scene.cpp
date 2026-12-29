@@ -476,6 +476,8 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     content.push_back(resourceRoot() / "inventory.toml");
     content.push_back(resourceRoot() / "doors.toml");
     content.push_back(resourceRoot() / "skills.toml");
+    // Kick contacts use the same leg poses as the clients.
+    content.push_back(resourceRoot() / "assets/player/locomotion.json");
     for (const auto& skill : viewer::loadMeleeSkills(resourceRoot()))
         content.push_back(resourceRoot() / "skills/melee" / (skill.id + ".skill.toml"));
     for (const char* file : {"equipment.toml", "backpacks.toml", "loadout.toml"})

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -14,6 +15,10 @@ struct PlayerFootPose {
     glm::vec3 sole{}, normal{0, 1, 0};
     float yawDegrees = 0;
 };
+// Local metres from the sole under the ankle, +X left, +Z toward the toes.
+inline constexpr std::array<glm::vec3, 4> playerSoleCorners{{
+    {.05f, 0, .20f}, {-.05f, 0, .20f}, {.05f, 0, -.07f}, {-.05f, 0, -.07f}
+}};
 
 // Borrow the current scene for a single pose update. Ordinary slopes and
 // physical steps work without any additional floorplan information.

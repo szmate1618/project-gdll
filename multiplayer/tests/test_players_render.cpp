@@ -634,6 +634,52 @@ void escapeViews(const std::filesystem::path& output) {
         world.setVehicles(nullptr);
     }
 }
+void kickViews(const std::filesystem::path& screenshot) {
+    using namespace viewer;
+    Model model;
+    model.materials.emplace_back();
+    interior_fixture::quad(model, {-10,0,-10}, {-10,0,10}, {10,0,10}, {10,0,-10}, "terrain");
+    interior_fixture::bounds(model);
+    CollisionWorld world(model);
+    Renderer scene(model, VIEWER_SHADER_DIR);
+    scene.resize(width, height);
+    scene.setShadows(false); scene.setHaze(false); scene.setGroundFog(false);
+    PlayerBodyRenderer local(VIEWER_SHADER_DIR);
+    multiplayer::PlayerRenderer other;
+    if (!other.loadLocalRig(&local)) throw std::runtime_error("Missing kick rig");
+    Camera eye, side;
+    eye.setPosition({0,1.7f,0});
+    side.setPosition({1.9f,1,-.60f});
+    side = side.aimed(glm::vec3(0,.92f,-.2f) - side.position());
+    multiplayer::PlayerState player;
+    player.id = 2;
+    player.slot = kickSlot;
+    player.movement.grounded = true;
+    player.yaw = player.movement.bodyYawDegrees = -90;
+    const PlayerGaits clips(multiplayer::resourceRoot() / "assets/player/locomotion.json");
+    int step = 0;
+    for (const int pitch : {0, -15, -30, -58, -82}) {
+        player.pitch = float(pitch);
+        eye.setOrientation(player.yaw, player.pitch);
+        PlayerKick kick;
+        if (!kick.start(player.movement.exertion, player.movement, 0, player.pitch, clips, world))
+            throw std::runtime_error("Kick preview rejected");
+        for (int tick = 0; tick <= 40; ++tick) {
+            const double seconds = step++ / 60.;
+            player.kick = kick.pose(tick / 60.);
+            local.updateTraversal(player.movement, world, 1.f/60, eye.position(), true, player.kick);
+            other.updateLocomotion({player}, 1, seconds, world);
+            if (tick != 10 && tick != 13 && tick != 15 && tick != 20) continue;
+            const auto prefix = screenshot.string() + "-kick" + std::to_string(pitch) + "-" + std::to_string(tick);
+            scene.render(eye, seconds, [&] {
+                local.drawPose({}, eye.projection(float(width)/height) * eye.view(), width, height, 0);
+            });
+            scene.writeScreenshot(prefix + "-local.ppm");
+            scene.render(side, seconds, [&] { other.draw(side, {player}, 1, width, height); });
+            scene.writeScreenshot(prefix + "-side.ppm");
+        }
+    }
+}
 void punchViews(const std::filesystem::path& screenshot) {
     using namespace viewer;
     Model model;
@@ -794,7 +840,10 @@ void check(const std::filesystem::path& screenshot) {
     dayNightPlayers(renderer, screenshot);
     riggedPlayers(screenshot);
     punchViews(screenshot);
-    if (!screenshot.empty()) escapeViews(screenshot);
+    if (!screenshot.empty()) {
+        kickViews(screenshot);
+        escapeViews(screenshot);
+    }
     viewer::Renderer::checkErrors("multiplayer players and glass");
 }
 }
