@@ -150,7 +150,9 @@ struct GripPlacement::Impl {
             ItemModelPart part; part.name="part"; part.center=(minimum+maximum)*.5f; part.size=maximum-minimum;
             part.color={.48f,.34f,.22f}; part.material=material(b3Shape_GetSurfaceMaterial(shape).userMaterialId);
             part.massKg=b3Shape_ComputeMassData(shape).mass;
-            if (source) part.tags=source->item.tags();
+            // A whole-item label cannot turn a generic collision hull into a blade.
+            if (source) for (const auto& tag:source->item.tags())
+                if (tag!="blade") part.tags.push_back(tag);
             result.push_back(part);
         }
         return result;

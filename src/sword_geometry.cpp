@@ -3,18 +3,33 @@
 #include "melee_weapon_geometry.hpp"
 
 namespace viewer {
+namespace {
+constexpr float hexApothem = .8660254f; // cos(30 degrees) for a unit hexagon
+
+void column(Model& model, const char* name, float radius, float bottom, float top, glm::vec3 color) {
+    const float a = radius * hexApothem, h = radius * .5f;
+    meleeWeaponPrism(model, std::array<glm::vec2, 6>{{{radius, 0}, {h, a}, {-h, a},
+        {-radius, 0}, {-h, -a}, {h, -a}}}, (top - bottom) * .5f, color);
+    model.draws.back().name = name;
+    // Rotate the prism's extrusion axis from +Z to +Y.
+    for (auto& vertex : model.primitives.back().vertices) {
+        const auto p = vertex.position, n = vertex.normal;
+        vertex.position = {p.x, p.z + (bottom + top) * .5f, -p.y};
+        vertex.normal = {n.x, n.z, -n.y};
+    }
+}
+} // namespace
+
 Model makeSwordModel() {
-    Model model; model.materials.emplace_back();
-    // Narrow six-sided outline: tapered heel, parallel edges, pointed tip.
-    meleeWeaponPrism(model, std::array<glm::vec2, 6>{{{0, swordBladeBase}, {.026f, .10f},
-        {.026f, .94f}, {0, swordBladeTip}, {-.026f, .94f}, {-.026f, .10f}}}, .006f, {.78f, .82f, .87f});
-    meleeWeaponPrism(model, std::array<glm::vec2, 4>{{{-.13f, -.015f}, {.13f, -.015f},
-        {.13f, .015f}, {-.13f, .015f}}}, .018f, {.32f, .29f, .19f});
-    meleeWeaponPrism(model, std::array<glm::vec2, 4>{{{-.019f, -.19f}, {.019f, -.19f},
-        {.019f, -.015f}, {-.019f, -.015f}}}, .018f, {.16f, .085f, .04f});
-    meleeWeaponPrism(model, std::array<glm::vec2, 4>{{{-.03f, -.23f}, {.03f, -.23f},
-        {.03f, -.19f}, {-.03f, -.19f}}}, .024f, {.32f, .29f, .19f});
-    model.boundsMin = {-.13f, -.23f, -.024f}; model.boundsMax = {.13f, swordBladeTip, .024f};
+    constexpr float gripRadius = .023f, bottom = -.23f;
+    Model model;
+    model.materials.resize(2);
+    column(model, "blade", laserBladeRadius, swordBladeBase, swordBladeTip, {.17f, .59f, 1});
+    model.materials[1].unlit = true;
+    model.primitives.back().material = 1;
+    column(model, "handle", gripRadius, bottom, swordBladeBase, {.41f, .46f, .54f});
+    model.boundsMin = {-gripRadius, bottom, -gripRadius * hexApothem};
+    model.boundsMax = {gripRadius, swordBladeTip, gripRadius * hexApothem};
     return model;
 }
 } // namespace viewer

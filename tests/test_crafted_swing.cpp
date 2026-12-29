@@ -39,7 +39,7 @@ viewer::BluntImpact axeTipImpact(const viewer::ItemModelConfig& model) {
 }
 void swordSpeedAnchor() {
     const auto sword = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "sword");
-    require(sword.inventory().name == "Reference Sword", "The native sword must use its reference display name");
+    require(sword.inventory().name == "Laser Sword", "The Laser Sword must retain the native sword ID");
     const auto direct = viewer::craftedSwingProperties(sword.inventory().model, viewer::modelYMeleeGrip());
     near(direct.maxAngularSpeed, glm::radians(viewer::swordCutArcDegrees) / viewer::swordCutSeconds,
         "The catalog sword must retain the native sword's angular speed");
@@ -72,7 +72,7 @@ void broomCatalogAnchor() {
         {-tipSpeed, 0, 0}, {-1, 0, 0});
     near(tipSpeed, 10.48548, "The reference broom tip must retain its calibrated maximum speed");
     near(impact.energyJoules, 16.14369, "The actual reference broom must retain its calibrated tip collision energy");
-    near(impact.damage, .05, "The reference broom's maximum-speed tip hit must deal five percent base damage");
+    near(impact.damage, .0968621, "The fixed-grip broom contact must use the shared blunt calibration");
 }
 void fellingAxeDamagePeak() {
     const auto axe = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/items", "reference_axe");
@@ -103,8 +103,8 @@ void fellingAxeDamagePeak() {
         "The reference felling axe must retain its calibrated swing speed");
     near(peak.energyJoules, 21.207588,
         "The reference felling axe must retain its calibrated collision energy");
-    near(peak.damage, .0656839,
-        "The reference felling axe damage must use the broom-calibrated linear energy scale");
+    near(peak.damage, .1272455,
+        "The fixed-grip felling axe contact must use the same linear blunt response");
     // Preserve shape and balance while varying total mass. The sweep includes
     // 2.7 and 2.9 kg to check both sides of the 2.8 kg calibration point.
     for (int tenthsKg = 5; tenthsKg <= 80; ++tenthsKg) {
@@ -244,7 +244,10 @@ void limitsAndMissingData() {
     model.parts.front().size = glm::vec3(1e-9f);
     near(properties(model).maxAngularSpeed, tiny.maxAngularSpeed,
         "Further reducing negligible inertia must converge to the unloaded speed");
-    model.massKg = 250; model.parts.front().size = glm::vec3(4);
+    model.massKg = 250;
+    require(properties(model).maxAngularSpeed < tiny.maxAngularSpeed * .25f,
+        "A heavy compact load must slow the hand even with negligible grip inertia");
+    model.parts.front().size = glm::vec3(4);
     const auto heavy = properties(model);
     require(heavy.maxAngularSpeed > 0 && heavy.playbackRate > 0,
         "A large valid object must remain finite without a speed floor");

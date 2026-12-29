@@ -4,6 +4,7 @@
 #include <map>
 #include "opengl.hpp"
 #include "weapon_view_pose.hpp"
+#include "axe_geometry.hpp"
 #include "first_person_hands.hpp"
 #include "weapon_motion.hpp"
 #include "muzzle_flash.hpp"
@@ -21,7 +22,8 @@ enum class WeaponHold { Equipped, Lowered, ModelOnly };
 class WeaponOverlay {
 public:
     WeaponOverlay(const std::filesystem::path& shaders, const std::filesystem::path& models,
-                  WeaponViewBody body = {}, const PlayerOutfit& outfit = playerOutfit());
+                  WeaponViewBody body = {}, const PlayerOutfit& outfit = playerOutfit(),
+                  const Item& axe = defaultAxe());
     ~WeaponOverlay();
     void setOutfit(const PlayerOutfit& outfit) { outfit_=outfit; }
     void setLighting(const DayNightLighting& lighting, const Camera& camera);
@@ -29,6 +31,8 @@ public:
     WeaponOverlay& operator=(const WeaponOverlay&) = delete;
     // Transform the configured model-local muzzle to eye-local meters.
     glm::vec3 muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle, const WeaponMotionPose& motion = {}) const;
+    // Steady point light at the animated blade midpoint, in world space.
+    MuzzleFlashLight swordLight(const WeaponMotionPose& motion, const glm::mat4& eyeToWorld) const;
     std::vector<TorchFlame> torchFlames(std::size_t slot,const Item* item,const WeaponMotionPose& motion,
         const glm::mat4& eyeToWorld) const;
     void draw(std::size_t slot, int width, int height, const MuzzleFlashLight& flash = {},
@@ -46,12 +50,17 @@ private:
     GLuint handVao_ = 0, handBuffer_ = 0;
     std::vector<HandVertex> handVertices_;
     PlayerOutfit outfit_;
+    ChopGeometry chop_;
     bool prepareCrafted(const Item* item);
     struct Range { GLint first = 0; GLsizei count = 0; };
     void drawMesh(GLuint vao, Range range, const glm::mat4& projection, const glm::mat4& modelToEye,
                   const MuzzleFlashLight& flash, float pumpTravel = 0);
     void drawGeometry(std::size_t slot, const glm::mat4& projection, const glm::mat4& modelToEye,
                       const MuzzleFlashLight& flash, float pumpTravel);
+    void drawBlade(const glm::mat4& projection, const glm::mat4& modelToEye);
+    Range blade_;
+    GLuint bladeProgram_ = 0;
+    GLint bladeProjection_ = -1, bladePose_ = -1, bladeDimensions_ = -1, bladeHalo_ = -1;
     std::array<Range, equipmentSlotCount> ranges_{};
     std::array<glm::mat4, equipmentSlotCount> poses_{};
     GLuint program_ = 0, vao_ = 0, buffer_ = 0;

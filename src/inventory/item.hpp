@@ -4,11 +4,13 @@
 #include "item_model.hpp"
 #include "spray_can.hpp"
 #include "liquid_container.hpp"
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 namespace viewer {
+struct ChopGeometry;
 struct ItemGrip {
     glm::vec3 position{0}; // Palm heel in model-local metres.
     // Palm-to-model rotation: +Z into the object, +Y toward fingers, +X across the palm.
@@ -28,6 +30,9 @@ struct ItemInventoryConfig {
     // physics, while an authored zero is a harmless item.
     std::optional<float> meleeDamage{};
     std::optional<LiquidContainerConfig> liquidContainer{};
+    // Optional native swing and visual geometry. The original model boxes
+    // still determine mass, inertia and thrust contacts.
+    std::shared_ptr<const ChopGeometry> chop{};
 };
 
 int itemQuantityScale(const ItemInventoryConfig& inventory);

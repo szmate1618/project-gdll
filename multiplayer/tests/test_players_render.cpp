@@ -270,7 +270,8 @@ void worldWeapons(const std::filesystem::path& screenshot) {
     viewer::Camera camera; camera.setPosition({.25f, 1.5f, 0}); camera.setOrientation(-90, 0);
     const auto clear = [](double depth) {
         glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE);
-        glClearDepth(depth); glClearColor(.1f, .2f, .3f, 1);
+        // Avoid half-byte rounding differences between fast clears and blended draws.
+        glClearDepth(depth); glClearColor(26.f/255, 51.f/255, 76.f/255, 1);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     };
     const auto unusualState = [] {
@@ -325,6 +326,29 @@ void worldWeapons(const std::filesystem::path& screenshot) {
     if (differences(body, pixels()) < 100) throw std::runtime_error("Remote player did not draw its borrowed firearm geometry");
     clear(1); const auto background = pixels(); equipped.draw(camera, {player}, player.id, width, height);
     if (pixels() != background) throw std::runtime_error("Local player drew an additional world-space weapon");
+    player.slot = viewer::swordSlot;
+    const auto effects = equipped.weaponEffects({player}, 1, 0);
+    if (effects.lights.size() != 1 || effects.lights.front().color.b <= effects.lights.front().color.r ||
+        !effects.flames.empty() || !equipped.weaponEffects({player}, player.id, 0).lights.empty())
+        throw std::runtime_error("Only the remote Laser Sword should contribute a blue world light");
+    clear(1); equipped.draw(camera, {player}, 1, width, height);
+    const auto visible = pixels();
+    std::size_t blue = 0;
+    for (std::size_t i = 0; i < visible.size(); i += 3)
+        if (visible[i+2] > body[i+2] + 30 && visible[i+2] > visible[i] + 80) ++blue;
+    if (blue < 100) throw std::runtime_error("Remote Laser Sword was invisible");
+    if (!screenshot.empty()) {
+        std::ofstream capture(screenshot.string() + "-laser-sword.ppm", std::ios::binary);
+        capture << "P6\n" << width << ' ' << height << "\n255\n";
+        for (int y = height - 1; y >= 0; --y)
+            capture.write(reinterpret_cast<const char*>(visible.data() + y * width * 3), width * 3);
+    }
+    clear(0); const auto wall = pixels();
+    equipped.draw(camera, {player}, 1, width, height);
+    if (pixels() != wall) throw std::runtime_error("Remote Laser Sword or glow bypassed foreground depth");
+    player.weaponSwitchRemaining = .1f;
+    if (!equipped.weaponEffects({player}, 1, 0).lights.empty())
+        throw std::runtime_error("A hidden Laser Sword must stop lighting the scene during a weapon switch");
     glClearDepth(1);
 }
 void riggedPlayers(const std::filesystem::path& screenshot) {

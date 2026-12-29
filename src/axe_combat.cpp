@@ -21,18 +21,6 @@ struct AxeContact {
     std::optional<ZombieHitClaim> body;
     int joint = -1;
 };
-const std::array<glm::vec3, 8> head{{
-    {axeHeadBack, axeHeadBackBottom, -axeHeadHalfDepth}, {axeHeadFront, axeHeadBottom, -axeHeadHalfDepth},
-    {axeHeadFront, axeHeadTop, -axeHeadHalfDepth}, {axeHeadBack, axeHeadBackTop, -axeHeadHalfDepth},
-    {axeHeadBack, axeHeadBackBottom, axeHeadHalfDepth}, {axeHeadFront, axeHeadBottom, axeHeadHalfDepth},
-    {axeHeadFront, axeHeadTop, axeHeadHalfDepth}, {axeHeadBack, axeHeadBackTop, axeHeadHalfDepth}
-}};
-// Match the authored square handle instead of rounding away its corners.
-const std::array<glm::vec3, 8> handle{{
-    {-.018f, -.20f, -.018f}, {.018f, -.20f, -.018f}, {-.018f, axeHeadBackTop, -.018f}, {.018f, axeHeadBackTop, -.018f},
-    {-.018f, -.20f, .018f}, {.018f, -.20f, .018f}, {-.018f, axeHeadBackTop, .018f}, {.018f, axeHeadBackTop, .018f}
-}};
-const std::array<glm::vec3, 2> edge{{{axeEdgeX, axeHeadBottom, 0}, {axeEdgeX, axeHeadTop, 0}}};
 glm::vec3 motionDirection(const MeleeSweep& sweep, glm::vec3 fallback) {
     glm::vec3 motion(0);
     for (int i = 0; i < sweep.count; ++i) motion += sweep.to[i] - sweep.from[i];
@@ -45,7 +33,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         const Item* item, glm::vec3 playerVelocity) {
     if (axe.pose(axe.startedAt()).attack == MeleeAttack::Thrust) {
         if (item) thrust_.update(axe, *item, modelYMeleeGrip(), camera, seconds,
-            animationSeconds, world, zombies, dogs, playerVelocity);
+            animationSeconds, world, zombies, dogs, playerVelocity, CraftedCombat::Response::NativeThrust);
         return;
     }
     if (!std::isfinite(seconds) || !std::isfinite(animationSeconds)) return;
@@ -59,23 +47,28 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
     const float end = std::clamp(static_cast<float>(axe.elapsed(seconds)),
         swordWindupSeconds, swordWindupSeconds + swordCutSeconds);
     if (end <= sampled_) return;
+    const auto& weapon = item ? *item : defaultAxe();
+    const auto& geometry = chopGeometry(weapon);
+    const auto& head = geometry.head.vertices;
+    const auto& handle = geometry.handle.vertices;
+    const auto& edge = geometry.edge;
     std::vector<std::size_t> candidates;
     if (zombies) {
-        zombies->queryLivingNear(camera.position(), 2.5f, candidates);
-        for (const auto& [id, handle] : createdCorpses_)
-            if (id < zombies->instances.size() && zombies->instances[id].ragdoll && zombies->instances[id].ragdollHandle == handle)
+        zombies->queryLivingNear(camera.position(), geometry.queryRadius, candidates);
+        for (const auto& [id, ragdollHandle] : createdCorpses_)
+            if (id < zombies->instances.size() && zombies->instances[id].ragdoll && zombies->instances[id].ragdollHandle == ragdollHandle)
                 candidates.push_back(id);
     }
-    DogMeleeQuery dogContacts(dogs, camera.position(), 2.5f, animationSeconds);
+    DogMeleeQuery dogContacts(dogs, camera.position(), geometry.queryRadius, animationSeconds);
     ZombieMeleeQuery zombieContacts(zombies, candidates, animationSeconds);
     const auto eyeToWorld = glm::inverse(camera.view());
     const auto frame = [&](float elapsed) {
         auto pose = axe.pose(startedAt_); pose.elapsed = elapsed;
         return eyeToWorld * swordTransform(pose);
     };
-    const auto explicitDamage = item ? item->inventory().meleeDamage : std::optional<float>(.2f);
-    const auto properties = item && !item->inventory().model.parts.empty() ?
-        craftedSwingProperties(item->inventory().model, modelYMeleeGrip()) : CraftedSwingProperties{};
+    const auto explicitDamage = weapon.inventory().meleeDamage;
+    const auto properties = !weapon.inventory().model.parts.empty() ?
+        craftedSwingProperties(weapon.inventory().model, modelYMeleeGrip()) : CraftedSwingProperties{};
     const auto impactAt = [&](glm::vec3 point, glm::vec3 targetVelocity, glm::vec3 normal, float elapsed) {
         const auto motion = sampleMeleeSwing(axe.pose(startedAt_).direction, elapsed, axe.playbackRate()).transformed(eyeToWorld);
         return meleeSwingImpact(motion, properties, point, playerVelocity - targetVelocity, normal);
@@ -122,7 +115,7 @@ void AxeCombat::update(SwordMelee& axe, const Camera& camera, double seconds,
         const float stop = main.empty() ? next : main.front().elapsed;
         if (!glass.empty()) {
             const auto motion=sampleMeleeSwing(axe.pose(startedAt_).direction,next,axe.playbackRate()).transformed(eyeToWorld);
-            glass.strike(headSweep,motion,playerVelocity,item?item->inventory().model.massKg:1.5f,
+            glass.strike(headSweep,motion,playerVelocity,weapon.inventory().model.massKg,
                          seconds,(stop-sampled_)/(next-sampled_));
         }
         if (zombies) for (const auto& hit : cuts) {

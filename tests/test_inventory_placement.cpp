@@ -53,6 +53,10 @@ void placements() {
     const auto axe = std::find_if(backpack.items.begin(),backpack.items.end(),[](const auto& item) { return item.item=="reference_axe"; });
     require(axe!=backpack.items.end() && axe->width == 2 && axe->height == 5,
         "The reference axe must fit its authored footprint in the starter backpack");
+    const auto& scabbard = layout.at("backpack/tactical_backpack/scabbard");
+    require(scabbard.items.size() == 1 && scabbard.items.front().item == "arming_sword" &&
+        scabbard.items.front().width == 5 && scabbard.items.front().height == 1,
+        "The Arming Sword must fit horizontally in its scabbard");
     const auto& utility = layout.at("backpack/tactical_backpack/front_utility");
     require(utility.items.size() == 5 &&
         inventory.placements.at("molotov").storage == "backpack/tactical_backpack/front_utility" &&

@@ -29,8 +29,6 @@
 #include "weapon_motion.hpp"
 #include "weapon_accuracy.hpp"
 #include "action_selection.hpp"
-#include "crafted_swing.hpp"
-#include "melee_thrust.hpp"
 #include "player_eyesight.hpp"
 
 #include "vehicle_player.hpp"
@@ -685,7 +683,7 @@ struct Graphics {
         const viewer::FPSConfig playerConfig;
         const auto outfit = clothes ? viewer::fitOutfit(*clothes) : viewer::playerOutfit();
         weapon = std::make_unique<viewer::WeaponOverlay>(shaders, multiplayer::weaponModelDirectory(),
-            viewer::WeaponViewBody{playerConfig.height, playerConfig.eyeHeight}, outfit);
+            viewer::WeaponViewBody{playerConfig.height, playerConfig.eyeHeight}, outfit, scene.initialWeapons.axeItem());
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "he_grenade.glb");
         renderer->loadGrenadeModel(multiplayer::weaponModelDirectory() / "molotov.glb", viewer::GrenadeKind::molotov);
         players = std::make_unique<multiplayer::PlayerRenderer>(weapon.get());
@@ -1178,9 +1176,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     }
                     if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned)
                         weaponDefinitions.pickUp({p.slot,static_cast<int>(p.loaded),0});
-                    const float swingPlaybackRate = p.slot == viewer::craftedSlot && crafted ?
-                        viewer::craftedSwingProperties(*crafted).playbackRate : 1.f;
-                    in.sword.setPlaybackRate(swingPlaybackRate);
                     if (!ready || p.slot != ownState.slot || p.equippedItem != ownState.equippedItem ||
                         p.vehicle != ownState.vehicle || p.seat != ownState.seat) {
                         in.sword.cancel(); localMeleeCommand = 0;
@@ -1195,9 +1190,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             in.camera.cycleViewMode();
                     }
                     weaponDefinitions.setMeleeStrength(p.attributes.upperBodyMuscleMass());
-                    const auto* meleeItem = weaponDefinitions.meleeItem();
-                    in.sword.setThrustPlaybackRate(viewer::meleeThrustPlaybackRate(
-                        meleeItem ? meleeItem->inventory().model.massKg : 0.f, p.attributes.upperBodyMuscleMass()));
+                    in.sword.copyPlaybackRatesFrom(weaponDefinitions.directionalMelee());
                     in.canScope = weaponDefinitions.equipped().config.hasScope;
                     in.seatedFirearm = p.slot < 4 && !weaponDefinitions.equipped().config.grenade && !weaponDefinitions.equipped().config.melee;
                     in.canThrowGrenade = p.vehicle == multiplayer::noVehicle && weaponDefinitions.equipped().config.grenade.has_value();
@@ -1481,6 +1474,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (ownState.arena) constrainArenaCommand(nextCommand,ownState.health>0 && !ownState.arena->finished);
                 if (nextCommand.crafting && !in.crafting()) in.craftingExitSequence = prediction.nextSequence();
                 const bool directional = viewer::directionalMeleeSlot(in.equippedSlot);
+                float craftedCost = 0;
                 const auto confirmedSwing = viewer::advanceMeleePose(ownState.sword, now - ownStateReceivedAt, ownState.sword.playbackRate);
                 const auto movementSwing = !localMeleeCommand ? confirmedSwing : in.sword.pose(now);
                 // The server moves before starting this command's new cut.
@@ -1501,7 +1495,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.sword.cancel(); localMeleeCommand = prediction.nextSequence();
                 } else if (localMeleeCommand || confirmedSwing.elapsed < 0) {
                     in.sword.drag(nextCommand.drag);
-                    if (in.sword.update(now,water.meleeSpeed())) localMeleeCommand = prediction.nextSequence();
+                    if (in.equippedSlot == viewer::craftedSlot) {
+                        craftedCost = weaponDefinitions.updateCraftedAttack(in.sword, now, water.meleeSpeed(),
+                            prediction.controller().exertion(), std::uint32_t(prediction.nextSequence()));
+                        if (craftedCost > 0) localMeleeCommand = prediction.nextSequence();
+                    } else if (in.sword.update(now,water.meleeSpeed())) localMeleeCommand = prediction.nextSequence();
                 }
 #ifdef MP_GRAPHICS
                 const auto& equipped = weaponDefinitions.equipped();
@@ -1569,7 +1567,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
                 scene.floorplans->update({prediction.eye()});
                 const auto previousFeet = prediction.controller().feet();
-                const auto predicted = prediction.advance(nextCommand, *scene.collision);
+                const auto predicted = prediction.advance(nextCommand, *scene.collision, craftedCost);
                 const auto movement = prediction.controller().feet() - previousFeet;
                 playerSpeed = glm::length(glm::vec2(movement.x, movement.z)) / multiplayer::tickSeconds;
                 if (!predicted.inventoryActions.empty()) lastInventoryCommand = predicted.sequence;
@@ -1715,8 +1713,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.updateGrenades(snapshots.grenades());
                 renderer.updateVegetationBlasts(snapshots.explosions(now));
                 auto pointLights = snapshots.explosionLights(now);
-                const auto remoteFlashes = graphics.players->muzzleLights(snapshots.animationSeconds());
-                pointLights.insert(pointLights.end(), remoteFlashes.begin(), remoteFlashes.end());
                 const auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
                     !in.driver.occupied() && !in.handling(), swayScale()), now);
                 const bool handsVisible = prediction.ready() && !in.inSleepSession && !in.weaponSwitching &&
@@ -1746,7 +1742,11 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     viewer::equippedTorchItem(ownState.slot < viewer::weaponIds.size() ? inventoryWeapons : weaponDefinitions,
                                               *inventory) : nullptr;
                 renderer.setFlashlight(in.flashlight && !localTorch);
-                auto flames=graphics.players->torchFlames(snapshots.players(),self,snapshots.animationSeconds());
+                if (showWeapon && ownState.slot == viewer::swordSlot)
+                    pointLights.push_back(graphics.weapon->swordLight(heldMotion, glm::inverse(viewCamera.view())));
+                auto remoteEffects = graphics.players->weaponEffects(snapshots.players(), self, snapshots.animationSeconds());
+                pointLights.insert(pointLights.end(), remoteEffects.lights.begin(), remoteEffects.lights.end());
+                auto& flames = remoteEffects.flames;
                 renderer.setTorchFlames(flames,now);
                 const auto heldFlames=graphics.weapon->torchFlames(ownState.slot,localTorch,heldMotion,glm::inverse(viewCamera.view()));
                 flames.insert(flames.begin(),heldFlames.begin(),heldFlames.end());

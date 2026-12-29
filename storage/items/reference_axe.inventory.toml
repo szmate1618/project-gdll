@@ -22,6 +22,7 @@ color = [0.27, 0.13, 0.055]
 
 [[model.parts]]
 name = "head"
+blade_edges = [[[0.11, -0.07, 0], [0.11, 0.07, 0]]]
 shape = "box"
 material = "steel"
 mass_kg = 2.2

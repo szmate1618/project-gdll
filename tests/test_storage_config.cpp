@@ -84,7 +84,10 @@ void selectedStorage() {
     require(loadout.equipment[1].slots.at(0).grid.allowedTags.empty(), "Omitted restrictions must allow any tag");
     require(loadout.backpack && loadout.backpack->id == "tactical_backpack" &&
         loadout.backpack->grid.width == 8 && loadout.backpack->grid.height == 10 &&
-        loadout.backpack->slots.size() == 4, "Starter tactical pack must have an 8x10 grid and four external pockets");
+        loadout.backpack->slots.size() == 5, "Starter tactical pack must have an 8x10 grid, four pockets and a scabbard");
+    const auto& scabbard = loadout.backpack->slots.at(4);
+    require(scabbard.id == "scabbard" && scabbard.grid.width == 5 && scabbard.grid.height == 1 &&
+        scabbard.grid.allowedTags == std::vector<std::string>{"sword"}, "The tactical scabbard must only accept swords");
     require(loadout.backpack->grid.accessTime == 3.08,
         "Backpack base access time was lost");
     require(loadout.backpack->grid.backpackAccess && loadout.backpack->grid.backpackAccess->obstructionTimePerCell == .12 &&

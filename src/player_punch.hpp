@@ -13,7 +13,7 @@ inline constexpr const char* punchPrompt = "Left click to punch / Right-drag sid
 // Absolute units in the same pool as running. One unit is the default capacity.
 inline constexpr float blockCost = .04f;
 inline constexpr float punchCost(PunchStyle style) {
-    return style == PunchStyle::straight ? .035f : style == PunchStyle::rising ? .06f : .05f;
+    return style == PunchStyle::straight ? .032f : style == PunchStyle::rising ? .055f : .045f;
 }
 
 inline const char* punchStatus(float guard,float stamina) {

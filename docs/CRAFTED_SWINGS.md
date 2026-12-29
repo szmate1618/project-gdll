@@ -1,7 +1,12 @@
-# Crafted swing speed and blunt damage
+# Crafted swing speed, impact damage and blade contacts
 
-`src/crafted_swing.hpp/.cpp` estimates the maximum angular speed of an
-equippable crafted object from its saved primitive geometry and first grip.
+`src/crafted_swing.hpp/.cpp` estimates the angular speed of an equippable
+crafted object at default strength from its saved primitive geometry and first grip.
+`Weapons` then applies the wielder's [upper-body speed multiplier](PLAYER_ATTRIBUTES.md#explosive-movements).
+Every gripped item uses this rule. Names and tags such as handle or head
+carry no damage bonus or penalty. Moving the same mass outward changes both
+the swing speed and the impact at the point of contact.
+
 It is a gameplay model, with the same effective-inertia approach as
 [object throwing](../ATTRIBUTION.md#mass-dependent-object-throwing).
 The [broom-and-stone experiments](CRAFTED_SWING_EXPERIMENTS.md) record contact
@@ -62,15 +67,16 @@ Their stable IDs remain suitable for existing inventory and skill references.
 | Display name | Catalog ID | Mass | Physical dimensions |
 | --- | --- | --- | --- |
 | Reference Broom Stick | `broom` | 0.63 kg | 1.30 m overall; 1.15 m wooden handle |
-| Reference Sword | `sword` | 1.25 kg | 1.27 m overall; 1.04 m blade |
+| Laser Sword | `sword` | 1.25 kg | 1.27 m overall with a 1.04 m blade |
 | Reference Axe | `reference_axe` | 2.80 kg | 0.99 m overall; 0.92 m handle |
 
 The broom and reference axe start in the crafting inventory. Retrieve the axe,
 use Set grip at its handle butt (model origin), then equip it with H. Its two
-catalog parts are the axe geometry below, and it omits a `damage` override so
-the calibrated speed and physical blunt damage apply. The native `axe` skill
-continues to use its separate 1.5 kg axe. The reference sword retains the native
-sword animation and its configured damage override.
+catalog parts are the axe geometry below. With no `damage` override, hits use
+physical blunt damage plus any contribution from the cutting edge. The native `axe` skill
+continues to use its separate 1.5 kg axe. The Laser Sword retains the native
+sword animation and its configured damage override. Its handle and blade
+preserve the original swing inertia of 0.364874 kg·m² about the grip.
 
 ## Horizontal swing geometry
 
@@ -126,17 +132,25 @@ I_axe = 2.043887916666667     # kg*m^2, reference felling axe below
 r_axe = 0.92                 # m, grip-to-contact lever for square-on impact
 M_target = 10               # kg, shared with blunt damage
 I_arm = I_axe^2 / (M_target * r_axe^2)  # about 0.493558 kg*m^2
-omegaMax = omegaReference * sqrt((I_arm + I_sword) / (I_arm + I))
-playbackRate = omegaMax / omegaReference
+driveI = max(I, massKg * 0.20^2)
+baseRate = sqrt((I_arm + I_sword) / (I_arm + driveI))
+workMultiplier = 1 + 0.5 * (upperBodyMuscleMass - 1)
+playbackRate = baseRate * sqrt(workMultiplier)
+omegaMax = omegaReference * playbackRate
 ```
 
-These are gameplay calibration anchors, not fitted human performance data.
-A crafted copy of the catalog sword's physical parts, held at its native
-origin, has playback rate 1: a 180-degree cut in 0.36 seconds. Its original
+These values are gameplay calibrations. At default strength, a crafted
+copy of the catalog sword's physical parts held at its native origin
+has playback rate 1 and makes a 180-degree cut in 0.36 seconds. Its original
 fixed-grip speed anchor is 9.08 m/s at the 1.04 m blade tip; the new hand
 translation contributes additional contact velocity. The catalog regression detects changes that
 would invalidate the stored reference inertia. Equal total mass and length
 alone do not imply equal speed: balance and grip still determine inertia.
+
+The arm must also move weight held close to the palm. A minimum effective
+radius of 0.20 m for driving the swing keeps a compact, very heavy object
+from swinging at unloaded speed. Impact, effort and movement calculations
+still use the actual mass distribution about the grip.
 
 The `storage/items/reference_axe.inventory.toml` felling axe is 2.8 kg total,
 held at the handle butt. Its parts are boxes in grip-local metres:
@@ -156,22 +170,20 @@ at the reference, provided the contact lever remains fixed.
 
 In the original fixed-grip calibration fixture, the reference swings at about
 5.08 rad/s (4.67 m/s at the head), producing
-21.21 J of collision energy and 6.57% base damage. This is damage
-energy against the effective target, not the object's total kinetic energy.
-Damage is proportional to collision energy, so both share the same optimum.
-Different lengths, balance, grips, contacts or relative movement can change it;
-the existing 1.5 kg catalog axe is not the calibration fixture.
+21.21 J of collision energy and 12.72% base blunt damage. This is energy
+available in the collision with the effective target. Blunt damage is
+proportional to that energy, so both share the same optimum. Different
+lengths, balance, grips, contacts or relative movement can change it.
+The legacy Axe has separate tuning.
 
 The 180-degree arc takes 0.36 seconds, preserving the angular speed of the
 previous 130-degree / 0.26-second cut. Windup remains 0.09 seconds and recovery
-0.20 seconds, making the full native swing 0.65 seconds. Angular timing, the
-grip-based speed/load calibration and damage conversion constants remain
-unchanged. Actual contact energies reflect the moving hand and its shifted
-rotation axis; the old reference energy optimum is a calibration anchor, not
-a claim about every contact on the new curve.
+0.20 seconds, making the full native swing 0.65 seconds. Actual contact
+energies reflect the moving hand and its shifted rotation axis. The old
+reference energy optimum applies to the fixed-grip fixture.
 
-The square-root term represents an effective rotational energy budget of
-about 32.69 J for the player-plus-object system. It bounds unloaded speed at
+At default strength the effective rotational energy budget is about 32.69 J
+for the player-plus-object system. It bounds unloaded speed at
 about 11.51 rad/s and slows heavy objects without a speed floor or a fixed
 angular-momentum ceiling. Local tangential speed at distance `r` is
 `omegaMax * r` in m/s relative to the palm; runtime contact velocity also adds
@@ -183,12 +195,15 @@ and the work budget to preserve both the sword speed and reference axe optimum.
 Compared with the previous 1 kg setting, heavy objects therefore swing more
 slowly; this is more than a change to damage at the same speed.
 
-`Weapons` configures the rate when an object is equipped. `SwordMelee` latches
-it when a cut starts, applying it to windup, cut, recovery and the next-cut gate.
+On equip, `Weapons` calculates the base rate from the grip and geometry.
+It applies the [upper-body speed multiplier](PLAYER_ATTRIBUTES.md#explosive-movements)
+to that rate. `SwordMelee` fixes the result when a cut starts and applies it to
+windup, cut, recovery and the next-cut gate.
 `CraftedCombat` sweeps the same scaled animation time, including across frame
 stalls. Contact angles and snapshot poses retain the existing canonical
-animation seconds; local and remote multiplayer playback derive their rate
-from the transmitted equipped definition. Sword and axe timing keep rate 1.
+animation seconds. Local prediction uses the equipped definition and player
+attributes. Snapshots carry the rate of the active attack for playback.
+The legendary Laser Sword and legacy Axe keep swing rate 1.
 
 Analytical geometry, grip changes, material distribution, speed bounds,
 coordinate invariance, the real sword speed anchor and the reference axe's
@@ -216,31 +231,35 @@ progress `u` and the latched rate:
 ```text
 extension = 0.48 * (3*u*u - 2*u*u*u)
 palmSpeed = 0.48 * 6*u*(1-u) * playbackRate / 0.36
-peakSpeed = 4 * sqrt(upperBodyMuscleMass * (3 + 1.25) / (3 + itemMassKg))
+peakSpeed = 4 * sqrt(workMultiplier * (3 + 1.25) / (3 + itemMassKg))
 playbackRate = peakSpeed / (1.5 * 0.48 / 0.36)
 ```
 
-The 3 kg effective arm and 1.25 kg reference sword are gameplay calibration
+The 3 kg effective arm and 1.25 kg Laser Sword are gameplay calibration
 anchors. At default strength, the sword reaches 4 m/s peak palm speed and
-finishes the attack in 0.325 real seconds. Upper-body muscle mass scales the
-work budget, while greater total item mass reduces speed without a minimum
-speed floor. The rate is fixed when the attack starts. Native and crafted
-equipment use the same model; rotational swing calibration remains separate.
+finishes the attack in 0.325 real seconds. Gripped items use the same
+`workMultiplier` as swings. The legendary Laser Sword and legacy Axe retain
+`workMultiplier = upperBodyMuscleMass`. For a 1.25 kg item at maximum strength
+this gives 4.90 m/s for a crafted weapon and 5.66 m/s for a native weapon.
+Greater total item mass reduces speed without a minimum speed floor.
+The rate is fixed when the attack starts.
 
 All parts share the palm's translational velocity. The existing swept
 primitive contacts and initial-overlap exclusions apply, and the first new
-solid contact stops the extension until recovery. Thrusts use ordinary blunt
-hit responses without the native swing's severing checks. Item damage
-overrides retain their meaning; without an override, the finite-mass impact is:
+solid contact stops the extension until recovery. A configured thrust point
+can open a wound. Other surfaces deal blunt damage, and a thrust never
+severs a joint. Item damage overrides retain their meaning. Without an
+override, the game calculates the finite-mass impact as follows.
 
 ```text
 closingSpeed = max(0, dot(playerVelocity + palmVelocity - targetVelocity, normalIntoTarget))
 contactMass = 1 / (1/itemMassKg + 1/10)
 impactEnergy = 0.5 * contactMass * closingSpeed*closingSpeed
-damage = 0.05 * impactEnergy / 16.14369
+bluntDamage = 0.006 * impactEnergy
 ```
 
-The normal is unit length and points into the target. Region multipliers and
+The normal is unit length and points into the target. An aligned thrust point
+adds [piercing damage](#blunt-impact-damage-and-explicit-overrides). Region multipliers and
 player movement apply as for existing blunt contacts. Pure translation uses
 item mass instead of a rotational lever or moment of inertia. The existing
 active-attack movement limit still applies during thrusts. Multiplayer
@@ -248,6 +267,31 @@ publishes the attack kind and its latched playback rate, preserving contact
 stops and timing even when attributes or the equipped definition change.
 Protocol 91 requires matching client and server builds; crafted saves retain
 their existing schema.
+
+## Attack effort and fatigue
+
+`Weapons` computes stamina costs on equip. For mass in kg and grip inertia
+in kg·m² the tuning is
+
+```text
+translation = sqrt(massKg)
+rotation = translation + 2 * sqrt(I)
+swingCost = 0.032 + 0.18 * rotation / (6 + rotation)
+thrustCost = 0.024 + 0.11 * translation / (6 + translation)
+```
+
+Changing the grip can make a swing quicker and cheaper while leaving thrust
+cost unchanged. Heavy builds already take longer to recover, so effort per
+attack approaches a limit. The limit applies only to cost. Real closing
+speed still contributes fully to damage.
+
+Each accepted attack pays once at windup, including a miss or a repeated
+thrust. A rejected input costs nothing. The player can keep fighting after
+stamina runs out. [Fatigue](PLAYER_ATTRIBUTES.md#combat-fatigue) at the start
+of each attack sets its speed and aim through recovery. For a thrust the
+aim offset turns both the weapon and the palm's velocity. For a cut it turns
+the drag direction. Native Axe and Laser Sword attacks keep their original
+timing and stamina behavior.
 
 ## Movement during a swing
 
@@ -294,9 +338,33 @@ changes in stamina, speed at contact is
 subtracts the target's actual locomotion vector before projecting onto the
 contact normal.
 
+## Blade contacts
+
+`src/crafted_combat.cpp` sweeps each box or frustum separately in the saved
+grip frame. The first solid contact stops the whole weapon. Scene cover wins
+ties, then a blunt part blocks a simultaneous sharp contact. Each part can
+carry its own [cutting lines and thrust point](../storage/SCHEMA.md#cutting-edges-and-thrust-points).
+These stay attached to the original component through assembly and regripping.
+
+On a swing the game sweeps each finite edge on the contacting part up to
+the stop. If the edge touches the zombie, it casts that entire segment
+5 cm forward along grip +X, the leading side of the swing. A joint anywhere
+along the segment takes priority over skin on the same zombie. A separate
+point sweeps only during a thrust, along grip +Y. It can open a wound and
+never requests severing. There is 3 mm of contact tolerance for the thickness
+of a bevel or flat tip. This moves neither the solid stop nor the 5 cm limit.
+The blunt back, handle and guard still transfer ordinary impact damage.
+
+A blade that reaches a severable joint kills the living zombie immediately
+through `ZombieLayer::severJoint`. There is no speed, angle, energy or remaining
+health check for dismemberment. An explicit `damage = 0` disables damage and
+severing. Thrusts and blunt contacts on a joint deal ordinary impact damage
+to that body region. Only the first contact counts, so the blade cannot pass
+through the first zombie to hit a second one.
+
 ## Blunt impact damage and explicit overrides
 
-Every gripped equippable item uses physical blunt damage when its inventory
+Every gripped equippable item uses physical impact damage when its inventory
 descriptor omits the top-level `damage` field. An explicit value in `[0, 1]`
 sets normalized base damage instead; `damage = 0` makes contacts harmless while
 still stopping a crafted cut. This is a melee-only override; firearm caliber
@@ -317,24 +385,40 @@ q = dot(swingAxis, cross(point - instantaneousRotationCentre, normalIntoTarget))
 closingSpeed = max(0, dot(weaponVelocity - targetVelocity, normalIntoTarget))
 contactMass = 1 / (q*q / weaponInertia + 1 / targetEffectiveMass)
 impactEnergy = 0.5 * contactMass * closingSpeed*closingSpeed
-damage = 0.05 * impactEnergy / 16.14369
+bluntDamage = 0.006 * impactEnergy
 ```
 
-Vectors share world metre coordinates; inertia is kg·m², speeds are m/s and
-energy is joules. The effective target mass is 10 kg. The original fixed-grip
-Reference Broom Stick calibration, held at the opposite end with a 1.30 m
-lever, produces about 16.14369 J and 0.05 base damage (5% of full health).
-This conversion is retained for moving-arm impacts. The proportional scale
-is about 0.00309719 normalized damage per collision joule. It includes the
-gameplay energy-to-health conversion directly, with no minimum energy threshold
-or upper damage clamp. Every positive collision energy yields positive damage;
-remaining health is floored at zero. Twice the collision energy gives twice the
-damage, including above 100% base damage. A 5 J collision gives about 1.55% damage.
-Zombie health multipliers apply afterward: head hits use 2x, torso/pelvis hits
-use 1x, and arm/leg hits use 0.5x. For the original fixed-grip calibration hit,
-the reference broom deals 10% head, 5% torso or 2.5% limb damage. Hands, fingers, feet
-and toes inherit their mapped limb's multiplier. Explicit TOML overrides keep
-their configured base value and receive the same regional multipliers.
+Vectors share world metre coordinates. Inertia is in kg·m², speeds in m/s
+and energy in joules. The effective target mass is 10 kg. The fixed-grip
+Reference Broom Stick with a 1.30 m lever produces about 16.14 J, or 9.69%
+of full health on a torso hit.
+
+`src/melee_damage.hpp` converts positive collision energy `E` to base health
+loss. Only the feature touching the target at the solid stop can add damage.
+Let `v` be the unit direction of relative contact velocity, `n` the unit
+normal into the target, and `a` the unit tangent of the cutting edge or the
+outward direction from the centre of the primitive to its thrust point.
+
+```text
+incidence = max(0, dot(v, n))^2
+edgeAlignment = incidence * (1 - dot(v, a)^2)
+pointAlignment = incidence * max(0, dot(v, a))^2
+blunt = 0.006 * E
+blade = blunt + edgeAlignment * E * (0.003 + 0.05 / (E + 5))
+point = blunt + pointAlignment * E * (0.006 + 0.13 / (E + 1.5))
+```
+
+An edge cuts best moving across its length and a point pierces best moving
+tip first. A misaligned feature falls back toward blunt damage. The extra
+effect per joule tapers as energy increases, while damage remains uncapped
+for every surface. At 10 J a square, fully aligned torso contact costs about
+6% health for blunt, 12% for an edge and 23% for a point. A joint sever
+bypasses this calculation.
+
+Zombie head hits double the result. Torso and pelvis hits use it directly.
+Arms and legs receive half damage, including hands, fingers, feet and toes.
+Explicit TOML overrides keep their configured base value and receive the same
+regional multipliers.
 
 For a stationary target and pure rotation this finite-target approximation
 keeps collision energy below the weapon's rotational energy, while faster tip
@@ -350,10 +434,12 @@ surface normal; crafted primitives and axe sweeps return a contact normal.
 
 Contact velocity uses the latched animation rate and solved player movement;
 target locomotion is subtracted. Zombie base damage receives the shared
-head/torso/limb multipliers and retains fractional health loss. Generic crafted and fallback
-hits use a direct blunt-hit path without bullet penetration cavities; configured
-native sword/axe hits retain their existing cutting effects and reactions.
-Dogs receive the same base model.
+head/torso/limb multipliers and retains fractional health loss. Cutting edges
+and thrust points use the native sword's wound response on eligible head and
+torso surfaces. Blunt hits leave surface blood. All use the physical damage
+and impulse for the attack.
+Dogs receive the same base model. The [stagger and knockdown rules](VIEWER.md#living-zombie-knockdowns)
+use the actual impulse. A sharp feature changes damage without multiplying momentum.
 Each crafted cut stops at its first solid contact outside these initial exclusions.
 
 Firearms use the same regional health multipliers. Low-caliber bullets and
@@ -361,9 +447,9 @@ shotgun pellets deal 20% head, 10% torso and 5% limb damage; high-caliber bullet
 deal 40%, 20% and 10%, respectively. Standalone and reported multiplayer hits
 preserve the struck bone until health damage is applied. Custom rigs without
 mapped limb geometry retain their torso/head proxy behavior. Severing a joint
-remains a separate cutting effect rather than ordinary health damage.
+bypasses ordinary health damage.
 
-Component masses and damage overrides survive acquisition, ground physics,
-assembly, regripping, saving and multiplayer transfer. New custom saves use
-schema 3; schema 1/2 saves remain readable. Wire protocol 70 carries the new
-fields, so multiplayer peers must use matching builds.
+Component masses, tags, cutting lines, thrust points and damage overrides
+survive assembly, regripping, saving and multiplayer transfer. Schema 5 adds
+the sharp contact geometry to each part. Older saved assemblies remain
+readable. Parts without authored lines or points stay blunt.

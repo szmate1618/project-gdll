@@ -1,5 +1,6 @@
 #include "item_config.hpp"
-#include "item_model_config.hpp"
+#include "item_model_toml.hpp"
+#include "melee_grip.hpp"
 
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -126,10 +127,28 @@ Item loadItem(const Path& directory, const std::string& id) {
             invalid(file,"damage must be finite and between 0 and 1");
         item.meleeDamage=static_cast<float>(*damage);
     }
-    if (table.contains("model")) item.model = loadItemModelConfig(file);
+    if (table.contains("model")) {
+        item.model = readItemModelConfig(table, file);
+        const auto& model = *table["model"].as_table();
+        if (model.contains("chop")) {
+            if (!gameplay.melee) invalid(file, "model.chop requires a native melee weapon");
+            item.chop = std::make_shared<const ChopGeometry>(readChopGeometry(model, item.model, file));
+        }
+    }
     if (const auto color=sprayColorIndex(id); color!=noSprayColor)
         item.model=sprayCanModel(color);
-    return Item(id, std::move(item), std::move(gameplay),
+    Item result(id, std::move(item), std::move(gameplay),
         readTags(table, file, directory / (id + ".tags.txt")));
+    if (!table.contains("grip_part")) return result;
+
+    const auto& config = result.inventory();
+    if (config.type != "equipment" || config.stackable || result.hasLiquidFill())
+        invalid(file, "grip_part requires non-stackable equipment without a liquid container");
+    const auto name = label(table, "grip_part", file);
+    const auto& parts = config.model.parts;
+    const auto grip = std::find_if(parts.begin(), parts.end(), [&](const auto& part) { return part.name == name; });
+    if (grip == parts.end()) invalid(file, "grip_part must name a model part");
+    // Authored melee models point along +Y, with the palm centered on the named part.
+    return result.withCrafting(config.model, {modelYMeleeGrip(grip->center)});
 }
 } // namespace viewer

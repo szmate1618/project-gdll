@@ -3,6 +3,7 @@
 #include "throw_charge.hpp"
 #include "crafted_swing.hpp"
 #include "melee_thrust.hpp"
+#include "melee_strain.hpp"
 #include "player_attributes.hpp"
 #include "melee_grip.hpp"
 #include "swing_movement.hpp"
@@ -188,8 +189,15 @@ void Weapons::synchronizeCrafted(const Item* item) {
     if (!item || item->grips().empty() || item->inventory().model.parts.empty()) { clearCrafted(); return; }
     craftedItem_ = *item;
     const auto swing = craftedSwingProperties(*item);
-    crafted_.setPlaybackRate(swing.playbackRate);
-    crafted_.setThrustPlaybackRate(meleeThrustPlaybackRate(swing.massKg, meleeStrength_));
+    baseCraftedSwingRate_ = swing.playbackRate;
+    // For fixed work, momentum grows with the square root of the load.
+    // Reversing a cut also costs angular effort about the saved grip.
+    // Loaded effort saturates because heavy objects already have long cycles.
+    const float translation = std::sqrt(swing.massKg);
+    const float rotation = translation + 2 * std::sqrt(swing.inertiaKgM2);
+    craftedSwingCost_ = .032f + .18f * rotation / (6 + rotation);
+    craftedThrustCost_ = .024f + .11f * translation / (6 + translation);
+    updateCraftedRates();
     swingMovementScales_[2] = viewer::swingMovementScale(swing.inertiaKgM2);
     auto& state = weapons_[craftedSlot];
     state.owned = true;
@@ -247,12 +255,27 @@ void Weapons::secondaryTrigger(bool held, double seconds) {
         grenadeChargeAt_.reset();
     }
 }
+float Weapons::updateCraftedAttack(SwordMelee& gesture, double seconds, float waterSpeed,
+                                    const PlayerExertion& exertion, std::uint32_t seed) const {
+    if (slot_ != craftedSlot || !craftedItem_) return 0;
+    const MeleeStrain fatigue(exertion,seed);
+    if (!gesture.update(seconds, waterSpeed * fatigue.speed, fatigue.yaw)) return 0;
+    return gesture.attack() == MeleeAttack::Swing ? craftedSwingCost_ : craftedThrustCost_;
+}
+void Weapons::updateCraftedRates() {
+    if (!craftedItem_) return;
+    const float mass = craftedItem_->inventory().model.massKg;
+    const float speed = muscleSpeedMultiplier(meleeStrength_);
+    crafted_.setPlaybackRate(baseCraftedSwingRate_ * speed);
+    crafted_.setThrustPlaybackRate(meleeThrustPlaybackRate(mass) * speed);
+}
 void Weapons::setMeleeStrength(float upperBodyMuscleMass) {
     if (!std::isfinite(upperBodyMuscleMass)) return;
     meleeStrength_ = std::clamp(upperBodyMuscleMass, PlayerAttributes::minimumMuscleMass, PlayerAttributes::maximumMuscleMass);
+    // The Laser Sword and legacy Axe retain their original thrust work curve.
     sword_.setThrustPlaybackRate(meleeThrustPlaybackRate(meleeItems_[0]->inventory().model.massKg, meleeStrength_));
     axe_.setThrustPlaybackRate(meleeThrustPlaybackRate(meleeItems_[1]->inventory().model.massKg, meleeStrength_));
-    if (craftedItem_) crafted_.setThrustPlaybackRate(meleeThrustPlaybackRate(craftedItem_->inventory().model.massKg, meleeStrength_));
+    updateCraftedRates();
 }
 void Weapons::cancelPrimaryTrigger() {
     held_ = pressed_ = emptyClicked_ = false;
@@ -340,7 +363,9 @@ void Weapons::syncAmmo(const PlayerInventory& inventory) {
         const auto& parts=stored->inventory().model.parts;
         const auto& previous=craftedItem_->inventory().model.parts;
         if (parts.size()==previous.size()) {
-            for (std::size_t part=0;part<parts.size();++part) changed|=parts[part].tags!=previous[part].tags;
+            for (std::size_t part=0;part<parts.size();++part)
+                changed|=parts[part].tags!=previous[part].tags ||
+                    parts[part].bladeEdges!=previous[part].bladeEdges || parts[part].thrustPoint!=previous[part].thrustPoint;
             if (changed) craftedItem_=*stored;
         }
     }
@@ -416,7 +441,7 @@ std::string Weapons::status() const {
     if (spraySlot(slot_)) return equipped().config.name + " | Hold left click to spray";
     if (slot_ == stakeSlot) return "Stake | F to throw";
     if (slot_ == swordSlot) return equipped().config.name + " | left click + drag to cut";
-    if (slot_ == axeSlot) return "Axe | left click + drag to chop";
+    if (slot_ == axeSlot) return weapons_[axeSlot].config.name + " | left click + drag to chop";
     if (slot_ == craftedSlot) return weapons_[craftedSlot].config.name + " | left click + drag to swing";
     if (slot_ == handlingSlot) return "Object handling";
     if (slot_ == punchSlot) return "Fists";

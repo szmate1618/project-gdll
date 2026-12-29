@@ -131,8 +131,8 @@ int main(int argc, char** argv) {
                     capture.write(reinterpret_cast<const char*>(pixels.data() + y * width * 3), width * 3);
             }
         }
-        // Exercise the same motion payload as the game, retaining one draw and
-        // the same submitted triangle count at every animation phase.
+        // Exercise the same motion payload as the game, retaining the same
+        // submitted triangle count at every animation phase.
         viewer::WeaponMotion motion;
         GLuint query; glGenQueries(1, &query);
         const auto render = [&](std::size_t slot, const viewer::WeaponMotionPose& pose, const std::string& phase,
@@ -172,9 +172,18 @@ int main(int argc, char** argv) {
         const auto swordRest = render(viewer::swordSlot, {}, "rest");
         const auto swordWindup = render(viewer::swordSlot, viewer::swordMotion({{-1, 0}, 0}), "windup");
         const auto swordCut = render(viewer::swordSlot, viewer::swordMotion({{-1, 0}, .22f}), "cut");
-        if (swordRest.second != 56 || swordRest.second != swordWindup.second ||
+        // Two closed six-sided columns (20 triangles each) and a two-triangle halo.
+        if (swordRest.second != 42 || swordRest.second != swordWindup.second ||
             swordRest.first == swordWindup.first || swordWindup.first == swordCut.first)
-            throw std::runtime_error("Sword must render a closed hexagonal blade and animate its directional cut");
+            throw std::runtime_error("Laser Sword must render both prisms and animate its glowing cut");
+        std::size_t core = 0, glow = 0;
+        for (std::size_t i = 0; i < swordRest.first.size(); i += 3) {
+            const auto r = swordRest.first[i], g = swordRest.first[i + 1], b = swordRest.first[i + 2];
+            if (r > 190 && g > 220 && b > 245) ++core;
+            if (r < 50 && g < 120 && b > 130 && b < 230) ++glow;
+        }
+        if (core < 50 || glow < 50)
+            throw std::runtime_error("Laser Sword needs a bright core and a diffuse blue halo outside the blade");
         const auto axeRest = render(viewer::axeSlot, viewer::swordMotion({},viewer::MeleeGuard::Axe), "rest");
         const auto axeCut = render(viewer::axeSlot, viewer::swordMotion({{-1, 0}, .22f},viewer::MeleeGuard::Axe), "cut");
         const auto axeStop = render(viewer::axeSlot, viewer::swordMotion({{-1, 0}, .30f, .22f},viewer::MeleeGuard::Axe), "stopped");
@@ -239,6 +248,12 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Gasoline-soaked cloth must render a persistent warm flame while water-soaked cloth remains unlit");
         const auto localFlames=overlay.torchFlames(viewer::craftedSlot,&wetTorch,{},glm::mat4(1));
         const auto eyeFrame=glm::rotate(glm::translate(glm::mat4(1),glm::vec3(3,2,-4)),.6f,glm::vec3(0,1,0));
+        const auto cut = viewer::swordMotion({{-1, 0}, .22f});
+        const auto bladeCenter = overlay.muzzlePosition(viewer::swordSlot, {0, .52f, 0}, cut);
+        const auto light = overlay.swordLight(cut, eyeFrame);
+        if (glm::distance(light.position, glm::vec3(eyeFrame * glm::vec4(bladeCenter, 1))) > 1e-5f ||
+            glm::distance(light.position, overlay.swordLight({}, eyeFrame).position) < .1f)
+            throw std::runtime_error("The world light must track the midpoint of the swinging Laser Sword");
         const auto worldFlames=overlay.torchFlames(viewer::craftedSlot,&wetTorch,{},eyeFrame);
         if (localFlames.size()!=1 || worldFlames.size()!=1 ||
             glm::distance(worldFlames[0].point,glm::vec3(eyeFrame*glm::vec4(localFlames[0].point,1)))>1e-5f)
@@ -253,6 +268,7 @@ int main(int argc, char** argv) {
         glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE,GL_ZERO,GL_ZERO,GL_ONE);
         glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT,GL_FUNC_SUBTRACT);
         overlay.draw(viewer::craftedSlot,width,height,{}, {},&wetTorch,100);
+        overlay.draw(viewer::swordSlot,width,height);
         GLint sourceRgb=0,destRgb=0,sourceAlpha=0,destAlpha=0,equationRgb=0,equationAlpha=0,depthFunction=0,frontFace=0,cullMode=0;
         GLboolean depthWrite=GL_TRUE;
         glGetIntegerv(GL_BLEND_SRC_RGB,&sourceRgb); glGetIntegerv(GL_BLEND_DST_RGB,&destRgb);
@@ -264,7 +280,7 @@ int main(int argc, char** argv) {
             depthWrite || depthFunction!=GL_GREATER || frontFace!=GL_CW || cullMode!=GL_FRONT ||
             sourceRgb!=GL_ONE || destRgb!=GL_ZERO || sourceAlpha!=GL_ZERO || destAlpha!=GL_ONE ||
             equationRgb!=GL_FUNC_REVERSE_SUBTRACT || equationAlpha!=GL_FUNC_SUBTRACT)
-            throw std::runtime_error("The attached torch effect must restore the caller's depth, culling and blend state");
+            throw std::runtime_error("Torch and sword effects must restore the caller's depth, culling and blend state");
         glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE); glDepthRange(0,1);
         glBlendEquation(GL_FUNC_ADD); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
         viewer::Camera remoteCamera;
@@ -325,7 +341,14 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("Grip did not recover with the firearm");
             }
         }
-        const auto blade = viewer::loadItem(std::filesystem::path(VIEWER_SHADER_DIR).parent_path()/"storage/items","hunting_knife");
+        const auto items = std::filesystem::path(VIEWER_SHADER_DIR).parent_path()/"storage/items";
+        const auto armingSword = viewer::loadItem(items,"arming_sword");
+        const auto swordHeld = withHands(viewer::craftedSlot,{},"arming-sword",&armingSword);
+        const auto contact = withHands(viewer::craftedSlot,viewer::swordMotion({{-1,0},.22f}),"arming-contact",&armingSword);
+        const auto stopped = withHands(viewer::craftedSlot,viewer::swordMotion({{-1,0},.30f,.22f}),"arming-stopped",&armingSword);
+        if (swordHeld.first == contact.first || contact != stopped)
+            throw std::runtime_error("The Arming Sword and hand must hold their contact pose until recovery");
+        const auto blade = viewer::loadItem(items,"hunting_knife");
         const auto knife = blade.withCrafting(blade.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})}).renamed("hunting_knife_2");
         const auto guard = viewer::swordMotion({},viewer::MeleeGuard::Knife);
         const auto knifePose = viewer::animatedWeaponPose(viewer::swordRestPose(),guard);

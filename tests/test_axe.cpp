@@ -6,7 +6,9 @@
 #include "dog_layer.hpp"
 #include "melee_sweep.hpp"
 #include <glm/gtc/matrix_transform.hpp>
+#include <chrono>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -33,7 +35,16 @@ void geometry() {
             "Axe must be a bladed melee skill without ammunition");
     const auto guard = viewer::swordRestPose() * viewer::swordMotion({},viewer::MeleeGuard::Axe).localTransform;
     require(guard[0].z < -.9f && std::abs(guard[0].x)<.001f,"Resting axe must face forward");
-    const auto model = viewer::makeAxeModel();
+    const auto& shape = viewer::chopGeometry(item);
+    require(shape.head.vertices == std::array<glm::vec3,8>{{
+                {-.06f,.80f,-.025f},{.15f,.72f,-.025f},{.15f,1.f,-.025f},{-.06f,.92f,-.025f},
+                {-.06f,.80f,.025f},{.15f,.72f,.025f},{.15f,1.f,.025f},{-.06f,.92f,.025f}}} &&
+            shape.handle.vertices == std::array<glm::vec3,8>{{
+                {-.018f,-.20f,-.018f},{.018f,-.20f,-.018f},{.018f,.92f,-.018f},{-.018f,.92f,-.018f},
+                {-.018f,-.20f,.018f},{.018f,-.20f,.018f},{.018f,.92f,.018f},{-.018f,.92f,.018f}}} &&
+            shape.edge[0] == glm::vec3(.20f,.72f,0) && shape.edge[1] == glm::vec3(.20f,1,0),
+            "The authored axe must retain every original solid vertex and both leading line endpoints");
+    const auto model = viewer::makeAxeModel(shape);
     require(model.primitives.size() == 3, "Axe needs a handle, solid head and cutting wedge");
     for (const auto& mesh : model.primitives) {
         double volume = 0;
@@ -51,9 +62,9 @@ void geometry() {
         const auto visible = viewer::swordRestPose() * viewer::swordMotion({direction,.20f},viewer::MeleeGuard::Axe).localTransform;
         for (int column=0;column<4;++column)
             require(glm::distance(visible[column],frame[column]) < 1e-5f,"Axe edge must match the collision path during a chop");
-        const auto ahead = frame * glm::vec4(viewer::axeEdgeX, .86f, 0, 1);
-        const auto body = frame * glm::vec4(viewer::axeHeadFront, .86f, 0, 1);
-        const auto future = viewer::swordTransform({direction, .2001f}) * glm::vec4(viewer::axeHeadFront, .86f, 0, 1);
+        const auto ahead = frame * glm::vec4(shape.edge[0].x, .86f, 0, 1);
+        const auto body = frame * glm::vec4(shape.head.vertices[1].x, .86f, 0, 1);
+        const auto future = viewer::swordTransform({direction, .2001f}) * glm::vec4(shape.head.vertices[1].x, .86f, 0, 1);
         require(std::abs(glm::distance(ahead, body) - .05f) < 1e-6f && glm::dot(ahead - body, future - body) > 0,
                 "The dismemberment edge must lead the main collider by 5 cm in every direction");
     }
@@ -125,14 +136,14 @@ void itemDamagePolicy() {
                 "Native damage selection must preserve the axe's first-contact stop policy");
     }
 }
-void leadingEdge() {
+bool seversShoulder(float height, const viewer::Item* item) {
     auto zombies = sword_fixture::population(); const auto camera = eye();
     zombies.dismembermentAssets[0].joints.resize(1);
     zombies.dismembermentAssets[0].meshes.resize(1);
     // Align a shoulder with the edge's arc. Keep the torso behind it so that
     // ordinary head contact must not prevent the earlier edge from severing.
     const auto frame = glm::inverse(camera.view()) * viewer::swordTransform({{-1, 0}, .20f});
-    const auto shoulder = glm::vec3(frame * glm::vec4(viewer::axeEdgeX, .86f, 0, 1));
+    const auto shoulder = glm::vec3(frame * glm::vec4(.20f, height, 0, 1));
     auto& instance = zombies.instances[0];
     instance.restRoot = instance.restTransform = instance.transform = glm::translate(glm::mat4(1), shoulder - glm::vec3(.24f, 1.44f, 0)) *
         glm::rotate(glm::mat4(1), glm::radians(180.f), glm::vec3(0, 1, 0));
@@ -140,8 +151,47 @@ void leadingEdge() {
     const viewer::CollisionWorld world(viewer::Model{});
     viewer::SwordMelee axe; viewer::AxeCombat combat;
     axe.trigger(true); axe.drag({-40, 0}); axe.update(1);
-    combat.update(axe, camera, 1.4, 1.4, world, &zombies, nullptr);
-    require(instance.severedJoint == 0 && instance.ragdoll, "The leading edge must sever a shoulder before main contact");
+    combat.update(axe, camera, 1.4, 1.4, world, &zombies, nullptr, item);
+    return instance.severedJoint == 0 && instance.ragdoll;
+}
+void leadingEdge() {
+    require(seversShoulder(.86f, nullptr), "The leading edge must sever a shoulder before main contact");
+
+    // Load only TOML in a separate catalog. Move the head and wedge down the
+    // shaft, leaving the old shoulder location within the blunt handle's arc.
+    const auto source = std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons";
+    const auto root = std::filesystem::current_path() /
+        ("axe-fixture-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directory(root);
+    std::filesystem::copy_file(source / "axe.gameplay.toml", root / "axe.gameplay.toml");
+    std::ifstream input(source / "axe.inventory.toml");
+    std::string text{std::istreambuf_iterator<char>(input), {}};
+    for (const std::string prefix : {"center = [0.045, ", "center = [0.175, "}) {
+        const auto start = text.find(prefix + "0.86");
+        require(start != std::string::npos, "Missing native head or wedge");
+        text.replace(start + prefix.size(), 4, "0.40");
+    }
+    const auto load = [&](const std::string& descriptor) {
+        std::ofstream(root / "axe.inventory.toml") << descriptor;
+        return viewer::loadItem(root, "axe");
+    };
+    const auto shortAxe = load(text);
+    const auto model = viewer::makeAxeModel(viewer::chopGeometry(shortAxe));
+    require(shortAxe.hasTag("legacy") && model.boundsMax.y == .92f &&
+            seversShoulder(.40f, &shortAxe) && !seversShoulder(.86f, &shortAxe),
+            "The rendered wedge and the severing line must both follow the edited TOML");
+    for (const auto& change : {std::pair{"head_back_height = 0.12", "head_back_height = 0.5"},
+            {"head = \"head\"", "head = \"absent\""}, {"edge = \"edge\"", "edge = \"handle\""},
+            {"hand_radii = [0.019, 0.018]", "hand_radii = [0, 0]"},
+            {"[0.025, 0.14, 0]", "[0.025, 0.08, 0]"}}) {
+        auto bad = text;
+        bad.replace(bad.find(change.first), std::string(change.first).size(), change.second);
+        bool rejected = false;
+        try { (void)load(bad); }
+        catch (const std::runtime_error& error) { rejected = std::string(error.what()).find("chop") != std::string::npos; }
+        require(rejected, "Invalid chop geometry must be rejected when loading its definition");
+    }
+    std::filesystem::remove_all(root);
 }
 void handleCannotSever() {
     auto zombies = sword_fixture::population(); const auto camera = eye();

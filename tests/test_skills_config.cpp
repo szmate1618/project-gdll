@@ -26,7 +26,7 @@ int main() {
         const auto defaults = viewer::loadMeleeSkills(VIEWER_SKILL_ROOT);
         require(defaults.size() == 5 && defaults[0].id == "axe" && defaults[1].id == "kick" &&
                 defaults[1].name == "Kick" && defaults[2].id == "object_handling" && defaults[3].id == "punch" &&
-                defaults[3].name == "Punch" && defaults[4].id == "sword",
+                defaults[3].name == "Punch" && defaults[4].id == "sword" && defaults[4].name == "Laser Sword",
                 "Starter melee catalog must contain Axe, Kick, Object handling, Punch and Sword");
         Fixture fixture;
         std::ofstream(fixture.root / "skills/melee/punch.skill.toml");

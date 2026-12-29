@@ -129,8 +129,10 @@ digits and underscores without spaces. If present it is authoritative and
 replaces the legacy `<id>.tags.txt` source; an absent inline field retains
 the sidecar parser and its validation.
 
-The hip holster accepts `handgun`; both shoulder slings accept `long_gun`.
-The vest, belt, chest pouch and backpacks remain unrestricted. Both startup placement
+The hip holster accepts `handgun`, both shoulder slings accept `long_gun`, and the
+tactical backpack's scabbard accepts `sword`. Quick pickup tries compatible
+tag-restricted backpack compartments before the main grid. The vest, belt,
+chest pouch and remaining backpack compartments accept all tags. Startup placement
 validation and drag/drop previews enforce the rule, including swaps and rotated
 items. Rotation never changes item tags. The item must also fit the grid.
 
@@ -162,6 +164,13 @@ A mass-only `[model]` table preserves
 the item's existing generic or weapon model. Geometry is optional, but an
 explicit `parts` array must contain 1–64 part tables.
 
+For nonstackable equipment without a liquid container, a top-level
+`grip_part = "handle"` creates a melee grip at the named model part's center.
+The weapon must extend along model +Y. This uses the same gripped item and
+hotbar path as **Set grip** and adds the `crafted`, `crafting` and `melee`
+tags. Omit `damage` for impact-based damage. See the
+[Arming Sword definition](items/arming_sword.inventory.toml).
+
 `[[model.parts]]` geometry/material fields live in the same descriptor. Each
 part has a name and material; those fields also serve
 as component metadata, such as the wooden `handle` and `head` of a broom. Model
@@ -170,6 +179,49 @@ of unique strings, with up to 32 tags of 64 characters per item or part. Runtime
 states use string tags such as `soaked_gasoline`; they do not alter geometry or
 the native item category. Whole-item and part metadata is transferred separately
 from geometry when a native item changes state.
+
+### Cutting edges and thrust points
+
+Each `[[model.parts]]` can define two independent kinds of melee contact.
+Coordinates are XYZ metres from **that part's centre before rotation**.
+For example, the tapered end of the Arming Sword has a cutting line on each
+side and a thrust point at the centre of its tip.
+
+```toml
+[[model.parts]]
+name = "point"
+shape = "frustum"
+material = "steel"
+mass_kg = 0.04
+center = [0.0, 0.89, 0.0]
+size = [0.026, 0.10, 0.0035]
+top_size = [0.002, 0.001]
+color = [0.80, 0.85, 0.91]
+blade_edges = [
+    [[0.013, -0.05, 0], [0.001, 0.05, 0]],
+    [[-0.013, -0.05, 0], [-0.001, 0.05, 0]],
+]
+thrust_point = [0, 0.05, 0]
+```
+
+- `blade_edges` is an optional array of 1–4 finite segments. Give each
+  sharpened stretch two distinct endpoints on the actual edge. The game
+  applies the 5 cm forward reach automatically during crafted swings.
+- `thrust_point` is an optional single point. It can puncture on a thrust
+  and never severs a joint. Omit it on a square-ended blade.
+- All positions must fit inside or on the surface of the box or tapered
+  frustum. Part names, materials and tags alone grant no sharp contacts.
+  **Set grip** keeps the geometry when it moves or renames a part.
+
+See [blade contact rules](../docs/CRAFTED_SWINGS.md#blade-contacts) for
+collision order and instant kills.
+
+The [legacy Axe](weapons/README.md#legacy-axe) uses the same part-local
+endpoint format. Its `[model.chop]` profile places a separate visible wedge
+ahead of the solid head. Its leading line already includes the 5 cm reach.
+
+### Model coordinates and materials
+
 Model coordinates and sizes use local Y-up metres, independently of inventory cells
 or stack quantities. See [item definitions](items/README.md) for authored models.
 Collision shapes follow the same part definitions: boxes stay boxes and frusta

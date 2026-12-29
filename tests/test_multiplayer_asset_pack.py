@@ -374,6 +374,23 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             for item in items:
                 self.assertEqual(archive.read(item), (self.root / item).read_bytes())
 
+    def test_melee_tags_and_cutting_parts_are_packaged(self):
+        source = Path(__file__).resolve().parents[1]
+        resources = ("storage/weapons/axe.inventory.toml", "storage/weapons/axe.gameplay.toml",
+                     "storage/weapons/axe.acoustics.toml", "skills/melee/axe.skill.toml", "storage/weapons/sword.tags.txt",
+                     "storage/weapons/sword.inventory.toml", "storage/weapons/sword.gameplay.toml",
+                     "skills.toml", "skills/melee/sword.skill.toml",
+                     "storage/items/arming_sword.inventory.toml", "storage/items/arming_sword.acoustics.toml",
+                     "storage/backpacks.toml", "inventory.toml")
+        resources += tuple(f"storage/items/{name}.inventory.toml" for name in
+                           ("knife", "paring_knife", "utility_knife", "hunting_knife", "machete", "cleaver", "reference_axe"))
+        for path in resources:
+            self.write(path, (source / path).read_bytes())
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            for path in resources:
+                self.assertEqual(archive.read(path), (source / path).read_bytes())
+
     def test_shelter_equipment_definitions_are_packaged(self):
         for item in ("canopy", "support_stake"):
             for suffix in ("inventory.toml", "tags.txt", "acoustics.toml"):

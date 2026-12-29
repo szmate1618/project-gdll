@@ -193,6 +193,49 @@ void interruptedByObstacle() {
     f.until(ZombieFallPhase::upright, 360);
 }
 
+void contactMomentum() {
+    const glm::vec3 chest(0,1.35f,0);
+    Fixture graze;
+    require(!graze.zombies.meleeHit(0,{0,0,-1},chest,0) && !graze.z().hasPhysicalPose(),
+            "A graze must not interrupt a standing target");
+    Fixture planted;
+    require(planted.zombies.meleeHit(0,{0,0,-5},chest,0), "Light melee hit failed");
+    planted.step(21);
+    require(!planted.z().staggered() && std::abs(planted.z().restRoot[3].z)<.001f,
+            "A light impact must recover quickly without displacing the feet");
+    Fixture heavy;
+    require(heavy.zombies.meleeHit(0,{0,0,-20},chest,0), "Heavy melee hit failed");
+    heavy.step(21);
+    require(heavy.z().staggered() && !heavy.z().downed() && heavy.z().restRoot[3].z<-.2f,
+            "Greater horizontal momentum must shove and prolong the stagger");
+    Fixture high;
+    require(high.zombies.meleeHit(0,{0,0,-30},chest,0) && high.z().downed(),
+            "A high melee impact must overturn the target");
+    Fixture low;
+    require(low.zombies.meleeHit(0,{0,0,-30},{0,.4f,0},0) && !low.z().downed(),
+            "The same momentum applied near the feet must have less leverage");
+    Fixture world;
+    require(!world.zombies.applyImpact(0,{{0,0,-30},chest},0) && !world.z().downed(),
+            "World impacts must retain their own knockdown threshold");
+}
+
+void lethalPunch() {
+    Fixture f;
+    const glm::vec3 chest(0,1.35f,0);
+    require(f.zombies.applyBluntHit({},chest,{0,0,-1},.95f,0,f.collision) && !f.z().ragdoll,
+            "The injured target must still be alive");
+    const ZombieImpact punch{{0,0,-10},chest};
+    f.zombies.punchHit(0,punch,5,0);
+    const auto* injury=f.zombies.damage().injury(0);
+    require(f.z().staggered() && !f.z().ragdoll && injury && std::abs(injury->health-.02f)<1e-5f,
+            "The first punch must leave the injured target alive with two percent health");
+    const auto handle=f.z().ragdollHandle;
+    f.zombies.punchHit(0,punch,5,.25);
+    require(f.z().ragdoll && !f.z().activeRagdoll && f.z().ragdollHandle==handle &&
+            f.zombies.ragdollCount()==1 && !f.zombies.damage().injury(0),
+            "A lethal punch must convert the existing rig to one corpse before applying stagger");
+}
+
 void interruptions() {
     Fixture f;
     f.players.push_back({{0,0,.85f},1.7f,1.8f,7});
@@ -229,6 +272,8 @@ void interruptions() {
 int main(int argc, char** argv) {
     try {
         balance();
+        contactMomentum();
+        lethalPunch();
         propContact();
         interruptedByObstacle();
         recover({}, {0,0,-70});

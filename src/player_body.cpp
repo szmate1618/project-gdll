@@ -14,7 +14,7 @@ namespace {
 constexpr std::size_t count = playerBodyPartCount;
 // Inspection speed relative to the previous 3 N*s impulse / 2.2 m/s drive.
 constexpr float punchSpeedScale = 4.f;
-// Nine fixed solves at full strength. A slower fist needs proportionately
+// Nine fixed solves at default strength. A slower fist needs proportionately
 // longer to cover the same distance and resolve a contact before timeout.
 constexpr float baseStrikeSeconds = .6f / punchSpeedScale;
 constexpr float maxReturnAngularSpeed = 48.f;

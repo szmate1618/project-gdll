@@ -1,10 +1,10 @@
 # Broom-and-stone swing experiments
 
 These experiments compare the Reference Broom Stick's maximum-speed blunt
-contacts as mass is added at its far end. The current gameplay model includes
-relative target velocity and movement slowdown during a swing. The proposed
-reference-sword speed retune below is a calculation only; it is not enabled.
-See [the model documentation](CRAFTED_SWINGS.md) for the implemented mechanics.
+contacts as mass is added at its far end. The tables use the earlier
+energy-to-health conversion. The proposed reference-sword speed retune
+below remains hypothetical. See [the current model](CRAFTED_SWINGS.md)
+for the live damage scale and stamina costs.
 
 ## Common inputs and contact configurations
 

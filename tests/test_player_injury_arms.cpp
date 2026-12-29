@@ -86,13 +86,13 @@ void punches() {
         MeleeCombat combat(f.world);
         f.vitals.healthState().addInjury({Part::RightHand, InjuryType::Bruise, .01f, 1});
         auto state = f.player.movementState();
-        state.exertion.stamina = .034f;
+        state.exertion.stamina = .031f;
         f.player.restoreMovement(state);
         require(startPlayerPunch(f.player, f.body, combat, forward, scene, PunchStyle::straight, f.vitals.healthState()) &&
                 !f.body.pose().nextRight && f.player.exertion().load > 0,
                 "Low stamina blocked an injured hand");
         near(f.player.exertion().stamina,0,"Low stamina punch left a negative balance");
-        near(f.player.exertion().strain,.00025f,"A punch must convert only the shortfall to strain");
+        near(f.player.exertion().strain,.0004f,"A punch must convert only the shortfall to strain");
     }
     {
         Fighter f;
@@ -101,11 +101,14 @@ void punches() {
         state.exertion.stamina = 0;
         state.exertion.strain = 1;
         f.player.restoreMovement(state);
-        const MeleeStrain maximum(1,42), half(.5f,42);
-        near(maximum.power,.92f,"Maximum strain must preserve most striking power");
+        const MeleeStrain maximum(state.exertion,42), half({.5f,.5f},42), tired({0,0},42);
+        near(maximum.speed,.76f,"Exhaustion and strain must leave an attack usable");
+        near(tired.speed,.88f,"Empty stamina alone must slow the punch");
+        near(maximum.wristRisk,.03f,"Exhaustion must compound an already strained wrist's risk");
+        near(tired.wristRisk,0,"Low stamina without accumulated strain must not bruise the wrist");
         near(half.wristRisk,.005f,"Wrist risk should grow quadratically");
         require(glm::distance(maximum.aim(forward),forward) > .01f &&
-                glm::distance(maximum.aim(forward),forward) < .16f,"Strained punch aim error outside cone");
+                glm::distance(maximum.aim(forward),forward) < .196f,"Strained punch aim error outside cone");
         unsigned seed = 0;
         while (seed < 1000 && MeleeStrain::sample(seed+3) >= maximum.wristRisk) ++seed;
         require(seed < 1000 && startPlayerPunch(f.player,f.body,combat,forward,scene,PunchStyle::leftHook,
@@ -117,8 +120,9 @@ void punches() {
         require(!startPlayerPunch(f.player,f.body,combat,forward,scene,PunchStyle::leftHook,f.vitals.healthState(),seed)
                 && f.player.exertion().strain==before && wounds.size()==1,"Rejected hook added strain or a wound");
     }
-    const auto launch = [&](Part part, PunchStyle style) {
+    const auto launch = [&](Part part, PunchStyle style, float muscle = 1.f) {
         Fighter f;
+        f.vitals.attributes().setUpperBodyMuscleMass(muscle);
         MeleeCombat combat(f.world);
         f.vitals.healthState().addInjury({part, InjuryType::Bruise, .01f, 1});
         require(startPlayerPunch(f.player, f.body, combat, forward, scene, style, f.vitals.healthState()),
@@ -131,11 +135,14 @@ void punches() {
         const bool left = style == PunchStyle::leftHook;
         const float base = launch(Part::Head, style);
         require(base > 0, "Healthy punch must launch");
+        near(launch(Part::Head, style, .5f), base * .8660254f, "Minimum muscle mass must reduce launch speed");
+        near(launch(Part::Head, style, 2.f), base * 1.2247449f, "Maximum muscle mass must raise launch speed");
         near(launch(left ? Part::LeftWrist : Part::RightWrist, style), base * .5f, "Wrong launch impulse");
         near(launch(left ? Part::RightHand : Part::LeftHand, style), base, "Healthy hand lost strength");
     }
-    const auto impact = [&](Part part) {
+    const auto impact = [&](Part part, float muscle = 1.f) {
         Fighter f;
+        f.vitals.attributes().setUpperBodyMuscleMass(muscle);
         BoxLayer boxes(f.world);
         BoxSpawnMotion motion;
         motion.mass = 4;
@@ -150,6 +157,7 @@ void punches() {
     };
     const float weak = impact(Part::RightHand);
     require(weak > 0 && weak < impact(Part::LeftHand), "Injured hand must transfer less momentum to a prop");
+    require(impact(Part::Head, 2.f) > impact(Part::Head, .5f), "Stronger punches must transfer more momentum to a prop");
 }
 
 void recovery() {

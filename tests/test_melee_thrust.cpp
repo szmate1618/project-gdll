@@ -76,11 +76,11 @@ void massAndStrength() {
     const auto weakImpact = viewer::meleeThrustImpact(weak, 1.25f, {}, {0, 0, -1});
     const auto strongImpact = viewer::meleeThrustImpact(strong, 1.25f, {}, {0, 0, -1});
     near(weakImpact.energyJoules, impact.energyJoules * .5f, 1e-5f,
-        "Half upper-body muscle mass must supply half the thrust work budget");
+        "Halving thrust work must halve the energy at stationary contact");
     near(strongImpact.energyJoules, impact.energyJoules * 2, 1e-5f,
-        "Double upper-body muscle mass must supply double the thrust work budget");
+        "Doubling thrust work must double the energy at stationary contact");
     near(viewer::meleeThrustPlaybackRate(1.25f, 100), viewer::meleeThrustPlaybackRate(1.25f, 2), 1e-6f,
-        "Thrust strength must respect the player attribute limits");
+        "The thrust work budget must stay within the native weapon limits");
     for (const float mass : {.01f, 1.25f, 30.f, 30000.f}) {
         const auto sample = viewer::sampleMeleeThrust(middle, viewer::meleeThrustPlaybackRate(mass));
         const auto contact = viewer::meleeThrustImpact(sample, mass, {}, {0, 0, -1});

@@ -15,8 +15,14 @@ MeleeSwingSample MeleeSwingSample::transformed(const glm::mat4& rigidFrame) cons
             glm::mat3(rigidFrame) * angularVelocity};
 }
 MeleeSwingSample sampleMeleeAttack(const SwordPose& pose, float playbackRate) {
-    return pose.attack == MeleeAttack::Thrust ? sampleMeleeThrust(pose.elapsed, playbackRate) :
-        sampleMeleeSwing(pose.direction, pose.elapsed, playbackRate);
+    if (pose.attack == MeleeAttack::Swing) return sampleMeleeSwing(pose.direction, pose.elapsed, playbackRate);
+    auto thrust = sampleMeleeThrust(pose.elapsed, playbackRate);
+    if (pose.direction.y == 0) return thrust;
+    // Ease into the latched heading during windup. Both the swept geometry
+    // and the contact velocity must follow the displayed path.
+    const float yaw = std::atan2(pose.direction.y, pose.direction.x) *
+        glm::smoothstep(0.f, swordWindupSeconds, pose.elapsed);
+    return thrust.transformed(glm::rotate(glm::mat4(1), yaw, glm::vec3(0,1,0)));
 }
 MeleeSwingSample sampleMeleeSwing(glm::vec2 direction, float elapsed, float playbackRate) {
     const float cut = std::clamp((elapsed - swordWindupSeconds) / swordCutSeconds, 0.f, 1.f);

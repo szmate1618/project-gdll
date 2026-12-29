@@ -361,12 +361,24 @@ bool GroundItems::pickUp(Weapons& weapons, PlayerInventory& inventory, const Cam
 }
 bool GroundItems::store(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
     glm::vec3 reachOrigin, bool gripped, bool reserved) {
-    if (!inventory.storage().backpack) return false;
-    const auto reference = backpackStorageReference(inventory.storage().backpack->id);
-    const auto& grid = inventory.layout().at(reference).grid;
-    for (int rotation : {0,90}) for (int y = 0; y < grid.height; ++y) for (int x = 0; x < grid.width; ++x)
-        if (takeImpl(id, inventory, weapons, {reference,x,y,rotation}, reachOrigin, gripped, reserved)) return true;
-    return false;
+    const auto& pack = inventory.storage().backpack;
+    if (!pack) return false;
+    const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const auto& entry) { return entry.id == id; });
+    if (found == entries_.end()) return false;
+    const auto tryGrid = [&](const std::string& reference, const StorageGrid& grid) {
+        if (!inventoryItemAllowed(grid, found->item)) return false;
+        for (int rotation : {0,90}) {
+            const auto rect = inventoryRectangle(found->item, {reference,0,0,rotation});
+            for (int y = 0; y <= grid.height - rect.height; ++y)
+                for (int x = 0; x <= grid.width - rect.width; ++x)
+                    if (takeImpl(id, inventory, weapons, {reference,x,y,rotation}, reachOrigin, gripped, reserved)) return true;
+        }
+        return false;
+    };
+    // Prefer dedicated storage such as a sword scabbard. Leave ordinary pockets for manual placement.
+    for (const auto& slot : pack->slots)
+        if (!slot.grid.allowedTags.empty() && tryGrid(backpackStorageReference(pack->id,slot.id),slot.grid)) return true;
+    return tryGrid(backpackStorageReference(pack->id),pack->grid);
 }
 bool GroundItems::equip(Weapons& weapons, PlayerInventory& inventory, const Camera& camera,
     const CollisionWorld& collision, glm::vec3 velocity, std::optional<PhysicsProp> held) {

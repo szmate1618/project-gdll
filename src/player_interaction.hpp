@@ -2,6 +2,7 @@
 
 #include "door_interaction.hpp"
 #include "object_interaction.hpp"
+#include "player_attributes.hpp"
 
 namespace viewer {
 class GroundItems;
@@ -21,8 +22,9 @@ public:
     std::optional<std::size_t> heldBox() const { return objects_.heldBox(); }
     std::optional<PhysicsProp> heldProp() const { return objects_.heldProp(); }
     std::optional<HeldPropGrip> heldGrip() const { return objects_.heldGrip(); }
+    // Sample arm strength once when a throw starts, including automatic release.
     bool press(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
-               const CollisionWorld& world, double seconds);
+               const CollisionWorld& world, double seconds, const PlayerAttributes& attributes = {});
     void release(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
                  const CollisionWorld& world, double seconds);
     void cancel();
@@ -51,5 +53,6 @@ private:
     ObjectInteraction objects_;
     std::optional<double> chargeStarted_;
     bool chargingGrip_ = false;
+    float throwSpeedScale_ = 1;
 };
 } // namespace viewer

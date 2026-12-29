@@ -4,6 +4,7 @@
 #include "collision_world.hpp"
 #include "water_interaction.hpp"
 #include "physics_world.hpp"
+#include "player_attributes.hpp"
 #include "player_body.hpp"
 #include "weapons.hpp"
 
@@ -25,7 +26,8 @@ void PunchPrediction::reconcile(const PlayerState& p, std::uint64_t tick, double
     if (tick <= lastTick_ || p.resolved < resolved_) return;
     lastTick_ = tick;
     resolved_ = p.resolved;
-    strain_ = p.movement.exertion.strain;
+    exertion_ = p.movement.exertion;
+    punchSpeed_ = muscleSpeedMultiplier(p.attributes.upperBodyMuscleMass());
     injuries_ = p.medical ? playerInjuryArms(*p.medical) : PlayerInjuryArms{};
     const bool equipped = p.slot == punchSlot && p.vehicle == noVehicle && p.health > 0 &&
         !p.movement.vault && p.weaponSwitchRemaining <= 0 && p.melee.enabled;
@@ -92,10 +94,11 @@ void PunchPrediction::advance(const Command& c, double now, glm::vec3 eye, const
     camera.setOrientation(c.movement.yawDegrees, c.pitch);
     const auto direction = camera.direction();
     arm.follow({}, direction, true);
-    const MeleeStrain fatigue(strain_,std::uint32_t(c.sequence));
+    const MeleeStrain fatigue(exertion_,std::uint32_t(c.sequence));
     const auto aim = fatigue.aim(direction);
     const auto target = aim * arm.estimatedPunchReach();
-    if (!arm.punch(aim, &target, style, injuries_, fatigue.power * viewer::waterExposure(scene,eye).meleeSpeed())) return;
+    const float speed = punchSpeed_ * fatigue.speed * waterExposure(scene,eye).meleeSpeed();
+    if (!arm.punch(aim, &target, style, injuries_, speed)) return;
     preview_.clear();
     preview_.push_back(arm.pose());
     // A weak hand can still be extending beyond the healthy ten steps.

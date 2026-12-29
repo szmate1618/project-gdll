@@ -266,10 +266,15 @@ Press **G** on the finished item to acquire and equip it, including when the
 backpack is full. Close Crafting to use **left click + drag** to swing or
 **right click** to thrust forward. Rendering and melee contacts use the saved geometry and grip;
 **F** drops that same item for another player to pick up.
-Swing speed follows the weight distribution around the grip. Items without an
-explicit damage setting use impact-based blunt damage: faster tip contacts hurt
-more than midpoint contacts, and glancing hits are weaker. Component weights
+Swing speed follows the weight distribution around the grip and the player's
+[upper-body muscle mass](PLAYER_ATTRIBUTES.md#explosive-movements). Items without an
+explicit damage setting use impact energy for ordinary hits. Faster tip contacts
+hurt more than midpoint contacts, and glancing hits are weaker. Component weights
 and damage overrides are described in the [swing model](CRAFTED_SWINGS.md).
+The first solid part to connect stops the swing. Only a configured cutting
+edge can sever a zombie joint. Dismemberment kills immediately.
+For example, a knife bound to a broom can cut with its blade. The broom,
+binding and knife handle still deal blunt damage.
 Swinging also reduces movement speed with grip-relative inertia, reaching zero
 at 17.4374 kg·m². Existing momentum brakes gradually at 19.2 m/s² multiplied by
 lower-body muscle mass; impact speed includes player movement relative to the
@@ -324,9 +329,19 @@ in the backpack. All twelve vest cells hold the eleven ammo stacks and the ready
 grenade. Occupied N×M footprints
 are drawn as tinted rectangles on the grids. References, bounds and overlap
 are validated against the equipped storage. Hovering over an item shows its details.
-Compartment `allowed_tags` restrict the hip holster to `handgun` items and both
-shoulder slings to `long_gun` items; other starter compartments accept any tag.
+Compartment `allowed_tags` restrict the hip holster to `handgun` items, both
+shoulder slings to `long_gun` items and the scabbard to `sword` items.
+Other starter compartments accept any tag.
 Storage placements determine weapon-switch access times; ammo remains separate.
+
+The **Arming Sword** starts in the scabbard at the upper left of the backpack.
+Open Inventory with **F1**, drag the sword to an action shortcut and select
+that shortcut to equip it. It already has a grip. Left-click and drag to swing,
+or right-click to thrust. Both attacks use impact damage and stop at the first
+solid contact, like the gripped Reference Axe. Both edges can sever joints on
+a swing, including along the taper. The separate thrust point can puncture
+without severing. The handle and crossguard deal blunt damage.
+Picking the sword back up returns it to an empty scabbard.
 
 Inventory releases the cursor. Click an item once to pick it up; it follows the
 pointer after releasing the mouse button. Click again to place it. Details follow
@@ -4079,12 +4094,13 @@ left held, hold **F** and release it to throw along the camera's aim.
 Taps up to 0.2 seconds drop the object; longer holds add momentum proportional
 to the time held, reaching full strength after two seconds. At two seconds the
 throw happens automatically; continuing to hold cannot throw or push again.
-Free props use a mass-dependent throw curve anchored to the default 450 g
-grenade's 14 m/s launch and small upward component. A 10 kg prop gains about
+At default strength, free props use a mass-dependent throw curve anchored to
+the 450 g grenade's 14 m/s launch and small upward component. A 10 kg prop gains about
 7.2 m/s forward speed when aimed horizontally at full charge. Heavy props
 receive less speed but more momentum, up to a 90 N·s full-charge ceiling.
-The throw adds an impulse and preserves existing body motion. The curve and
-strength ceiling are game approximations; see
+The [upper-body speed multiplier](PLAYER_ATTRIBUTES.md#explosive-movements)
+at the start of charging scales the added impulse, including its ceiling.
+Existing body motion is preserved. See
 [the formula and research citations](../ATTRIBUTION.md#mass-dependent-object-throwing).
 Hinged doors keep their existing maximum shove of approximately 6.4 N·s.
 
@@ -4140,9 +4156,12 @@ or window. Fingers curl around small parts and palms rest against broad
 surfaces. A second contact on a large box or paired grip frees the right
 hand by hiding the lowered weapon. Release the object to restore it.
 
-Assign `skill:sword` to a hotbar slot in `inventory.toml`, then select and
-confirm it with **left click** to equip the Sword melee skill. The silver blade has a narrow hexagonal outline. Hold **left click**
-and drag in any direction: dragging left snaps the sword 90 degrees right of
+Open **F2 Skills** and drag **Laser Sword** to a hotbar slot, or assign
+`skill:sword` in `inventory.toml`. Select the slot and confirm with **left click**.
+The legendary sword has a hexagonal metal handle and a hexagonal blade that
+casts blue light on nearby surfaces. Other players see the glow too.
+
+Hold **left click** and drag in any direction. Dragging left snaps the sword 90 degrees right of
 forward, then cuts through forward to 90 degrees left. Right, up, down and
 diagonal drags work the same way, with a 180-degree total arc. A
 12-pixel threshold filters jitter. Each cut has a 0.09 s windup, a 0.36 s cut,
@@ -4150,8 +4169,8 @@ and recovery finishing at 0.65 s. The wider arc preserves the original angular
 speed and damage calibration. The hands sweep across the body with a mostly
 extended arm: 135 degrees of arm movement plus 45 degrees of wrist rotation.
 The palm moves 0.68–0.72 m from the body centreline instead of remaining fixed
-in front of the camera. Physical contacts include this hand translation;
-damage conversion constants remain unchanged. Keep holding left click and make a fresh drag
+in front of the camera. Physical contacts include this hand translation.
+The Laser Sword keeps its configured damage. Keep holding left click and make a fresh drag
 after recovery to swing again in the new direction. Holding still does not
 repeat attacks; movement during recovery is discarded. Cancelling an attack
 requires releasing and pressing again before swinging. Mouse look pauses during
@@ -4164,27 +4183,29 @@ same cut remain eligible. The skill uses no ammunition or storage. Switching
 away removes the sword; switching or cancelling stops further joint checks.
 Multiplayer uses server-owned damage and publishes the sword pose to other players.
 
-**Right click** makes Sword, Axe, or a gripped crafted item thrust along the
+**Right click** makes the Laser Sword, Axe, or a gripped crafted item thrust along the
 view direction. **Hold right mouse with a knife** to stab again after each
 recovery. Release to finish the current stab and stop. Other weapons require
 a fresh press after recovery. The
 palm draws back, extends **0.48 m**, then returns to guard. The item's saved
 grip determines which end points forward, so a gripped spear-like assembly
-uses its actual shaft and tip geometry. Upper-body muscle mass increases
-thrust speed; greater total item mass slows it. At default strength the
-1.25 kg reference sword reaches **4 m/s** peak palm speed, with a **0.325 s**
+uses its actual shaft and tip geometry. Gripped items use the same upper-body
+speed multiplier for swings and thrusts. Greater total item mass slows the thrust.
+At default strength the
+1.25 kg Laser Sword reaches **4 m/s** peak palm speed, with a **0.325 s**
 complete attack. This work-budget approximation and the impact formula are
 documented in the [thrust model](CRAFTED_SWINGS.md#forward-thrusts).
 Swept physical parts stop at the first solid contact and hold there until
 recovery. Contacts use the item's explicit damage override when present,
 otherwise normal closing speed and finite item/target mass determine blunt
-damage. Thrusts do not perform the sword/axe swing's joint-severing checks.
+damage. A configured point adds piercing damage when it hits tip first.
+Thrusts cannot sever joints, even with a blade.
 Initial-overlap exclusions and wall occlusion also apply to thrusts.
 Switching, handling, or cancelling requires releasing right mouse before
 another thrust. Multiplayer publishes attack kind, contact stop, and the
 latched speed, so strength changes do not change an attack already in progress.
 
-At the start of the damaging strike, Sword, Axe and crafted weapons ignore any
+At the start of the damaging strike, the Laser Sword, Axe and crafted weapons ignore any
 enemy already overlapping their contact shape. That enemy cannot take damage
 or be dismembered by this swing, even after the weapon separates and returns;
 other enemies remain eligible. Exclusions clear for the next swing. Crafted
@@ -4193,9 +4214,9 @@ allowing the cut to continue out of a wall. Later obstacles still stop the cut,
 and wall occlusion still prevents damage through walls.
 
 
-**9**, then **left click** to confirm, equips the Axe melee skill. Its edge faces
+**9**, then **left click** to confirm, equips the [Axe melee skill](../storage/weapons/README.md#legacy-axe). Its edge faces
 forward at rest and turns into the chosen cut during windup. It uses the
-same hold-and-drag directions, threshold, timing and recovery as Sword. Its
+same hold-and-drag directions, threshold, timing and recovery as the Laser Sword. Its
 short cutting edge sits **5 cm ahead** of the solid axe head in the swing
 direction and alone checks for dismemberment. The solid head and handle stop
 the swing at their first zombie contact, preventing further hits through the
@@ -4238,20 +4259,20 @@ or drag to attack. The raised arms are a visual pose. The game checks the
 incoming direction and guard timing when it applies damage. On success it uses
 the forearm nearest the contact before recoil to locate the remaining injury.
 
-Punches and blocks draw on the same stamina pool as running. One unit is
-the default full capacity. A straight costs 0.035 units, a hook 0.050, an
-uppercut 0.060 and a successful block 0.040 to 0.080 depending on the
+Physical melee and blocks draw on the same stamina pool as running. One unit is
+the default full capacity. A straight costs 0.032 units, a hook 0.045, an
+uppercut 0.055 and a successful block 0.040 to 0.080 depending on the
 forearm. Each cost adds twice its value to recent exertion load.
 Holding guard is free. A block without enough stamina lets the full hit through.
 
-Punches and kicks spend stamina even on a miss. You can keep attacking
-at the normal cadence with an empty pool. A quarter of any unpaid cost
-becomes strain. At empty, a straight adds 0.875 percentage points and a
-default kick adds 2.125 points. Strain gradually reduces punch power and
-kick damage and pushback by up to 8%. At full strain either strike can
-veer up to 8° sideways and punches can also drift up to 4° vertically.
-Each punch risks a minor bruise on the striking wrist. The chance is 2%
-times the square of the strain fraction (0.5% at half strain, 2% at full).
+Punches, kicks and [gripped item attacks](CRAFTED_SWINGS.md#attack-effort-and-fatigue)
+spend stamina on windup even on a miss. Swing effort depends on mass and
+grip. Thrust effort depends on mass. You can keep fighting with an empty
+pool. Then 40% of the unpaid cost becomes strain. A straight at empty adds
+1.28 percentage points of strain and a default kick adds 3.2 points.
+[Exhaustion and strain](PLAYER_ATTRIBUTES.md#combat-fatigue) reduce power
+and accuracy. At empty stamina and full strain a punch can veer up to 10°
+sideways and 5° vertically and has a 3% chance to bruise the striking wrist.
 An existing bruise on that wrist prevents another until it heals.
 
 ### Arm injuries
@@ -4325,12 +4346,12 @@ contact counts, with a 1.35 m limit on the distance to a standing zombie.
 Actual reach depends on the motion. A downward kick can injure a fallen
 survivor. On a corpse it only moves the struck limb.
 
-With default attributes and no strain, a kick costs 0.085 stamina even on
-a miss. A torso hit removes 20% of full health, a head hit 40% and a limb hit
-10%. The waist kick pushes a zombie back 1.5 m on open ground over 0.25
+With default attributes and rested, healthy legs, a kick costs 0.080 stamina even on
+a miss. A torso hit removes 14% of full health, a head hit 28% and a limb hit
+7%. The waist kick pushes a zombie back 1.25 m on open ground over 0.25
 seconds. Terrain, obstacles and other zombies limit its travel. The shove
-fades to zero at a full snap or stomp. A survivor normally staggers for
-0.6 seconds. A knockdown replaces both the stagger and the scripted shove.
+fades to zero at a full snap or stomp. A knockdown replaces both the
+stagger and the scripted shove.
 
 The player kicks with the healthier leg. [Leg strength and injuries](PLAYER_ATTRIBUTES.md#front-kicks)
 affect the strike and the effort of balancing on the other foot.
@@ -4345,16 +4366,18 @@ resolve this in simulation time, even without observers.
 Each impact contributes a world-space impulse and its moment about the feet.
 The balance score takes the larger of horizontal impulse divided by **100 N·s**
 and the horizontal component of angular impulse divided by **60 N·m·s**.
-A 40 N·s horizontal strike at 1.5 m reaches the threshold. The same strike
-at knee level leaves the zombie standing. Closely timed blows add as vectors
+Punches, kicks and physical gripped items break balance at a score of 0.65.
+World impacts and native weapons use 1. A 30 N·s horizontal punch at 1.5 m
+topples the zombie. The same impulse at knee level leaves the zombie
+standing. Closely timed blows add as vectors
 with a 0.15 s exponential decay time. Opposing impulses can cancel. A sustained
 bumper contact is a single estimate of momentum transfer each step, so the
 same push cannot accumulate at the simulation rate. The numbers are gameplay
 tuning, independent of health damage.
 
-At a score of 1, all body parts become dynamic and the joint springs retain
-80% of their fall torque limits. Resistance decreases linearly to zero at
-twice the threshold and fades out over the first 0.35 s. The feet are free.
+On knockdown all body parts become dynamic. The joint springs retain
+80% of their fall torque limits up to a score of 1. Resistance decreases
+linearly to zero at a score of 2 and fades out over the first 0.35 s. The feet are free.
 Physics drives the fall and slide. The same body stays vulnerable and indexed
 around the pelvis while AI movement and attacks pause.
 
@@ -4380,14 +4403,17 @@ distant background uses the endpoint at that reach on the same camera ray.
 At level aim this point is at eye height; looking up or down moves it with
 the crosshair. The estimate scales with anatomy and guides aim; actual reach
 depends on joints and torso motion. The ray itself causes no damage.
-With a healthy hand, a straight punch starts with a 12 N·s impulse.
-A velocity-based force at the fist sustains an 8.8 m/s target speed
+At default muscle mass with a healthy hand, a straight punch starts with a
+12 N·s impulse and targets 8.8 m/s. The
+[upper-body speed multiplier](PLAYER_ATTRIBUTES.md#explosive-movements)
+scales both values when the punch starts.
+A velocity-based force at the fist sustains the target speed
 along the original world-space aim line, carrying only player walking
 translation. It corrects lateral/downward drift and excludes chest rotational
 velocity so torso follow-through does not redirect the punch. The selected
 surface or fallback endpoint remains the saved world-space aim point. The fist
 pulls the upper arm forward around the shoulder. This force
-is capped at 480 N at reference size and full strength. The force cap scales
+is capped at 480 N at reference size and default strength. The force cap scales
 with the square of the speed multiplier. Tracking starts on the first physics
 step to prevent an initial downward swing and stops when the strike ends.
 The arm joints remain spring-free.
@@ -4401,11 +4427,19 @@ the same interpolation between solved steps, while mouse aim stays immediate.
 Nearby zombie contact surfaces are refreshed before aiming, and multiplayer
 advances living zombies before contacts so snapshots retain the solved roots.
 
-A punch below the knockdown threshold staggers a living zombie for **0.6 seconds**
-of simulation time. It interrupts a swipe or lunge and pauses movement. The
-zombie keeps its injuries and remains vulnerable to other attacks. On recovery
-it checks sight and range again, pursues the puncher if visible and starts a
-fresh attack when in reach. Another punch restarts the stagger timer.
+Punches deal blunt damage from the net impulse `J` transferred by each
+player during a physics step. Multiple contact points combine before the
+game calculates `J² / (2 × 10 kg)` joules. A fixed animation surface cannot
+yield, so half its solved impulse counts. A dynamic limb uses its actual
+impulse. Damage from different players adds even if their pushes cancel.
+The contact group has no single body region, so punches use base damage.
+
+Below the knockdown threshold, a physical melee hit of at least 2.5 N·s
+interrupts an attack and pauses movement. Stagger lasts 0.19 s plus 0.03 s
+per N·s, limited to 0.25–0.70 s. Another hit can extend the pause. Horizontal
+impulse above 15 N·s adds 0.055 m of push per extra N·s up to 0.75 m when
+the attack has no dedicated shove. On recovery the zombie checks sight
+and range again and can pursue or attack the striker.
 
 When the punching arm hits the zombie's bone-local triangles, the game transfers
 the solved impulse to the nearest body part. During a physical swipe the
@@ -4451,9 +4485,9 @@ cannot damage zombies. A hand becomes ready on reaching guard. If contact
 blocks exact alignment, it can punch again after its injury-adjusted
 return duration plus 0.25 s of settling. The return
 motors keep working until guard is reached or another accepted punch starts
-from the current physical pose. A full-strength straight punch has at most
-nine fixed steps (0.15 s) to make contact. The time limit increases as speed
-falls to preserve reach, up to 18 steps at half speed. Hooks and uppercuts
+from the current physical pose. A straight punch at default speed has at most
+nine fixed steps (0.15 s) to make contact. The time limit varies inversely
+with speed to preserve reach, giving 18 steps at half speed. Hooks and uppercuts
 steer the physical fist along a curved path toward the same aim point and
 get one extra step. All styles use the same contact, pause and recovery rules.
 Retraction motors are capped at
@@ -4865,7 +4899,7 @@ Use Object handling (**Alt** or **0**) and left-drag to pull it free, then use
 **F** to throw it again. **G** puts an aimed embedded stake in the backpack;
 **H** retrieves and equips it. Normal reach, line-of-sight, ownership and
 storage-space checks apply. The stake uses a 1×6 inventory footprint, starts
-in the backpack, and needs no ammunition. To restore the Sword shortcut,
+in the backpack, and needs no ammunition. To restore the Laser Sword shortcut,
 reassign a slot to `skill:sword` in `inventory.toml`. Multiplayer simulates
 flight and attachment on the server and sends the resulting ground-item
 poses to clients.

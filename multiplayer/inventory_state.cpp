@@ -22,7 +22,8 @@ bool sameCrafting(const viewer::Item& item,const viewer::CraftedItemData& data) 
     for (std::size_t i=0;i<a.model.parts.size();++i) {
         const auto& p=a.model.parts[i]; const auto& q=data.model.parts[i];
         if (p.name!=q.name || p.material!=q.material || p.shape!=q.shape || p.center!=q.center || p.size!=q.size ||
-            p.color!=q.color || p.topSize!=q.topSize || p.massKg!=q.massKg || p.tags!=q.tags || !sameRotation(p.rotation,q.rotation)) return false;
+            p.color!=q.color || p.topSize!=q.topSize || p.massKg!=q.massKg || p.tags!=q.tags ||
+            p.bladeEdges!=q.bladeEdges || p.thrustPoint!=q.thrustPoint || !sameRotation(p.rotation,q.rotation)) return false;
     }
     for (std::size_t i=0;i<a.grips.size();++i)
         if (a.grips[i].position!=data.grips[i].position || !sameRotation(a.grips[i].rotation,data.grips[i].rotation)) return false;

@@ -1,4 +1,5 @@
 #include "blunt_damage.hpp"
+#include "melee_damage.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,11 +12,7 @@ bool finite(glm::vec3 value) {
 }
 }
 float bluntDamageFromEnergy(double energyJoules) {
-    if (!std::isfinite(energyJoules) || energyJoules <= 0) return 0;
-    // Original fixed-grip Reference Broom Stick collision-energy calibration.
-    constexpr double referenceBroomEnergyJoules = 16.14369;
-    constexpr double referenceBroomDamage = .05;
-    return static_cast<float>(referenceBroomDamage * energyJoules / referenceBroomEnergyJoules);
+    return meleeDamageFromEnergy(energyJoules, MeleeSurface::Blunt, 0);
 }
 BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contactOffset,
                        glm::vec3 relativeVelocity, glm::vec3 normalIntoTarget) {

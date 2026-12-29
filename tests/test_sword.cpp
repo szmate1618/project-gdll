@@ -144,18 +144,36 @@ void geometryAndItem() {
     require(item.gameplay().melee && item.gameplay().ammoPerShot == 0 && item.hasTag("bladed"),
             "Sword must load as a bladed melee item without ammunition");
     const auto model = viewer::makeSwordModel();
-    const auto& blade = model.primitives.at(0);
-    require(blade.indices.size() == 60 && model.boundsMax.y > 1,
-            "Blade must be a closed extruded narrow hexagon in metres");
-    double volume = 0;
-    for (std::size_t i = 0; i < blade.indices.size(); i += 3) {
-        const auto a = blade.vertices.at(blade.indices[i]).position;
-        const auto b = blade.vertices.at(blade.indices[i + 1]).position;
-        const auto c = blade.vertices.at(blade.indices[i + 2]).position;
-        require(glm::length(glm::cross(b - a, c - a)) > 1e-8f, "Sword must not contain degenerate faces");
-        volume += glm::dot(glm::dvec3(a), glm::cross(glm::dvec3(b), glm::dvec3(c))) / 6;
+    const auto& parts = item.inventory().model.parts;
+    require(model.primitives.size() == 2 && model.draws.size() == 2 && parts.size() == 2 &&
+            model.draws[0].name == "blade" && model.draws[1].name == "handle",
+            "The Laser Sword must have only a blade and a handle");
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const auto& mesh = model.primitives.at(model.draws[i].primitive);
+        const auto& part = parts[i];
+        require(part.name == model.draws[i].name && mesh.indices.size() == 60 &&
+                model.materials.at(mesh.material).unlit == (i == 0),
+                "Both parts must be hexagonal prisms with only the blade emitting light");
+        const float radius = i == 0 ? .016f : .023f;
+        const float bottom = i == 0 ? viewer::swordBladeBase : -.23f;
+        const float top = i == 0 ? viewer::swordBladeTip : viewer::swordBladeBase;
+        for (const auto& v : mesh.vertices) {
+            const auto p = v.position;
+            require(std::abs(glm::length(glm::vec2(p.x, p.z)) - radius) < 1e-6f &&
+                    (std::abs(p.y - bottom) < 1e-6f || std::abs(p.y - top) < 1e-6f),
+                    "The hexagonal cross section must extend the full length of each part");
+        }
+        double volume = 0;
+        for (std::size_t j = 0; j < mesh.indices.size(); j += 3) {
+            const auto a = mesh.vertices.at(mesh.indices[j]).position;
+            const auto b = mesh.vertices.at(mesh.indices[j + 1]).position;
+            const auto c = mesh.vertices.at(mesh.indices[j + 2]).position;
+            require(glm::length(glm::cross(b - a, c - a)) > 1e-8f, "Sword must not contain degenerate faces");
+            volume += glm::dot(glm::dvec3(a), glm::cross(glm::dvec3(b), glm::dvec3(c))) / 6;
+        }
+        const double expected = 1.5 * std::sqrt(3.) * radius * radius * (top - bottom);
+        require(std::abs(volume - expected) < 1e-8, "Each prism must be closed with outward winding");
     }
-    require(volume > 0, "Blade must have outward winding");
 }
 void contacts() {
     const auto run = [](bool wall, bool far, bool cancel) {

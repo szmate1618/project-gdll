@@ -49,9 +49,9 @@ struct PlayerExertion {
 
     void spendCombatStamina(float amount) {
         if (!(amount > 0) || !std::isfinite(amount)) return;
-        // An unfunded straight punch adds .875% strain, a normal kick 2.125%.
-        // Guards check affordability before charging and never borrow.
-        strain += .25f * std::max(0.f,amount-stamina);
+        // Only the unfunded work leaves lasting strain. Guards check
+        // affordability before charging and never borrow.
+        strain += .4f * std::max(0.f,amount-stamina);
         stamina = std::max(0.f,stamina-amount);
         load += 2.f * amount;
     }

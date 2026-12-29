@@ -1,4 +1,5 @@
 #include "blunt_damage.hpp"
+#include "melee_damage.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -27,6 +28,34 @@ void stickContacts() {
     near(slower.energyJoules, tip.energyJoules * .25f, "Half closing speed must give one quarter of the collision energy");
     near(slower.damage, tip.damage * .25f, "Half closing speed must give one quarter of the damage");
 }
+void sharpContacts() {
+    using viewer::MeleeSurface;
+    using viewer::meleeAlignment;
+    using viewer::meleeDamageFromEnergy;
+    const glm::vec3 normal(0,0,-1), tangent(1,0,0);
+    const auto blade=MeleeSurface::Blade, point=MeleeSurface::ThrustPoint;
+    near(meleeAlignment(blade,tangent,4.f*normal,normal),1,"Square blade contact lost alignment");
+    near(meleeAlignment(blade,-tangent,4.f*normal,normal),1,"Edge endpoint order changed damage");
+    near(meleeAlignment(blade,normal,normal,normal),0,"Moving along the edge received a cutting bonus");
+    near(meleeAlignment(point,-normal,normal,normal),0,"An inverted point received a piercing bonus");
+    near(meleeAlignment(point,normal,{},normal),0,"A stationary point gained alignment");
+    near(meleeAlignment(point,normal,normal,normal),1,"A straight thrust lost alignment");
+    const float oblique=meleeAlignment(point,normal,normal+tangent,normal);
+    require(oblique>0 && oblique<.5f,"A diagonal thrust must lose some of its penetration");
+    const auto blunt=viewer::bluntDamageFromEnergy(5);
+    near(blunt,.03f,"Blunt energy must have a single health conversion");
+    for (const auto surface : {blade,point}) {
+        near(meleeDamageFromEnergy(0,surface,1),0,"Touching a stationary target must be harmless");
+        near(meleeDamageFromEnergy(5,surface,0),blunt,"A misaligned sharp part must retain blunt damage");
+        const auto glancing=meleeDamageFromEnergy(5,surface,oblique);
+        const auto clean=meleeDamageFromEnergy(5,surface,1);
+        require(blunt<glancing && glancing<clean,"Physical damage must increase smoothly with alignment");
+        require(meleeDamageFromEnergy(500,surface,1)>meleeDamageFromEnergy(250,surface,1)+1,
+                "Fast impacts must keep gaining damage well above full health");
+    }
+    require(meleeDamageFromEnergy(5,point,1)>meleeDamageFromEnergy(5,blade,1),
+            "An aligned low-energy point must be effective at penetrating");
+}
 void directionAndBounds() {
     const auto straight = viewer::bluntImpact(1, {0,0,1}, {1,0,0}, {0,6,0}, {0,1,0});
     const auto glancing = viewer::bluntImpact(1, {0,0,1}, {1,0,0}, {0,6,0}, glm::normalize(glm::vec3(1,1,0)));
@@ -53,7 +82,7 @@ void directionAndBounds() {
 }
 int main() {
     try {
-        stickContacts(); directionAndBounds();
+        stickContacts(); directionAndBounds(); sharpContacts();
         std::cout << "Blunt contact energy and damage checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

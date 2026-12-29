@@ -177,6 +177,18 @@ void check(const std::filesystem::path& captures) {
                       << int(baseline.first[wallSample]) << " -> " << int(peak.first[wallSample]) << " -> "
                       << int(faded.first[wallSample]) << ", " << brightenedWeapon << " weapon pixels lit\n";
         }
+        renderer.setMuzzleFlash({});
+        renderer.render(camera);
+        const auto unlit = read();
+        renderer.setExplosionLights({overlay.swordLight({}, glm::inverse(camera.view()))});
+        renderer.render(camera);
+        const auto lit = read();
+        const auto wall = (std::size_t(height / 2) * width + width / 2) * 3;
+        require(lit[wall+2] > unlit[wall+2] + 10 && lit[wall+2] - unlit[wall+2] > lit[wall] - unlit[wall],
+                "The equipped Laser Sword must cast blue light on a nearby wall by day and night");
+        overlay.draw(viewer::swordSlot, width, height);
+        if (!captures.empty()) renderer.writeScreenshot(captures / (night ? "night-sword.ppm" : "day-sword.ppm"));
+        renderer.setExplosionLights({});
     }
     renderer.loadGrenadeModel(std::filesystem::path(VIEWER_WEAPON_ASSETS) / "he_grenade.glb");
     renderer.setNight(true);

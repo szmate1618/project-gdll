@@ -71,7 +71,7 @@ pattern. See [viewer accuracy behavior](../../docs/VIEWER.md#prototype-weapons-a
 
 ## Tags files
 
-Existing weapon tags are read from `<id>.tags.txt`, independently of the inventory TOML:
+Weapons without inline tags read them from `<id>.tags.txt`. A typical file contains
 
 ```text
 handgun, ranged
@@ -230,19 +230,52 @@ fixed at ten rays in a 60° full cone, two metres of reach and ten seconds of
 client-side fire. It has no explosive fuse or blast radius. Bottle and spare
 1×2 stacks start in the backpack; ammo uses the separate `molotovs` type.
 
-## Reference sword
+## Native melee tags
 
-The `skill:sword` shortcut creates the sword while equipped; it needs no stored
-instance, ammunition or reload. It is labeled Reference Sword in the inventory,
-skill list and equipped status. Its item definition is `sword.inventory.toml`
-(1×5 cells, tags `sword, melee, bladed, one_handed`); gameplay uses `kind = "melee"`
+The [Axe skill](axe.inventory.toml) carries the `legacy` tag inline.
+The Laser Sword carries `legendary`. These labels leave both skills' combat
+rules unchanged. The [Reference Axe and Arming Sword](../items/README.md#primitive-item-models)
+are separate physical items.
+
+## Legacy Axe
+
+Edit [axe.inventory.toml](axe.inventory.toml) for the tags, damage, mass,
+grip, colours and geometry. [axe.gameplay.toml](axe.gameplay.toml) defines
+the melee skill's name and handling settings. The existing chop rules
+run in [AxeCombat](../../src/axe_combat.cpp).
+
+- Three axis-aligned boxes define the mass distribution and thrust contacts.
+  `[model.chop]` names the handle, head and edge parts. Part order is immaterial.
+- The [model](../../src/axe_geometry.cpp) and swing use the same square handle
+  and flared head. `head_back_height` sets the shorter height at the socket.
+  The head's +X face retains the full box height.
+- The edge part's single `blade_edges` segment runs from bottom to top in
+  the head's centre plane. Its endpoints are relative to the edge part's
+  centre. The visible wedge joins that line to the front of the solid head.
+  The head ends at X = 0.15 m and the line sits at X = 0.20 m. This already
+  includes the 5 cm lead. Applying a second offset would double its reach.
+- `hand_center` and `hand_radii` place the first-person hand around the
+  handle. `query_radius` bounds the initial search for actors. All lengths
+  are in metres in the grip frame with +Y along the shaft.
+
+The cutting line can sever a joint before the handle or head stops the
+swing. The separate [Reference Axe](../items/reference_axe.inventory.toml)
+uses the [crafted contact rules](../../docs/CRAFTED_SWINGS.md#blade-contacts).
+
+## Laser Sword
+
+The `skill:sword` shortcut creates the Laser Sword while equipped. It needs no
+stored instance, ammunition or reload. Its item definition is `sword.inventory.toml`
+(1×5 cells, tags `sword, melee, bladed, one_handed, legendary`). Gameplay uses `kind = "melee"`
 with zero magazine capacity and zero ammo per shot. It cannot be discarded.
-The runtime model has a one-metre blade with a narrow six-sided outline,
-a guard, a grip and a pommel. Geometry is generated once by `sword_geometry.cpp`.
+[The model](../../src/sword_geometry.cpp) uses two hexagonal prisms, a 23 cm
+metal handle and a 1.04 m blade. The blade glows blue and casts light from its
+midpoint in first person and multiplayer. The two boxes in the inventory
+descriptor approximate these parts for swing calculations.
 
 Hold left click and drag at least 12 pixels to choose any cut direction,
 including diagonals. The sword snaps to the opposite side for a 0.09-second
-windup, cuts for 0.26 seconds, and returns to guard by 0.55 seconds. Keep holding
+windup, cuts for 0.36 seconds, and returns to guard by 0.65 seconds. Keep holding
 left click and drag at least 12 fresh pixels after recovery for each new cut.
 Holding still does not repeat attacks, and recovery movement is discarded.
 Cancellation requires a physical release and a new press to rearm. Dragging

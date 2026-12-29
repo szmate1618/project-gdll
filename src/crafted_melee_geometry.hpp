@@ -11,7 +11,12 @@ namespace viewer {
 // and the palm-to-melee rotation from melee_grip.hpp.
 glm::mat4 craftedItemToGrip(const Item& item);
 glm::mat4 craftedItemToGrip(const ItemGrip& grip);
-// Closed primitive point clouds in the same melee frame used for drawing.
-std::vector<std::array<glm::vec3,8>> craftedMeleeParts(const Item& item);
-std::vector<std::array<glm::vec3,8>> craftedMeleeParts(const ItemModelConfig& model, const ItemGrip& grip);
+// Grip-local metres, in model.parts order. Only the solid stops movement.
+struct CraftedMeleePart {
+    std::array<glm::vec3,8> solid;
+    std::vector<BladeEdge> bladeEdges;
+    std::optional<glm::vec3> thrustPoint;
+};
+std::vector<CraftedMeleePart> craftedMeleeParts(const Item& item);
+std::vector<CraftedMeleePart> craftedMeleeParts(const ItemModelConfig& model, const ItemGrip& grip);
 }

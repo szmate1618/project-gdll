@@ -23,7 +23,7 @@ float bluntDamageFromEnergy(double energyJoules);
 // a world-space metre frame; relativeVelocity is weapon minus
 // target m/s, and normalIntoTarget points from the weapon into the target.
 // The target mass and energy-to-health mapping are gameplay tuning.
-// Positive collision energy scales linearly from a 5% reference broom hit.
+// The ordinary blunt response stays linear at high closing speeds.
 BluntImpact bluntImpact(float inertiaKgM2, glm::vec3 swingAxis, glm::vec3 contactOffset,
                        glm::vec3 relativeVelocity, glm::vec3 normalIntoTarget);
 } // namespace viewer

@@ -31,6 +31,8 @@ color = [0.39, 0.42, 0.45]
 
 [[model.parts]]
 name = "blade"
+tags = ["blade"]
+blade_edges = [[[0.0225, -0.17, 0], [0.0325, 0.17, 0]]]
 mass_kg = 0.430
 shape = "frustum"
 material = "steel"
@@ -41,6 +43,9 @@ color = [0.59, 0.63, 0.66]
 
 [[model.parts]]
 name = "point"
+tags = ["blade"]
+blade_edges = [[[0.0325, -0.06, 0], [0.003, 0.06, 0]]]
+thrust_point = [0, 0.06, 0]
 mass_kg = 0.075
 shape = "frustum"
 material = "steel"

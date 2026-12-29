@@ -7,6 +7,7 @@
 #include "box_layer.hpp"
 #include "zombie_replication_fixture.hpp"
 #include "swing_movement.hpp"
+#include "crafted_swing.hpp"
 #include "melee_thrust.hpp"
 #include "../../tests/sword_fixture.hpp"
 #include <box3d/box3d.h>
@@ -244,7 +245,7 @@ void authoritativeKick(const Options& options) {
     const auto* injury = scene.zombies.damage().injury(0);
     const auto& target = scene.zombies.instances[0];
     require(!after.kick.active() && after.shots == 1 && after.combatFeedback.meleeHits == 1 &&
-            injury && std::abs(injury->health - .8f) < .001f && !scene.zombies.damage().injury(1) &&
+            injury && std::abs(injury->health - .86f) < .001f && !scene.zombies.damage().injury(1) &&
             !target.hasPhysicalPose() && target.restRoot[3].z < -2,
             "Held multiplayer kick must push, injure and release only one target");
     std::uint64_t sequence = 80;
@@ -512,10 +513,15 @@ void knifeThrusts(const Options& options) {
         world.step();
         ++command.sequence;
     };
+    const float rested=player.controller.exertion().stamina;
     step();
-    require(player.shots==1,"Knife must stab on press");
+    const float cost=rested-player.controller.exertion().stamina;
+    require(player.shots==1 && cost>0,"Knife must stab and spend stamina on press");
     for (int i=0;i<60;++i) step();
     require(player.shots>=3 && player.shots<=5,"Knife must repeat only after each recovery");
+    const float spent=rested-player.controller.exertion().stamina;
+    require(spent>cost*(player.shots-1) && spent<=cost*player.shots+.0001f,
+            "Each repeated thrust must spend once while stamina recovers between stabs");
     const auto count=player.shots;
     command.right=false;
     for (int i=0;i<60;++i) step();
@@ -543,9 +549,15 @@ void thrustAuthority(const Options& options) {
                 "Thrust fixture must equip a gripped crafted item");
         } else require(player.weapons.equip(slot),"Thrust fixture must equip the native melee skill");
         auto command=fists(1); command.slot=static_cast<std::uint8_t>(slot); command.right=true;
-        const float rate=viewer::meleeThrustPlaybackRate(player.weapons.meleeItem()->inventory().model.massKg,.5f);
+        const float baseRate=viewer::meleeThrustPlaybackRate(player.weapons.meleeItem()->inventory().model.massKg);
+        const float rate=baseRate*(slot==viewer::craftedSlot ? .8660254f : .7071068f);
+        const float strongRate=baseRate*(slot==viewer::craftedSlot ? 1.2247449f : 1.4142136f);
+        const float before=player.controller.exertion().stamina;
         world.submit(id,Commands{{command}}); world.submit(id,Commands{{command}}); world.step();
         auto state=wire(world.snapshot(id)).players[0];
+        const auto cost=before-state.movement.exertion.stamina;
+        require(slot==viewer::craftedSlot ? cost>.04f && cost<.055f : cost<=0,
+                "Only the gripped thrust must spend stamina on an empty swing, once across retransmission");
         require(state.shots==1 && state.sword.attack==viewer::MeleeAttack::Thrust && state.sword.elapsed>=0 &&
                 std::abs(state.sword.playbackRate-rate)<1e-6f,
                 "A right press must start one authoritative thrust and publish its latched physical rate");
@@ -583,8 +595,7 @@ void thrustAuthority(const Options& options) {
         world.submit(id,Commands{{command}}); world.step();
         state=wire(world.snapshot(id)).players[0];
         require(state.shots==2 && state.sword.attack==viewer::MeleeAttack::Thrust &&
-                std::abs(state.sword.playbackRate-viewer::meleeThrustPlaybackRate(
-                    player.weapons.meleeItem()->inventory().model.massKg,2.f))<1e-6f,
+                std::abs(state.sword.playbackRate-strongRate)<1e-6f,
                 "A fresh secondary press must thrust at the new authoritative strength");
         command.sequence++; command.objectHandling=true;
         world.submit(id,Commands{{command}}); world.step();
@@ -654,12 +665,19 @@ void authoritativeSwingMovement(const Options& options) {
         viewer::ItemModelPart cube; cube.name = "load"; cube.material = "steel"; cube.size = {1, 1, 1};
         model.parts.push_back(cube);
         const auto item = viewer::Item("swing_movement_fixture", definition, {}, {}).withCrafting(model, {{}});
+        player.vitals.attributes().setUpperBodyMuscleMass(2.f);
         require(player.weapons.equipCrafted(item), "The server fixture must equip the physical swing load");
         auto command = fists(1, true);
         command.slot = static_cast<std::uint8_t>(viewer::craftedSlot);
         command.drag = {40, 0}; command.movement.right = 1; command.movement.run = true;
         world.submit(id, Commands{{command}}); world.step();
         require(player.shots == 1, "The server movement fixture must start one real crafted swing");
+        require(player.controller.exertion().stamina<.65f && player.controller.exertion().stamina>.5f,
+                "The missed heavy swing must charge once against the strong character's smaller stamina pool");
+        const auto rate = viewer::craftedSwingProperties(item).playbackRate * 1.2247449f;
+        require(std::abs(wire(world.snapshot(id)).players.front().sword.playbackRate - rate) < 1e-6f,
+                "The server must publish the strength-adjusted swing rate");
+        player.vitals.attributes().setUpperBodyMuscleMass(.5f);
         auto movement = player.controller.movementState();
         movement.horizontalVelocity = {5.25f, 0}; player.controller.restoreMovement(movement);
         const float loadMultiplier = 1 - .005f * player.inventory.carriedMassKg();
@@ -673,6 +691,8 @@ void authoritativeSwingMovement(const Options& options) {
             require(std::abs(glm::length(player.controller.movementState().horizontalVelocity) - expected) < 2e-4f,
                     "The authoritative weapon must determine gradual swing braking and the maintained speed cap");
         }
+        require(std::abs(wire(world.snapshot(id)).players.front().sword.playbackRate - rate) < 1e-6f,
+                "The published swing rate must survive attribute changes during the attack");
         player.weapons.cancelTrigger();
         command.sequence = 32; command.left = false; command.movement.swingMovementScale = 0;
         const auto speed = glm::length(player.controller.movementState().horizontalVelocity);
@@ -774,6 +794,38 @@ void combatStamina(const Options& options) {
                             "Holding guard without taking a hit must be free");
     }
     require(p.shots==1 && p.body.pose().guard==0,"A press during guard fired on release");
+}
+
+void punchStrength(const Options& options) {
+    Scene scene(options); openScene(scene);
+    scene.zombies.instances.clear(); scene.zombies.rebuildSpatialIndex();
+    World world(scene);
+    const auto id = world.join();
+    auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+    player.vitals.attributes().setUpperBodyMuscleMass(2.f);
+    world.submit(id, Commands{{fists(1)}});
+    for (int n = 0; n < 600 && !player.body.enabled(); ++n) world.step();
+    const auto state = wire(world.snapshot(id)).players.front();
+    const auto tick = world.tick();
+    const auto eye = state.melee.eye;
+    const auto right = [](const viewer::PlayerBodyPose& pose) {
+        return glm::vec3(pose.parts[std::size_t(viewer::PlayerBodyPart::rightFist)][3]);
+    };
+    const auto preview = [&](const PlayerState& snapshot) {
+        PunchPrediction local;
+        local.reconcile(snapshot, tick, 0);
+        local.advance(fists(2, true), 0, eye, *scene.collision);
+        return right(local.sample(4./60, eye));
+    };
+    auto lighter = state;
+    lighter.attributes.setUpperBodyMuscleMass(.5f);
+    const auto strong = preview(state);
+    require(glm::distance(strong, preview(lighter)) > .01f,
+            "The local punch preview must use the replicated muscle mass");
+    world.submit(id, Commands{{fists(2, true)}});
+    for (int n = 0; n < 4; ++n) world.step();
+    require(player.body.pose().striking == 2 && glm::distance(strong, right(player.body.pose())) < .005f,
+            "The server and local preview must agree during a strong punch");
 }
 
 void injuredFists(const Options& options) {
@@ -900,7 +952,7 @@ void directionalFists(const Options& options) {
     world.step();
     const auto ack = wire(world.snapshot(id)).players.front();
     const auto peer = wire(world.snapshot(observer)).players.front();
-    require(std::abs(guard.movement.exertion.stamina - ack.movement.exertion.stamina - .05f) < .0002f,
+    require(std::abs(guard.movement.exertion.stamina - ack.movement.exertion.stamina - .045f) < .0002f,
             "A retransmitted hook spent the wrong amount of stamina");
     require(ack.shots == 1 && ack.punchSequence == 3 && ack.punchTick == world.tick() &&
             ack.melee.styles[0] == PunchStyle::leftHook && ack.melee.striking == 1 &&
@@ -1008,6 +1060,7 @@ int main(int argc,char** argv) {
         authoritativeKick(options);
         directionalFists(options);
         combatStamina(options);
+        punchStrength(options);
         injuredFists(options);
         std::cout<<"Multiplayer melee authority, shared contacts, replication and cleanup passed\n";
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

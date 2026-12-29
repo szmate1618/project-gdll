@@ -31,6 +31,7 @@ void validateModel(ItemModelConfig& model) {
         if (!std::isfinite(part.topSize.x) || !std::isfinite(part.topSize.y) ||
             glm::any(glm::lessThanEqual(part.topSize,glm::vec2(0))) || glm::any(glm::greaterThan(part.topSize,glm::vec2(4))))
             throw std::invalid_argument("Invalid custom part footprint");
+        validateMeleeColliders(part);
         part.rotation=glm::normalize(part.rotation);
         const auto top=part.shape==ItemModelShape::Frustum ? part.topSize : glm::vec2(part.size.x,part.size.z);
         for (int level=0;level<2;++level) for (int corner=0;corner<4;++corner) {
@@ -55,6 +56,24 @@ void validateModel(ItemModelConfig& model) {
     if (glm::any(glm::greaterThan(maximum-minimum,glm::vec3(4))))
         throw std::invalid_argument("Custom model exceeds the 4 metre body limit");
 }
+}
+void validateMeleeColliders(const ItemModelPart& part) {
+    // Both primitives are convex. Checking the endpoints bounds the whole edge.
+    const auto inside=[&](glm::vec3 p) {
+        constexpr float tolerance=1e-5f; // Metres, allowing for float round-off.
+        if (!finite(p) || std::abs(p.y) > part.size.y*.5f+tolerance) return false;
+        auto footprint=glm::vec2(part.size.x,part.size.z);
+        if (part.shape==ItemModelShape::Frustum)
+            footprint=glm::mix(footprint,part.topSize,std::clamp(p.y/part.size.y+.5f,0.f,1.f));
+        return std::abs(p.x)<=footprint.x*.5f+tolerance && std::abs(p.z)<=footprint.y*.5f+tolerance;
+    };
+    if (part.bladeEdges.size()>maxBladeEdgesPerPart)
+        throw std::invalid_argument(part.name+" has too many blade_edges");
+    for (const auto& edge:part.bladeEdges)
+        if (!inside(edge[0]) || !inside(edge[1]) || glm::distance(edge[0],edge[1])<1e-6f)
+            throw std::invalid_argument(part.name+".blade_edges requires distinct endpoints within the part");
+    if (part.thrustPoint && !inside(*part.thrustPoint))
+        throw std::invalid_argument(part.name+".thrust_point must lie within the part");
 }
 bool validItemTag(std::string_view tag) {
     return !tag.empty() && tag.size()<=64 && std::all_of(tag.begin(),tag.end(),[](unsigned char c) {
@@ -152,6 +171,7 @@ Item Item::withModel(ItemModelConfig model) const {
     inventory.type="equipment"; inventory.ammoType.clear(); inventory.stackable=false; inventory.maxStack=1;
     inventory.quantityUnit="count"; inventory.model=std::move(model);
     inventory.liquidContainer.reset();
+    inventory.chop.reset(); // Rebuilt assemblies use their own part-local contacts.
     auto tags=tags_;
     tags.erase(std::remove(tags.begin(),tags.end(),"canopy"),tags.end());
     auto result=Item(id_,std::move(inventory),WeaponConfig{},std::move(tags));

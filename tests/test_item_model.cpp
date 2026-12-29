@@ -2,6 +2,7 @@
 #include "inventory/item_model_config.hpp"
 #include "item_model_geometry.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -100,6 +101,16 @@ color=[0.4,0.3,0.2]
         }
         require(rejected,"Invalid item geometry was accepted");
     }
+    for (const auto* field : {"blade_edges=[]", "blade_edges=[[0,0,0],[0,0.1,0]]",
+            "blade_edges=[[[0,0,0],[0,0,0]]]", "blade_edges=[[[0,0,0],[0,0.11,0]]]",
+            "blade_edges=[[[0,0,0],[0,nan,0]]]", "thrust_point=[0,0]", "thrust_point=[0.06,0,0]",
+            "thrust_point=[0,inf,0]"}) {
+        { std::ofstream output(file); output<<valid<<field<<"\n"; }
+        bool rejected=false;
+        try { (void)viewer::loadItemModelConfig(file); }
+        catch (const std::runtime_error&) { rejected=true; }
+        require(rejected,"Invalid blade or thrust geometry was accepted");
+    }
     auto authored=valid;
     authored.insert(authored.find("name=\"body\"")+std::string("name=\"body\"").size(),"\nmass_kg=0.2");
     { std::ofstream output(file); output<<authored; }
@@ -128,13 +139,40 @@ color=[0.4,0.3,0.2]
 int main() {
     try {
         const std::filesystem::path items=std::filesystem::path(VIEWER_ITEM_ROOT)/"storage/items";
-        for (const auto* id : {"duct_tape","wire_spool","nail","broom","reference_axe","cleaver","knife",
+        for (const auto* id : {"duct_tape","wire_spool","nail","broom","reference_axe","arming_sword","cleaver","knife",
                               "screwdriver","hammer","paring_knife","utility_knife","hunting_knife","machete",
                               "rolling_pin","chopping_board","furniture_slat","wooden_spoon","hardback_book",
                               "metal_ruler","wrench","metal_spatula","plastic_dustpan","baking_tray","twine_spool"}) {
             const auto item=viewer::loadItem(items,id);
             const auto& config=item.inventory().model;
             require(!config.parts.empty() && config.massKg>0,"An authored item model was not loaded");
+            const std::string tool(id);
+            for (const auto& part:config.parts) {
+                const bool blade=std::find(part.tags.begin(),part.tags.end(),"blade")!=part.tags.end();
+                const bool longBlade=tool=="arming_sword" || tool=="machete" || tool=="hunting_knife";
+                const bool knife=tool=="knife" || tool=="paring_knife" || tool=="utility_knife";
+                const bool cutting=(longBlade && (part.name=="blade" || part.name=="point")) ||
+                    (knife && part.name=="blade") || (tool=="cleaver" && part.name=="edge");
+                require(blade==cutting,"Only the catalog's actual cutting components should carry blade tags");
+                const bool axeEdge=tool=="reference_axe" && part.name=="head";
+                const bool pointed=(longBlade && part.name=="point") || (knife && part.name=="blade");
+                const std::size_t edgeCount=tool=="arming_sword" && cutting ? 2 : (cutting || axeEdge ? 1 : 0);
+                require(part.bladeEdges.size()==edgeCount && part.thrustPoint.has_value()==pointed,
+                    "Each cutting side needs a line and only a sharpened tip should have a thrust point");
+                if (pointed) require(*part.thrustPoint==glm::vec3(0,part.size.y*.5f,0),
+                    "Thrust points must sit at the centre of the terminal face");
+                for (const auto& edge:part.bladeEdges) {
+                    if (tool=="cleaver") {
+                        require(edge[0]==glm::vec3(-.1f,.0125f,0) && edge[1]==glm::vec3(.1f,.0125f,0),
+                            "The rotated cleaver bevel must cut across its full thin side");
+                    } else {
+                        require(edge[0].y==-part.size.y*.5f && edge[1].y==part.size.y*.5f &&
+                                std::abs(edge[0].x)==part.size.x*.5f && std::abs(edge[1].x)==part.topSize.x*.5f &&
+                                edge[0].x*edge[1].x>0 && edge[0].z==0 && edge[1].z==0,
+                            "Cutting lines must run the full length and follow the taper of the blade");
+                    }
+                }
+            }
             const auto model=viewer::buildItemModel(config);
             closedGeometry(model,config);
             require(viewer::itemModelGeometryKey(config)==viewer::itemModelGeometryKey(item.renamed("transferred").inventory().model),
@@ -144,6 +182,16 @@ int main() {
             if (std::string(id)=="nail") {
                 require(close(model.boundsMax.y-model.boundsMin.y,.1f),"The nail must be ten centimetres long");
                 require(config.parts[0].shape==viewer::ItemModelShape::Frustum,"The nail shaft must retain its tapered rectangular frustum");
+            }
+            if (std::string(id)=="arming_sword") {
+                const auto& parts=config.parts;
+                require(parts.size()==4 && parts[0].name=="handle" && parts[0].shape==viewer::ItemModelShape::Box &&
+                    parts[1].name=="guard" && parts[1].shape==viewer::ItemModelShape::Box &&
+                    parts[1].size.x>parts[0].size.x && item.grips().at(0).position==parts[0].center,
+                    "The Arming Sword needs a centered handle grip and a wider box crossguard");
+                require(parts[2].name=="blade" && parts[2].shape==viewer::ItemModelShape::Frustum &&
+                    parts[3].shape==viewer::ItemModelShape::Frustum && parts[3].topSize.x<parts[2].size.x &&
+                    close(model.boundsMax.y-model.boundsMin.y,1.02f), "The sword must taper to its full reach");
             }
             if (std::string(id)=="broom") {
                 require(close(model.boundsMax.y-model.boundsMin.y,1.3f),"The broom must retain its authored 1.3 metre height");

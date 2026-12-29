@@ -263,6 +263,9 @@ int main() {
         const auto& base=*catalog.find("broom");
         auto model=base.inventory().model;
         model.parts[0].rotation=glm::angleAxis(.35f,glm::vec3(0,0,1));
+        model.parts[1].tags={"blade"};
+        model.parts[1].bladeEdges.push_back({glm::vec3(.11f,-.0225f,0),glm::vec3(.11f,.0225f,0)});
+        model.parts[1].thrustPoint=glm::vec3(0,.0225f,0);
         auto definition=base.inventory(); definition.meleeDamage=.35f;
         const auto custom=viewer::Item(base.id(),definition,base.gameplay(),base.tags()).withCrafting(model,
             {{{0,.45f,.015f},glm::angleAxis(.7f,glm::vec3(0,1,0))}}).renamed("crafted_broom_1");
@@ -289,10 +292,21 @@ int main() {
             "Switching to the axe must retain the custom equipment definition");
         auto missing=snapshot; missing.players[0].equippedCrafted.reset();
         rejects([&] { multiplayer::encode(missing); },"A selected custom slot must include its complete item definition");
+        auto malformed=snapshot;
+        malformed.players[0].equippedCrafted->model.parts[1].bladeEdges[0][1].y=1;
+        rejects([&] { multiplayer::encode(malformed); },"An edge extending outside the part passed wire validation");
         bool changed=false;
         require(multiplayer::applyInventory(replicaInventory,catalog,*decoded.players[0].inventoryState,&changed) && changed,
             "A complete custom definition must apply to a replica inventory");
         const auto* restored=replicaInventory.find(custom.id());
+        require(restored && restored->inventory().model.parts[1].tags==model.parts[1].tags &&
+                decoded.players[0].equippedCrafted->model.parts[1].tags==model.parts[1].tags &&
+                restored->inventory().model.parts[0].tags==model.parts[0].tags &&
+                restored->inventory().model.parts[2].tags==model.parts[2].tags,
+            "Only the authored cutting component may carry the blade tag through replication");
+        for (const auto* part : {&restored->inventory().model.parts[1], &decoded.players[0].equippedCrafted->model.parts[1]})
+            require(part->bladeEdges==model.parts[1].bladeEdges && part->thrustPoint==model.parts[1].thrustPoint,
+                "Inventory and held definitions must retain the exact cutting line and point");
         require(restored && restored->crafted() && restored->prototype()==base.prototype() && restored->grips().size()==1 &&
                 std::abs(glm::dot(restored->grips()[0].rotation,custom.grips()[0].rotation))>.99999f,
             "Applying an inventory lost its local grip frame");
@@ -304,6 +318,14 @@ int main() {
         require(multiplayer::applyInventory(replicaInventory,catalog,equivalent,&changed) && !changed,
             "Equivalent quaternion signs must not rebuild the inventory layout");
         auto edited=*decoded.players[0].inventoryState;
+        edited.items[0].crafted->model.parts[1].bladeEdges[0][0].y=0;
+        require(multiplayer::applyInventory(replicaInventory,catalog,edited,&changed) && changed &&
+                replicaInventory.find(custom.id())->inventory().model.parts[1].bladeEdges[0][0].y==0,
+            "Changing just the sharp length must update the replica");
+        edited.items[0].crafted->model.parts[1].thrustPoint.reset();
+        require(multiplayer::applyInventory(replicaInventory,catalog,edited,&changed) && changed &&
+                !replicaInventory.find(custom.id())->inventory().model.parts[1].thrustPoint,
+            "Removing only the point must update the replica");
         edited.items[0].crafted->grips[0].position.x+=.02f;
         require(multiplayer::applyInventory(replicaInventory,catalog,edited,&changed) && changed &&
                 replicaInventory.find(custom.id())->grips()[0].position.x==.02f,

@@ -257,6 +257,8 @@ struct BindingPlacement::Impl {
         std::vector<std::string> tags=sourceItem.tags();
         for (const auto& part:sourceItem.inventory().model.parts)
             for (const auto& tag:part.tags) appendTag(tags,tag);
+        // The small binding retains material and liquid state, never a cutting surface.
+        tags.erase(std::remove(tags.begin(),tags.end(),"blade"),tags.end());
         appendTag(tags,"binding_marker");
         const auto& sourceModel=sourceItem.inventory().model;
         ItemModelConfig model; model.massKg=.004f;

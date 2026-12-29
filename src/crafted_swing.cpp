@@ -5,6 +5,7 @@
 #include "sword_melee.hpp"
 #include "melee_grip.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -72,8 +73,12 @@ CraftedSwingProperties craftedSwingProperties(const ItemModelConfig& model, cons
     constexpr double effectiveArmInertia = referenceAxeInertia * referenceAxeInertia /
         (bluntTargetEffectiveMassKg * referenceAxeLever * referenceAxeLever);
     const double referenceSpeed = glm::radians(double(swordCutArcDegrees)) / swordCutSeconds;
+    // A compact mass centred in the palm still moves with the arm. Give
+    // the drive a minimum 20 cm load radius, but keep the measured inertia
+    // for the contact calculation and for long, end-held tools.
+    const double driveInertia = std::max(inertia, totalMass * .2 * .2);
     const double speed = referenceSpeed *
-        std::sqrt((effectiveArmInertia + referenceSwordInertia) / (effectiveArmInertia + inertia));
+        std::sqrt((effectiveArmInertia + referenceSwordInertia) / (effectiveArmInertia + driveInertia));
     if (!std::isfinite(inertia) || inertia < 0 || !std::isfinite(speed) || speed <= 0)
         throw std::invalid_argument("Invalid crafted swing inertia");
     return {model.massKg, glm::vec3(weightedCenter / totalMass), static_cast<float>(inertia),

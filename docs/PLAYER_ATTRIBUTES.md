@@ -49,12 +49,6 @@ uses the player's base pain tolerance.
 stamina and stamina regeneration from the movement checkpoint. Medical snapshots
 and movement replay receive the same authoritative attributes.
 
-Forward melee thrusts use upper-body muscle mass to scale their physical work
-budget. Peak speed scales with its square root and decreases with total item
-mass; the rate is fixed when the thrust starts. This applies to native Sword,
-Axe, and gripped crafted equipment. See the [thrust model](CRAFTED_SWINGS.md#forward-thrusts)
-for calibration, timing, and impact damage.
-
 ## Percentage conventions
 
 Unless stated otherwise, percentages describing attribute/stat buffs, nerfs,
@@ -87,11 +81,52 @@ Lower-body muscle mass also scales movement:
 | 1.0 | 100% | 100% | 100% |
 | 2.0 | 150% | 125% | 200% |
 
-Jump height and speed interpolate linearly across the range; acceleration and
-braking are proportional to mass, including swing braking. Jump launch velocity
-uses the square root of the height multiplier. Upper-body muscle mass does not
-change movement or jumping. The controller checkpoints attributes for replay,
+Jump height and speed caps interpolate linearly across the range. Acceleration
+and braking are proportional to leg muscle mass, including swing braking.
+Upper-body muscle mass leaves walking, running and jumping unchanged.
+The controller checkpoints attributes for replay,
 including rest, sleep, vehicle seats, and camera mode changes.
+
+### Explosive movements
+
+For muscle mass `M`, the available work multiplier is `W = 1 + 0.5 × (M − 1)`.
+At a fixed load the corresponding speed multiplier is `√W`, since kinetic
+energy grows with speed squared. The half slope is a gameplay choice that
+keeps light builds viable and limits how much a strong build gains in both
+impact energy and attack frequency.
+
+| Muscle mass | Work | Launch or strike speed |
+| --- | --- | --- |
+| 0.5 | 75% | 86.6% |
+| 1.0 | 100% | 100% |
+| 1.5 | 125% | 111.8% |
+| 2.0 | 150% | 122.5% |
+
+Legs supply jump height and kick work. Arms supply the speed of
+[physics-based swings and thrusts](CRAFTED_SWINGS.md), punches and free prop
+throws or pushes. Each action uses the muscle mass at its start. The speed
+factor applies to the player's own effort. Existing prop momentum and
+relative movement at weapon contact stay independent. The resulting impact
+already includes strength, so it gets no second damage multiplier.
+
+The legacy Axe and legendary Laser Sword keep fixed swing timing and use
+`W = M` for [thrusts](CRAFTED_SWINGS.md#forward-thrusts).
+
+### Combat fatigue
+
+Punches, kicks and [gripped item attacks](CRAFTED_SWINGS.md#attack-effort-and-fatigue)
+use the stamina and strain present at windup. Exhaustion `E` rises linearly
+from zero at 0.25 stamina to one at empty. Let `T` be strain clamped to
+the range 0–1. Both reduce the speed factor `F = 1 − 0.12 × E − 0.12 × T`.
+The maximum horizontal aim error is `3° × E + 7° × T`. Punches can also
+drift vertically by half that amount. Each punch has a
+`0.02 × T² × (1 + 0.5 × E)` chance of bruising the striking wrist if it
+has no existing bruise.
+
+An accepted attack spends its full cost even if it misses. Each stamina
+unit spent adds two units of recent exertion load. The player can keep
+attacking after depletion, with 40% of any unpaid cost becoming strain.
+A block still needs enough stamina to pay the whole cost.
 
 ### Front kicks
 
@@ -101,19 +136,18 @@ For each injury from hip to foot, take the larger of weakness and pain minus
 one fifth of pain tolerance. Use the worst score on that leg. The healthier
 leg strikes, with the right foot preferred on a tie.
 
-Let `K` be the striking leg's impairment and `S` the supporting leg's. Let
-`M` be lower-body muscle mass, from 0.5 to 2.0.
+Let `K` be the striking leg's impairment and `S` the supporting leg's.
+Use lower-body muscle mass to calculate `W` as above.
 
-- Power is `max(0.25, 1 + 0.55 × (M − 1) − 0.55 × K − 0.30 × S)`.
-- Base torso damage is `0.20 × power` in zombie health units. The usual hit
+- Leg condition is `max(0.25, 1 − 0.55 × K − 0.30 × S)`.
+- Base torso damage is `0.14 × W × condition × F²` in zombie health units. The usual hit
   location multipliers apply.
-- The unobstructed waist push travels `1.5 × power` metres. Multiply by
+- The unobstructed waist push travels `1.25 × √W × condition × F` metres. Multiply by
   `1 − abs(height)` when blending the motion. Height goes from −1 for a
   full stomp through 0 at the waist to +1 for a full snap.
-- A kick spends `0.085 × (1 + 0.30 × K + 0.50 × S)` stamina units at windup.
-  A quarter of any stamina shortfall becomes strain. Strain at windup
-  reduces damage and push distance linearly by up to 8% and adds up to
-  8° of horizontal aim error.
+- A kick spends `0.080 × (1 + 0.30 × K + 0.50 × S)` stamina units at windup.
+  Fatigue affects impact, push and aim. The kick animation and cooldown
+  retain their fixed durations.
 
 ## Equipment weight
 

@@ -40,11 +40,6 @@ b3BodyId bodyOf(const std::shared_ptr<viewer::PhysicsWorld>& world,const viewer:
         },&query);
     require(b3Body_IsValid(query.body),"Could not resolve the ordinary prop body"); return query.body;
 }
-std::vector<std::string> customItems(const viewer::PlayerInventory& inventory) {
-    std::vector<std::string> result;
-    for (const auto& [id,item]:inventory.items()) if (item.custom()) result.push_back(id);
-    return result;
-}
 void authoritativeAcquisition(const std::filesystem::path& asset) {
     Options options; options.map=asset; options.zombieCount=0; options.trees=options.forests=options.cars=false;
     Scene scene(options); openScene(scene);
@@ -56,6 +51,13 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     require(clearBackpack.pickUp("reference_axe") && clearBackpack.release(),"Could not clear acquisition fixture storage");
     for (int tick=0;tick<5;++tick) world.step();
     const auto initialCount=player.inventory.items().size();
+    // Gripped starter equipment also carries a custom model. Count only new imports.
+    const auto importedItems=[&] {
+        std::vector<std::string> result;
+        for (const auto& [id,item]:player.inventory.items())
+            if (item.custom() && !scene.initialInventory.owns(id)) result.push_back(id);
+        return result;
+    };
     const auto selected=player.weapons.slot(); std::uint64_t sequence=0;
     glm::vec3 cursor=player.camera.position()+glm::vec3(0,0,-.9f);
     const auto send=[&](std::vector<viewer::InventoryDragAction> actions={},bool crafting=false,bool left=false,bool freehand=false) {
@@ -75,7 +77,7 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     };
     const auto g=spawn(1.3f); const auto gSource=scene.boxes->prop(g);
     send({{Action::PickUpBackpack,"",""}});
-    require(!gSource.valid() && !scene.boxes->active(g) && player.inventory.items().size()==initialCount+1 && customItems(player.inventory).size()==1,
+    require(!gSource.valid() && !scene.boxes->active(g) && player.inventory.items().size()==initialCount+1 && importedItems().size()==1,
         "Authoritative G must acquire an ordinary crate once despite duplicate commands");
     const auto h=spawn(1.7f); const auto hSource=scene.boxes->prop(h);
     send({{Action::EquipGround,"",""}});
@@ -93,7 +95,7 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     send({{Action::HandEndDrag,"",""}},true);
     send({{Action::HandStore,"",""}},true);
     require(!heldSource.valid() && !scene.boxes->active(held) && !player.interaction.grabbing() &&
-            player.inventory.items().size()==initialCount+3 && customItems(player.inventory).size()==3,
+            player.inventory.items().size()==initialCount+3 && importedItems().size()==3,
         "Returning a freehand world prop through the authoritative drawer must convert and acquire it exactly once");
     const auto snapshot=wire(world.snapshot(id)); const auto& self=snapshot.players.front();
     require(self.inventoryState && !self.equippedCrafted && self.slot!=viewer::craftedSlot,
@@ -104,14 +106,19 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     }
     auto replica=scene.initialInventory;
     require(applyInventory(replica,scene.initialInventory,*self.inventoryState),"A replica rejected the authoritative imported inventory");
-    for (const auto& itemId:customItems(player.inventory)) {
+    const auto* sword=replica.find("arming_sword");
+    require(sword && sword->crafted() && sword->hasTag("sword") && !sword->inventory().meleeDamage &&
+            sword->inventory().model.parts.size()==4 && sword->grips().size()==1,
+        "The starter sword must keep its grip, physical parts and impact damage alongside imported props");
+    const auto imported=importedItems();
+    for (const auto& itemId:imported) {
         const auto* item=replica.find(itemId);
         require(item && item->custom() && !item->crafted() && item->hasTag("wood") && item->grips().empty() &&
                 item->inventory().model.parts.size()==1 && item->inventory().width==player.inventory.find(itemId)->inventory().width &&
                 std::abs(item->inventory().model.massKg-player.inventory.find(itemId)->inventory().model.massKg)<1e-6f,
             "Encoded inventory replication must retain each imported object's footprint, model, mass and material without a grip");
     }
-    const auto itemId=customItems(player.inventory).front(); const auto original=*player.inventory.find(itemId);
+    const auto itemId=imported.front(); const auto original=*player.inventory.find(itemId);
     send({{Action::PickUp,itemId,""},{Action::DropGround,itemId,""}});
     require(!player.inventory.owns(itemId) && scene.groundItems->count()==1,"A replicated imported item must drop through the existing inventory action");
     const auto dropped=wire(world.snapshot(id));

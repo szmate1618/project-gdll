@@ -61,20 +61,20 @@ struct Fixture {
 
 void timingAndPush() {
     Fixture f;
-    require(f.start() && std::abs(f.player.exertion.stamina - .915f) < .00001f, "Wrong stamina charge");
+    require(f.start() && std::abs(f.player.exertion.stamina - .92f) < .00001f, "Wrong stamina charge");
     require(!f.step(.24) && !f.zombies.damage().injury(0), "Windup dealt damage");
     const auto hit = f.step(.26);
     require(hit && hit->hit && f.zombies.instances[0].staggered(), "Extension did not stagger the target");
     const auto* injury = f.zombies.damage().injury(0);
-    require(injury && std::abs(injury->health - .8f) < .0001f && !f.step(.27) && f.kick.hitEvents() == 1,
+    require(injury && std::abs(injury->health - .86f) < .0001f && !f.step(.27) && f.kick.hitEvents() == 1,
             "One kick must register exactly one blunt hit");
     f.advance(1);
     require(f.z() < -1 && f.z() > -1.3f, "Shove must begin gradually");
     f.advance(14);
-    require(std::abs(f.z() + 2.5f) < .002f, "Default shove must travel 1.5 m on open ground");
+    require(std::abs(f.z() + 2.25f) < .002f, "Default shove must travel 1.25 m on open ground");
     f.advance(23);
     std::vector<std::size_t> living;
-    f.zombies.queryLivingNear({0,0,-2.5f}, .05f, living);
+    f.zombies.queryLivingNear({0,0,-2.25f}, .05f, living);
     require(living == std::vector<std::size_t>{0} && !f.zombies.instances[0].hasPhysicalPose(),
             "Stagger must end at the new living position");
 }
@@ -108,8 +108,8 @@ void limitsAndContacts() {
 
 void requirementsAndPower() {
     Fixture f;
-    f.player.exertion.stamina = .08f;
-    require(f.start() && f.player.exertion.stamina == 0 && std::abs(f.player.exertion.strain-.00125f)<1e-6f,
+    f.player.exertion.stamina = .075f;
+    require(f.start() && f.player.exertion.stamina == 0 && std::abs(f.player.exertion.strain-.002f)<1e-6f,
             "An exhausted kick must charge only the shortfall to strain");
     const auto strain = f.player.exertion.strain;
     require(!f.start() && f.player.exertion.strain == strain, "A rejected kick added strain");
@@ -124,9 +124,21 @@ void requirementsAndPower() {
     f.player.grounded = true;
     require(!f.step(.25), "Canceled kick restarted on landing");
     const auto normal = kickProfile(f.player);
+    f.player.attributes.setLowerBodyMuscleMass(.5f);
+    const auto light = kickProfile(f.player);
     f.player.attributes.setLowerBodyMuscleMass(2);
     const auto strong = kickProfile(f.player);
-    require(strong.damage > normal.damage && strong.pushMeters > normal.pushMeters, "Leg strength had no effect");
+    require(std::abs(light.damage - .105f) < 1e-5f && std::abs(strong.damage - .21f) < 1e-5f &&
+            std::abs(light.pushMeters - 1.082532f) < 1e-5f && std::abs(strong.pushMeters - 1.530931f) < 1e-5f &&
+            light.stamina == normal.stamina && strong.stamina == normal.stamina,
+            "Leg strength must scale damage with work and shove with speed at the same kick cost");
+    Fixture change;
+    change.player.attributes.setLowerBodyMuscleMass(2);
+    require(change.start(), "Strong kick rejected");
+    change.player.attributes.setLowerBodyMuscleMass(.5f);
+    require(change.step(.26).value().hit && change.zombies.damage().injury(0) &&
+            std::abs(change.zombies.damage().injury(0)->health - .79f) < 1e-5f,
+            "Changing strength during windup must leave the active kick alone");
     f.player.attributes.setLowerBodyMuscleMass(1);
     PlayerHealth health;
     health.addInjury({InjuryBodyPart::RightKnee, InjuryType::Bruise, .01f, .8f, .1f});
@@ -230,7 +242,7 @@ void aimedContacts() {
         require(high && high->hit == (pitch == 0) && low && low->hit == (pitch == -85),
                 "Boot struck the wrong height, missed the snap, or skipped a stomp");
         if (high->hit)
-            require(high->point.y > 1.59f && std::abs(head.zombies.damage().injury(0)->health - .6f) < .001f,
+            require(high->point.y > 1.59f && std::abs(head.zombies.damage().injury(0)->health - .72f) < .001f,
                     "Head contact did not use anatomical damage");
         if (low->hit) require(low->point.y < .14f, "Stomp hit above the ground target");
         head.advance(18);
@@ -261,7 +273,7 @@ void aimedContacts() {
     Fixture partial(-.9f);
     require(partial.start(-15) && partial.step(.25)->hit, "Intermediate kick did not connect");
     partial.advance(16);
-    require(std::abs(partial.z() + 1.65f) < .002f, "Intermediate kick did not blend push distance");
+    require(std::abs(partial.z() + 1.525f) < .002f, "Intermediate kick did not blend push distance");
     Fixture blocked(-.78f, -.40f);
     require(blocked.start(0) && !blocked.step(.25)->hit, "High kick went through a wall");
     Fixture over(-.825f, -.78f, 1.02f);

@@ -120,6 +120,23 @@ Numbers are stable identifiers for review follow-ups.
   remaining hardcoded properties, their source files and which could move to
   the [existing TOML item system](../storage/items/README.md).
 
+- [ ] **15. Preserve vehicle momentum when jumping from a moving vehicle.**
+  Stand still on a car roof moving at 90 km/h and jump. The player's horizontal
+  speed drops from 25 m/s to zero on the first frame after takeoff.
+  Have the [player controller](../src/fps_controller.cpp) inherit the vehicle's
+  velocity at the player's feet once at takeoff. Preserve that momentum in the
+  air even during a swing. Extend the [vehicle rider tests](../tests/test_vehicle_collision.cpp)
+  and verify that airborne melee impacts use the player's velocity relative to
+  the target in both standalone and multiplayer play.
+
+- [ ] **16. Account for contact area in blunt melee damage.**
+  Estimate the contact area from the shape and orientation of the part that
+  [hits the target first](../src/crafted_combat.cpp). At equal impact energy,
+  a narrower contact should concentrate the impact and deal more damage.
+  Test this by striking with the narrow side and broad face of the same
+  crafted part. Keep both hits blunt, with no special tags for striking
+  surfaces. Preserve cutting edge, thrust point and dismemberment behavior.
+
 - [ ] **17. Revisit guest crash recovery only if normal campaign rejoining proves inadequate.**
   We tried a 90-second slot reservation and a reconnect token saved for up
   to two minutes using Windows DPAPI or a private Linux file. We abandoned

@@ -891,7 +891,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 134. Rebuild both client and server together.
+The current wire protocol is version 135. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
@@ -918,14 +918,22 @@ By default a new mission attempt starts with intact closed windows. Pass
 `--window-save FILE` to the dedicated server to retain changes across attempts
 and restarts. Only the server reads and writes this map-specific file.
 Vehicle snapshots now include two bytes of panel damage.
-Sword, Axe, and gripped crafted items use left click and drag for swings and
-right click for one forward thrust per press. The server owns contacts and
-damage; snapshots publish attack kind, stopped contact pose, and latched
-playback rate so clients retain the same mass/strength-dependent timing.
+Laser Sword, Axe, and gripped crafted items use left click and drag for swings and
+right click for a forward thrust. Knives repeat a held thrust after recovery.
+The server owns contacts and
+damage. Snapshots publish attack kind, stopped contact pose, and latched
+playback rate. Local prediction uses the same [upper-body strength rule](../docs/PLAYER_ATTRIBUTES.md#explosive-movements)
+and equipped geometry as the server for the next swing or thrust.
+For gripped items, both sides sample [fatigue](../docs/PLAYER_ATTRIBUTES.md#combat-fatigue)
+when the attack starts. The pose direction carries the adjusted drag or
+the thrust's horizontal aim. The server computes each attack's stamina
+cost independently. The client stores predicted cost with the pending input
+and replays it only while unacknowledged. No cost is sent over the network.
 Player snapshots include confirmed melee-contact counters and the travel
 direction of the latest damaging zombie/dog hit for local camera feedback.
-Custom item records include per-component masses and optional melee damage;
-new custom TOML saves use schema 3 and still load schema 1/2 definitions.
+Custom item records include per-component masses, tags, cutting edges, thrust
+points and optional melee damage. New custom TOML saves use schema 5 and
+still load schema 1–4 definitions.
 Runtime [family-house floorplans](../docs/FLOORPLANS.md) are generated separately
 by each peer. Geometry is neither saved nor replicated; stable generated door
 IDs use the existing authoritative door-angle snapshots.
@@ -1155,8 +1163,8 @@ tint from the shared day/night clock, as do birds. They darken smoothly at dusk
 without additional draw calls or shadow maps.
 The local client [previews a punch](client/punch_prediction.cpp) at the
 predicted eye using an isolated copy of the physical arm simulation. The
-preview uses the latest accepted medical records for the selected hand's
-strength and the server's readiness bits for recovery. It checks the path
+preview uses the latest accepted upper-body muscle mass, hand injuries,
+stamina and strain for launch speed and the server's readiness bits for recovery. It checks the path
 against static scenery and blends into the confirmed pose on impact,
 recovery or rejection. If the reply is late, the preview allows the slower
 hand to finish extending before fading over 80 ms. Only the server can
@@ -1700,7 +1708,8 @@ cadence still depends on bandwidth, acknowledgements and other bulk traffic.
 
 Physical melee runs at the shared server physics rate. The server validates
 fist ownership, fresh clicks and gestures, the selected hand's readiness and
-the 0.5 s cooldown and available stamina. It builds one set of
+the 0.5 s cooldown. Punches can spend beyond available stamina and incur
+strain. The server builds one set of
 nearby zombie contact proxies for all players, reads every striking arm's solved
 contacts, then applies the combined hit reactions. Guard and returning arms do
 not damage zombies. Object handling, vehicle occupancy, traversal, weapon switching and

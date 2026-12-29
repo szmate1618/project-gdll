@@ -24,6 +24,13 @@ bool finite(glm::vec3 value) {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
+bool validWoundRegion(const ZombieHitClaim& claim, const ZombieWoundRegions& regions) {
+    if (!claim.woundRegion) return true;
+    const auto region = std::size_t(*claim.woundRegion);
+    return region < regions.size() && regions[region].bone >= 0 && claim.bone == regions[region].bone &&
+        claim.headshot == (*claim.woundRegion == ZombieWoundRegion::head);
+}
+
 template<class Routes>
 auto findRoute(Routes& routes, std::size_t id) {
     const auto it = std::lower_bound(routes.begin(), routes.end(), id,
@@ -229,13 +236,7 @@ bool ZombieLayer::applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origi
     const auto& geometry = hitGeometry_[instance.asset];
     if (claim.joint >= 0 && (std::size_t(claim.joint) >= geometry.joints.size() ||
             claim.bone != geometry.joints[std::size_t(claim.joint)].bone || claim.woundRegion)) return false;
-    if (claim.woundRegion) {
-        const auto region = std::size_t(*claim.woundRegion);
-        if (region >= woundGeometry_[instance.asset].size()) return false;
-        const auto& wound = woundGeometry_[instance.asset][region];
-        if (wound.bone < 0 || claim.bone != wound.bone ||
-            claim.headshot != (*claim.woundRegion == ZombieWoundRegion::head)) return false;
-    }
+    if (!validWoundRegion(claim, woundGeometry_[instance.asset])) return false;
     auto pose = sampleZombiePose(asset, instance, seconds);
     const auto frame = claim.bone < 0 ? glm::dmat4(zombieContactRoot(instance)) :
         glm::dmat4(instance.transform) * glm::dmat4(pose.at(std::size_t(claim.bone)));
@@ -290,8 +291,8 @@ bool ZombieLayer::applyShotHit(const ZombieShotHit& hit, std::vector<glm::mat4> 
     return true;
 }
 
-bool ZombieLayer::applyBluntHit(const ZombieHitClaim& claim, glm::vec3 point, glm::vec3 direction,
-                              float damage, double seconds, const CollisionWorld& world) {
+bool ZombieLayer::applyMeleeBodyHit(const ZombieHitClaim& claim, glm::vec3 point, glm::vec3 direction,
+                                  float damage, double seconds, const CollisionWorld& world, MeleeSurface surface) {
     if (claim.zombie >= instances.size() || !finite(point) || !finite(direction) || !finite(claim.point) ||
         !std::isfinite(damage) || damage <= 0 || !std::isfinite(seconds) || claim.bone < -1 || claim.joint != -1)
         return false;
@@ -307,12 +308,20 @@ bool ZombieLayer::applyBluntHit(const ZombieHitClaim& claim, glm::vec3 point, gl
     constexpr float margin = .1f;
     if (glm::any(glm::lessThan(point, bounds.minimum - glm::vec3(margin))) ||
         glm::any(glm::greaterThan(point, bounds.maximum + glm::vec3(margin)))) return false;
+    if (surface != MeleeSurface::Blunt && claim.woundRegion) {
+        if (!validWoundRegion(claim, woundGeometry_[instance.asset])) return false;
+        // Share the native sword's wound response, using the swept point and
+        // continuous impact damage rather than a reported projectile hit.
+        const ZombieShotHit hit{claim.zombie, .02f, claim.headshot, -1, claim.woundRegion, claim.bone};
+        return applyShotHit(hit, sampleZombiePose(asset, instance, seconds), point, direction,
+                            seconds, &world, ShotCaliber::high, 0, damage);
+    }
     if (damage_.hit(claim.zombie, damage, zombieDamageRegion(asset, claim.bone, claim.headshot)) == 0)
         activateRagdoll(claim.zombie, sampleZombiePose(asset, instance, seconds), direction * 4.f, seconds);
     else
         reactToDamage(claim.zombie, direction);
     bloodMist_.emit(point - direction * .02f, BloodMistSize::small, seconds);
-    // Blunt contacts retain surface blood effects, but never open a cavity.
+    // Blunt contacts and hits outside woundable regions leave surface blood.
     const ZombieShotHit hit{claim.zombie, 0, claim.headshot, -1, std::nullopt, claim.bone};
     emitBloodParticles(hit, point, direction, seconds, &world);
     return true;

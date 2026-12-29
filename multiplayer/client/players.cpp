@@ -168,21 +168,23 @@ void PlayerRenderer::receiveShots(const std::vector<SoundEvent>& shots, const st
                                   double serverSeconds) {
     weapons_.receiveShots(shots, players, serverSeconds);
 }
-std::vector<viewer::MuzzleFlashLight> PlayerRenderer::muzzleLights(double seconds) const {
-    return weapons_.muzzleLights(seconds);
-}
-std::vector<viewer::TorchFlame> PlayerRenderer::torchFlames(const std::vector<PlayerState>& players,
-    std::uint32_t self,double seconds) {
-    std::vector<viewer::TorchFlame> result;
-    if (!weapon_) return result;
+PlayerRenderer::WeaponEffects PlayerRenderer::weaponEffects(const std::vector<PlayerState>& players,
+    std::uint32_t self, double seconds) {
     weapons_.receiveShots({},players,seconds);
+    WeaponEffects result{weapons_.muzzleLights(seconds), {}};
+    if (!weapon_) return result;
     for (const auto& player:players) {
-        if (player.id==self || player.movement.vault || player.slot!=viewer::craftedSlot || !player.equippedCrafted) continue;
+        if (player.id == self || player.movement.vault) continue;
+        if (player.slot != viewer::swordSlot && (player.slot != viewer::craftedSlot || !player.equippedCrafted)) continue;
         const auto sample=weapons_.sample(player,seconds);
         if (!sample) continue;
+        if (sample->slot == viewer::swordSlot) {
+            result.lights.push_back(weapon_->swordLight(sample->motion, sample->eyeToWorld));
+            continue;
+        }
         const auto item=viewer::restoreCraftedItem(*player.equippedCrafted);
         const auto flames=weapon_->torchFlames(sample->slot,&item,sample->motion,sample->eyeToWorld);
-        result.insert(result.end(),flames.begin(),flames.end());
+        result.flames.insert(result.flames.end(),flames.begin(),flames.end());
     }
     return result;
 }

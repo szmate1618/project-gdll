@@ -30,9 +30,11 @@ public:
     void clearAppearances();
     void receiveShots(const std::vector<SoundEvent>& shots, const std::vector<PlayerState>& players,
                       double serverSeconds);
-    std::vector<viewer::MuzzleFlashLight> muzzleLights(double serverSeconds) const;
-    std::vector<viewer::TorchFlame> torchFlames(const std::vector<PlayerState>& players,
-        std::uint32_t self,double serverSeconds);
+    struct WeaponEffects {
+        std::vector<viewer::MuzzleFlashLight> lights;
+        std::vector<viewer::TorchFlame> flames;
+    };
+    WeaponEffects weaponEffects(const std::vector<PlayerState>& players, std::uint32_t self, double serverSeconds);
     // Display-space day/night tint applies to bodies and physical arms.
     void draw(const viewer::Camera& camera, const std::vector<PlayerState>& players,
               std::uint32_t self, int width, int height, double serverSeconds = 0,

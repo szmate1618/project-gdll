@@ -16,6 +16,7 @@
 
 namespace viewer {
 class PlayerInventory;
+struct PlayerExertion;
 class WeaponReload;
 inline constexpr std::array<const char*, 7> weaponIds{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov", "stake"};
 inline bool isKnife(const Item* item) {
@@ -92,6 +93,7 @@ public:
     bool equipCrafted(const Item& item);
     const Item* craftedItem() const { return craftedItem_ ? &*craftedItem_ : nullptr; }
     const Item* meleeItem() const;
+    const Item& axeItem() const { return *meleeItems_[1]; }
     // Physical movement load applies throughout an active directional swing.
     // The pose overload also supports locally predicted multiplayer animation.
     float swingMovementScale(double seconds) const;
@@ -103,6 +105,10 @@ public:
     // full-power throw at 2 s. Uses the same simulation clock as fireAttempt.
     void secondaryTrigger(bool held, double seconds);
     void setMeleeStrength(float upperBodyMuscleMass);
+    // Advances either the authority's or the local preview's gesture clock.
+    // Returns the stamina charge only on the step that accepts an attack.
+    float updateCraftedAttack(SwordMelee& gesture, double seconds, float waterSpeed,
+                              const PlayerExertion& exertion, std::uint32_t seed) const;
     // Launch fraction for the last successful fireAttempt (primary always 1).
     float grenadeThrowPower() const { return grenadeThrowPower_; }
     // Hotbar selection consumes primary input while secondary actions stay usable.
@@ -132,6 +138,7 @@ public:
     std::string status() const;
 private:
     friend class WeaponReload;
+    void updateCraftedRates();
     std::array<WeaponState, equipmentSlotCount> weapons_;
     // Each native slot keeps one selected magazine. Only additional copies
     // need separate storage, keyed by their inventory instance ID.
@@ -151,6 +158,8 @@ private:
     std::optional<float> pendingGrenadePower_;
     float grenadeThrowPower_ = 1;
     float meleeStrength_ = 1;
+    float baseCraftedSwingRate_ = 1; // Grip and inertia only, computed on equip.
+    float craftedSwingCost_ = 0, craftedThrustCost_ = 0;
 };
 
 // Deterministic cone pattern, including a centered pellet. Each direction uses

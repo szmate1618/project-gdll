@@ -1,4 +1,5 @@
 #include "first_person_hands.hpp"
+#include "axe_geometry.hpp"
 #include "crafted_melee_geometry.hpp"
 #include "weapons.hpp"
 
@@ -43,7 +44,8 @@ ViewHands handlingHands(const HandContacts& contacts, const glm::mat4& view) {
     return {handlingHand(contacts.left,-1,view),handlingHand(contacts.right,1,view)};
 }
 
-ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpTravel, const Item* crafted) {
+ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpTravel, const Item* crafted,
+                      const ChopGeometry* chop) {
     // Measured on the prepared weapon meshes. A stocked rifle has a sloping
     // wrist behind the trigger. Its support hand cups the fore-end from below.
     ViewHands hands;
@@ -71,11 +73,17 @@ ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpT
         hands.right = ViewHand{{0,0,.307f},-back,up,{.030f,.020f}};
         hands.left = ViewHand{{0,0,.038f},-back,-right,{.020f,.030f},Pose::Cup};
         break;
-    case axeSlot:
-        hands.right = ViewHand{{0,-.092f,0},up,-right,{.019f,.018f}};
+    case axeSlot: {
+        const auto& grip = chop ? *chop : chopGeometry(defaultAxe());
+        auto& hand = hands.right.emplace();
+        hand.center = grip.handCenter;
+        hand.axis = up;
+        hand.back = -right;
+        hand.radii = grip.handRadii;
         break;
+    }
     case swordSlot:
-        hands.right = ViewHand{{0,-.092f,0},up,back,{.019f,.018f}};
+        hands.right = ViewHand{{0,-.092f,0},up,back,{.023f,.020f}};
         break;
     case craftedSlot:
         if (crafted && !crafted->grips().empty()) {

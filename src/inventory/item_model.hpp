@@ -3,12 +3,15 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace viewer {
 enum class ItemModelShape { Box, Frustum };
+using BladeEdge = std::array<glm::vec3, 2>;
+inline constexpr std::size_t maxBladeEdgesPerPart = 4;
 
 // Parts use local Y-up metres. Size is full width/height/depth; a frustum's
 // bottom footprint uses size.x/z, and topSize is its full top width/depth.
@@ -25,7 +28,12 @@ struct ItemModelPart {
     // or all omit it for legacy material/volume estimation.
     std::optional<float> massKg{};
     std::vector<std::string> tags{}; // Material/component identity and runtime state, such as soaked_gasoline.
+    // Metres from this part's centre, before its rotation. These move with
+    // the part through assembly. Only swings use edges and only thrusts use the point.
+    std::vector<BladeEdge> bladeEdges{};
+    std::optional<glm::vec3> thrustPoint{};
 };
+void validateMeleeColliders(const ItemModelPart& part);
 
 struct ItemModelVertex {
     glm::vec3 position{0}; // Model-local metres, sharing the primitive/grip frame.

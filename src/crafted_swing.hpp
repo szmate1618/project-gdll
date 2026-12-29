@@ -11,8 +11,8 @@ struct CraftedSwingProperties {
     float massKg = 0;
     glm::vec3 centerOfMass{0}; // Metres in the melee frame (+Y along the weapon).
     float inertiaKgM2 = 0; // About melee-local +Z, the directional cut's axis.
-    float maxAngularSpeed = 0; // Radians/second during the cut.
-    float playbackRate = 1; // Relative to the ordinary directional melee animation.
+    float maxAngularSpeed = 0; // Radians/second during the cut at default muscle mass.
+    float playbackRate = 1; // Equipment only. Weapons applies the wielder's speed multiplier.
 };
 
 // Uses authored component masses, or distributes legacy total mass by volume

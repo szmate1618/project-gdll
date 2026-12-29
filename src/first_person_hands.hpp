@@ -6,6 +6,7 @@
 
 namespace viewer {
 class Item;
+struct ChopGeometry;
 
 // Eye space in metres. Axis points from little finger to index finger,
 // back runs from the centre of the grip towards the heel of the hand.
@@ -21,7 +22,7 @@ struct ViewHands {
 };
 
 ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpTravel,
-                      const Item* crafted = nullptr);
+                      const Item* crafted = nullptr, const ChopGeometry* chop = nullptr);
 ViewHands handlingHands(const HandContacts& contacts, const glm::mat4& view);
 
 struct HandVertex { glm::vec3 position, normal, color; };

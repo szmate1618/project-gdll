@@ -34,10 +34,10 @@ MeleeSwingSample sampleMeleeThrust(float elapsed, float playbackRate) {
     }
     return result;
 }
-float meleeThrustPlaybackRate(float massKg, float upperBodyMuscleMass) {
+float meleeThrustPlaybackRate(float massKg, float workMultiplier) {
     if (!std::isfinite(massKg) || massKg <= 0) return 1;
-    if (!std::isfinite(upperBodyMuscleMass)) upperBodyMuscleMass = 1;
-    const double strength = std::clamp(upperBodyMuscleMass,
+    if (!std::isfinite(workMultiplier)) workMultiplier = 1;
+    const double strength = std::clamp(workMultiplier,
         PlayerAttributes::minimumMuscleMass, PlayerAttributes::maximumMuscleMass);
     constexpr double effectiveArmMassKg = 3;
     constexpr double referenceWeaponMassKg = 1.25;

@@ -59,6 +59,15 @@ y = -1
 width = 2
 height = 1
 access_time = 0.9
+[[backpacks.slots]]
+id = "scabbard"
+name = "SCABBARD"
+x = -1
+y = -0.66
+width = 5
+height = 1
+access_time = 0.7
+allowed_tags = ["sword"]
 
 [[backpacks]]
 id = "hiking_backpack"

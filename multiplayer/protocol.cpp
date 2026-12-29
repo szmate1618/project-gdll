@@ -197,6 +197,14 @@ void craftedItem(Wire& w,std::optional<viewer::CraftedItemData>& data) {
         if (hasMass) {
             float mass=part.massKg.value_or(0); w.number(mass); part.massKg=mass;
         } else if (w.reading) part.massKg.reset();
+        w.list(part.bladeEdges,viewer::maxBladeEdgesPerPart,[&](viewer::BladeEdge& edge) {
+            w.vector(edge[0]); w.vector(edge[1]);
+        });
+        bool hasPoint=part.thrustPoint.has_value(); w.flag(hasPoint);
+        if (hasPoint) {
+            auto point=part.thrustPoint.value_or(glm::vec3(0));
+            w.vector(point); part.thrustPoint=point;
+        } else if (w.reading) part.thrustPoint.reset();
     });
     itemMesh(w,item.model.mesh);
     w.list(item.grips,8,[&](viewer::ItemGrip& grip) {

@@ -1,4 +1,5 @@
 #include "zombie_layer_physics.hpp"
+#include "blunt_damage.hpp"
 #include "zombie_animation.hpp"
 #include "zombie_animation_blend.hpp"
 #include "zombie_movement.hpp"
@@ -64,6 +65,10 @@ std::array<ZombieRagdollWorld::Capsule, ragdollPartCount> ZombieLayer::downedCap
 }
 
 bool ZombieLayer::applyImpact(std::size_t id, const ZombieImpact& impact, double seconds) {
+    return resolveImpact(id, impact, seconds, 1.f);
+}
+
+bool ZombieLayer::resolveImpact(std::size_t id, const ZombieImpact& impact, double seconds, float balanceThreshold) {
     if (id >= instances.size() || !finite(impact.impulse) || !finite(impact.point) ||
         !finite(impact.solvedImpulse) || !std::isfinite(seconds)) return false;
     auto& z = instances[id];
@@ -89,7 +94,7 @@ bool ZombieLayer::applyImpact(std::size_t id, const ZombieImpact& impact, double
             physics_->impacts[id] = balance;
         } else if (physics_) physics_->impacts.erase(id);
     }
-    const bool hard = severity >= 1.f;
+    const bool hard = severity >= balanceThreshold;
     if (!hard && !z.downed()) return false;
     ensureSpatialIndex();
     const bool start = !z.downed() || (hard && z.fallPhase == ZombieFallPhase::rising);
@@ -131,6 +136,25 @@ bool ZombieLayer::applyImpact(std::size_t id, const ZombieImpact& impact, double
     return true;
 }
 
+void ZombieLayer::punchHit(std::size_t id, const ZombieImpact& impact, float energyJoules, double seconds) {
+    if (id >= instances.size() || !finite(impact.impulse) || !finite(impact.point) ||
+        !finite(impact.solvedImpulse) || !std::isfinite(seconds)) return;
+    const auto& z = instances[id];
+    if (z.removed || z.ragdoll || z.asset >= assets.size()) return;
+    const auto damage = meleeDamageFromEnergy(energyJoules, MeleeSurface::Blunt, 0);
+    if (damage > 0) {
+        // The solver can combine multiple arm surfaces. It reports no
+        // authoritative wound region, so use ordinary unlocalized damage.
+        if (damage_.hit(id, damage) == 0) {
+            const auto velocity = (impact.impulse - impact.solvedImpulse) / float(bluntTargetEffectiveMassKg);
+            activateRagdoll(id, sampleZombiePose(assets[z.asset], z, seconds), velocity, seconds);
+            return;
+        }
+        if (glm::length(impact.impulse) > 1e-6f) reactToDamage(id, glm::normalize(impact.impulse));
+    }
+    meleeHit(id, impact.impulse, impact.point, seconds, impact.attacker.value_or(0), {}, impact.solvedImpulse);
+}
+
 bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, double seconds,
                            std::uint32_t attacker, glm::vec3 pushMeters, glm::vec3 solvedImpulse) {
     if (!finite(impulse) || !finite(point) || !finite(pushMeters) || !finite(solvedImpulse) ||
@@ -138,7 +162,11 @@ bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, d
     auto& z = instances[id];
     if (z.removed || z.ragdoll || z.asset >= assets.size() ||
         (z.activeRagdoll && (!z.physicsRagdoll || !physics_))) return false;
-    if (applyImpact(id, {impulse, point, solvedImpulse, attacker}, seconds)) return true;
+    // A close strike can break balance sooner than a sustained world
+    // contact. Keep the actual impulse for the solver and accumulation.
+    if (resolveImpact(id, {impulse, point, solvedImpulse, attacker}, seconds, .65f)) return true;
+    const float momentum = glm::length(impulse);
+    if (momentum < 2.5f) return false; // A graze can hurt without interrupting an attack.
 
     ensureSpatialIndex();
     if (!z.staggered()) {
@@ -147,7 +175,13 @@ bool ZombieLayer::meleeHit(std::size_t id, glm::vec3 impulse, glm::vec3 point, d
         physics_->world.holdPose(z.ragdollHandle);
     }
     auto& rig = physics_->livingRigs.at(id);
-    rig.remaining = .6f;
+    rig.remaining = std::max(rig.remaining, std::clamp(.19f + .03f * momentum, .25f, .7f));
+    if (pushMeters == glm::vec3(0)) {
+        const auto horizontal = impulse * glm::vec3(1,0,1);
+        const float lateral = glm::length(horizontal);
+        if (lateral > 15.f)
+            pushMeters = horizontal * (std::min(.75f, .055f * (lateral - 15.f)) / lateral);
+    }
     if (pushMeters != glm::vec3(0)) {
         rig.pushMeters = pushMeters;
         rig.pushRemaining = Physics::LivingRig::pushSeconds;

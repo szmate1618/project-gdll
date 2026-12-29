@@ -18,7 +18,7 @@ void SwordCombat::update(SwordMelee& sword, const Camera& camera, double seconds
         const Item* item, glm::vec3 playerVelocity) {
     if (sword.pose(sword.startedAt()).attack == MeleeAttack::Thrust) {
         if (item) thrust_.update(sword, *item, modelYMeleeGrip(), camera, seconds,
-            animationSeconds, world, zombies, dogs, playerVelocity);
+            animationSeconds, world, zombies, dogs, playerVelocity, CraftedCombat::Response::NativeThrust);
         return;
     }
     if (!std::isfinite(sword.startedAt())) { startedAt_ = sword.startedAt(); return; }

@@ -1,5 +1,6 @@
 #include "melee_combat.hpp"
 #include "melee_contact_mesh.hpp"
+#include "blunt_damage.hpp"
 #include "player_body.hpp"
 #include "physics_world.hpp"
 #include "collision_world.hpp"
@@ -196,6 +197,7 @@ void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLa
     auto& d = *impl_;
     struct Hit {
         glm::vec3 impulse{0}, solved{0}, point{0};
+        std::map<std::size_t,glm::vec3> byPlayer;
         float weight = 0, strongest = 0;
         std::uint32_t attacker = 0;
     };
@@ -222,35 +224,46 @@ void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLa
                 const auto physical = zombies->activeAttackOwner(other);
                 if (physical) zombie = *physical;
                 if (zombie == zombies->instances.size()) continue;
+                // A kinematic surface cannot yield. Estimate a yielding
+                // collision by sharing the fixed-wall impulse equally.
+                // A dynamic limb already received its solved share.
+                const bool dynamic = physical && b3Body_GetType(other) == b3_dynamicBody;
                 for (int m = 0; m < contact.manifoldCount; ++m) {
                     const auto& manifold = contact.manifolds[m];
                     const auto normal = manifold.normal;
-                    for (int p = 0; p < manifold.pointCount; ++p) {
-                        const auto& point = manifold.points[p];
+                    for (int index = 0; index < manifold.pointCount; ++index) {
+                        const auto& point = manifold.points[index];
                         if (point.totalNormalImpulse <= .001f) continue;
                         player.recordZombieContact(part);
                         auto& hit = hits[zombie];
-                        if (point.totalNormalImpulse > hit.strongest) {
-                            hit.strongest = point.totalNormalImpulse;
+                        const float weight = point.totalNormalImpulse * (dynamic ? 1.f : .5f);
+                        if (weight > hit.strongest) {
+                            hit.strongest = weight;
                             hit.attacker = attacker;
                         }
-                        // Measure all contacts for balance. The solver already
-                        // transferred the dynamic share to the actual limb.
                         const auto impulse = glm::vec3(normal.x, normal.y, normal.z) *
-                            (armIsA ? 1.f : -1.f) * point.totalNormalImpulse;
+                            (armIsA ? weight : -weight);
                         hit.impulse += impulse;
-                        if (physical && b3Body_GetType(other) == b3_dynamicBody) hit.solved += impulse;
+                        hit.byPlayer.try_emplace(p,glm::vec3(0)).first->second += impulse;
+                        if (dynamic) hit.solved += impulse;
                         const auto center = b3Body_GetWorldCenter(body);
                         const auto anchor = armIsA ? point.anchorA : point.anchorB;
-                        hit.point += (glm::vec3(center.x, center.y, center.z) + glm::vec3(anchor.x, anchor.y, anchor.z)) * point.totalNormalImpulse;
-                        hit.weight += point.totalNormalImpulse;
+                        hit.point += (glm::vec3(center.x, center.y, center.z) + glm::vec3(anchor.x, anchor.y, anchor.z)) * weight;
+                        hit.weight += weight;
                     }
                 }
             }
         }
     }
-    for (const auto& [id, hit] : hits)
-        zombies->meleeHit(id, hit.impulse, hit.point / hit.weight, seconds, hit.attacker, {}, hit.solved);
+    for (const auto& [id, hit] : hits) {
+        // Combine manifold points before estimating transferred energy from
+        // J²/(2m). Opposing players can cancel momentum but still both hurt.
+        double energy = 0;
+        for (const auto& [player, impulse] : hit.byPlayer)
+            energy += glm::dot(impulse, impulse) / (2 * bluntTargetEffectiveMassKg);
+        zombies->punchHit(id, {hit.impulse, hit.point / hit.weight, hit.solved, hit.attacker},
+                          static_cast<float>(energy), seconds);
+    }
     // Bone proxies survive the handoff; the next prepare only moves their bodies.
     // Replace non-skinned living fallback surfaces before the next solve.
     d.meshes.erase(std::remove_if(d.meshes.begin(), d.meshes.end(), [&](const auto& mesh) {

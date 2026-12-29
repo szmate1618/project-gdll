@@ -293,7 +293,8 @@ void punchInterruptsAndRetargetsLunge() {
             behavior->lunge.targetPlayer == 5, "Lunge must initially target the nearer player");
     const auto root = layer.instances[0].restRoot;
     require(layer.meleeHit(0, {-4, 0, 0}, {.1f, 1.3f, 0}, 0, 7), "The second player's punch was ignored");
-    for (int tick = 0; tick < 30; ++tick) {
+    // At 4 N s, 18 full steps fit inside the 0.31 s stagger.
+    for (int tick = 0; tick < 18; ++tick) {
         step();
         require(layer.attackHits().empty() && layer.instances[0].restRoot == root &&
                 layer.instances[0].staggered(), "The interrupted lunge kept moving or dealt damage");

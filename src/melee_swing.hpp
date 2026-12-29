@@ -3,6 +3,8 @@
 #include <glm/glm.hpp>
 
 namespace viewer {
+// Cutting lines reach this far into a target along the leading grip axis (+X).
+inline constexpr float meleeBladeLead = .05f;
 struct CraftedSwingProperties;
 struct SwordPose;
 // A rigid weapon frame and its instantaneous motion. Eye-local X right, Y up,

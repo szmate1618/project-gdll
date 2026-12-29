@@ -3,7 +3,8 @@
 #include "weapon_overlay.hpp"
 #include "model.hpp"
 #include "sword_geometry.hpp"
-#include "axe_geometry.hpp"
+#include "sword_melee.hpp"
+#include "particle_draw_state.hpp"
 #include "crafted_melee_geometry.hpp"
 #include "fire_renderer.hpp"
 #include "item_model_geometry.hpp"
@@ -18,6 +19,11 @@
 namespace viewer {
 namespace {
 struct OverlayVertex { glm::vec3 position, normal, color; float pump; };
+
+MuzzleFlashLight bladeLight(const glm::mat4& pose) {
+    const glm::vec4 center(0, (swordBladeBase + swordBladeTip) * .5f, 0, 1);
+    return {glm::vec3(pose * center), {.08f, 1.f, 4.f}, 4.f};
+}
 
 void appendModel(const Model& model, bool shotgun, std::vector<OverlayVertex>& vertices) {
     for (const auto& draw : model.draws) {
@@ -68,7 +74,8 @@ private:
 } // namespace
 
 WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::filesystem::path& models,
-                             WeaponViewBody body, const PlayerOutfit& outfit) : outfit_(outfit), shaderDirectory_(shaders) {
+                             WeaponViewBody body, const PlayerOutfit& outfit, const Item& axe)
+    : outfit_(outfit), chop_(chopGeometry(axe)), shaderDirectory_(shaders) {
     // Load and flatten once, preserving part transforms and flat source normals.
     // One shared buffer and one draw per equipped weapon; no per-frame loading.
     std::vector<OverlayVertex> vertices;
@@ -88,13 +95,16 @@ WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::fi
         appendModel(buildItemModel(sprayCanModel(color)),false,vertices);
         ranges_[slot].count=static_cast<GLsizei>(vertices.size())-ranges_[slot].first;
     }
-    ranges_[swordSlot].first = static_cast<GLint>(vertices.size());
     poses_[swordSlot] = swordRestPose();
-    appendModel(makeSwordModel(), false, vertices);
+    const auto sword = makeSwordModel();
+    // The emissive blade precedes the normally shaded handle in the shared mesh.
+    blade_ = {static_cast<GLint>(vertices.size()), static_cast<GLsizei>(sword.primitives.front().indices.size())};
+    appendModel(sword, false, vertices);
+    ranges_[swordSlot].first = blade_.first + blade_.count;
     ranges_[swordSlot].count = static_cast<GLsizei>(vertices.size()) - ranges_[swordSlot].first;
     ranges_[axeSlot].first = static_cast<GLint>(vertices.size());
     poses_[axeSlot] = swordRestPose();
-    appendModel(makeAxeModel(), false, vertices);
+    appendModel(makeAxeModel(chop_), false, vertices);
     ranges_[axeSlot].count = static_cast<GLsizei>(vertices.size()) - ranges_[axeSlot].first;
     poses_[craftedSlot] = swordRestPose();
     program_ = createShaderProgram(shaders / "weapon.vert", shaders / "weapon.frag");
@@ -106,6 +116,11 @@ WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::fi
     flashPosition_ = glGetUniformLocation(program_, "uMuzzleFlashPosition");
     flashColor_ = glGetUniformLocation(program_, "uMuzzleFlashColor");
     flashRange_ = glGetUniformLocation(program_, "uMuzzleFlashRange");
+    bladeProgram_ = createShaderProgram(shaders / "laser_blade.vert", shaders / "laser_blade.frag");
+    bladeProjection_ = glGetUniformLocation(bladeProgram_, "uProjection");
+    bladePose_ = glGetUniformLocation(bladeProgram_, "uPose");
+    bladeDimensions_ = glGetUniformLocation(bladeProgram_, "uBlade");
+    bladeHalo_ = glGetUniformLocation(bladeProgram_, "uHalo");
     GLint previousVao = 0, previousBuffer = 0;
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousBuffer);
@@ -128,6 +143,7 @@ WeaponOverlay::WeaponOverlay(const std::filesystem::path& shaders, const std::fi
 }
 
 WeaponOverlay::~WeaponOverlay() {
+    glDeleteProgram(bladeProgram_);
     glDeleteBuffers(1, &handBuffer_); glDeleteVertexArrays(1, &handVao_);
     for (const auto& [key,mesh]:craftedMeshes_) {
         (void)key;
@@ -138,6 +154,10 @@ WeaponOverlay::~WeaponOverlay() {
 
 glm::vec3 WeaponOverlay::muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle, const WeaponMotionPose& motion) const {
     return glm::vec3(animatedWeaponPose(poses_.at(slot), motion) * glm::vec4(modelMuzzle, 1));
+}
+
+MuzzleFlashLight WeaponOverlay::swordLight(const WeaponMotionPose& motion, const glm::mat4& eyeToWorld) const {
+    return bladeLight(eyeToWorld * animatedWeaponPose(poses_[swordSlot], motion));
 }
 
 void WeaponOverlay::setLighting(const DayNightLighting& lighting, const Camera& camera) {
@@ -176,11 +196,12 @@ void WeaponOverlay::draw(std::size_t slot, int width, int height, const MuzzleFl
     const WeaponDrawState restore(true);
     const auto projection = sceneLocalProjection(glm::perspective(glm::radians(60.f),float(width)/height,.01f,5.f));
     const auto pose = animatedWeaponPose(poses_[slot],motion);
-    drawGeometry(slot,projection,pose,flash,motion.pumpTravel);
+    const auto light = slot == swordSlot ? bladeLight(pose) : flash;
+    drawGeometry(slot,projection,pose,light,motion.pumpTravel);
     if (hold != WeaponHold::ModelOnly) {
-        auto hands = weaponHands(slot,pose,motion.pumpTravel,crafted);
+        auto hands = weaponHands(slot,pose,motion.pumpTravel,crafted,&chop_);
         if (hold == WeaponHold::Lowered) hands.left.reset();
-        drawHands(hands,projection,flash,glm::vec3(1));
+        drawHands(hands,projection,light,glm::vec3(1));
     }
     if (crafted && itemHasTorchParts(*crafted)) {
         const auto frame = slot == craftedSlot ? pose*craftedItemToGrip(*crafted) : pose;
@@ -207,7 +228,8 @@ void WeaponOverlay::drawWorld(std::size_t slot, const Camera& camera, float aspe
     const WeaponDrawState restore(false);
     const auto view = camera.view();
     const auto pose = view * eyeToWorld * animatedWeaponPose(poses_[slot], motion);
-    drawGeometry(slot, sceneProjection(camera, aspect), pose, worldFlash.transformed(view), motion.pumpTravel);
+    const auto light = slot == swordSlot ? bladeLight(pose) : worldFlash.transformed(view);
+    drawGeometry(slot, sceneProjection(camera, aspect), pose, light, motion.pumpTravel);
 }
 bool WeaponOverlay::prepareCrafted(const Item* item) {
     activeCrafted_=nullptr;
@@ -248,6 +270,27 @@ void WeaponOverlay::drawGeometry(std::size_t slot, const glm::mat4& projection, 
         drawMesh(activeCrafted_->vao, {0, activeCrafted_->count}, projection, modelToEye, flash);
     else
         drawMesh(vao_, ranges_[slot], projection, modelToEye, flash, pumpTravel);
+    if (slot == swordSlot) drawBlade(projection, modelToEye);
+}
+
+void WeaponOverlay::drawBlade(const glm::mat4& projection, const glm::mat4& modelToEye) {
+    glUseProgram(bladeProgram_);
+    glBindVertexArray(vao_);
+    glUniformMatrix4fv(bladeProjection_, 1, GL_FALSE, glm::value_ptr(projection));
+    glUniformMatrix4fv(bladePose_, 1, GL_FALSE, glm::value_ptr(modelToEye));
+    glUniform3f(bladeDimensions_, swordBladeBase, swordBladeTip, laserBladeRadius);
+    glUniform1i(bladeHalo_, GL_FALSE);
+    glDrawArrays(GL_TRIANGLES, blade_.first, blade_.count);
+
+    // The light around the solid core respects scene depth without occluding objects.
+    const ParticleDrawState restore;
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glUniform1i(bladeHalo_, GL_TRUE);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
 void WeaponOverlay::drawMesh(GLuint vao, Range range, const glm::mat4& projection, const glm::mat4& modelToEye,

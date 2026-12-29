@@ -122,7 +122,7 @@ void jointClaimsPreserveDismemberment() {
         "A trusted joint hit must use the existing authoritative dismemberment path");
 }
 
-void displayedWoundMaskStaysIndependent() {
+viewer::ZombieLayer woundableHead() {
     auto layer = fixture();
     auto& asset = layer.assets[0];
     asset.skeleton[1].inverseBind = translation({0, -1.65f, 0});
@@ -137,6 +137,29 @@ void displayedWoundMaskStaysIndependent() {
     }
     primitive.indices = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
                          3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5};
+    return layer;
+}
+
+void cuttingAndBluntSurfaces() {
+    const viewer::CollisionWorld world(viewer::Model{});
+    const glm::vec3 origin(.09f,1.77f,0), direction(0,0,-1);
+    for (const auto surface : {viewer::MeleeSurface::Blunt, viewer::MeleeSurface::Blade, viewer::MeleeSurface::ThrustPoint}) {
+        auto layer=woundableHead();
+        const auto trace=layer.traceMeleeBody(0,origin,origin+direction*4.f,0);
+        require(trace && trace->claim.woundRegion==viewer::ZombieWoundRegion::head,
+                "All strikes must contact the same woundable surface");
+        const auto point=origin+direction*trace->distance;
+        require(layer.applyMeleeBodyHit(trace->claim,point,direction,.05f,0,world,surface) &&
+                layer.damage().injury(0) && std::abs(layer.damage().injury(0)->health-.90f)<1e-6f,
+                "All melee contacts must retain the same physical damage and body multiplier");
+        const auto* wound=layer.wounds().find(0);
+        require((wound && !wound->removedVertices.empty())==(surface!=viewer::MeleeSurface::Blunt),
+                "Edges and thrust points should open wounds while blunt parts leave surface blood");
+    }
+}
+
+void displayedWoundMaskStaysIndependent() {
+    auto layer=woundableHead();
     const auto displayed = layer.instances[0];
     const glm::vec3 origin(0, 1.65f, 0), direction(0, 0, -1);
     require(layer.traceShot(0, displayed, origin, direction, 0).has_value(),
@@ -163,7 +186,7 @@ void displayedWoundMaskStaysIndependent() {
 int main() {
     try {
         displayedPoseAndReadOnlyQuery(); trustedIntersectionFollowsMovingActor(); invalidReportsAreIgnored();
-        jointClaimsPreserveDismemberment();
+        jointClaimsPreserveDismemberment(); cuttingAndBluntSurfaces();
         displayedWoundMaskStaysIndependent();
         std::cout << "Read-only displayed tracing and trusted authoritative hit effects passed\n";
         return 0;

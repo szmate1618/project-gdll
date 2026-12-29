@@ -1,6 +1,7 @@
 // Exercise the real headless client against a scripted transport and server world.
 #include "../client/session.cpp"
 #include "server/world.hpp"
+#include <chrono>
 #include <fstream>
 
 namespace {
@@ -54,12 +55,22 @@ bool Network::send(HSteamNetConnection, const Message& message, bool) {
 int main(int argc, char** argv) {
     try {
         if (argc != 3) throw std::runtime_error("Test asset and fixture directory arguments missing");
-        resources = argv[2];
-        std::filesystem::create_directories(resources);
+        // An overlay copy retains retired resources such as axe.tags.txt in
+        // the handshake. Exercise exactly the files in the current catalog.
+        resources = std::filesystem::path(argv[2]) /
+            ("catalog-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        require(std::filesystem::create_directories(resources), "Could not isolate starting weapon fixture");
+        struct Cleanup {
+            ~Cleanup() {
+                std::error_code ignored;
+                std::filesystem::remove_all(resources, ignored);
+            }
+        } cleanup;
         const auto copy = std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing;
         for (const auto* directory : {"storage", "vehicles", "skills"})
             std::filesystem::copy(std::filesystem::path(MP_ROOT) / directory, resources / directory, copy);
-        for (const auto* file : {"skills.toml", "doors.toml"})
+        std::filesystem::create_directories(resources / "assets/player");
+        for (const auto* file : {"skills.toml", "doors.toml", "assets/player/locomotion.json"})
             std::filesystem::copy_file(std::filesystem::path(MP_ROOT) / file, resources / file,
                                        std::filesystem::copy_options::overwrite_existing);
         {
@@ -127,6 +138,13 @@ int main(int argc, char** argv) {
             require(changedMedical.fingerprint != fingerprint,
                     "Medical descriptor or tags were omitted from the scene fingerprint");
             fingerprint = changedMedical.fingerprint;
+        }
+        for (const auto* file : {"weapons/axe.inventory.toml", "weapons/axe.gameplay.toml", "weapons/sword.tags.txt",
+                                 "items/arming_sword.inventory.toml", "items/arming_sword.acoustics.toml"}) {
+            { std::ofstream definition(resources / "storage" / file, std::ios::app); definition << "\n"; }
+            multiplayer::Scene changedMelee(options);
+            require(changedMelee.fingerprint != fingerprint, "Melee resource was omitted from the scene fingerprint");
+            fingerprint = changedMelee.fingerprint;
         }
         // A later join must use the session's fingerprinted starting definitions,
         // even if the source inventory is edited while the server is running.

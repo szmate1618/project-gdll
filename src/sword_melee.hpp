@@ -5,7 +5,8 @@
 
 namespace viewer {
 enum class MeleeAttack : std::uint8_t { Swing, Thrust };
-// Eye-local drag direction: X right, Y up. Elapsed values use canonical
+// Eye-local drag direction (X right, Y up). A thrust uses the unit pair
+// (cos yaw, sin yaw) for its aim, with (1,0) straight ahead. Elapsed values use canonical
 // animation seconds, scaled from wall time by the swing's playback rate.
 // Negative elapsed means idle.
 struct SwordPose {
@@ -30,12 +31,20 @@ public:
     void trigger(bool held);
     void thrust(bool held, bool repeat = false); // Latch repeat on the press until release or cancellation.
     void drag(glm::vec2 pixels);
-    bool update(double seconds, float speedScale = 1); // True once when a fresh gesture starts an attack.
+    // Aim error in radians, sampled once on an accepted gesture.
+    bool update(double seconds, float speedScale = 1, float aimError = 0);
+    MeleeAttack attack() const { return attack_; }
     void cancel();
     void stopAt(float elapsed);
     // Apply to the next cut; an active cut retains its speed through recovery.
     void setPlaybackRate(float rate);
     void setThrustPlaybackRate(float rate);
+    // Prediction has its own input and attack clock. Only the next attack's
+    // rates come from the equipped weapon.
+    void copyPlaybackRatesFrom(const SwordMelee& weapon) {
+        nextPlaybackRate_ = weapon.nextPlaybackRate_;
+        nextThrustPlaybackRate_ = weapon.nextThrustPlaybackRate_;
+    }
     float playbackRate() const { return playbackRate_; }
     // Unbounded canonical time, including after recovery for coarse contact updates.
     double elapsed(double seconds) const { return (seconds - startedAt_) * playbackRate_; }

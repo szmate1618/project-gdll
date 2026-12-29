@@ -406,7 +406,7 @@ int main() {
             viewer::Weapons modeledWeapons(root/"storage/weapons",root/"inventory.toml",true);
             auto modeledPhysics=std::make_shared<viewer::PhysicsWorld>();
             viewer::GroundItems modeled(modeledPhysics);
-            for (const auto* instance : {"duct_tape","wire_spool","nails","broom","reference_axe","cleaver","knife",
+            for (const auto* instance : {"duct_tape","wire_spool","nails","broom","reference_axe","arming_sword","cleaver","knife",
                                        "screwdriver","hammer","paring_knife","utility_knife","hunting_knife","machete"}) {
                 const auto* item=modeledInventory.find(instance);
                 require(item && !item->inventory().model.parts.empty(),"A modeled starter item is unavailable");
@@ -451,8 +451,18 @@ int main() {
                     require(!modeled.take(pose.entry.id,modeledInventory,modeledWeapons,location,pose.body.center),
                         "A ground pickup must not steal a modeled item from an active hand");
                 }
-                require(modeled.take(pose.entry.id,modeledInventory,modeledWeapons,location,pose.body.center),
-                    "A released modeled ground item cannot be picked up into inventory");
+                if (std::string(instance)=="arming_sword") {
+                    viewer::Camera camera;
+                    camera.setPosition(pose.body.center+glm::vec3(0,0,1));
+                    camera.setOrientation(-90,0);
+                    require(modeled.pickUp(modeledWeapons,modeledInventory,camera,collision) &&
+                        modeledWeapons.slot()==viewer::craftedSlot && modeledInventory.owns(instance) &&
+                        modeledInventory.placements().at(instance).storage==location.storage,
+                        "Picking the sword back up must equip it and return it to the empty scabbard");
+                } else {
+                    require(modeled.take(pose.entry.id,modeledInventory,modeledWeapons,location,pose.body.center),
+                        "A released modeled ground item cannot be picked up into inventory");
+                }
                 require(modeledInventory.quantity(instance)==quantity && modeled.count()==0,
                     "A modeled ground round-trip lost quantity or left a duplicate body");
             }

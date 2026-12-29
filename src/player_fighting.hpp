@@ -5,6 +5,7 @@
 #include "fps_controller.hpp"
 #include "melee_combat.hpp"
 #include "melee_strain.hpp"
+#include "player_attributes.hpp"
 #include "player_body.hpp"
 #include "player_hit_location.hpp"
 #include "player_vitals.hpp"
@@ -21,9 +22,10 @@ template<class Movement>
 bool startPlayerPunch(Movement& movement, PlayerBody& body, MeleeCombat& combat,
                       glm::vec3 direction, const CollisionWorld& scene, PunchStyle style,
                       PlayerHealth& health, std::uint32_t seed = 0) {
-    const MeleeStrain fatigue(movement.exertion().strain,seed);
+    const MeleeStrain fatigue(movement.exertion(),seed);
+    const float speed = muscleSpeedMultiplier(health.attributes().upperBodyMuscleMass());
     if (!combat.punch(body, body.eyePosition(), fatigue.aim(direction), scene, style,
-                      playerInjuryArms(health),fatigue.power)) return false;
+                      playerInjuryArms(health), speed * fatigue.speed)) return false;
     movement.spendCombatStamina(punchCost(style));
     if (MeleeStrain::sample(seed+3) < fatigue.wristRisk) {
         // An accepted strike selects the opposite hand for the next punch.

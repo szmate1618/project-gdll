@@ -1,5 +1,5 @@
 #include "crafted_item.hpp"
-#include <toml++/toml.hpp>
+#include "item_model_toml.hpp"
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -48,7 +48,7 @@ CraftedItemData read(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path)>2*1024*1024) throw std::runtime_error("Crafted item file is too large");
     const auto table=toml::parse_file(path.u8string());
     const auto schema=table["schema_version"].value_or(0);
-    if (schema<1 || schema>4) throw std::runtime_error("Unsupported crafted item schema");
+    if (schema<1 || schema>5) throw std::runtime_error("Unsupported crafted item schema");
     CraftedItemData data;
     data.id=text(table,"id"); data.prototype=text(table,"prototype"); data.name=text(table,"name"); data.acoustics=text(table,"acoustics");
     data.width=table["width"].value_or(0); data.height=table["height"].value_or(0);
@@ -89,6 +89,9 @@ CraftedItemData read(const std::filesystem::path& path) {
         part.shape=shape=="box" ? ItemModelShape::Box : ItemModelShape::Frustum;
         part.center=vector<3>(*entry,"center"); part.size=vector<3>(*entry,"size"); part.color=vector<3>(*entry,"color");
         part.topSize=vector<2>(*entry,"top_size"); part.rotation=quaternion(*entry,"rotation");
+        if (schema<5 && (entry->contains("blade_edges") || entry->contains("thrust_point")))
+            throw std::runtime_error("Melee colliders require crafted item schema 5");
+        readMeleeColliders(*entry,part,path);
         if (entry->contains("mass_kg")) {
             const auto mass=(*entry)["mass_kg"].value<double>();
             if (schema<3 || !mass || !std::isfinite(*mass) || *mass<=0 || *mass>1000)
@@ -149,6 +152,12 @@ void saveCraftedItem(const std::filesystem::path& path,const Item& item) {
             {"material",part.material},{"center",array(part.center)},{"size",array(part.size)},{"color",array(part.color)},
             {"top_size",array(part.topSize)},{"rotation",array(part.rotation)}};
         if (part.massKg) entry.insert("mass_kg",double(*part.massKg));
+        if (!part.bladeEdges.empty()) {
+            toml::array edges;
+            for (const auto& edge:part.bladeEdges) edges.push_back(toml::array{array(edge[0]),array(edge[1])});
+            entry.insert("blade_edges",std::move(edges));
+        }
+        if (part.thrustPoint) entry.insert("thrust_point",array(*part.thrustPoint));
         if (!part.tags.empty()) {
             toml::array partTags;
             for (const auto& tag:part.tags) partTags.push_back(tag);
@@ -159,7 +168,7 @@ void saveCraftedItem(const std::filesystem::path& path,const Item& item) {
     for (const auto& vertex:data.model.mesh)
         mesh.push_back(toml::table{{"position",array(vertex.position)},{"normal",array(vertex.normal)},{"color",array(vertex.color)}});
     for (const auto& grip:data.grips) grips.push_back(toml::table{{"position",array(grip.position)},{"rotation",array(grip.rotation)}});
-    toml::table table{{"schema_version",4},{"id",data.id},{"prototype",data.prototype},{"name",data.name},{"acoustics",data.acoustics},
+    toml::table table{{"schema_version",5},{"id",data.id},{"prototype",data.prototype},{"name",data.name},{"acoustics",data.acoustics},
         {"width",data.width},{"height",data.height},{"tags",std::move(tags)},
         {"model",toml::table{{"mass_kg",double(data.model.massKg)},{"parts",std::move(parts)},{"mesh",std::move(mesh)}}},{"grips",std::move(grips)}};
     if (data.meleeDamage) table.insert("damage",double(*data.meleeDamage));

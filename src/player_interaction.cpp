@@ -28,14 +28,16 @@ void PlayerInteraction::release(Hand hand, const Camera& camera, DoorLayer& door
     if (chargingGrip_ && !held) { cancel(); return; }
     // A tap drops a held object; empty-handed taps give a small shove.
     // Free props use a mass-dependent throw; hinged doors retain their shove.
-    const float charge = throwChargePower(duration);
-    const float strength = held ? charge : std::max(.2f, charge);
-    const auto doorImpulse = (camera.direction() * GrenadeConfig{}.throwSpeed + glm::vec3(0, 2, 0)) * (.45f * strength);
+    const float charge = std::max(held ? 0.f : .2f, throwChargePower(duration));
+    const auto throwImpulse = [&](float massKg) {
+        return objectThrowImpulse(camera.direction(), massKg, charge) * throwSpeedScale_;
+    };
+    const auto doorImpulse = (camera.direction() * GrenadeConfig{}.throwSpeed + glm::vec3(0, 2, 0)) * (.45f * charge);
     if (const auto prop = objects_.heldProp()) {
         const auto center = prop->center();
         objects_.drop(); // Remove the constraint before applying momentum.
         if (glm::distance(center, camera.position()) <= 5)
-            prop->applyImpulse(objectThrowImpulse(camera.direction(), prop->mass(), strength), center);
+            prop->applyImpulse(throwImpulse(prop->mass()), center);
     } else if (doors_.grabbedWindow() || doors_.grabbedPanel()) {
         doors_.release();
     } else if (const auto heldDoor = doors_.grabbedDoor()) {
@@ -51,17 +53,21 @@ void PlayerInteraction::release(Hand hand, const Camera& camera, DoorLayer& door
         if (door && (!prop || door->distance <= prop->distance)) {
             if (world.lineOfSight(camera.position(), door->point)) doors.applyImpulse(door->door, doorImpulse, door->point);
         } else if (prop && world.lineOfSight(camera.position(), prop->point)) {
-            prop->prop.applyImpulse(objectThrowImpulse(camera.direction(), prop->prop.mass(), strength), prop->point);
+            prop->prop.applyImpulse(throwImpulse(prop->prop.mass()), prop->point);
         }
     }
 }
 bool PlayerInteraction::press(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
-                              const CollisionWorld& world, double seconds) {
+                              const CollisionWorld& world, double seconds, const PlayerAttributes& attributes) {
     if (!std::isfinite(seconds)) return false;
     if (hand == Hand::Right) return !charging() && objects_.beginRotation(camera, boxes, world);
     if (hand == Hand::Throw) {
         objects_.endRotation();
-        if (!chargeStarted_) { chargeStarted_ = seconds; chargingGrip_ = grabbing(); }
+        if (!chargeStarted_) {
+            chargeStarted_ = seconds;
+            chargingGrip_ = grabbing();
+            throwSpeedScale_ = muscleSpeedMultiplier(attributes.upperBodyMuscleMass());
+        }
         return true;
     }
     if (charging() || (grabbing() && !craftingMode())) return false;

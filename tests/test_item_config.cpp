@@ -56,14 +56,26 @@ struct Fixture {
 void starterInventory() {
     const auto inventory = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
-    require(inventory.owned.size() == 41 && inventory.quantities.size() == 21,
-        "Starting ownership must include weapons, consumables, shelter items, crafting supplies and the reference axe");
+    require(inventory.owned.size() == 42 && inventory.quantities.size() == 21,
+        "Starting ownership must include weapons, consumables, shelter items and crafting supplies");
     require(inventory.quantities.at("bandages") == 4 && inventory.quantities.at("advanced_bandages") == 2 &&
             inventory.quantities.at("painkillers") == 3 && inventory.quantities.at("splints") == 2,
             "The starter inventory must include four stocked medical stacks");
     require(inventory.owned.at("reference_axe").inventory().name == "Reference Axe" &&
         inventory.owned.at("reference_axe").hasTag("crafting"),
         "The reference axe must be available in the starter crafting inventory");
+    const auto weapons = std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons";
+    const auto axe = viewer::loadItem(weapons, "axe");
+    const auto sword = viewer::loadItem(weapons, "sword");
+    require(axe.hasTag("legacy") && !axe.hasTag("legendary") && !inventory.owned.at("reference_axe").hasTag("legacy"),
+        "Only the native axe should carry the legacy tag");
+    require(sword.hasTag("legendary") && !sword.hasTag("legacy") &&
+            sword.inventory().name == "Laser Sword" && sword.gameplay().name == "Laser Sword",
+            "The Laser Sword must have a consistent name and remain legendary");
+    const auto& arming = inventory.owned.at("arming_sword");
+    require(arming.hasTag("sword") && arming.hasTag("crafting") && !arming.hasTag("legacy") &&
+        !arming.hasTag("legendary") && !arming.inventory().meleeDamage && arming.grips().size() == 1,
+        "The Arming Sword must start gripped and use impact damage");
     for (std::size_t slot = 0; slot < expected.size(); ++slot) {
         if (slot < 5) require(inventory.hotbar[slot + 2] == expected[slot], "Weapon hotbar order must match slots 2–6");
         const auto& item = inventory.owned.at(expected[slot]);
@@ -99,6 +111,12 @@ void starterInventory() {
     std::ofstream(fixture.root / "storage/weapons/pistol.tags.txt") << "  handgun ,\n ranged , utility \n";
     require(viewer::loadInventoryContents(fixture.root).owned.at("pistol").tags() ==
         std::vector<std::string>{"handgun", "ranged", "utility"}, "Tag parsing must trim whitespace and preserve order");
+    fixture.replace("storage/items/arming_sword.inventory.toml", "grip_part = \"handle\"", "grip_part = \"guard\"");
+    fixture.inventory("[weapons]\n[equipment.spare]\nitem='arming_sword'\n");
+    const auto spare = viewer::loadInventoryContents(fixture.root).owned.at("spare");
+    require(spare.id() == "spare" && spare.prototype() == "arming_sword" &&
+        spare.grips().at(0).position == glm::vec3(0, .09f, 0),
+        "A renamed instance must retain the grip at the selected part's center");
     fixture.inventory("[weapons]\n");
     require(viewer::loadInventoryContents(fixture.root).owned.empty(), "No ownership entries must mean no owned items");
 }
@@ -315,6 +333,16 @@ void invalidInventory() {
 
 }
 void invalidDefinitions() {
+    {
+        Fixture fixture;
+        fixture.replace("storage/items/arming_sword.inventory.toml", "grip_part = \"handle\"", "grip_part = \"missing\"");
+        fixture.rejects("arming_sword.inventory.toml", "grip_part");
+    }
+    {
+        Fixture fixture;
+        fixture.replace("storage/items/arming_sword.inventory.toml", "width = 1", "width = 1\nstackable = true\nmax_stack = 2");
+        fixture.rejects("arming_sword.inventory.toml", "grip_part");
+    }
     {
         Fixture fixture;
         fixture.replace("storage/weapons/pistol.gameplay.toml", "shot_interval_seconds = 0.3", "shot_interval_seconds = -1");

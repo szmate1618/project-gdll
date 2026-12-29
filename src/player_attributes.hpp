@@ -20,6 +20,16 @@ struct PlayerStats {
     float painTolerance = 0.f;
 };
 
+// Short, explosive actions use the jump calibration. For a fixed load the
+// work available scales linearly, so launch speed scales with its square root.
+// Input is the relevant normalized muscle-mass attribute (0.5 to 2).
+inline constexpr float muscleWorkMultiplier(float muscleMass) {
+    return 1.f + .5f * (muscleMass - 1.f);
+}
+inline float muscleSpeedMultiplier(float muscleMass) {
+    return std::sqrt(muscleWorkMultiplier(muscleMass));
+}
+
 class PlayerAttributes {
 public:
     inline static constexpr PlayerStats defaults{};
@@ -63,7 +73,7 @@ public:
             staminaBonus(values_.lowerBodyMuscleMass));
         return base;
     }
-    float jumpHeightMultiplier() const { return 1 + .5f * (values_.lowerBodyMuscleMass - 1); }
+    float jumpHeightMultiplier() const { return muscleWorkMultiplier(values_.lowerBodyMuscleMass); }
     float movementSpeedMultiplier() const { return 1 + .25f * (values_.lowerBodyMuscleMass - 1); }
 
 private:

@@ -17,7 +17,7 @@ struct CraftedItemData {
 CraftedItemData captureCraftedItem(const Item& item);
 Item restoreCraftedItem(const CraftedItemData& data); // Validates all bounded geometry and metadata.
 
-// Files use schema 4 TOML in LF form; schema 1–3 definitions still load.
+// Files use schema 5 TOML in LF form. Schema 1–4 definitions still load.
 // Saving validates a temporary file before atomically replacing the definition.
 void saveCraftedItem(const std::filesystem::path& path,const Item& item);
 Item loadCraftedItem(const std::filesystem::path& path);

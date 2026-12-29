@@ -5,7 +5,7 @@
 namespace viewer {
 // Extrude a counterclockwise XY polygon into a closed solid with flat normals.
 template<std::size_t N>
-void meleeWeaponPrism(Model& model, const std::array<glm::vec2, N>& outline, float halfDepth, glm::vec3 color) {
+void meleeWeaponPrism(Model& model, const std::array<glm::vec2, N>& outline, float minZ, float maxZ, glm::vec3 color) {
     Primitive mesh; mesh.material = 0;
     const auto triangle = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c) {
         const auto normal = glm::normalize(glm::cross(b - a, c - a));
@@ -16,15 +16,19 @@ void meleeWeaponPrism(Model& model, const std::array<glm::vec2, N>& outline, flo
         }
     };
     for (std::size_t i = 1; i + 1 < N; ++i) {
-        triangle({outline[0], halfDepth}, {outline[i], halfDepth}, {outline[i + 1], halfDepth});
-        triangle({outline[0], -halfDepth}, {outline[i + 1], -halfDepth}, {outline[i], -halfDepth});
+        triangle({outline[0], maxZ}, {outline[i], maxZ}, {outline[i + 1], maxZ});
+        triangle({outline[0], minZ}, {outline[i + 1], minZ}, {outline[i], minZ});
     }
     for (std::size_t i = 0; i < N; ++i) {
         const auto a = outline[i], b = outline[(i + 1) % N];
-        triangle({a, -halfDepth}, {b, -halfDepth}, {b, halfDepth});
-        triangle({a, -halfDepth}, {b, halfDepth}, {a, halfDepth});
+        triangle({a, minZ}, {b, minZ}, {b, maxZ});
+        triangle({a, minZ}, {b, maxZ}, {a, maxZ});
     }
     DrawInstance draw; draw.primitive = model.primitives.size();
     model.draws.push_back(draw); model.primitives.push_back(std::move(mesh));
+}
+template<std::size_t N>
+void meleeWeaponPrism(Model& model, const std::array<glm::vec2, N>& outline, float halfDepth, glm::vec3 color) {
+    meleeWeaponPrism(model, outline, -halfDepth, halfDepth, color);
 }
 } // namespace viewer

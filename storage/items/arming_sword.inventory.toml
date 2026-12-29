@@ -1,0 +1,64 @@
+schema_version = 2
+id = "arming_sword"
+name = "Arming Sword"
+type = "equipment"
+tags = ["crafting", "sword", "melee", "bladed", "one_handed"]
+width = 1
+height = 5
+grip_part = "handle"
+
+# Model +Y runs from the butt to the point. Omit damage for impact-based hits.
+[model]
+mass_kg = 1.15
+
+[[model.parts]]
+name = "handle"
+tags = ["handle", "blunt"]
+shape = "box"
+material = "wood"
+mass_kg = 0.16
+center = [0.0, 0.0, 0.0]
+size = [0.028, 0.16, 0.022]
+color = [0.31, 0.14, 0.065]
+
+[[model.parts]]
+name = "guard"
+tags = ["guard", "blunt"]
+shape = "box"
+material = "steel"
+mass_kg = 0.18
+center = [0.0, 0.09, 0.0]
+size = [0.20, 0.02, 0.024]
+color = [0.38, 0.41, 0.47]
+
+# The blade tapers gently for 74 cm, then narrows to a point over 10 cm.
+[[model.parts]]
+name = "blade"
+tags = ["blade"]
+blade_edges = [
+    [[0.025, -0.37, 0], [0.013, 0.37, 0]],
+    [[-0.025, -0.37, 0], [-0.013, 0.37, 0]],
+]
+shape = "frustum"
+material = "steel"
+mass_kg = 0.77
+center = [0.0, 0.47, 0.0]
+size = [0.050, 0.74, 0.006]
+top_size = [0.026, 0.0035]
+color = [0.71, 0.77, 0.84]
+
+[[model.parts]]
+name = "point"
+tags = ["blade", "piercing"]
+blade_edges = [
+    [[0.013, -0.05, 0], [0.001, 0.05, 0]],
+    [[-0.013, -0.05, 0], [-0.001, 0.05, 0]],
+]
+thrust_point = [0, 0.05, 0]
+shape = "frustum"
+material = "steel"
+mass_kg = 0.04
+center = [0.0, 0.89, 0.0]
+size = [0.026, 0.10, 0.0035]
+top_size = [0.002, 0.001]
+color = [0.80, 0.85, 0.91]

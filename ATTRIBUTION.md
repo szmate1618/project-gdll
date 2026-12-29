@@ -86,19 +86,20 @@ model taken from either paper:**
 speedScale(m) = sqrt((0.45 + 3) / (m + 3))
 velocityGain = (14 * aimDirection + [0, 2, 0]) * speedScale(m)
 fullImpulse = limitMagnitude(m * velocityGain, 90)
-addedImpulse = charge * fullImpulse
+addedImpulse = charge * fullImpulse * sqrt(1 + 0.5 * (upperBodyMuscleMass - 1))
 ```
 
 Mass `m` is in kilograms, velocity in m/s, and impulse in N·s. The 0.45 kg
 reference anchors the existing grenade throw. The 3 kg effective arm/body mass
-and 90 N·s strength ceiling are project tuning choices, not anatomical
-measurements or experimentally fitted parameters. The square-root curve is a
-simple effective-inertia approximation; the ceiling bounds its extrapolation
-for heavy objects. It is not validated human-performance data for 10 kg or
-heavier props. Grip shape, technique and individual strength are not modeled.
+and 90 N·s ceiling at default strength are project tuning choices. The ceiling
+bounds the extrapolation to heavy objects. Grip shape and technique are omitted.
+The [player's strength multiplier](docs/PLAYER_ATTRIBUTES.md#explosive-movements)
+comes from the game's jump calibration. These parameters have no experimental
+validation for throws of 10 kg or heavier props.
 
-The implementation is in [object_throw.cpp](src/object_throw.cpp). It adds an
-impulse without replacing existing body motion. Grenade throws and hinged-door
+The [throw calculation](src/object_throw.cpp) supplies the base impulse.
+[Player interaction](src/player_interaction.cpp) scales it by the strength
+at the start of charging and preserves existing motion. Grenade throws and hinged-door
 shoves retain their existing launch and impulse rules, respectively.
 
 ### Inertia-dependent crafted swings

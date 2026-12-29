@@ -23,8 +23,8 @@ void SwordMelee::drag(glm::vec2 pixels) {
     if (held_ && armed_ && std::isfinite(pixels.x) && std::isfinite(pixels.y))
         drag_ = glm::clamp(drag_ + pixels, glm::vec2(-2000), glm::vec2(2000));
 }
-bool SwordMelee::update(double seconds, float speedScale) {
-    if (!std::isfinite(seconds) || !std::isfinite(speedScale) || speedScale <= 0) return false;
+bool SwordMelee::update(double seconds, float speedScale, float aimError) {
+    if (!std::isfinite(seconds) || !std::isfinite(speedScale) || speedScale <= 0 || !std::isfinite(aimError)) return false;
     const bool thrust = thrustPressed_ || repeatThrust_;
     thrustPressed_ = false; // Presses during recovery are consumed, never queued.
     if (elapsed(seconds) < swordDurationSeconds) {
@@ -33,7 +33,9 @@ bool SwordMelee::update(double seconds, float speedScale) {
     }
     if (!thrust && (!held_ || !armed_ || glm::length(drag_) < 12)) return false;
     attack_ = thrust ? MeleeAttack::Thrust : MeleeAttack::Swing;
-    if (!thrust) direction_ = glm::normalize(drag_);
+    const auto aim = thrust ? glm::vec2(1,0) : glm::normalize(drag_);
+    const auto side = glm::vec2(-aim.y,aim.x);
+    direction_ = aim * std::cos(aimError) + side * std::sin(aimError);
     drag_ = {}; // Another cut needs fresh movement, even while the button stays held.
     startedAt_ = seconds;
     stoppedElapsed_ = -1;

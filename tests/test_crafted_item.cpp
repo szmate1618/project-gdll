@@ -61,7 +61,7 @@ int main() {
         require(viewer::loadCraftedItem(path).grips()[0].position.x==.1f,"Atomic replacement retained an obsolete grip");
         for (const auto& entry:std::filesystem::directory_iterator(directory))
             require(entry.path()==path,"Saving left a temporary definition behind");
-        require(bytes.find("schema_version = 4")!=std::string::npos,"New custom saves must explicitly declare schema 4");
+        require(bytes.find("schema_version = 5")!=std::string::npos,"New custom saves must explicitly declare schema 5");
         auto legacyModel=model;
         for (auto& part:legacyModel.parts) { part.massKg.reset(); part.tags.clear(); }
         const auto legacyPath=directory/"legacy.toml";
@@ -69,14 +69,15 @@ int main() {
         std::ifstream legacyInput(legacyPath,std::ios::binary);
         const std::string legacyBytes{std::istreambuf_iterator<char>(legacyInput),{}};
         legacyInput.close();
-        for (const auto* schema : {"1", "2", "3"}) {
+        for (const auto* schema : {"1", "2", "3", "4"}) {
             auto legacy=legacyBytes;
-            legacy.replace(legacy.find("schema_version = 4"),std::string("schema_version = 4").size(),
+            legacy.replace(legacy.find("schema_version = 5"),std::string("schema_version = 5").size(),
                 std::string("schema_version = ")+schema);
             { std::ofstream output(legacyPath); output<<legacy; }
             const auto restored=viewer::loadCraftedItem(legacyPath);
-            require(restored.grips().size()==2 && !restored.inventory().model.parts[0].massKg && !restored.inventory().meleeDamage,
-                "Existing schema 1/2/3 definitions must load with inferred masses and damage");
+            require(restored.grips().size()==2 && !restored.inventory().model.parts[0].massKg && !restored.inventory().meleeDamage &&
+                    restored.inventory().model.parts[0].bladeEdges.empty() && !restored.inventory().model.parts[0].thrustPoint,
+                "Existing schema 1–4 definitions must load with inferred masses and damage and no invented colliders");
         }
         for (const float amount : {0.f,.35f}) {
             auto config=base.inventory(); config.meleeDamage=amount;
@@ -103,6 +104,12 @@ int main() {
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A negative component mass was accepted");
         invalid=viewer::captureCraftedItem(item); invalid.model.parts[0].tags={"rag","rag"};
         rejects([&] { viewer::restoreCraftedItem(invalid); },"Duplicate component tags were accepted");
+        invalid=viewer::captureCraftedItem(item);
+        invalid.model.parts[0].thrustPoint=glm::vec3(.12f,.06f,0);
+        rejects([&] { viewer::restoreCraftedItem(invalid); },"The narrower top of a frustum must constrain the point");
+        invalid=viewer::captureCraftedItem(item);
+        invalid.model.parts[0].bladeEdges.resize(viewer::maxBladeEdgesPerPart+1,{glm::vec3(0),glm::vec3(0,.01f,0)});
+        rejects([&] { viewer::restoreCraftedItem(invalid); },"An excessive number of cutting lines was accepted");
         invalid=viewer::captureCraftedItem(item); invalid.meleeDamage=std::numeric_limits<float>::quiet_NaN();
         rejects([&] { viewer::restoreCraftedItem(invalid); },"A nonfinite damage override was accepted");
         const auto nail=viewer::loadItem(root/"storage/items","nail").withCrafting(model,grips);

@@ -81,7 +81,7 @@ void picking() {
     occluded.camera.setPosition({0, 1, 0}); occluded.camera.look(900, 0);
     require(!occluded.input.press(occluded.camera, occluded.boxes, occluded.world), "A wall must block the grab even when the ray hits a box");
 }
-glm::vec3 throwOrPush(double duration, bool held, float massKg = 10, bool cancel = false) {
+glm::vec3 throwOrPush(double duration, bool held, float massKg = 10, bool cancel = false, float muscle = 1.f) {
     Fixture f;
     viewer::BoxSpawnMotion motion; motion.mass = massKg;
     f.boxes.add({0, 1, 0}, glm::vec3(.4f), motion);
@@ -92,7 +92,9 @@ glm::vec3 throwOrPush(double duration, bool held, float massKg = 10, bool cancel
         require(input.press(Hand::Left, f.camera, doors, f.boxes, f.world, 1), "Left click must grab");
         require(input.heldBox() == 0, "Holding left must keep the grip attached");
     }
-    input.press(Hand::Throw, f.camera, doors, f.boxes, f.world, 2);
+    viewer::PlayerAttributes attributes;
+    attributes.setUpperBodyMuscleMass(muscle);
+    input.press(Hand::Throw, f.camera, doors, f.boxes, f.world, 2, attributes);
     require(input.charging() && input.heldProp().has_value() == held, "Throw press charges without grabbing");
     require(glm::length(f.boxes.velocity(0)) < .001f, "Charge must wait for release before applying momentum");
     if (cancel) input.cancel();
@@ -123,7 +125,12 @@ void throws() {
             "Heavier props must receive less speed but more momentum");
     const auto heavy = throwOrPush(2, true, 1000);
     require(std::abs(glm::length(heavy) * 1000 - 90) < .01f,
-            "Very heavy props must be bounded by the 90 N*s strength ceiling");
+            "Very heavy props must be bounded by 90 N*s at default strength");
+    require(glm::distance(throwOrPush(1, true, 10, false, .5f), partial * .8660254f) < .001f &&
+            glm::distance(throwOrPush(.05, false, 10, false, 2.f), push * 1.2247449f) < .001f,
+            "An arm's launch speed must scale both partial throws and tap shoves");
+    require(std::abs(glm::length(throwOrPush(2, true, 1000, false, 2.f)) * 1000 - 110.227f) < .01f,
+            "A strong throw must retain a finite heavy-prop impulse limit");
 }
 void automaticThrows() {
     for (const bool held : {false, true}) for (const float mass : {.45f, 10.f, 1000.f}) {
@@ -138,7 +145,11 @@ void automaticThrows() {
         // Start with existing momentum to detect replacing velocity instead of adding an impulse.
         prop.applyImpulse({2, 1, 3}, prop.center());
         const auto before = f.boxes.velocity(0);
-        input.press(Hand::Throw, f.camera, doors, f.boxes, f.world, 10);
+        viewer::PlayerAttributes attributes;
+        attributes.setUpperBodyMuscleMass(2.f);
+        input.press(Hand::Throw, f.camera, doors, f.boxes, f.world, 10, attributes);
+        attributes.setUpperBodyMuscleMass(.5f);
+        input.press(Hand::Throw, f.camera, doors, f.boxes, f.world, 11, attributes);
         input.update(f.camera, 0, doors, f.boxes, f.world, 11.999);
         require(input.charging() && glm::distance(before, f.boxes.velocity(0)) < .001f,
                 "Holding must not apply throw momentum before the two-second cap");
@@ -146,9 +157,9 @@ void automaticThrows() {
         require(!input.grabbing() && !input.charging(), "Two seconds must automatically detach and consume the charge");
         const auto velocity = f.boxes.velocity(0);
         const auto momentumAdded = (velocity - before) * prop.mass();
-        const auto expectedGain = throwOrPush(2, true, mass);
+        const auto expectedGain = throwOrPush(2, true, mass) * 1.2247449f;
         require(glm::distance(momentumAdded, expectedGain * mass) < .001f,
-                "Automatic throws and pushes must match release momentum while preserving existing motion");
+                "Automatic throws must preserve existing motion and use the strength at the start of charging");
         input.update(f.camera, 0, doors, f.boxes, f.world, 15);
         input.release(Hand::Throw, f.camera, doors, f.boxes, f.world, 15);
         require(glm::distance(velocity, f.boxes.velocity(0)) < .001f,

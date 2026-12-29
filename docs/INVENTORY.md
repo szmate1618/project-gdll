@@ -459,5 +459,6 @@ part as a torch flame and light source in place of the flashlight. Water-soaked
 cloth retains its tag without igniting. Switching items restores the player's
 flashlight preference. Flames follow the saved part and its grip motion,
 including on other players. Runtime item tags and part tags survive
-storage/ground transfers and multiplayer snapshots; crafted saves use schema 4
-and continue to load earlier schema 1–3 files.
+storage/ground transfers and multiplayer snapshots. Crafted saves use schema 5
+for part-local [blade edges and thrust points](../storage/SCHEMA.md#cutting-edges-and-thrust-points).
+Schema 1–4 files still load. Parts without authored colliders remain blunt.

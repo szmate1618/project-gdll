@@ -2,7 +2,8 @@
 
 The PNG files here are prepared from every `*.inventory.toml` definition and its
 actual model. Native firearm/grenade/stake models come from the existing weapon
-assets; other items use their authored primitive parts. The four ammunition
+assets. The Laser Sword shares its [two procedural prisms](../../src/sword_geometry.cpp)
+with the equipped model. Other items use their authored primitive parts. The four ammunition
 types have simple case/rim/tip shapes, and the canopy has a folded storage view.
 Native weapon asset credits remain in [the weapon asset guide](../../assets/weapons/README.md).
 

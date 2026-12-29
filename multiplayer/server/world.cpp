@@ -726,7 +726,8 @@ void World::step(Clock::time_point wallTime) {
                     const bool held = hand == viewer::Hand::Left ? command.left : hand == viewer::Hand::Right ? command.right : command.throwHeld;
                     const bool wasHeld = hand == viewer::Hand::Left ? player.held.left : hand == viewer::Hand::Right ? player.held.right : player.held.throwHeld;
                     if (held && !wasHeld && canAim && !(hand == viewer::Hand::Left && leftAction))
-                        player.interaction.press(hand, handlingCamera, *scene_.doors, *scene_.boxes, *scene_.collision, now);
+                        player.interaction.press(hand, handlingCamera, *scene_.doors, *scene_.boxes,
+                            *scene_.collision, now, player.vitals.attributes());
                     if (!held && wasHeld && hand != viewer::Hand::Left)
                         player.interaction.release(hand, handlingCamera, *scene_.doors, *scene_.boxes, *scene_.collision, now);
                 }
@@ -746,7 +747,8 @@ void World::step(Clock::time_point wallTime) {
                         player.interaction.release(hand, handlingCamera, *scene_.doors,
                         *scene_.boxes, *scene_.collision, now);
                     if (held && !wasHeld && !player.triggerNeedsRelease && canAim && !(hand == viewer::Hand::Left && leftAction)) {
-                        player.interaction.press(hand, handlingCamera, *scene_.doors, *scene_.boxes, *scene_.collision, now);
+                        player.interaction.press(hand, handlingCamera, *scene_.doors, *scene_.boxes,
+                            *scene_.collision, now, player.vitals.attributes());
                         bool conflict = false;
                         for (const auto& [otherId, other] : players_) {
                             if (otherId == id) continue;
@@ -814,9 +816,14 @@ void World::step(Clock::time_point wallTime) {
             }
             if (!seated && player.weapons.slot() == viewer::craftedSlot && player.weapons.craftedItem()) {
                 if (consumed) player.weapons.craftedMelee().drag(command.drag);
-                if (player.weapons.craftedMelee().update(now,water.meleeSpeed())) ++player.shots;
+                const float cost = player.weapons.updateCraftedAttack(player.weapons.craftedMelee(), now,
+                    water.meleeSpeed(), player.controller.exertion(), std::uint32_t(command.sequence));
+                if (cost > 0) {
+                    player.controller.spendCombatStamina(cost);
+                    ++player.shots;
+                }
                 player.craftedCombat.update(player.weapons.craftedMelee(), *player.weapons.craftedItem(), player.camera,
-                    now, now, *scene_.collision, &scene_.zombies, &scene_.dogs, playerVelocity);
+                    now, now, *scene_.collision, &scene_.zombies, &scene_.dogs, playerVelocity, id);
             }
             if (!seated && player.weapons.slot() == viewer::axeSlot) {
                 if (consumed) player.weapons.axe().drag(command.drag);

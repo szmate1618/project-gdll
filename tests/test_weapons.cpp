@@ -263,11 +263,13 @@ void fixtures(const std::filesystem::path& scratch) {
         std::filesystem::copy_file(std::filesystem::path(VIEWER_WEAPON_CONFIGS) / filename, scratch / "weapons" / filename,
                                   std::filesystem::copy_options::overwrite_existing);
     }
-    for (const auto* id : {"sword", "axe"}) for (const auto* suffix : {"inventory.toml", "gameplay.toml", "tags.txt"}) {
+    for (const auto* id : {"sword", "axe"}) for (const auto* suffix : {"inventory.toml", "gameplay.toml"}) {
         const auto filename = std::string(id) + "." + suffix;
         std::filesystem::copy_file(std::filesystem::path(VIEWER_WEAPON_CONFIGS) / filename, scratch / "weapons" / filename,
                                   std::filesystem::copy_options::overwrite_existing);
     }
+    std::filesystem::copy_file(std::filesystem::path(VIEWER_WEAPON_CONFIGS) / "sword.tags.txt", scratch / "weapons/sword.tags.txt",
+                              std::filesystem::copy_options::overwrite_existing);
     std::filesystem::copy(std::filesystem::path(VIEWER_WEAPON_CONFIGS).parent_path() / "ammo", scratch / "ammo",
         std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
     const auto inventory = scratch / "inventory.toml";

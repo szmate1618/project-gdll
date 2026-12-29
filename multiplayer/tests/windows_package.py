@@ -48,6 +48,7 @@ def check_contents(package):
         "assets/terrain/Grass004_1K-JPG_Color.jpg", "credits/assets/TERRAIN_GRASS.txt",
         "assets/crafting/grip_hand.glb", "assets/crafting/grip_hand/README.md", "assets/crafting/grip_hand/LICENSE.txt",
         "shaders/basic.vert", "shaders/basic.frag", "shaders/sky.vert", "shaders/sky.frag",
+        "shaders/laser_blade.vert", "shaders/laser_blade.frag",
         "shaders/sky_fog.glsl", "shaders/clouds.vert", "shaders/clouds.frag",
         "shaders/grip.vert", "shaders/grip.frag", "shaders/window.vert",
         "shaders/crop.vert", "shaders/scrub_depth.frag",

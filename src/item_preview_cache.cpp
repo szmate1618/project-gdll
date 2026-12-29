@@ -1,5 +1,6 @@
 #include "item_preview.hpp"
 #include "item_model_geometry.hpp"
+#include "sword_geometry.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -56,6 +57,7 @@ void writeItemPreview(const std::filesystem::path& path, const ImageData& image)
     } catch (...) { std::error_code error; std::filesystem::remove(temporary,error); throw; }
 }
 Model ItemPreviewModels::model(const Item& item) {
+    if (item.gameplay().id == "sword") return makeSwordModel();
     const auto& config = item.inventory().model;
     if (!config.parts.empty() || !config.mesh.empty()) return buildItemModel(config);
     auto id = item.gameplay().id;

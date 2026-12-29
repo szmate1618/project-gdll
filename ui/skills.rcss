@@ -33,6 +33,6 @@
 
 .skill-symbol.handling { decorator: image(../data/assets/game-icons/hud/interact.png contain); }
 
-.skill-symbol.sword { decorator: image(../data/assets/game-icons/hud/sword.png contain); }
+.skill-symbol.sword { decorator: image(../data/assets/game-icons/hud/sword.png contain); image-color: #74caff; }
 
 .skill-symbol.axe { decorator: image(../data/assets/game-icons/hud/axe.png contain); }

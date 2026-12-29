@@ -601,9 +601,9 @@ void printHelp() {
               << "Slot 0 or held Alt: Object handling; hold left to drag, release to drop; right-drag rotates the held object\n"
               << "Object handling: mouse moves the held object; WASD moves the grip; F charges a throw or pushes objects within reach\n"
               << "Tap F to drop; hold F and release to throw. Heavy boxes drag; light boxes lift. Door mouse up/down still pushes/pulls\n"
-              << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Molotov, 8 Sword, 9 Axe; R reload; hold left mouse for automatic fire\n"
+              << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Kick, 8 Stake, 9 Axe; R reload; hold left mouse for automatic fire\n"
               << "Combat: scoped weapons use right mouse to cycle normal, 10-degree, and 1-degree views\n"
-              << "Sword, axe and crafted equipment: left click + drag swings; right click thrusts forward\n"
+              << "Assign the Laser Sword from F2 Skills. For melee weapons, left click + drag swings and right click thrusts forward\n"
               << "Alt handling / vehicle camera, M car radio, H driver horn, Tab Sleep/Inventory cursor, Home cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
@@ -856,6 +856,12 @@ viewer::WaterExposure playerWater(const AppState& app) {
     return viewer::waterExposure(app.world, eye, app.driver.car());
 }
 
+void advanceCraftedAttack(AppState& app, double seconds, float waterSpeed) {
+    const auto charge = app.weapons.updateCraftedAttack(app.weapons.craftedMelee(), seconds, waterSpeed,
+        app.rig.exertion(), static_cast<std::uint32_t>(std::uint64_t(seconds * 1000)));
+    if (charge > 0) app.rig.spendCombatStamina(charge);
+}
+
 void emitNoise(AppState& app, const viewer::NoiseEvent& noise) {
     if (app.audio) if (const auto sound = viewer::noiseImpactSound(noise)) app.audio->impact(*sound);
     if (app.zombies) app.zombies->makeNoise(noise);
@@ -1054,7 +1060,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
         if (app.handling()) {
             if (app.doors && app.boxes)
                 app.interaction.press(viewer::Hand::Throw, app.handlingCamera(), *app.doors, *app.boxes,
-                    app.world, viewer::SimulationClock::instance().seconds());
+                    app.world, viewer::SimulationClock::instance().seconds(), app.vitals.attributes());
         } else if (app.groundItems && app.groundItems->discard(app.weapons,app.inventory,app.rig.camera(),app.world,app.playerVelocity)) {
             while (app.rig.camera().viewMode()!=viewer::Camera::ViewMode::original) app.rig.camera().cycleViewMode();
             std::cout << "Discarded weapon | " << app.weapons.status() << '\n';
@@ -1127,7 +1133,11 @@ void cursorCallback(GLFWwindow* window, double x, double y) {
             !app.actionSelection.open() && !app.weaponSwitch.pending() &&
             glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
             app.weapons.directionalMelee().drag(drag);
-            app.weapons.directionalMelee().update(viewer::SimulationClock::instance().seconds());
+            const auto now = viewer::SimulationClock::instance().seconds();
+            if (app.weapons.slot() == viewer::craftedSlot) {
+                app.weapons.setMeleeStrength(app.vitals.attributes().upperBodyMuscleMass());
+                advanceCraftedAttack(app, now, playerWater(app).meleeSpeed());
+            } else app.weapons.directionalMelee().update(now);
         } else if (app.hudScreen == viewer::HudScreen::Crafting && !app.interaction.rotating())
             app.rig.camera().look(drag.x,drag.y);
         else if (app.handling() && !app.driver.occupied()) app.interaction.look(app.rig.camera(), drag.x, drag.y);
@@ -1288,7 +1298,7 @@ bool updateWeapons(AppState& app, double seconds) {
         return false;
     }
     if (app.weapons.slot() == viewer::craftedSlot && app.weapons.craftedItem()) {
-        app.weapons.craftedMelee().update(seconds,water.meleeSpeed());
+        advanceCraftedAttack(app, seconds, water.meleeSpeed());
         app.craftedCombat.update(app.weapons.craftedMelee(), *app.weapons.craftedItem(), app.rig.camera(),
             seconds, app.displayedAnimationSeconds, app.world, app.zombies, app.dogs, app.playerVelocity);
         return false;
@@ -2646,7 +2656,8 @@ int run(const Options& options) {
     }
     const auto& playerConfig = app.rig.player().config();
     viewer::WeaponOverlay weaponOverlay(options.shaders, VIEWER_WEAPON_ASSETS,
-                                       {playerConfig.height, playerConfig.eyeHeight});
+                                       {playerConfig.height, playerConfig.eyeHeight}, viewer::playerOutfit(),
+                                       app.weapons.axeItem());
     viewer::PlayerBody playerBody(physics, playerConfig.eyeHeight);
     viewer::MeleeCombat melee(physics);
     viewer::VehicleZombieCollision vehicleZombies;
@@ -3155,6 +3166,8 @@ int run(const Options& options) {
         renderer.updateGrenades(grenades.poses());
         renderer.updateVegetationBlasts(grenades.explosions(simulationClock.seconds()));
         auto pointLights=grenades.lights(simulationClock.seconds());
+        if (showWeapon && app.weapons.slot() == viewer::swordSlot)
+            pointLights.push_back(weaponOverlay.swordLight(heldMotion, glm::inverse(viewCamera.view())));
         const auto heldLights=viewer::torchLights(heldFlames,simulationClock.seconds());
         pointLights.insert(pointLights.end(),heldLights.begin(),heldLights.end());
         renderer.setExplosionLights(pointLights);

@@ -43,6 +43,7 @@ The starter backpack contains:
 | Nails | 1×1 | 20 | `crafting`, `nail` |
 | Reference Broom Stick | 1×6 | 1 | `crafting` |
 | Reference Axe | 2×5 | 1 | `crafting` |
+| Arming Sword | 1×5 | 1 | `crafting`, `sword`, `melee`, `bladed`, `one_handed`, `crafted` |
 | Cleaver | 2×3 | 1 | `crafting` |
 | Knife | 1×3 | 1 | `crafting` |
 | Screwdriver | 1×2 | 1 | `crafting` |
@@ -62,7 +63,8 @@ is 0.006 kg. The starting 10 m of tape, 20 m of wire and 20 nails weigh
 The broom, tools and blades are single, nonstackable items. The inventory cell
 footprint is separate from the model's physical dimensions.
 The screwdriver and paring knife start in the backpack's left and right side
-pockets; the other tools and blades are in its main grid.
+pockets. The Arming Sword starts in the scabbard. The remaining tools and
+blades are in the main grid.
 
 ## Primitive item models
 
@@ -102,7 +104,18 @@ handle butt. Total mass is 2.8 kg and overall height is 0.99 m. It starts in
 the backpack main grid; the bottle and spare Molotov stack occupy the front
 utility pocket. Retrieve the axe through Crafting, use Set grip at the handle
 butt, then equip it with H. Its component geometry and omitted damage override
-use the [calibrated physical swing and blunt impact model](../../docs/CRAFTED_SWINGS.md).
+use the [physical swing and contact model](../../docs/CRAFTED_SWINGS.md).
+The forward rim of the head has a 14 cm cutting line.
+
+The [Arming Sword](arming_sword.inventory.toml) weighs 1.15 kg and measures
+1.02 m from butt to point. A thin wooden handle and steel crossguard use box
+shapes. Two joined frusta form the 84 cm blade and its point. The starter grip
+sits at the center of the handle. Swings and thrusts sweep all four parts
+and stop at the first solid contact, as with the gripped Reference Axe.
+Both sharpened sides continue along the taper. An edge that reaches a
+severable joint on a swing kills the zombie immediately. The tip has a
+separate thrust point. The handle and guard remain blunt. An edge or tip
+adds damage according to contact alignment and impact energy.
 
 The 32 cm cleaver has a dark wooden box handle, steel ferrule, rectangular steel
 blade and a rotated frustum cutting edge (48 triangles). The 30 cm knife has a
@@ -119,6 +132,12 @@ straight blade. The 60 cm machete has a 14 cm wooden handle and a broad 46 cm
 steel blade. All working ends point along local +Y, and each item has its own
 mass and impact acoustic profile. Retrieve them from Crafting and use Set grip
 to make an equippable tool with the existing swing controls.
+
+Each knife and the machete has a single sharpened side extending along the
+taper and a separate point for thrusting. The cleaver cuts along the narrow
+rim of its rotated bevel. A composite weapon retains each component's
+[edges and point](../SCHEMA.md#cutting-edges-and-thrust-points) through
+assembly, regripping and multiplayer.
 
 ## Household item catalog
 

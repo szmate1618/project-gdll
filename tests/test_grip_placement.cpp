@@ -122,7 +122,7 @@ void savedBroomSwingFollowsHand() {
         "A broom crossing the saved palm must extend along the equipped weapon");
     // The collider's long edge must follow the same shaft as the drawn model.
     const auto shapes=viewer::craftedMeleeParts(loaded);
-    const auto& shape=shapes[static_cast<std::size_t>(shaft-parts.begin())];
+    const auto& shape=shapes[static_cast<std::size_t>(shaft-parts.begin())].solid;
     require(glm::distance(glm::normalize(shape[4]-shape[0]),shaftAxis)<1e-5f,
         "The broom collider must share the equipped visual orientation");
     for (glm::vec2 direction : {glm::vec2(-1,0),{1,0},{0,-1},{0,1},{1,-1},{-1,1}}) {
@@ -281,6 +281,38 @@ void finishedAssemblyPreservesEveryPart() {
     for (std::size_t index=0;index<item.inventory().model.parts.size();++index)
         require(regripped.entry.item.inventory().model.parts[index].massKg==item.inventory().model.parts[index].massKg,
             "Regripping a parked completed assembly must preserve component masses instead of recomputing them from volume");
+}
+
+void savedBladeOnBroom() {
+    Fixture fixture;
+    const auto broom=fixture.broom();
+    const auto knife=viewer::loadItem(root/"storage/items","hunting_knife");
+    const auto rotation=glm::angleAxis(.6f,glm::vec3(0,0,1));
+    const auto knifeProp=*fixture.items.prop(fixture.items.add(knife,0,{}, {.15f,1.65f,0},{},rotation));
+    join(fixture.world,bodyOf(fixture.world,broom),bodyOf(fixture.world,knifeProp));
+    const auto camera=cameraAt({0,1,.8f},{0,1,0});
+    const auto id=fixture.grips.begin(camera);
+    fixture.grips.move(id,camera);
+    fixture.grips.release(id);
+    fixture.grips.finish(id);
+    const auto saved=fixture.items.poses().front();
+    const auto loaded=viewer::loadCraftedItem(fixture.directory/(saved.entry.item.id()+".toml"));
+    std::size_t cuttingParts=0;
+    for (const auto& part:loaded.inventory().model.parts) {
+        if (part.bladeEdges.empty()) {
+            require(!part.thrustPoint,"A thrust point leaked into the shaft, guard or handle");
+            continue;
+        }
+        ++cuttingParts;
+        require(part.name.find("part_")==0 && (part.size==knife.inventory().model.parts[2].size ||
+                part.size==knife.inventory().model.parts[3].size) && sameRotation(part.rotation,rotation),
+                "Only the rotated knife blade and point should cut after assembly");
+        const auto& original=knife.inventory().model.parts[part.size==knife.inventory().model.parts[2].size ? 2 : 3];
+        require(part.bladeEdges==original.bladeEdges && part.thrustPoint==original.thrustPoint &&
+                part.tags==original.tags,"Assembly and reload must preserve each knife collider in its own local frame");
+    }
+    require(cuttingParts==2 && loaded.inventory().model.parts.size()==7,
+            "Set grip and reload must preserve both cutting parts among the five blunt components");
 }
 
 void onlyCompletedBindingsJoinSavedParts() {
@@ -488,7 +520,7 @@ void unsupportedJoinedOwnerDoesNotDuplicate() {
 int main() {
     try {
         palmAttachmentRotationAndRelease(); forearmFollowsSurfaceNormal(); finishedAssemblyPreservesEveryPart(); mixedVisualAssemblyPreservesBothSources();
-        savedBroomSwingFollowsHand();
+        savedBroomSwingFollowsHand(); savedBladeOnBroom();
         onlyCompletedBindingsJoinSavedParts();
         ragBindingPreservesItsSoakedPartInSavedAssembly();
         genericBoxAndCancellation(); unsupportedJoinedOwnerDoesNotDuplicate();

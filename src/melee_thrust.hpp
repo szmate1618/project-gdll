@@ -9,9 +9,9 @@ namespace viewer {
 MeleeSwingSample sampleMeleeThrust(float elapsed, float playbackRate = 1);
 
 // Gameplay work budget: a 3 kg effective arm and 1.25 kg reference weapon
-// reach 4 m/s peak speed at default strength. The player's upper-body muscle
-// mass scales work; weapon mass reduces speed without an artificial floor.
-float meleeThrustPlaybackRate(float massKg, float upperBodyMuscleMass = 1);
+// reach 4 m/s peak speed at default strength. Native skills use their original
+// muscle-to-work ratio. Crafted equipment scales both base rates in Weapons.
+float meleeThrustPlaybackRate(float massKg, float workMultiplier = 1);
 
 // Pure translation uses finite weapon mass rather than a rotational lever.
 // Relative translation is player minus target velocity, in the sample's frame.

@@ -1,5 +1,6 @@
 #include "player_kick.hpp"
 #include "melee_strain.hpp"
+#include "player_attributes.hpp"
 #include "player_body_ik.hpp"
 #include "collision_world.hpp"
 #include "fps_controller.hpp"
@@ -106,10 +107,13 @@ KickProfile kickProfile(const FPSState& player) {
     const auto& legs = player.injuryMovement;
     const bool right = legs.legPenalty(true) <= legs.legPenalty(false);
     const float striking = legs.legPenalty(right), support = legs.legPenalty(!right);
-    const float strength = player.attributes.lowerBodyMuscleMass();
-    const float power = std::max(.25f, 1 + .55f * (strength - 1) - .55f * striking - .30f * support);
-    const float cost = .085f * (1 + .30f * striking + .50f * support);
-    return {right, cost, .20f * power, 1.5f * power};
+    const float muscle = player.attributes.lowerBodyMuscleMass();
+    const float condition = std::max(.25f, 1 - .55f * striking - .30f * support);
+    const float cost = .08f * (1 + .30f * striking + .50f * support);
+    // Damage tracks work. The push covers a fixed time and also drives the
+    // physical impulse, so its distance tracks speed.
+    return {right, cost, .14f * muscleWorkMultiplier(muscle) * condition,
+            1.25f * muscleSpeedMultiplier(muscle) * condition};
 }
 
 const char* kickPrompt(const FPSState& player, bool coolingDown) {
@@ -122,10 +126,10 @@ const char* kickPrompt(const FPSState& player, bool coolingDown) {
 bool PlayerKick::begin(const FPSState& player, double now, float pitch, const PlayerGaits& clips, PlayerGround ground) {
     if (!supported(player) || !std::isfinite(now) || !std::isfinite(pitch) ||
         !std::isfinite(player.bodyYawDegrees) || pose(now).active()) return false;
-    const MeleeStrain fatigue(player.exertion.strain,std::uint32_t(std::uint64_t(std::abs(now)*1000)));
+    const MeleeStrain fatigue(player.exertion,std::uint32_t(std::uint64_t(std::abs(now)*1000)));
     profile_ = kickProfile(player);
-    profile_.damage *= fatigue.power;
-    profile_.pushMeters *= fatigue.power;
+    profile_.damage *= fatigue.speed * fatigue.speed;
+    profile_.pushMeters *= fatigue.speed;
     strike_ = {0, profile_.right, kickHeight(pitch), std::remainder(player.bodyYawDegrees + glm::degrees(fatigue.yaw), 360.f)};
     motion_ = std::make_unique<PlayerLocomotion>(clips);
     motion_->reset(player, ground);

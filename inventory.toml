@@ -110,6 +110,9 @@ item = "broom"
 [equipment.reference_axe]
 item = "reference_axe"
 
+[equipment.arming_sword]
+item = "arming_sword"
+
 [equipment.cleaver]
 item = "cleaver"
 
@@ -310,6 +313,12 @@ y = 1
 storage = "backpack/tactical_backpack/main"
 x = 0
 y = 5
+
+[placements.arming_sword]
+storage = "backpack/tactical_backpack/scabbard"
+x = 0
+y = 0
+rotation = 90
 
 [placements.cleaver]
 storage = "backpack/tactical_backpack/main"

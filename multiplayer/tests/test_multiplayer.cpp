@@ -708,8 +708,12 @@ void swingMovementPrediction() {
     for (int tick = 0; tick < 90; ++tick) {
         Command command; command.movement.right = 1; command.movement.run = true;
         command.movement.swingMovementScale = tick < 30 ? .5f : tick < 60 ? 0.f : 1.f;
-        client.advance(command, collision);
-        if (tick < 20) server.update(tickSeconds, command.movement, collision);
+        const float craftedCost = tick == 0 ? .08f : tick == 45 ? .12f : 0.f;
+        client.advance(command, collision, craftedCost);
+        if (tick < 20) {
+            server.update(tickSeconds, command.movement, collision);
+            server.spendCombatStamina(craftedCost);
+        }
         if (tick == 59)
             require(glm::length(client.controller().movementState().horizontalVelocity) < 1e-5f,
                 "A zero swing movement cap must stop maintained running before recovery");
@@ -729,7 +733,13 @@ void swingMovementPrediction() {
         glm::distance(actual.horizontalVelocity, expected.horizontalVelocity) < 1e-5f &&
         actual.exertion.stamina == expected.exertion.stamina && actual.exertion.load == expected.exertion.load &&
         client.outstanding() == 70,
-        "Reconciliation must replay the captured swing caps through braking, a full stop, and recovery");
+        "Reconciliation must replay the swing caps and charge only unacknowledged efforts exactly once");
+    const auto accepted=client.commandsToSend().commands.front().sequence;
+    state.resolved=accepted+client.outstanding()-1;
+    state.movement=expected;
+    client.reconcile(state,collision);
+    require(!client.outstanding() && client.controller().exertion().stamina==expected.exertion.stamina,
+            "Acknowledged efforts must leave the prediction queue without another charge");
 }
 void swimPrediction() {
     using namespace multiplayer;

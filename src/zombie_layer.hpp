@@ -10,6 +10,7 @@
 #include "zombie_route.hpp"
 #include "zombie_ragdoll.hpp"
 #include "zombie_impact.hpp"
+#include "melee_damage.hpp"
 #include "zombie_hit.hpp"
 #include "zombie_damage.hpp"
 #include "zombie_dismemberment.hpp"
@@ -151,10 +152,15 @@ struct ZombieLayer {
     bool applyReportedShot(const ZombieHitClaim& claim, glm::vec3 origin, glm::vec3 direction,
         double seconds, const CollisionWorld& world, ShotCaliber caliber, std::uint32_t excludedMistObserver = 0,
         std::optional<float> damageOverride = std::nullopt);
-    // An authoritative melee contact. Applies continuous damage and the usual
-    // head multiplier without projectile penetration wounds or joint severing.
+    // Authoritative body contacts use uncapped impact damage and the usual
+    // region multipliers. Edges and thrust points can open wounds. Only an
+    // edge can request a separate joint severance during a physics swing.
+    bool applyMeleeBodyHit(const ZombieHitClaim& claim, glm::vec3 point, glm::vec3 direction,
+        float damage, double seconds, const CollisionWorld& world, MeleeSurface surface);
     bool applyBluntHit(const ZombieHitClaim& claim, glm::vec3 point, glm::vec3 direction,
-        float damage, double seconds, const CollisionWorld& world);
+        float damage, double seconds, const CollisionWorld& world) {
+        return applyMeleeBodyHit(claim, point, direction, damage, seconds, world, MeleeSurface::Blunt);
+    }
     // Finite blade queries. Body hits exclude joint precedence used by bullets;
     // joint queries also accept a corpse's current physical pose.
     std::optional<ZombieShotTrace> traceMeleeBody(std::size_t id, glm::vec3 start, glm::vec3 end, double seconds) const;
@@ -296,10 +302,12 @@ struct ZombieLayer {
     bool applyImpact(std::size_t id, const ZombieImpact& impact, double animationSeconds);
     // Current physical shapes for a second vehicle hit. No standing proxy.
     std::array<ZombieRagdollWorld::Capsule, ragdollPartCount> downedCapsules(std::size_t id) const;
-    // An unarmed hit interrupts locomotion and attacks without removing the living actor.
-    // Impulse deflects the rig. Optional horizontal push travels over terrain in metres.
+    // Melee hit reactions use the physical impulse, independent of health damage.
+    // Optional horizontal push travels over terrain in metres.
     bool meleeHit(std::size_t zombie, glm::vec3 impulse, glm::vec3 point, double animationSeconds,
                   std::uint32_t attacker = 0, glm::vec3 pushMeters = {}, glm::vec3 solvedImpulse = {});
+    // Apply energy from solved fist contacts before transferring the net impulse.
+    void punchHit(std::size_t zombie, const ZombieImpact& impact, float energyJoules, double animationSeconds);
     void translateRagdoll(std::size_t zombie, glm::vec3 displacement);
     bool knockDown(std::size_t zombie, glm::vec3 velocity, double animationSeconds);
     // Scene/crowd-constrained push; publishes spatial and render changes.
@@ -340,6 +348,7 @@ private:
     void reactToNoise(std::size_t id, double now);
     void listenForCarRadios(const VehicleLayer& cars, double now);
     void reactToDamage(std::size_t id, glm::vec3 incomingDirection);
+    bool resolveImpact(std::size_t id, const ZombieImpact& impact, double seconds, float balanceThreshold);
     std::deque<ZombieReactionEvent> reactionEvents_;
     void emitBloodParticles(const ZombieShotHit& hit, glm::vec3 point, glm::vec3 direction,
                             double seconds, const CollisionWorld* world);

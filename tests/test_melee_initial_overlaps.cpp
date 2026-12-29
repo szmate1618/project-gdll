@@ -1,6 +1,5 @@
 #include "axe_combat.hpp"
 #include "melee_grip.hpp"
-#include "axe_geometry.hpp"
 #include "crafted_combat.hpp"
 #include "sword_combat.hpp"
 #include "collision_world.hpp"
@@ -44,7 +43,7 @@ struct Cut {
     }
     glm::vec3 point(float elapsed, bool edge = false) const {
         const auto frame = glm::inverse(camera.view()) * viewer::swordTransform({{-1, 0}, elapsed});
-        return glm::vec3(frame * glm::vec4(edge ? viewer::axeEdgeX : 0,
+        return glm::vec3(frame * glm::vec4(edge ? .20f : 0,
             weapon == Weapon::Axe ? .86f : .5f, 0, 1));
     }
     double time(float elapsed) const { return swing.startedAt() + elapsed / swing.playbackRate(); }

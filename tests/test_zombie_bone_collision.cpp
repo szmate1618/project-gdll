@@ -179,12 +179,17 @@ void punchesHitBoneSurfacesAndReuseTheSpringRagdoll() {
     bool ignored = false;
     for (int f = 0; f < 3; ++f) step(ignored);
     require(!zombie.hasPhysicalPose(), "An idle bone surface contact must not activate a ragdoll");
+    float health = 1.f;
     for (int punch = 0; punch < 2; ++punch) {
         bool contacted = false;
         require(player.punch({0, 0, -1}), "The alternating fist was not ready");
         for (int f = 0; f < 27; ++f) step(contacted);
         require(contacted && zombie.staggered() && zombie.attackRevision == 1 && zombies.ragdollCount() == 0,
                 "Both fists must hit bone surfaces and transfer repeat impacts into the same spring rig");
+        const auto* injury = zombies.damage().injury(0);
+        require(injury && injury->health < health && injury->health > health - .12f,
+                "Each real fist contact must deal modest damage and leave room for a follow-up");
+        health = injury->health;
         require(melee.contactStats().cachedBoneMeshes == 1 && melee.contactStats().activeBoneBodies == 1 &&
                 melee.contactStats().deformingMeshes == 0, "Repeated hits must keep the single immutable bone mesh");
     }

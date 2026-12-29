@@ -190,6 +190,7 @@ def main():
         if not (package / "REPLAY.md").is_file():
             raise RuntimeError("Package is missing the replay instructions")
         for name in ("basic.vert", "basic.frag", "sky.vert", "sky.frag", "sky_fog.glsl",
+                     "laser_blade.vert", "laser_blade.frag",
                      "clouds.vert", "clouds.frag",
                      "grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag", "window.vert",
                      "ambient_occlusion.vert", "ambient_occlusion.frag", "ambient_occlusion_apply.frag",

@@ -131,7 +131,8 @@ void impulsesDeflectLivingArms() {
     require(z.staggered() && !z.ragdoll && z.ragdollHandle == handle && z.attackRevision > swing,
         "Punching during a swing must interrupt it on the existing physical body");
     const int hits = struck.hits;
-    for (int tick = 0; tick < 28; ++tick) struck.step();
+    // At 8 N s the stagger lasts 0.43 s. Check the last full tick.
+    for (int tick = 0; tick < 24; ++tick) struck.step();
     require(z.staggered() && struck.hits == hits, "The interrupted swing still damaged the player");
     for (int tick = 0; tick < 65 && hits == struck.hits; ++tick) struck.step();
     require(struck.hits > hits && z.attackClip == 2, "A fresh swing must hit after the stagger");
@@ -160,7 +161,8 @@ void staggerThenPursue() {
     }
     require(recoil > .001f && z.restRoot == root, "The punch must physically deflect the planted rig");
     require(f.zombies.meleeHit(0, {0, 0, -4}, chest, 0, f.player.id), "A second punch was ignored");
-    for (int tick = 0; tick < 30; ++tick) f.step();
+    // A lighter follow-up gives another 0.31 s of interruption.
+    for (int tick = 0; tick < 18; ++tick) f.step();
     require(z.staggered() && z.attackRevision == revision && z.restRoot == root && !f.hits,
         "A second punch should extend the stagger without replacing the body");
     for (int tick = 0; tick < 12; ++tick) f.step();
