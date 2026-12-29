@@ -46,7 +46,7 @@ template<int Count> toml::array array(glm::vec<Count,float,glm::defaultp> value)
 toml::array array(glm::quat value) { return toml::array{double(value.w),double(value.x),double(value.y),double(value.z)}; }
 CraftedItemData read(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path)>2*1024*1024) throw std::runtime_error("Crafted item file is too large");
-    const auto table=toml::parse_file(path.string());
+    const auto table=toml::parse_file(path.u8string());
     const auto schema=table["schema_version"].value_or(0);
     if (schema<1 || schema>4) throw std::runtime_error("Unsupported crafted item schema");
     CraftedItemData data;

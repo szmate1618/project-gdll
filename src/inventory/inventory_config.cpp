@@ -14,7 +14,7 @@ using Path = std::filesystem::path;
     throw std::runtime_error(file.string() + ": " + reason);
 }
 toml::table read(const Path& file) {
-    try { return toml::parse_file(file.string()); }
+    try { return toml::parse_file(file.u8string()); }
     catch (const toml::parse_error& error) { invalid(file, std::string(error.description())); }
 }
 template<class T>

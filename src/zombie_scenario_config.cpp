@@ -243,7 +243,7 @@ std::vector<ZombieHordeConfig> parseZombieHordes(const toml::table& zombies,
 ZombieScenarioConfig loadZombieScenarioConfig(const std::filesystem::path& path) {
     toml::table document;
     try {
-        document = toml::parse_file(path.string());
+        document = toml::parse_file(path.u8string());
     } catch (const toml::parse_error& error) {
         invalid(path, std::string("invalid scenario TOML: ") + error.what());
     }
