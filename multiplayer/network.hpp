@@ -54,6 +54,7 @@ private:
     std::map<HSteamNetConnection, OutgoingSnapshots> outgoing_;
     struct SnapshotChannel {
         SnapshotCompression codec;
+        std::uint64_t resyncThrough = 0; // Newest missing tick covered by an accepted request.
         bool resyncPending = false;
     };
     std::map<HSteamNetConnection, SnapshotChannel> snapshots_;

@@ -129,6 +129,17 @@ void recovery() {
             "A valid mission receipt did not enable dictionary compression");
 }
 
+// A reliable marker in each direction puts the old packet before the
+// client's reply. Any unwanted resync would arrive before that reply.
+void replayObsolete(Network& server, Network& client, Connection connection,
+                    const CompressedSnapshot& delayed, const char* failure) {
+    require(server.send(connection.peer, delayed, true) && server.send(connection.peer, Welcome{1}, true),
+            "Cannot replay late update");
+    require(std::holds_alternative<Welcome>(receive(client)), "Obsolete update reached gameplay");
+    require(client.send(connection.local, Commands{}, true), "Cannot mark end of late update handling");
+    require(std::holds_alternative<Commands>(intercept(client, connection.peer, true)), failure);
+}
+
 void recoveryBursts() {
     Network server(10), client(10), other(10);
     server.listen(0, true);
@@ -146,22 +157,39 @@ void recoveryBursts() {
     // Lose the first client's dictionary twice on the same connection.
     state.zombies.front().root[3].x = 20;
     for (int round = 0; round < 2; ++round) {
+        auto earlier = state;
+        --earlier.tick;
+        require(server.send(a.peer, earlier, false), "Cannot send earlier standalone update");
+        const auto delayed = std::get<CompressedSnapshot>(intercept(server, a.local));
+        require(!delayed.referenceTick, "Expected standalone update before receipt");
         require(server.send(a.peer, state, false), "Cannot seed first client");
         const auto initial = std::get<CompressedSnapshot>(intercept(server, a.local));
         require(!initial.referenceTick, "First client inherited an unconfirmed dictionary");
-        receipt.snapshotTick = SnapshotCompression{}.unpack(initial).value().tick;
-        require(client.send(a.local, receipt, true), "Cannot confirm discarded state");
-        require(std::get<Commands>(receive(server)).snapshotTick == receipt.snapshotTick,
-                "Missing receipt for the discarded update");
-        state.tick += 3;
-        require(server.send(a.peer, state, false), "Cannot send dependent update");
-        const auto missing = std::get<CompressedSnapshot>(intercept(server, a.local));
-        require(missing.referenceTick == receipt.snapshotTick, "Expected dependency on discarded state");
+        ++state.tick;
+        require(server.send(a.peer, state, false), "Cannot send second standalone update");
+        const auto second = std::get<CompressedSnapshot>(intercept(server, a.local));
+
+        const auto loseReference = [&](const CompressedSnapshot& reference) {
+            receipt.snapshotTick = SnapshotCompression{}.unpack(reference).value().tick;
+            require(client.send(a.local, receipt, true), "Cannot confirm discarded state");
+            require(std::get<Commands>(receive(server)).snapshotTick == receipt.snapshotTick,
+                    "Missing receipt for the discarded update");
+            state.tick += 3;
+            require(server.send(a.peer, state, false), "Cannot send dependent update");
+            auto dependent = std::get<CompressedSnapshot>(intercept(server, a.local));
+            require(dependent.referenceTick == receipt.snapshotTick, "Expected dependency on discarded state");
+            return dependent;
+        };
+        const auto missing = loseReference(initial);
+        const auto alsoMissing = loseReference(second);
 
         // Replay the missing update on the ordered lane. Markers in each
         // direction delimit the burst without a timing-based silence check.
-        for (int i = 0; i < 3; ++i)
-            require(server.send(a.peer, missing, true), "Cannot replay a dependent update");
+        require(server.send(a.peer, missing, true), "Cannot start recovery burst");
+        require(server.send(a.peer, delayed, true), "Cannot replay earlier update");
+        require(encode(receive(client)) == encode(earlier), "Earlier standalone state changed in transit");
+        require(server.send(a.peer, missing, true) && server.send(a.peer, alsoMissing, true),
+                "Cannot replay updates with different missing references");
         require(server.send(a.peer, Welcome{1}, true), "Cannot finish recovery burst");
         require(std::holds_alternative<Welcome>(receive(client)), "Dependent update reached gameplay");
         require(client.send(a.local, receipt, true), "Cannot mark end of recovery requests");
@@ -173,6 +201,8 @@ void recoveryBursts() {
         state.tick += 3;
         require(server.send(a.peer, state, false), "Cannot send independent recovery");
         require(encode(receive(client)) == encode(state), "Independent recovery changed world state");
+        replayObsolete(server, client, a, missing, "Late duplicate restarted a completed recovery");
+        replayObsolete(server, client, a, alsoMissing, "Second reference restarted a completed recovery");
         state.tick += 3;
     }
 
@@ -183,6 +213,46 @@ void recoveryBursts() {
     require(packet.referenceTick == 3, "One client's recovery cleared another client's dictionary");
     require(server.send(b.peer, packet, false), "Cannot forward second client's update");
     require(encode(receive(other)) == encode(unaffected), "Second client's world changed during recovery");
+}
+
+void lateDependent(bool restart) {
+    Network server(10), client(10);
+    server.listen(0, true);
+    const auto connection = connectPeer(server, client);
+    auto state = crowd();
+    const auto sendUpdate = [&] {
+        require(server.send(connection.peer, state, false), "Cannot send update for reordering test");
+    };
+    const auto accept = [&] {
+        const auto received = std::get<Snapshot>(receive(client));
+        require(encode(received) == encode(state), "Wrong state before late packet");
+        Commands receipt;
+        receipt.snapshotTick = received.tick;
+        receipt.missionAttempt = received.missionAttempt;
+        require(client.send(connection.local, receipt, true), "Cannot acknowledge current state");
+        require(std::get<Commands>(receive(server)).snapshotTick == received.tick, "Receipt lost");
+    };
+    state.missionAttempt = 1;
+    state.tick = 3;
+    sendUpdate();
+    accept();
+    state.tick = 6;
+    sendUpdate();
+    const auto delayed = std::get<CompressedSnapshot>(intercept(server, connection.local));
+    require(delayed.referenceTick == 3, "Expected dependent update to delay");
+
+    // The old dictionary is now gone for a legitimate reason. A late
+    // packet that used it cannot advance the replica or require a reset.
+    state.tick = restart ? 9 : 186;
+    if (restart) ++state.missionAttempt;
+    sendUpdate();
+    accept();
+    replayObsolete(server, client, connection, delayed,
+                   restart ? "Previous mission triggered a fresh resync" : "Expired reference triggered a fresh resync");
+    state.tick += 3;
+    sendUpdate();
+    require(std::get<CompressedSnapshot>(intercept(server, connection.local)).referenceTick == state.tick - 3,
+            "A late packet interrupted current compression");
 }
 
 void expectRejection(Network& receiver, HSteamNetConnection connection) {
@@ -229,6 +299,8 @@ int main() {
     try {
         recovery();
         recoveryBursts();
+        lateDependent(true);
+        lateDependent(false);
         transportValidation();
         std::cout << "Snapshot recovery, peer isolation and transport validation passed over UDP\n";
     } catch (const std::exception& error) {

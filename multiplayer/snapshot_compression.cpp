@@ -38,9 +38,12 @@ std::uint64_t SnapshotCompression::reference(const Snapshot& snapshot) const {
 }
 
 void SnapshotCompression::remember(const Snapshot& snapshot, std::vector<std::uint8_t> bytes) {
-    if (!snapshot.tick) return; // Reserved for independent frames.
+    if (retired(snapshot.tick)) return; // Also reserves tick zero for independent frames.
     if (missionAttempt_ != snapshot.missionAttempt) {
-        if (!frames_.empty() && snapshot.tick <= frames_.rbegin()->first) return;
+        if (!frames_.empty()) {
+            if (snapshot.tick <= frames_.rbegin()->first) return;
+            retiredThrough_ = frames_.rbegin()->first;
+        }
         frames_.clear();
         storedBytes_ = 0;
         missionAttempt_ = snapshot.missionAttempt;
@@ -50,6 +53,9 @@ void SnapshotCompression::remember(const Snapshot& snapshot, std::vector<std::ui
     storedBytes_ += size;
     while (frames_.size() > maxFrames || storedBytes_ > historyBytes ||
            frames_.rbegin()->first - frames_.begin()->first > maxAgeTicks) {
+        // The sender also retained every subsequent frame we received, or
+        // reset its history. It cannot still use this tick for a new update.
+        retiredThrough_ = frames_.begin()->first;
         storedBytes_ -= frames_.begin()->second.bytes.size();
         frames_.erase(frames_.begin());
     }

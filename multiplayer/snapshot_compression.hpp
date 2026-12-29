@@ -13,6 +13,8 @@ public:
 
     // Client. A missing reference is recoverable. Malformed input throws.
     std::optional<Snapshot> unpack(const CompressedSnapshot& packet);
+    // A delayed update can name a dictionary we intentionally discarded.
+    bool retired(std::uint64_t tick) const { return tick <= retiredThrough_; }
 
 private:
     struct Frame {
@@ -24,6 +26,7 @@ private:
 
     std::map<std::uint64_t, Frame> frames_;
     std::size_t storedBytes_ = 0;
+    std::uint64_t retiredThrough_ = 0;
     std::uint32_t missionAttempt_ = 0;
 };
 } // namespace multiplayer

@@ -1402,10 +1402,14 @@ tick. Each endpoint keeps at most 64 snapshots and 2 MiB of encoded payload
 per connection, restricted to the same mission attempt and 180 simulation ticks.
 Losing an unacknowledged update leaves the earlier reference usable.
 
-If a reference is missing, the client skips that update and requests a fresh
-one over the reliable channel. The server clears that peer's compression
-history and sends independently decodable updates until a new acknowledgement
-arrives. Losing the first replacement can extend the gap. A prolonged outage
+If an update refers to a snapshot the client already evicted or discarded
+on a mission restart, the client drops the late update. For an unexpected
+missing reference, it requests a fresh update over the reliable channel.
+One request covers the missing references seen while waiting. A delayed
+standalone update older than those references cannot end the wait.
+The server clears that peer's compression history and sends independently
+decodable updates until a new acknowledgement arrives. Losing the first
+replacement can extend the gap. A prolonged outage
 can still trigger the normal reconnect path. See the [100,000-zombie
 measurements](../docs/benchmarks/zombie-loopback-2026-12-29.md).
 

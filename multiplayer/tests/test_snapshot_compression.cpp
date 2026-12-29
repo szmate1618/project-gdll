@@ -111,6 +111,65 @@ void schedulesAndLoss() {
     require(!pack(sender, state).referenceTick, "Stale dictionary survived a long gap");
 }
 
+void queuedLoss() {
+    SnapshotCompression sender, receiver;
+    OutgoingSnapshots queue;
+    Fragments incoming;
+    queue.enqueue(sender.pack(crowd(3)));
+    std::vector<Fragment> fragments;
+    std::vector<std::uint8_t> blocked;
+    // Send one fragment, then hit backpressure. Two more snapshots are
+    // generated before the transport is ready for the second fragment.
+    queue.pump(maxMessageBytes, [&](const auto& bytes) {
+        if (!fragments.empty()) {
+            blocked = bytes;
+            return false;
+        }
+        fragments.push_back(std::get<Fragment>(decode(bytes.data(), bytes.size())));
+        return true;
+    });
+    require(!blocked.empty(), "Expected an interrupted multi-fragment transfer");
+    queue.enqueue(sender.pack(crowd(6)));
+    queue.enqueue(sender.pack(crowd(9)));
+    queue.pump(maxMessageBytes, [&](const auto& bytes) {
+        if (fragments.size() == 1) require(bytes == blocked, "Queue skipped a blocked fragment");
+        fragments.push_back(std::get<Fragment>(decode(bytes.data(), bytes.size())));
+        return true;
+    });
+    require(queue.empty(), "Queue did not drain");
+
+    // Hold back the first fragment of tick 3. Complete the newer transfer
+    // in reverse order, then deliver that held fragment after the receipt.
+    const auto& held = fragments.front();
+    const auto& newest = fragments.back();
+    require(held.message != newest.message, "Missing replacement transfer");
+    for (const auto& f : fragments) {
+        if (f.message == held.message) {
+            if (f.index) require(!incoming.add(f), "Incomplete update was published");
+        } else require(f.message == newest.message, "Superseded update was transmitted");
+    }
+    for (auto it = fragments.rbegin(); it != fragments.rend() && it->message == newest.message; ++it) {
+        const auto bytes = incoming.add(*it);
+        if (!bytes) continue;
+        const auto packet = std::get<CompressedSnapshot>(decode(bytes->data(), bytes->size()));
+        require(!packet.referenceTick, "First complete update used unconfirmed history");
+        const auto accepted = receiver.unpack(packet).value();
+        require(encode(accepted) == encode(crowd(9)), "Queue delivered obsolete state");
+        sender.acknowledge(accepted.tick);
+    }
+    require(!incoming.add(held), "Delayed fragment revived the older update");
+
+    // Each lost tick would win the 60-tick preference if a receipt for
+    // tick 9 were accidentally interpreted as cumulative.
+    for (const auto tick : {63, 66}) {
+        auto state = crowd(tick);
+        state.zombies[17].root[3].x += 2;
+        const auto packet = pack(sender, state);
+        require(packet.referenceTick == 9 && encode(receiver.unpack(packet).value()) == encode(state),
+                "Dropped or superseded snapshot became a dictionary");
+    }
+}
+
 void historyLimits() {
     SnapshotCompression sender, receiver;
     auto state = crowd(0);
@@ -260,6 +319,7 @@ void validation() {
 int main() {
     try {
         schedulesAndLoss();
+        queuedLoss();
         historyLimits();
         delayedAndInvalidReferences();
         byteLimits();

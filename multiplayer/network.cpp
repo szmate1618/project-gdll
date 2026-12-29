@@ -166,12 +166,18 @@ bool Network::receiveMessage(HSteamNetConnection c, Message& message) {
         auto& channel = snapshots_[c];
         auto snapshot = channel.codec.unpack(*packet);
         if (!snapshot) {
-            // Only suppress retries once the reliable lane accepts the request.
-            if (!channel.resyncPending && send(c, SnapshotResync{}, true))
+            // A reliable request clears the sender's entire history. Older
+            // references cannot become current again on this connection.
+            if (packet->referenceTick <= channel.resyncThrough || channel.codec.retired(packet->referenceTick))
+                return false;
+            if (channel.resyncPending || send(c, SnapshotResync{}, true)) {
+                channel.resyncThrough = packet->referenceTick;
                 channel.resyncPending = true;
+            }
             return false;
         }
-        if (!packet->referenceTick) channel.resyncPending = false;
+        if (!packet->referenceTick && snapshot->tick >= channel.resyncThrough)
+            channel.resyncPending = false;
         message = std::move(*snapshot);
     } else if (std::holds_alternative<SnapshotResync>(message)) {
         throw std::runtime_error("Unexpected snapshot resync");
