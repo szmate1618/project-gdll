@@ -94,6 +94,10 @@ void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 s
     movement.bodyYawDegrees = turn(old.bodyYawDegrees, movement.bodyYawDegrees);
     p.yaw = turn(before.yaw, p.yaw);
     p.pitch = glm::mix(before.pitch, p.pitch, t);
+    if (before.slot == p.slot && p.slot < 3) {
+        p.firearm.raise = glm::mix(before.firearm.raise, p.firearm.raise, t);
+        p.firearm.slope = glm::mix(before.firearm.slope, p.firearm.slope, t);
+    }
     movement.verticalVelocity = glm::mix(old.verticalVelocity, movement.verticalVelocity, t);
     if (t < .5f) movement.grounded = old.grounded;
     if (!movement.vault && !movement.water.swimming) {

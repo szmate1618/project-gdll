@@ -57,15 +57,19 @@ of a weapon gameplay reference.
 `name` is the inventory display name. No icon, texture, font or model asset is
 specified here.
 
-## Hip-fire accuracy
+## Firearm accuracy
 
-Firearm gameplay files can define `hip_fire_inaccuracy_degrees = [0.5, 1.0, 2.0]`:
+The pistol's `hip_fire_inaccuracy_degrees = [0.55, 1.1, 2.2]` sets
 the per-axis normal angular standard deviations in degrees while standing still,
 walking at full speed, and running forward at full speed. Entries must be finite,
-nondecreasing, and in `[0, 30)`. Omitting the field preserves exact aiming.
-Actual horizontal speed and continuous posture interpolate between these values;
-stationary crouch/prone are exact and reach the standing-still value while moving
-at their full stance speed. Scoped sniper fire uses its separate breathing sway.
+nondecreasing, and in `[0, 30)`. Omitting the field gives zero hip-fire spread.
+Actual horizontal speed and continuous posture interpolate between these values.
+Stationary crouch and prone use 85% and 75% of the standing value and reach
+the full standing value at their maximum stance speed.
+
+The pistol, SMG and shotgun use `aimed_inaccuracy_degrees` for their total
+standing error with sights raised. This optional number must be finite and in
+`(0, 30)`. It includes visible sway. Scoped sniper fire uses separate breathing sway.
 The sampled offset applies once to a whole shot, including a shotgun's pellet
 pattern. See [viewer accuracy behavior](../../docs/VIEWER.md#prototype-weapons-and-inventory).
 

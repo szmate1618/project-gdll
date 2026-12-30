@@ -152,8 +152,12 @@ WeaponOverlay::~WeaponOverlay() {
     glDeleteBuffers(1, &buffer_); glDeleteVertexArrays(1, &vao_); glDeleteProgram(program_);
 }
 
+glm::mat4 WeaponOverlay::modelToEye(std::size_t slot, const WeaponMotionPose& motion) const {
+    return animatedWeaponPose(firearmMount(slot, poses_.at(slot), motion.firearm), motion);
+}
+
 glm::vec3 WeaponOverlay::muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle, const WeaponMotionPose& motion) const {
-    return glm::vec3(animatedWeaponPose(poses_.at(slot), motion) * glm::vec4(modelMuzzle, 1));
+    return glm::vec3(modelToEye(slot, motion) * glm::vec4(modelMuzzle, 1));
 }
 
 MuzzleFlashLight WeaponOverlay::swordLight(const WeaponMotionPose& motion, const glm::mat4& eyeToWorld) const {
@@ -195,7 +199,7 @@ void WeaponOverlay::draw(std::size_t slot, int width, int height, const MuzzleFl
     if (slot == craftedSlot ? !prepareCrafted(crafted) : !ranges_[slot].count) return;
     const WeaponDrawState restore(true);
     const auto projection = sceneLocalProjection(glm::perspective(glm::radians(60.f),float(width)/height,.01f,5.f));
-    const auto pose = animatedWeaponPose(poses_[slot],motion);
+    const auto pose = modelToEye(slot,motion);
     const auto light = slot == swordSlot ? bladeLight(pose) : flash;
     drawGeometry(slot,projection,pose,light,motion.pumpTravel);
     if (hold != WeaponHold::ModelOnly) {
@@ -227,7 +231,7 @@ void WeaponOverlay::drawWorld(std::size_t slot, const Camera& camera, float aspe
     if (slot == craftedSlot ? !prepareCrafted(crafted) : !ranges_[slot].count) return;
     const WeaponDrawState restore(false);
     const auto view = camera.view();
-    const auto pose = view * eyeToWorld * animatedWeaponPose(poses_[slot], motion);
+    const auto pose = view * eyeToWorld * modelToEye(slot,motion);
     const auto light = slot == swordSlot ? bladeLight(pose) : worldFlash.transformed(view);
     drawGeometry(slot, sceneProjection(camera, aspect), pose, light, motion.pumpTravel);
 }

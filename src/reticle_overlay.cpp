@@ -83,6 +83,7 @@ ReticleOverlay::ReticleOverlay(const std::filesystem::path& shaderDirectory) {
         modeLocation_ = glGetUniformLocation(program_, "uMode");
         aspectLocation_ = glGetUniformLocation(program_, "uAspect");
         inaccuracyLocation_ = glGetUniformLocation(program_, "uInaccuracyRadius");
+        centerLocation_ = glGetUniformLocation(program_, "uCenter");
         glGenVertexArrays(1, &vao_);
     } catch (...) {
         glBindVertexArray(static_cast<GLuint>(previousVao));
@@ -99,7 +100,7 @@ void ReticleOverlay::release() noexcept {
     if (program_) glDeleteProgram(program_);
 }
 
-void ReticleOverlay::draw(Camera::ViewMode mode, int width, int height, float inaccuracyRadius) {
+void ReticleOverlay::draw(Camera::ViewMode mode, int width, int height, float inaccuracyRadius, glm::vec2 center) {
     if (width <= 0 || height <= 0) return;
 
     GLint previousProgram = 0, previousVao = 0;
@@ -127,6 +128,7 @@ void ReticleOverlay::draw(Camera::ViewMode mode, int width, int height, float in
     glUniform1i(modeLocation_, shaderMode(mode));
     glUniform1f(aspectLocation_, static_cast<float>(width) / static_cast<float>(height));
     glUniform1f(inaccuracyLocation_, std::max(0.f, inaccuracyRadius));
+    glUniform2f(centerLocation_, center.x, center.y);
     glBindVertexArray(vao_);
     // Clip only the compact overlay. Leave the original viewport and shader
     // coordinates untouched, including when the game image is letterboxed.
@@ -139,7 +141,8 @@ void ReticleOverlay::draw(Camera::ViewMode mode, int width, int height, float in
         glGetIntegerv(GL_SCISSOR_BOX, saved);
         // The shader's outer edge is radius + .036 in vertical NDC.
         const int half = int(std::ceil((std::max(0.f, inaccuracyRadius) + .04f) * height * .5f)) + 2;
-        glScissor(viewport[0] + width / 2 - half, viewport[1] + height / 2 - half, 2 * half, 2 * half);
+        glScissor(viewport[0] + width / 2 + int(std::round(center.x * height * .5f)) - half,
+                  viewport[1] + height / 2 + int(std::round(center.y * height * .5f)) - half, 2 * half, 2 * half);
         glEnable(GL_SCISSOR_TEST);
     }
     glDrawArrays(GL_TRIANGLES, 0, 3);

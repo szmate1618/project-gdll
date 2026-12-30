@@ -553,7 +553,7 @@ endif()
 
 add_library(viewer_weapons STATIC src/weapons.cpp src/weapon_reload.cpp src/weapon_motion.cpp src/weapon_accuracy.cpp src/weapon_switch.cpp src/action_selection.cpp src/sword_melee.cpp src/axe_geometry.cpp src/crafted_swing.cpp src/blunt_damage.cpp src/torch_item.cpp)
 target_include_directories(viewer_weapons PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_sources(viewer_weapons PRIVATE src/melee_swing.cpp src/melee_thrust.cpp)
+target_sources(viewer_weapons PRIVATE src/melee_swing.cpp src/melee_thrust.cpp src/weapon_aim.cpp)
 target_link_libraries(viewer_weapons PUBLIC viewer_weapon_config viewer_camera viewer_inventory PRIVATE tomlplusplus::tomlplusplus viewer_application_paths)
 viewer_warnings(viewer_weapons)
 if(BUILD_TESTING)

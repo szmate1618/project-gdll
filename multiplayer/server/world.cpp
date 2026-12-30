@@ -508,6 +508,7 @@ void World::step(Clock::time_point wallTime) {
                 player.weapons.cancelTrigger(); // Timeout cancels a charged grenade instead of releasing it.
                 command.movement = {}; command.movement.yawDegrees = player.camera.yawDegrees();
                 command.left = command.right = command.throwHeld = command.reload = command.guard = false;
+                command.firearm = {};
                 command.crafting = false; command.interactionDirection.reset();
                 command.contextAction = false;
                 command.movement.jump = vehicleSeats_.car(id) != noVehicle; // Stop an unattended car.
@@ -535,6 +536,7 @@ void World::step(Clock::time_point wallTime) {
                 player.spray={};
                 // Acknowledge incoming sequences while suppressing gameplay actions.
                 command.left = command.right = command.throwHeld = false; command.inventoryActions.clear(); command.firearmShot.reset();
+                command.firearm = {};
                 command.movement = {}; command.movement.yawDegrees = player.camera.yawDegrees();
                 command.horn = false;
                 player.held = command;
@@ -627,6 +629,12 @@ void World::step(Clock::time_point wallTime) {
                 // Derive this from server-owned equipment and swing timing, never
                 // from the client's movement request.
                 command.movement.swingMovementScale = player.weapons.swingMovementScale(now);
+                if (command.right && player.weapons.slot() < 3 && command.slot == player.weapons.slot() &&
+                    !command.objectHandling && !command.crafting && !command.cancelInteraction &&
+                    !player.weaponSwitch.pending() && !player.weaponReload.pending()) {
+                    command.movement.run = false;
+                    command.movement.swingMovementScale = viewer::aimingMovementScale;
+                }
                 auto movement = command.movement;
                 if (const auto& use = player.context.vehicle; use.kind == viewer::VehicleUse::enter) {
                     movement.forward = use.walk.x;
@@ -1079,6 +1087,10 @@ Snapshot World::snapshot(std::uint32_t id) {
             s.players.back().vehicleStrike = access.strike;
             s.players.back().driving = access.driving;
         }
+        if (player.playing() && player.weapons.slot() < 3 && player.held.slot == player.weapons.slot() &&
+            s.players.back().vehicle == noVehicle && !player.held.objectHandling && !player.held.crafting &&
+            !player.weaponSwitch.pending() && !s.players.back().movement.vault)
+            s.players.back().firearm = player.held.firearm;
         s.players.back().spraying = player.playing() && viewer::spraySlot(player.weapons.slot()) && player.spray.active();
         s.players.back().damageEvents = player.vitals.damageEvents();
         if (s.players.back().melee.enabled) {

@@ -180,6 +180,12 @@ Storage compartments/backpacks currently have no shell-mass field. Inventory
 changes update the standalone controller and authoritative server controller;
 movement checkpoints retain the mass for client prediction and replay.
 
+## Firearm accuracy
+
+There is no allocated marksmanship attribute. [Firearm accuracy](VIEWER.md#prototype-weapons-and-inventory)
+depends on the weapon, grip, posture and actual movement. Sprint recovery,
+current exhaustion and arm or hand injuries affect held aim.
+
 ## Eyesight
 
 Eyesight changes zombie, undead dog, and bird rendering. It does not change AI,

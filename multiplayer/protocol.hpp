@@ -6,6 +6,7 @@
 #include "inventory/player_inventory.hpp"
 #include "inventory/crafted_item.hpp"
 #include "weapons.hpp"
+#include "weapon_aim.hpp"
 #include "spray_paint.hpp"
 #include "grip_preview.hpp"
 #include "player_grip.hpp"
@@ -60,7 +61,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 137; // Vehicle momentum in movement checkpoints.
+constexpr std::uint32_t protocolVersion = 138; // Firearm raise and eye-relative sight direction.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -141,7 +142,7 @@ struct FirearmShot {
     bool predictedMist = false; // This input already emitted local hit mist; suppress its owner copy only.
     std::optional<glm::vec3> muzzlePosition{}; // Cosmetic world position; damage still uses the authoritative eye/ray.
     std::vector<DogFirearmHit> dogHits{};
-    glm::vec2 aimOffsetDegrees{0}; // One camera-local normal sample for every pellet in the shot.
+    glm::vec2 aimOffsetDegrees{0}; // Sight sway plus one shared random sample for all pellets.
     std::uint8_t scope = 0; // 0, 1, 2 = normal, 10 degrees, 1 degree at this command.
 };
 struct Command {
@@ -170,6 +171,7 @@ struct Command {
     std::optional<viewer::SleepAction> sleepAction{};
     bool guard = false;
     std::string switchItem{}; // One confirmed item shortcut. Skills only need the slot.
+    viewer::FirearmPose firearm{};
 };
 struct ReplicationView {
     glm::vec3 eye{0}; // Runtime X east/Y up/Z south metres.
@@ -272,6 +274,7 @@ struct PlayerState {
     viewer::KickPose kick{};
     bool spraying = false;
     std::string equippedItem{}; // Observer's exact native weapon or gripped item.
+    viewer::FirearmPose firearm{};
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

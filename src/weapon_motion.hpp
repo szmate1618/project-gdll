@@ -1,6 +1,7 @@
 #pragma once
 
 #include "camera.hpp"
+#include "weapon_aim.hpp"
 #include <array>
 #include <cstddef>
 #include <limits>
@@ -18,6 +19,7 @@ struct WeaponMotionPose {
     glm::vec3 angles{0}; // Model-local pitch, yaw, roll in degrees, about the receiver.
     float pumpTravel = 0; // Model-local meters toward +Z; only the shotgun pump moves.
     glm::mat4 localTransform{1}; // Rigid local motion, used by directional melee.
+    FirearmPose firearm{};
     // Slide out before the hands plant and return after they release.
     // False while completely below the view.
     bool lowerForTraversal(float progress);
@@ -28,7 +30,7 @@ struct WeaponMotionPose {
 class WeaponMotion {
 public:
     void fire(std::size_t slot, double seconds); // Successful shots only, once per shell.
-    WeaponMotionPose pose(std::size_t slot, double seconds, bool lowered = false) const;
+    WeaponMotionPose pose(std::size_t slot, double seconds, bool lowered = false, FirearmPose firearm = {}) const;
     // Returns a copy: movement/mouse orientation never accumulate visual offsets.
     // Scoped render and shot queries must use this same camera; hip aim is unchanged.
     Camera aimCamera(const Camera& input, std::size_t slot, double seconds, bool combat,

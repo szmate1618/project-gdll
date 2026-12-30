@@ -40,6 +40,20 @@ ViewHand handlingHand(const std::optional<PalmContact>& contact, float side, con
 }
 } // namespace
 
+HandContacts firearmContacts(std::size_t slot, const glm::mat4& modelToWorld, float pumpTravel) {
+    if (slot >= 4) return {};
+    const auto hands = weaponHands(slot, modelToWorld, pumpTravel);
+    const auto palm = [](const ViewHand& grip, float side) {
+        const auto across = side * grip.axis;
+        const auto inward = glm::normalize(glm::cross(grip.back, across));
+        const auto fingers = glm::cross(inward, across);
+        // The rig controls the middle of the palm, not the shaft inside the fist.
+        return PalmContact{grip.center - (.021f + grip.radii.x)*inward,
+            glm::quat_cast(glm::mat3(across, fingers, inward))};
+    };
+    return {palm(*hands.left,-1), palm(*hands.right,1)};
+}
+
 ViewHands handlingHands(const HandContacts& contacts, const glm::mat4& view) {
     return {handlingHand(contacts.left,-1,view),handlingHand(contacts.right,1,view)};
 }

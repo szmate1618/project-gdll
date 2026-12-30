@@ -28,6 +28,7 @@
 #include "interaction_camera.hpp"
 #include "weapon_motion.hpp"
 #include "weapon_accuracy.hpp"
+#include "weapon_aim.hpp"
 #include "action_selection.hpp"
 #include "player_eyesight.hpp"
 
@@ -135,6 +136,12 @@ struct Input {
     multiplayer::BriefingView* briefingView = nullptr;
     multiplayer::ReportView* reports = nullptr;
     bool reporting() const { return reports && reports->visible(); }
+    bool aiming() const {
+        return equippedSlot < 3 && !canScope && rightHeld && !suppressRightUntilRelease &&
+            active() && capture && !inSleepSession && !briefing && !reporting() && !driver.occupied() &&
+            hudScreen == viewer::HudScreen::Gameplay && !handling() && !wheelOpen && !signalMouseSuppressed &&
+            !actionSelection.open() && selectionReady() && !weaponSwitching && !weaponReloading;
+    }
     bool briefing = true, deathNotice = false, wonBeforeDeath = false;
     bool choosingVictory = false, dismissedVictory = false;
 #endif
@@ -847,7 +854,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
         (in.freehandCursor() ? in.equipmentGripHeld : in.handling() ? in.leftHeld : (in.leftPressed || in.leftHeld));
     c.right = !in.driver.occupied() && !c.cancelInteraction && !in.suppressRightUntilRelease && !in.wheelOpen && !in.signalMouseSuppressed &&
         !in.weaponSwitching && !in.weaponReloading && in.selectionReady() &&
-        (in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot) ||
+        (in.aiming() || in.handling() || in.canThrowGrenade || viewer::directionalMeleeSlot(in.equippedSlot) ||
          (in.equippedSlot == viewer::punchSlot && !in.actionSelection.open())) &&
         (in.rightPressed || in.rightHeld);
     c.throwHeld = in.handling() && !in.driver.occupied() && !c.cancelInteraction && !in.suppressThrowUntilRelease &&
@@ -991,12 +998,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     auto weaponDefinitions = scene.initialWeapons;
     auto inventoryWeapons = scene.initialWeapons;
 #ifdef MP_GRAPHICS
-    const auto hipFireSpread = [&] {
-        const auto& controller = prediction.controller();
-        return viewer::hipFireInaccuracy(weaponDefinitions.equipped().config, playerSpeed,
-            controller.movementState().posture, controller.config(),
-            in.camera.viewMode() != viewer::Camera::ViewMode::original);
-    };
+    viewer::WeaponAim weaponAim;
+    viewer::FirearmSight firearmSight;
     if (in.hud) in.hud->setGroundItems(*scene.groundItems, inventoryWeapons, *scene.collision);
 #endif
     while (!graphics.closed() && !in.leave) {
@@ -1560,6 +1563,15 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #ifdef MP_GRAPHICS
             std::optional<multiplayer::FirearmShot> frameFirearmShot;
             std::vector<multiplayer::FirearmImpact> frameFirearmImpacts;
+            // All catch-up commands for this rendered frame share its visible sight.
+            const auto& controller = prediction.controller();
+            const bool canAim = in.active() && in.capture && !in.driver.occupied() && !in.handling() &&
+                !in.weaponSwitching && !in.inSleepSession && !controller.movementState().vault && ownState.health > 0;
+            weaponAim.update(float(dt), canAim ? in.equippedSlot : viewer::handlingSlot,
+                in.aiming(), in.weaponReloading, playerSpeed);
+            firearmSight = weaponAim.sight(weaponDefinitions.equipped().config, playerSpeed,
+                controller.movementState().posture, controller.config(), controller.exertion(),
+                ownState.medical ? &*ownState.medical : nullptr, in.camera.viewMode() != viewer::Camera::ViewMode::original);
 #endif
             while (accumulator >= 1.0 / 60 && prediction.outstanding() < Prediction::commandLimit) {
                 float targetDistance = 2048;
@@ -1606,6 +1618,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 // the wire omits it and the server computes its own value.
                 nextCommand.movement.swingMovementScale = in.weaponSwitching || in.weaponReloading || in.driver.occupied() ?
                     1.f : weaponDefinitions.swingMovementScale(movementSwing);
+                if (nextCommand.right && in.equippedSlot < 3 && !nextCommand.objectHandling && !nextCommand.crafting) {
+                    nextCommand.movement.run = false;
+                    nextCommand.movement.swingMovementScale = viewer::aimingMovementScale;
+                }
                 in.sword.trigger(directional && nextCommand.slot == in.equippedSlot &&
                     nextCommand.left && !nextCommand.objectHandling && !nextCommand.crafting);
                 const bool predictingMelee = localMeleeCommand || confirmedSwing.elapsed < 0;
@@ -1627,6 +1643,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 }
 #ifdef MP_GRAPHICS
                 const auto& equipped = weaponDefinitions.equipped();
+                if (nextCommand.slot == in.equippedSlot && in.equippedSlot < 3)
+                    nextCommand.firearm = firearmSight.pose;
                 if (graphics.renderer && nextCommand.left && !nextCommand.objectHandling && nextCommand.slot != viewer::handlingSlot && !nextCommand.reload &&
                     in.equippedSlot < 4 && !equipped.config.grenade && !equipped.config.melee) {
                     auto aim = firingCamera;
@@ -1639,7 +1657,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                                 return graphics.renderer->traceZombieShot(origin, direction, *scene.collision);
                             }, &frameFirearmImpacts, [&](glm::vec3 origin, glm::vec3 direction) {
                                 return graphics.renderer->traceDogShot(origin,direction,*scene.collision);
-                            }, in.shotInaccuracy.sample(hipFireSpread()));
+                            }, firearmSight.shotOffset(aim, in.shotInaccuracy.sample(firearmSight.spread)));
                     frameFirearmShot->scope=std::uint8_t(aim.viewMode());
                     nextCommand.firearmShot = frameFirearmShot;
                 }
@@ -1677,7 +1695,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         const auto eye = in.weaponMotion.aimCamera(firingCamera, slot, now, !in.driver.occupied(), swayScale());
                         nextCommand.firearmShot->muzzlePosition = glm::vec3(glm::inverse(eye.view()) *
                             glm::vec4(graphics.weapon->muzzlePosition(slot, weaponDefinitions.state(slot).config.muzzlePosition,
-                                in.weaponMotion.pose(slot, now)), 1));
+                                in.weaponMotion.pose(slot, now, false, firearmSight.pose)), 1));
                     }
                     if (feedback.firearmSlot && nextCommand.firearmShot && !frameFirearmImpacts.empty()) {
                         for (const auto& impact : frameFirearmImpacts)
@@ -1685,7 +1703,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         nextCommand.firearmShot->predictedMist = true;
                     }
                 }
-                const auto& controller = prediction.controller();
                 const viewer::UndergrowthMotion shrubBefore{controller.feet(), controller.bodyHeight(),
                     controller.config().radius, controller.grounded(), false};
 #endif
@@ -1755,9 +1772,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         snapshots.apply(scene, now);
 #ifdef MP_GRAPHICS
         if (graphics.window && !snapshots.empty()) {
-            if (drawFrame)
-                graphics.players->updateLocomotion(snapshots.players(), self, snapshots.playerSeconds(), *scene.collision,
-                    {scene.vehicles.get(), scene.boxes.get(), scene.groundItems.get(), &scene.floorplans->stairs()});
             // Shots share one event decision for sound, remote recoil and flash.
             // Check every frame so an event held for buffered playback can become
             // due even when no newer network snapshot arrives.
@@ -1768,6 +1782,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             for (const auto& cue : cues)
                 if (cue.effect == viewer::AudioEffect::splash) graphics.renderer->splash(cue.position, now);
             graphics.players->receiveShots(shots, snapshots.players(), snapshots.animationSeconds());
+            if (drawFrame)
+                graphics.players->updateLocomotion(snapshots.players(), self, snapshots.playerSeconds(), *scene.collision,
+                    {scene.vehicles.get(), scene.boxes.get(), scene.groundItems.get(), &scene.floorplans->stairs(),
+                     snapshots.animationSeconds()});
         }
 #endif
         visualOffset *= static_cast<float>(std::exp(-15 * dt));
@@ -1858,7 +1876,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     viewer::swordMotion(viewer::advanceMeleePose(ownState.sword,now-ownStateReceivedAt,ownState.sword.playbackRate),
                         viewer::meleeGuard(ownState.slot,weaponDefinitions.meleeItem())) :
                     ownState.slot==viewer::swordSlot && !in.temporaryHandling() ? viewer::swordMotion(in.sword.pose(now)) :
-                    in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling());
+                    in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling(),firearmSight.pose);
                 if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
                 const auto escape = in.driver.traversalPose(*scene.vehicles);
                 graphics.body->updateTraversal(escape ? *escape : movement,
@@ -1883,7 +1901,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.setExplosionLights(pointLights);
                 auto flash = graphics.muzzleFlash.light(now);
                 flash.position = graphics.weapon->muzzlePosition(graphics.muzzleSlot, graphics.muzzleModelPosition,
-                    in.weaponMotion.pose(graphics.muzzleSlot, now, in.temporaryHandling()));
+                    graphics.muzzleSlot == ownState.slot ? heldMotion : in.weaponMotion.pose(graphics.muzzleSlot, now));
                 renderer.setMuzzleFlash(flash.transformed(glm::inverse(in.driver.occupied() ?
                     in.driver.firingCamera(*scene.vehicles, in.camera, *scene.collision).view() : viewCamera.view())));
                 renderer.resize(renderWidth, renderHeight); renderer.updateDoors(*scene.doors); renderer.updateBoxes(*scene.boxes);
@@ -1937,7 +1955,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (!in.inSleepSession && !in.handPointer() && (!in.driver.occupied() || in.seatedFirearm || aimAtGlass) &&
                     in.hudScreen != viewer::HudScreen::Crafting)
                     sight = viewer::replay::Reticle{in.camera.viewMode(),
-                        viewer::inaccuracyCrosshairRadius(hipFireSpread(), viewCamera.projection(renderAspect)[1][1])};
+                        viewer::inaccuracyCrosshairRadius(firearmSight.spread, viewCamera.projection(renderAspect)[1][1]),
+                        firearmSight.pose.slope * viewCamera.projection(renderAspect)[1][1]};
                 graphics.replay->begin(renderer.sceneColorTexture(), overlayViewport, sight);
                 viewer::HudState hudState;
                 hudState.seconds = now;

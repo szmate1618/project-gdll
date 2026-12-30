@@ -363,6 +363,17 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "protected player rig"):
                 self.package(player_rig=invalid)
 
+    def test_firearm_accuracy_profiles_keep_their_handshake_bytes(self):
+        source = Path(__file__).resolve().parents[1]
+        paths = [f"storage/weapons/{name}.gameplay.toml"
+                 for name in ("pistol", "submachine_gun", "shotgun", "sniper")]
+        for path in paths:
+            self.write(path, (source / path).read_bytes())
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            for path in paths:
+                self.assertEqual(archive.read(path), (source / path).read_bytes())
+
     def test_spray_paint_definitions_are_packaged(self):
         items = [f"storage/items/spray_{color}.{kind}.toml"
                  for color in ("red", "yellow", "blue", "white", "black")

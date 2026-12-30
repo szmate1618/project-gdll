@@ -3822,6 +3822,7 @@ fires. Seated lean ignores vehicle hull collision.
 | Left mouse button | Confirm hotbar preview, fire, throw a straight punch or grab a nearby prop/door with Object handling |
 | Right mouse drag with Punch | Drag right for a left hook, left for a right hook, up for an uppercut or down to cancel |
 | Hold B with Punch | Raise both hands to guard against frontal zombie strikes and dog bites |
+| Hold right mouse on foot | Aim the pistol, SMG or shotgun. Release to return to hip fire |
 | Right mouse button | Grenade: tap to drop, hold to charge a throw (maximum 2 seconds); Scoped weapon: cycle normal, 10°, and 1° fields of view; Object handling: hold and drag to rotate a held prop |
 | 1–9 | Preview the corresponding configured hotbar slot; left click confirms |
 | Key left of 1 (Hungarian 0 / US backtick) | Preview hotbar slot 0 (also available on number-row 0) |
@@ -4137,7 +4138,7 @@ camera looks toward negative Z before orientation is applied. Distances are
 interpreted as meters. The vertical field of view starts at 60°. Each
 right-click with a scoped weapon selects 10°, then 1°, then
 returns to 60° in either camera mode.
-Normal view has a small center crosshair; both zoom modes show scope markings
+The normal crosshair follows the weapon while aiming. Both zoom modes show scope markings
 and a circular tunnel-vision vignette whose opening spans nearly the full screen
 height. Mouse sensitivity scales with perspective
 magnification at both zoom levels: turning is approximately 6.6 times slower at
@@ -4626,33 +4627,42 @@ each shell. Empty clicks and grenade throws do not trigger firearm motion.
 Models keep their existing vertices and one draw per held weapon; part motion
 uses a pump mask and a translation in the vertex shader. Reload uses the configured weapon and storage access timer.
 
-Unscoped firearms apply a zero-mean normal angular error to each shot, with
-independent horizontal and vertical components. The values below are per-axis
-standard deviations in degrees, configured by `hip_fire_inaccuracy_degrees`
-in each weapon's gameplay TOML:
+**Hold right mouse on foot** to raise the pistol, SMG or shotgun. Release to
+return to hip fire. The sight tightens throughout the raise, so a quick shot
+gets only the improvement visible at that instant. Aiming limits movement to
+65% of normal walking speed in the current stance. Sprinting or reloading
+lowers the gun. After a reload, release and press again to aim.
 
-| Firearm | Standing still | Walking at 3 m/s | Forward running at 6 m/s |
-| --- | ---: | ---: | ---: |
-| Pistol | 0.5° | 1° | 2° |
-| Submachine gun | 0.8° | 1.6° | 3.2° |
-| Shotgun | 0.6° | 1.2° | 2.4° |
-| Sniper, unscoped | 1° | 2° | 4° |
+The crosshair moves with the raised weapon and hands while the camera stays
+under mouse control. Its center shows where the shot is aimed. The four arms
+open by the projected radius containing roughly 95% of random shot centers,
+plus a small gap for visibility. Shots can land outside that indication.
+All eight shotgun pellets share one sampled center and retain their separate
+4° cone. The crosshair describes the center of that pattern.
 
-Stationary crouch and prone have zero random angular error. Moving in either
-stance interpolates up to the standing-still value at full crouch/crawl speed.
-Standing movement interpolates between the three speed entries. Physical posture
-blends adjacent stance values linearly, so acceleration, braking and partial
-stance transitions all change accuracy continuously. Speed uses actual horizontal
-travel. Every shotgun shell samples one offset for its whole authored pellet
-pattern; the existing 4° pellet cone remains centered on that displaced axis.
-Multiplayer commands retain the sampled offset for retries and authoritative
-pellet directions (protocol 49).
+The table gives per-axis angular standard deviations in degrees. Hip fire
+uses independent normal horizontal and vertical errors. The last column
+combines visible sway and the remaining random error for a rested, uninjured
+player standing still with the weapon fully raised.
 
-The hip-fire crosshair's four arms move outward with the projected radius
-containing roughly 95% of shot centers. Arm lengths stay fixed, and the compact
-center gap returns as accuracy improves. Normal-distribution tails can land
-beyond that indication; the shotgun's separate pellet cone is not included.
-Scoped aiming retains its breathing sway rather than adding this random error.
+| Firearm | Hip, still | Hip, walking at 3 m/s | Hip, running at 6 m/s | Raise from ready | Aimed, still |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pistol | 0.55° | 1.10° | 2.20° | 0.25 s | 0.18° |
+| Submachine gun | 0.88° | 1.76° | 3.52° | 0.32 s | 0.14° |
+| Shotgun | 0.66° | 1.32° | 2.64° | 0.38 s | 0.16° |
+| Sniper | 1.10° | 2.20° | 4.40° | Scope cycle | See below |
+
+Stationary crouch and prone retain 85% and 75% of standing hip-fire error.
+Moving in either stance interpolates up to the standing-still value at full
+crouch or crawl speed. Standing movement interpolates between the three speed
+entries. Speed uses actual horizontal travel and stance follows physical posture
+through transitions.
+
+With sights raised, stationary crouch and prone retain 70% and 40% of total
+standing error. Movement, stamina below 25% and injured arms or hands increase
+sway and spread. After a sprint, breathing settles over a few seconds. Sway
+uses part of the resting error budget so players can learn to compensate for it.
+The crosshair gap reflects only the remaining random component.
 
 Scoped sniper views have breathing sway and a short upward firing kick,
 scaled with zoom for comparable screen motion at both magnifications. The former
@@ -4665,15 +4675,11 @@ linearly, including partial or reversed transitions. Movement uses actual
 horizontal travel, so acceleration and braking change sway gradually and pushing
 against a stationary obstacle does not count as travel. Only breathing amplitude
 changes; its frequency and firing recoil retain their existing behavior.
-The reticle stays centered:
-the rendered camera and shot direction share the same temporary scope offset.
-Hip-fire aim stays unchanged. Motion uses elapsed seconds rather than frame
-integration and never accumulates into the mouse/controller camera. Single
-player uses the simulation clock. Multiplayer recoil starts on confirmed shots;
-sway is computed locally and the resulting aim uses the existing command angles,
-without extra animation messages. The muzzle light follows the animated barrel.
-Presentation profiles are in `src/weapon_motion.cpp`; hip-fire accuracy is
-configured separately in weapon gameplay TOMLs.
+The scope reticle stays centered. Camera and shot direction share the
+temporary scope offset with zero random spread. The mouse orientation is
+preserved. The muzzle light follows the animated barrel. See
+`src/weapon_motion.cpp` for recoil and scope sway, `src/weapon_aim.cpp` for
+held aim, and the [multiplayer notes](../multiplayer/README.md) for replication.
 Confirmed melee contact with a zombie gives a subtle 140 ms camera jolt.
 A fist hitting an obstacle or a successful guard gives a separate 180 ms
 backward movement with a brief wrist recoil. Misses make a quiet air sound
@@ -4812,7 +4818,9 @@ Firearms also require `caliber = "low"` or `"high"`. The pistol and SMG use low,
 the sniper uses high, and the shotgun uses low per pellet (0.1 torso / 0.2 head /
 0.05 limb damage).
 The optional `hip_fire_inaccuracy_degrees` array supplies the standing, walking
-and running normal standard deviations described above; omitted values default to zero.
+and running normal standard deviations described above. Omitted values default
+to zero. The optional positive `aimed_inaccuracy_degrees` sets the standing
+total while aiming the pistol, SMG or shotgun.
 The muzzle is a required three-number array in the prepared model's local meters:
 X right, Y up, forward -Z. Its position is the center of the barrel's front cap,
 before applying the eye-relative weapon pose and camera-to-world transform.
@@ -6368,7 +6376,8 @@ storage/weapons/*.tags.txt       Comma-separated item categories
 inventory.toml             Starting weapons, loaded rounds, and ammo reserves
 src/weapons.{hpp,cpp}       TOML loading, trigger/cooldown state, ammo, and pellet rays
 src/weapon_overlay.{hpp,cpp} Batched camera-local firearm meshes
-src/weapon_accuracy.{hpp,cpp} Normal hip-fire shot offsets and projected crosshair spread
+src/weapon_accuracy.{hpp,cpp} Normal shot offsets and projected crosshair spread
+src/weapon_aim.{hpp,cpp}      Held aim, sight stability and shot alignment
 src/weapon_view_pose.{hpp,cpp} Eye-relative hand and shoulder weapon placement
 assets/weapons/models.json  CC0 Durango mesh source and modified M14 sniper
 tools/build_weapon_assets.py Offline GLB builder for firearms and the HE grenade

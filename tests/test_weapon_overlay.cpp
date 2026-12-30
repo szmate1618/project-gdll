@@ -336,6 +336,13 @@ int main(int argc, char** argv) {
             if (held.second <= bare.second || held.first == bare.first)
                 throw std::runtime_error("Missing first-person grip for slot " + std::to_string(slot));
             if (slot<4) {
+                if (slot<3) {
+                    const auto ads = withHands(slot,motion.pose(slot,11,false,{1,{}}),"aimed");
+                    const auto shifted = withHands(slot,motion.pose(slot,11,false,{1,{.012f,-.008f}}),"sway");
+                    const auto low = withHands(slot,motion.pose(slot,11,false,{-1,{}}),"low");
+                    if (ads.first==held.first || shifted.first==ads.first || low.first==held.first)
+                        throw std::runtime_error("Firearm and hands did not blend into their new poses");
+                }
                 withHands(slot,motion.pose(slot,10),"held-kick");
                 if (held != withHands(slot,motion.pose(slot,11),"held-recovered"))
                     throw std::runtime_error("Grip did not recover with the firearm");

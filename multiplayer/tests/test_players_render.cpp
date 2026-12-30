@@ -366,6 +366,32 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     scene.setShadows(false);
     scene.setHaze(false);
     scene.setGroundFog(false);
+    {
+        viewer::WeaponOverlay weapons(VIEWER_SHADER_DIR, VIEWER_WEAPON_ASSETS);
+        PlayerRenderer armed(&weapons);
+        if (!armed.loadLocalRig(nullptr,viewer::playerOutfit(),true))
+            throw std::runtime_error("Cannot load the armed player rig");
+        viewer::Camera side;
+        side.setPosition({.35f,1.42f,1.25f});
+        side.setOrientation(-90,0);
+        PlayerState actor;
+        actor.id = 2; actor.movement.grounded = true;
+        actor.yaw = actor.movement.bodyYawDegrees = 0;
+        const auto firearm = [&](float raise) {
+            actor.firearm = {raise, {.004f*raise, -.002f*raise}};
+            const double seconds = actor.slot + .4 * raise;
+            armed.updateLocomotion({actor},1,seconds,world);
+            scene.render(side,seconds,[&] { armed.draw(side,{actor},1,width,height,seconds); });
+            if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-grip-" +
+                std::to_string(actor.slot) + (raise ? "-aimed.ppm" : "-ready.ppm"));
+            return pixels();
+        };
+        for (actor.slot = 0; actor.slot < 3; ++actor.slot) {
+            const auto ready = firearm(0);
+            if (differences(ready,firearm(1)) < 1000)
+                throw std::runtime_error("Remote player did not visibly raise the firearm");
+        }
+    }
     PlayerRenderer renderer;
     if (!renderer.loadLocalRig(nullptr,viewer::playerOutfit(),true))
         throw std::runtime_error("Cannot load the player model and animation clips");

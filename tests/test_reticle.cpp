@@ -9,12 +9,12 @@
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 std::vector<unsigned char> render(viewer::ReticleOverlay& reticle, viewer::Camera::ViewMode mode,
-                                  int width, int height, float radius) {
+                                  int width, int height, float radius, glm::vec2 center = {}) {
     glViewport(0, 0, width, height);
     glClearColor(.08f, .10f, .12f, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glEnable(GL_CULL_FACE);
-    reticle.draw(mode, width, height, radius);
+    reticle.draw(mode, width, height, radius, center);
     require(!glIsEnabled(GL_DEPTH_TEST) && !glIsEnabled(GL_BLEND) && glIsEnabled(GL_CULL_FACE),
             "Reticle expansion must preserve caller GL state");
     std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * height * 3);
@@ -75,10 +75,22 @@ int main(int argc, char** argv) {
                 save(std::filesystem::path(argv[1]) / (std::to_string(size.x) + "-sigma-" + std::to_string(sigma) + ".ppm"),
                      pixels, size.x, size.y);
             }
+            const glm::vec2 offset(.12f,-.08f);
+            const auto shifted=render(reticle,viewer::Camera::ViewMode::original,size.x,size.y,.006f,offset);
+            reticle.setClipping(true);
+            require(render(reticle,viewer::Camera::ViewMode::original,size.x,size.y,.006f,offset)==shifted,
+                    "Moving crosshair was clipped at its original screen center");
+            glm::vec2 sum(0);
+            int count=0;
+            for (int y=0;y<size.y;y++) for (int x=0;x<size.x;x++)
+                if (shifted[3*(x+size.x*y)]>110) { sum+=glm::vec2(x+.5f,y+.5f); ++count; }
+            require(count>0 && glm::distance((2.f*sum/float(count)-glm::vec2(size))/float(size.y),offset)<.003f,
+                    "Moving crosshair center must project equally on both axes at every aspect ratio");
+            reticle.setClipping(false);
             for (const auto mode : {viewer::Camera::ViewMode::zoom10, viewer::Camera::ViewMode::zoom1}) {
                 const auto full = render(reticle, mode, size.x, size.y, 0);
                 reticle.setClipping(true);
-                require(full == render(reticle, mode, size.x, size.y, .3f),
+                require(full == render(reticle, mode, size.x, size.y, .3f,offset),
                         "Hip-fire expansion must not change the scoped reticle");
                 reticle.setClipping(false);
             }

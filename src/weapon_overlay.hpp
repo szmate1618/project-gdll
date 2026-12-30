@@ -31,6 +31,8 @@ public:
     WeaponOverlay& operator=(const WeaponOverlay&) = delete;
     // Transform the configured model-local muzzle to eye-local meters.
     glm::vec3 muzzlePosition(std::size_t slot, glm::vec3 modelMuzzle, const WeaponMotionPose& motion = {}) const;
+    // Same receiver and pump frame for first-person drawing and remote arm IK.
+    glm::mat4 modelToEye(std::size_t slot, const WeaponMotionPose& motion) const;
     // Steady point light at the animated blade midpoint, in world space.
     MuzzleFlashLight swordLight(const WeaponMotionPose& motion, const glm::mat4& eyeToWorld) const;
     std::vector<TorchFlame> torchFlames(std::size_t slot,const Item* item,const WeaponMotionPose& motion,

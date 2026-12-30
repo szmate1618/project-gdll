@@ -135,7 +135,7 @@ void Capture::overlay(const Overlay& frame, Hud& hud, ReticleOverlay& reticle) {
     glClearBufferfv(GL_COLOR,0,blank);
     if (frame.reticle) {
         glViewport(v.x,v.targetHeight-v.y-v.height,v.width,v.height);
-        reticle.draw(frame.reticle->mode,v.width,v.height,frame.reticle->spread);
+        reticle.draw(frame.reticle->mode,v.width,v.height,frame.reticle->spread,frame.reticle->center);
     }
     hud.replay(frame.hud);
     enqueue(native_.texture, fit(v,format_), {});

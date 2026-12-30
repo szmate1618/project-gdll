@@ -29,9 +29,12 @@ void sharedShotgunOffset() {
                 "Shotgun pellets must keep their authored cone around one inaccurate shot center");
     }
     multiplayer::Command command; command.sequence = 7; command.left = true; command.slot = 2; command.firearmShot = report;
+    command.right = true; command.firearm = {.7f, {.002f, -.001f}};
     const auto bytes = multiplayer::encode(multiplayer::Commands{{command}});
     const auto decoded = std::get<multiplayer::Commands>(multiplayer::decode(bytes.data(), bytes.size()));
     const auto& retained = *decoded.commands.front().firearmShot;
+    const auto& pose = decoded.commands.front().firearm;
+    require(pose.raise == .7f && pose.slope == command.firearm.slope, "Aimed command lost its grip pose");
     require(retained.aimOffsetDegrees == offset, "Shot retries must preserve the original normal sample");
     const auto authoritative = viewer::weaponShotDirections(weapon,
         viewer::inaccurateShotDirection({0, 0, -1}, retained.aimOffsetDegrees));
@@ -43,6 +46,14 @@ void sharedShotgunOffset() {
     try { multiplayer::encode(multiplayer::Commands{{command}}); }
     catch (const std::exception&) { rejected = true; }
     require(rejected, "The protocol must reject nonfinite random shot offsets");
+    command.firearmShot.reset();
+    for (const auto invalid : {viewer::FirearmPose{1.01f, {}}, viewer::FirearmPose{1, {.12f,0}}}) {
+        command.firearm = invalid;
+        rejected = false;
+        try { multiplayer::encode(multiplayer::Commands{{command}}); }
+        catch (const std::exception&) { rejected = true; }
+        require(rejected, "The protocol must reject out-of-range sight poses");
+    }
 }
 
 void worldImpacts() {

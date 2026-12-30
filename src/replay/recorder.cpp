@@ -222,7 +222,7 @@ void Recorder::begin(unsigned int scene, const PresentationViewport& v, std::opt
             p.current = p.recording->sample(scene,v,reticle,now);
         } catch (const std::exception& e) { p.stop(e.what(),true); }
     }
-    if (reticle) p.reticle.draw(reticle->mode,v.width,v.height,reticle->spread);
+    if (reticle) p.reticle.draw(reticle->mode,v.width,v.height,reticle->spread,reticle->center);
 }
 
 void Recorder::drawHud(HudState& state, int width, int height) {

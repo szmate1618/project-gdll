@@ -3,6 +3,7 @@
 #include "weapons.hpp"
 #include <algorithm>
 #include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
 #include <stdexcept>
 
 namespace multiplayer {
@@ -49,10 +50,20 @@ std::optional<RemoteWeaponSample> RemoteWeaponPlayback::sample(const PlayerState
         result.motion = viewer::swordMotion(pose,viewer::meleeGuard(player.slot));
         return result;
     }
+    if (player.slot < 3 && player.vehicle == noVehicle) result.motion.firearm = player.firearm;
     const auto playback = players_.find(player.id);
     if (playback != players_.end()) {
-        result.motion = playback->second.motion.pose(player.slot, seconds);
+        result.motion = playback->second.motion.pose(player.slot, seconds, false, result.motion.firearm);
         if (playback->second.flashSlot == player.slot) result.flash = playback->second.flash.light(seconds);
+    }
+    if ((player.slot == 1 || player.slot == 2) && result.motion.firearm.raise > 0) {
+        // The rig's head straddles the camera axis. Seat the stock beside
+        // the cheek, pivoting at the front of the barrel to keep the muzzle
+        // on the same line as the shooter's sight and flash.
+        const glm::vec3 muzzle = player.slot == 1 ? glm::vec3(-.011f,.008f,-.325f) : glm::vec3(0,-.005f,-.475f);
+        const float turn = (player.slot == 1 ? .18f : .13f) * result.motion.firearm.raise;
+        const auto rotation = glm::rotate(glm::translate(glm::mat4(1),muzzle),turn,{0,1,0});
+        result.motion.localTransform = glm::translate(rotation,-muzzle);
     }
     return result;
 }

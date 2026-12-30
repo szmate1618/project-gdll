@@ -1424,12 +1424,22 @@ void serverCommands(const std::filesystem::path& asset) {
     require(client.zombies.instances[0].transform == newer.transform, "Old pose overwrote newer pose");
 
     const auto shots = player.shots;
+    c.right = true; c.movement.run = true;
+    c.firearm = {1, {.001f, -.002f}};
     for (c.sequence = 2; c.sequence <= 121; ++c.sequence) {
         reportFire(c);
         world.submit(first, Commands{{c}}); world.step();
     }
     require(player.shots == shots + 1 && player.weapons.equipped().loaded == 10,
         "Holding a semiautomatic trigger repeated shots");
+    require(!player.held.movement.run && player.held.movement.swingMovementScale == viewer::aimingMovementScale,
+        "Aiming must cap movement on the server");
+    const auto packet = encode(world.snapshot(third));
+    const auto aiming = std::get<Snapshot>(decode(packet.data(), packet.size()));
+    const auto remote = std::find_if(aiming.players.begin(), aiming.players.end(), [first](const auto& p){return p.id == first;});
+    require(remote != aiming.players.end() && remote->firearm.raise == 1 && remote->firearm.slope == c.firearm.slope,
+        "Server did not publish the shooter's sight pose to another player");
+    c.right = c.movement.run = false; c.firearm = {};
     c.left = false;
     world.submit(first, Commands{{c}}); world.step(); ++c.sequence;
     c.left = true;

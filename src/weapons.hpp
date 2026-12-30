@@ -104,6 +104,7 @@ public:
     // Grenades: tap (<= 0.2 s) drops; hold charges linearly to an automatic
     // full-power throw at 2 s. Uses the same simulation clock as fireAttempt.
     void secondaryTrigger(bool held, double seconds);
+    bool aiming() const { return aiming_; }
     void setMeleeStrength(float upperBodyMuscleMass);
     // Advances either the authority's or the local preview's gesture clock.
     // Returns the stamina charge only on the step that accepts an attack.
@@ -154,6 +155,7 @@ private:
     bool emptyClicked_ = false;
     bool reloading_ = false;
     bool secondaryHeld_ = false; // Survives cancellation until a physical release.
+    bool aiming_ = false;
     std::optional<double> grenadeChargeAt_;
     std::optional<float> pendingGrenadePower_;
     float grenadeThrowPower_ = 1;

@@ -17,6 +17,17 @@ void eyeMount() {
     RemoteWeaponPlayback playback;
     PlayerState player; player.id = 2; player.slot = 1;
     player.movement.feet = {10, 2, -4}; player.yaw = 0; player.pitch = 30;
+    player.firearm = {1, {.003f, -.002f}};
+    const auto raised = playback.sample(player, 9);
+    require(raised && raised->motion.firearm.slope == player.firearm.slope, "Remote aim must work before the first shot");
+    const glm::vec4 muzzle(-.0113252f,.0081202f,-.325f,1);
+    require(glm::distance(raised->motion.localTransform*muzzle,muzzle) < .001f &&
+            (raised->motion.localTransform*glm::vec4(0,0,.325f,1)).x > .09f,
+            "The aimed SMG must clear the cheek while keeping the muzzle in place");
+    playback.receiveShots({shot(1,2,1)}, {player}, 10);
+    const auto fired = playback.sample(player, 10);
+    require(fired && fired->motion.firearm.raise == 1 && fired->motion.angles.x > 0 && fired->motion.angles.x < 1,
+        "Remote recoil did not use the braced grip");
     struct MountCase { viewer::PlayerStance stance; float posture, eyeHeight; };
     for (const auto sample : {MountCase{viewer::PlayerStance::Standing, 0.f, 1.7f},
                               MountCase{viewer::PlayerStance::Crouched, .5f, 1.35f},

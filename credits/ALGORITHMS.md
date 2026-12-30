@@ -10,12 +10,21 @@ for third-party code and licenses.
   [distant scenery](#dynamic-impostors-for-distant-scenery),
   [vehicle texture filtering](#vehicle-texture-filtering),
   [wound content rotations](#wound-content-rotations),
+  [weapon sway](#weapon-sway),
   [procedural windows](#procedural-windows) and
   [offline asset compression](#offline-asset-compression).
 - [Optimization experiments](#optimization-experiments) include trials
   that stayed on experimental branches.
 - [Published methods identified later](#published-methods-identified-later)
   match the implementation but have no recorded source in the original work.
+
+## Weapon sway
+
+Radko Voda's [Weapon Sway & Fatigue](https://dev.arma3.com/post/oprep-weapon-sway-fatigue)
+for Bohemia Interactive inspired the way breathing, posture, fatigue and
+injury affect held aim. Our [aiming model](../src/weapon_aim.cpp) shares a
+weapon's resting error between visible movement and random dispersion. The
+motion curves and calibration are local work. No game code or assets were reused.
 
 ## Wound content rotations
 

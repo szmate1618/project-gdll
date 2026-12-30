@@ -15,6 +15,7 @@ namespace replay {
 struct Reticle {
     Camera::ViewMode mode;
     float spread;
+    glm::vec2 center{};
 };
 
 // Owned by a graphical session. Destroy on its GL thread before the HUD,

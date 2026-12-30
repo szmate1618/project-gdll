@@ -101,6 +101,14 @@ void PlayerRenderer::enableRig(const std::vector<viewer::PlayerSkinVertex>& mesh
 
 void PlayerRenderer::updateLocomotion(const std::vector<PlayerState>& players, std::uint32_t self, double seconds,
                                       const viewer::CollisionWorld& world, PlayerPoseSources sources) {
+    if (weapon_) {
+        sources.firearmContacts = [this,time = sources.weaponSeconds](const PlayerState& player) {
+            const auto sample = weapons_.sample(player,time);
+            if (!sample) return viewer::HandContacts{};
+            const auto model = sample->eyeToWorld * weapon_->modelToEye(player.slot,sample->motion);
+            return viewer::firearmContacts(player.slot,model,sample->motion.pumpTravel);
+        };
+    }
     if (locomotion_) locomotion_->update(players, self, seconds, world, sources);
 }
 
@@ -239,7 +247,8 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
             if (p.vehicleStrike) {
                 glDrawArrays(GL_TRIANGLES, 0, rig.count);
                 for (const auto& hand : rig.hands) glDrawArrays(GL_TRIANGLES,hand.closed,hand.closedCount);
-            } else if (p.vehicle != noVehicle && p.seat == 0 && !p.vehicleClimb) {
+            } else if ((p.vehicle != noVehicle && p.seat == 0 && !p.vehicleClimb) ||
+                       (weapon_ && gripsFirearm(p))) {
                 glDrawArrays(GL_TRIANGLES, 0, rig.count);
                 glDrawArrays(GL_TRIANGLES, rig.hands[0].grip, rig.hands[0].openCount + rig.hands[1].openCount);
             } else if (!p.melee.enabled || p.movement.vault) {

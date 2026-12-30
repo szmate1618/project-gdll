@@ -112,6 +112,16 @@ void chargedGrenades() {
 void firing() {
     viewer::Weapons weapons(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
     require(weapons.equipped().config.id == "pistol", "Inventory must select starting weapon");
+    weapons.secondaryTrigger(true,0);
+    require(weapons.aiming(),"A held secondary trigger should aim the pistol");
+    weapons.cancelTrigger();
+    weapons.secondaryTrigger(true,0);
+    require(!weapons.aiming(),"Interrupted aim must wait for a fresh press");
+    weapons.secondaryTrigger(false,0);
+    weapons.secondaryTrigger(true,0);
+    require(weapons.aiming(),"A physical release must rearm aiming");
+    weapons.secondaryTrigger(false,0);
+    require(!weapons.aiming(),"Release should return to hip fire");
     const int loaded = weapons.equipped().loaded, reserve = weapons.equipped().reserve;
     click(weapons);
     require(weapons.fire(0), "First press must fire immediately");
@@ -346,6 +356,8 @@ void fixtures(const std::filesystem::path& scratch) {
              {"draw_time_seconds = 0.45", "draw_time_seconds = 'fast'"},
              {"pellets = 1", "pellets = 65"},
              {"spread_degrees = 0", "spread_degrees = 90"},
+             {"hip_fire_inaccuracy_degrees = [0.25, 0.5, 1]", "aimed_inaccuracy_degrees = nan"},
+             {"hip_fire_inaccuracy_degrees = [0.25, 0.5, 1]", "aimed_inaccuracy_degrees = -1"},
              {"hip_fire_inaccuracy_degrees = [0.25, 0.5, 1]", "hip_fire_inaccuracy_degrees = [0, 1]"},
              {"hip_fire_inaccuracy_degrees = [0.25, 0.5, 1]", "hip_fire_inaccuracy_degrees = [-1, 0, 1]"},
              {"hip_fire_inaccuracy_degrees = [0.25, 0.5, 1]", "hip_fire_inaccuracy_degrees = [0, nan, 1]"},

@@ -6,6 +6,7 @@ out vec4 fragColor;
 uniform int uMode;
 uniform float uAspect;
 uniform float uInaccuracyRadius;
+uniform vec2 uCenter;
 
 float band(float value, float halfWidth) {
     float edge = fwidth(value) + 0.001;
@@ -28,6 +29,7 @@ void main() {
     // Scaling X produces circular geometry on non-square framebuffers.
     vec2 point = vec2(vNdc.x * uAspect, vNdc.y);
     if (uMode == 0) {
+        point -= uCenter;
         float gap = 0.008 + uInaccuracyRadius;
         float mark = crosshair(point, gap + 0.025, 0.0010, gap);
         fragColor = vec4(vec3(0.95), mark * 0.90);

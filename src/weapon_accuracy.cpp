@@ -13,8 +13,9 @@ float hipFireInaccuracy(const WeaponConfig& weapon, float speed, float posture,
     speed = std::max(0.f, speed);
     posture = std::clamp(posture, 0.f, 2.f);
     const float baseline = weapon.hipFireInaccuracyDegrees.x;
-    const float crouch = baseline * (movement.crouchSpeed > 0 ? std::clamp(speed / movement.crouchSpeed, 0.f, 1.f) : 0);
-    const float prone = baseline * (movement.proneSpeed > 0 ? std::clamp(speed / movement.proneSpeed, 0.f, 1.f) : 0);
+    // Bracing improves stability but cannot remove the error of pointing by feel.
+    const float crouch = baseline * glm::mix(.85f, 1.f, movement.crouchSpeed > 0 ? std::clamp(speed / movement.crouchSpeed, 0.f, 1.f) : 0.f);
+    const float prone = baseline * glm::mix(.75f, 1.f, movement.proneSpeed > 0 ? std::clamp(speed / movement.proneSpeed, 0.f, 1.f) : 0.f);
     if (posture >= 1) return glm::mix(crouch, prone, posture - 1);
     const float walk = movement.walkSpeed > 0 ? std::clamp(speed / movement.walkSpeed, 0.f, 1.f) : 0;
     const float run = std::clamp((speed - movement.walkSpeed) / (movement.runSpeed - movement.walkSpeed), 0.f, 1.f);

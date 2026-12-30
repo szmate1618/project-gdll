@@ -120,6 +120,20 @@ void lossAndBursts(Scene& scene, const viewer::CollisionWorld& floor, int rate) 
               << peakLag * 1000 << " ms, final error " << std::abs(previous - 13.9) * 1000 << " ms\n";
 }
 
+void firearmRaise() {
+    auto a = packet(0), b = packet(1);
+    a.players.front().slot = b.players.front().slot = 1;
+    b.players.front().firearm = {1, {.002f, -.004f}};
+    PlayerPlayback playback;
+    playback.sample({a,b}, 601.5, 0);
+    const auto pose = playback.players().front().firearm;
+    require(pose.raise == .5f && pose.slope == glm::vec2(.001f,-.002f),
+            "The remote grip and sight did not move together between packets");
+    a.players.front().slot = 0;
+    playback.sample({a,b}, 601.5, 0);
+    require(playback.players().front().firearm.raise == 1, "Blended a different weapon's grip into the new mount");
+}
+
 void corrections() {
     // At the midpoint the first player has a 24 cm lateral correction
     // while his neighbour continues straight. IDs switch order every frame.
@@ -290,6 +304,7 @@ int main(int argc, char** argv) try {
     interior_fixture::quad(model, {-30,0,-30}, {-30,0,30}, {30,0,30}, {30,0,-30}, "terrain");
     interior_fixture::bounds(model);
     const viewer::CollisionWorld floor(model);
+    firearmRaise();
     corrections();
     roofJump();
     punchPlayback(floor);

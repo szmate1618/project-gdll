@@ -355,6 +355,14 @@ void firearmShot(Wire& w, FirearmShot& shot) {
         pellets[report.pellet] = true;
     });
 }
+void firearmPose(Wire& w, viewer::FirearmPose& pose) {
+    w.number(pose.raise);
+    if (std::abs(pose.raise) > 1) throw std::runtime_error("Invalid firearm raise");
+    if (pose.raise > 0) {
+        w.number(pose.slope.x); w.number(pose.slope.y);
+        if (glm::length(pose.slope) > .1f) throw std::runtime_error("Invalid sight offset");
+    } else pose.slope = {};
+}
 void command(Wire& w, Command& c) {
     w.integer(c.sequence); w.number(c.movement.forward); w.number(c.movement.right);
     w.number(c.movement.yawDegrees); w.number(c.pitch);
@@ -375,6 +383,7 @@ void command(Wire& w, Command& c) {
             throw std::runtime_error("Invalid handling interaction ray");
     } else c.interactionDirection.reset();
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
+    if (c.slot < 3) firearmPose(w, c.firearm);
     w.text(c.switchItem, 128);
     if (!c.switchItem.empty() && (c.preserveEquippedSlot ||
         (c.slot >= viewer::weaponIds.size() && c.slot != viewer::craftedSlot && !viewer::spraySlot(c.slot))))
@@ -1215,6 +1224,7 @@ void payload(Wire& w, Snapshot& s) {
         p.movement.attributes = p.attributes;
         movement(w, p.movement);
         w.number(p.yaw); w.number(p.pitch); w.integer(p.slot); w.integer(p.loaded); w.integer(p.reserve); w.integer(p.shots);
+        if (p.slot < 3) firearmPose(w, p.firearm);
         w.text(p.equippedItem, 128);
         if (viewer::spraySlot(p.slot)) w.flag(p.spraying);
         else if (p.spraying) throw std::runtime_error("Nozzle active without a spray can");

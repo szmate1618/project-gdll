@@ -30,6 +30,21 @@ int main() {
             auto model = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS) /
                                            (std::string(names[slot]) + ".glb"));
             const auto transform = viewer::weaponViewPose(model, slot == 0, {});
+            require(viewer::firearmMount(slot, transform, {}) == transform, "Ready grip moved at rest");
+            if (slot < 3) {
+                const glm::vec2 shift{.017f, -.012f};
+                const auto aimed = viewer::firearmMount(slot, transform, {1, {}});
+                const auto swayed = viewer::firearmMount(slot, transform, {1, shift});
+                const auto low = viewer::firearmMount(slot, transform, {-1, {}});
+                require(point(aimed, triggerCenters[slot]).y > point(transform, triggerCenters[slot]).y &&
+                        point(low, triggerCenters[slot]).y < point(transform, triggerCenters[slot]).y,
+                        "Aiming and lowering must carry the trigger hand with the gun");
+                const glm::vec3 onSight = point(glm::inverse(aimed), {0,0,-.8f});
+                const auto moved = point(swayed, onSight);
+                require(glm::distance(glm::vec2(moved) / -moved.z, shift) < 1e-5f,
+                        "Weapon sway must project onto the crosshair");
+            } else require(viewer::firearmMount(slot, transform, {1, {.01f,.02f}}) == transform,
+                           "Sniper mount inherited unscoped aim movement");
             for (int axis = 0; axis < 3; ++axis)
                 require(std::abs(glm::length(glm::vec3(transform[axis])) - 1) < 1e-5f,
                         "Camera positioning must preserve real weapon dimensions");

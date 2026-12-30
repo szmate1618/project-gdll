@@ -25,6 +25,9 @@ ViewHands weaponHands(std::size_t slot, const glm::mat4& modelToEye, float pumpT
                       const Item* crafted = nullptr, const ChopGeometry* chop = nullptr);
 ViewHands handlingHands(const HandContacts& contacts, const glm::mat4& view);
 
+// Convert the firearm grip axes into world-space palms for the skinned rig.
+HandContacts firearmContacts(std::size_t slot, const glm::mat4& modelToWorld, float pumpTravel);
+
 struct HandVertex { glm::vec3 position, normal, color; };
 // Produce a single stream of eye-local triangles. Does not move the item,
 // change the camera or create physical contacts.

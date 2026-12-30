@@ -56,6 +56,12 @@ WeaponConfig loadWeaponConfig(const std::filesystem::path& path, const std::stri
         config.magazineCapacity < config.ammoPerShot || !std::isfinite(spread) || spread < 0 || spread >= 90)
         throw std::runtime_error(path.string() + ": invalid weapon configuration (check counts, interval, and spread)");
     config.spreadDegrees = static_cast<float>(spread);
+    if (table.contains("aimed_inaccuracy_degrees")) {
+        const auto aimed = required<double>(table, "aimed_inaccuracy_degrees", path);
+        if (!std::isfinite(aimed) || aimed <= 0 || aimed >= 30)
+            throw std::runtime_error(path.string() + ": aimed_inaccuracy_degrees must be finite and in (0, 30)");
+        config.aimedInaccuracyDegrees = static_cast<float>(aimed);
+    }
     if (table.contains("hip_fire_inaccuracy_degrees")) {
         const auto* values = table["hip_fire_inaccuracy_degrees"].as_array();
         if (!values || values->size() != 3)

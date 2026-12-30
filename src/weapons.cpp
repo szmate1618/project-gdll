@@ -237,6 +237,7 @@ void Weapons::dragPunch(glm::vec2 pixels) {
 void Weapons::secondaryTrigger(bool held, double seconds) {
     if (held == secondaryHeld_) return;
     secondaryHeld_ = held;
+    aiming_ = held && slot_ < 3 && !reloading_ && equipped().owned && !equipped().config.hasScope;
     if (!held) punchDrag_.release();
     else if (slot_ == punchSlot)
         punchDrag_.press(!held_ && !pressed_ && seconds >= equipped().readyAt);
@@ -285,6 +286,7 @@ void Weapons::cancelPrimaryTrigger() {
     crafted_.cancel();
 }
 void Weapons::cancelTrigger() {
+    aiming_ = false;
     cancelPrimaryTrigger();
     grenadeChargeAt_.reset();
     pendingGrenadePower_.reset();

@@ -78,6 +78,35 @@ void staircase(bool injured) {
     require(supports() == 2, "Remote player below a staircase snapped upstairs");
 }
 
+void aimedHands(const viewer::CollisionWorld& world) {
+    using namespace viewer;
+    multiplayer::RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
+    multiplayer::PlayerState p;
+    p.id = 2; p.slot = 2; p.movement.grounded = true;
+    p.yaw = p.movement.bodyYawDegrees = 0;
+    multiplayer::PlayerPoseSources sources;
+    const glm::vec3 support(.4f,1.56f,-.08f), grip(.26f,1.5f,.08f);
+    sources.firearmContacts = [&](const auto& player) {
+        const glm::vec3 lift(0,.1f * player.firearm.raise,0);
+        return HandContacts{PalmContact{support + lift, {}}, PalmContact{grip + lift, {}}};
+    };
+    const playerRig::Side left(0), right(1);
+    for (float raise : {0.f, .5f, 1.f}) {
+        p.firearm.raise = raise;
+        playback.update({p}, 1, .2 * raise, world, sources);
+        const auto pose = *playback.palette(2);
+        const auto targets = sources.firearmContacts(p);
+        require(glm::distance(point(pose,left.hand,left.palm),targets.left->palm)<.01f &&
+                glm::distance(point(pose,right.hand,right.palm),targets.right->palm)<.01f,
+                "Both palms must follow the raised firearm");
+        playback.update({p}, 1, .2 * raise, world, sources);
+        require(*playback.palette(2) == pose, "Resampling a displayed sight changed the pose");
+    }
+    p.weaponSwitchRemaining = .25f;
+    playback.update({p},1,.4,world,sources);
+    require(point(*playback.palette(2),left.hand,left.palm).y < 1.4f, "Weapon switch left the support hand aimed");
+}
+
 void injuryPoses(const viewer::CollisionWorld& world) {
     using namespace viewer;
     multiplayer::RemoteLocomotion playback(VIEWER_PLAYER_GAITS);
@@ -558,6 +587,7 @@ int main() try {
     const viewer::CollisionWorld world(model);
     staircase(false);
     staircase(true);
+    aimedHands(world);
     injuryPoses(world);
     directionChange(world);
     sprintStop(world);

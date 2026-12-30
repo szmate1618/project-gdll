@@ -24,6 +24,7 @@ double localFireSeconds = 0;
 std::uint8_t localFireSlot = 1;
 bool holdFireAcknowledgement = false;
 bool stakeClickSent = false;
+std::optional<multiplayer::Command> aimedShot;
 
 double sessionSeconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - sessionOrigin).count();
@@ -222,6 +223,8 @@ bool Network::send(HSteamNetConnection, const Message& message, bool) {
     if (const auto* commands = std::get_if<Commands>(&message)) {
         for (const auto& command : commands->commands) {
             latestCommand = std::max(latestCommand, command.sequence);
+            if (frame >= 74 && command.slot == 0 && command.right && command.left && command.firearmShot)
+                aimedShot = command;
             if (command.slot == viewer::stakeSlot && command.left) {
                 require(!command.firearmShot, "Clicking the stake must not create a firearm report");
                 encode(Commands{{command}});
@@ -463,6 +466,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             in.capture = true;
             button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
             require(in.camera.viewMode() == viewer::Camera::ViewMode::original, "Pistol entered scope view");
+            require(in.aiming() && command(in, window, false, 0).right, "Pistol aim did not reach the server");
+            button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0);
+            require(!in.aiming() && !command(in, window, false, 0).right, "Pistol aim persisted after release");
             authoritative.slot = 4; authoritative.loaded = 1;
             break;
         case 13:
@@ -1131,6 +1137,34 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             break;
         case 68:
             checkSavedSettings(in, 1000, 3);
+            authoritative.slot = 0; authoritative.loaded = 12; authoritative.melee = {};
+            break;
+        case 69:
+            capture("pistol-ready");
+            button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
+            require(in.aiming(), "Pistol aim did not start after restoring focus");
+            break;
+        case 70: case 71: case 72: case 73:
+            // The client caps each frame delta at 100 ms. Allow a complete raise.
+            std::this_thread::sleep_for(std::chrono::milliseconds(70));
+            break;
+        case 74:
+            capture("pistol-aimed");
+            require(differences(frames.size()-6,frames.size()-1)>1500, "Held aim did not lift the pistol into view");
+            button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+            button(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            break;
+        case 75:
+            // Frame 74 may have issued no fixed-step command. The first
+            // tick after its wait must carry the pending click.
+            break;
+        case 76:
+            require(aimedShot && aimedShot->firearm.raise == 1 && glm::length(aimedShot->firearm.slope) > 0 &&
+                    aimedShot->firearmShot->scope == 0 && aimedShot->pitch == in.camera.pitchDegrees() &&
+                    aimedShot->movement.yawDegrees == in.camera.yawDegrees(),
+                    "Aimed shot lost the raised sight or moved the mouse camera");
+            button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_RELEASE, 0);
             selectionAcknowledgements(window);
             glfwSetWindowShouldClose(window, true);
             break;
@@ -1240,7 +1274,7 @@ int main(int argc, char** argv) {
         std::ofstream(fixture / "ui/hud.vert", std::ios::app)
             << "\n#if __VERSION__ != " << expectedGLSL << "\n#error Wrong HUD shader target\n#endif\n";
         viewer::saveSettings(clientOptions.settingsFile, {clientOptions.graphics, clientOptions.audioSettings});
-        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 69 && stakeClickSent,
+        require(multiplayer::runClientSession(clientOptions, sharedWindow.get()) == 0 && frame == 77 && stakeClickSent,
                 "Graphical client did not finish all weapon, command wheel, page-tab and live settings checks");
         if (scaledDisplay) {
             std::ifstream screenshot(clientOptions.screenshot);

@@ -12,6 +12,12 @@
 #include <stdexcept>
 
 namespace multiplayer {
+bool gripsFirearm(const PlayerState& player) {
+    return player.slot < 4 && !player.melee.enabled && !player.grip && !player.holdingProp &&
+        !player.handInventoryActive && !player.movement.vault && player.vehicle == noVehicle &&
+        player.weaponSwitchRemaining <= 0;
+}
+
 namespace {
 using glm::vec3;
 viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::VehicleLayer& cars,
@@ -30,14 +36,15 @@ viewer::PlayerPalette seatedPose(const PlayerState& player, const viewer::Vehicl
 }
 
 void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const viewer::PlayerLocomotionPose& locomotion,
-               float dt, bool snap, glm::vec3 displacement, PlayerPoseSources sources) {
+               float dt, bool snap, glm::vec3 displacement, const PlayerPoseSources& sources) {
     const auto& movement = player.movement;
     const float torsoYaw = locomotion.torsoYaw;
     pose.yawOffset = std::remainder(player.yaw - torsoYaw, 360.f);
     pose.pitch = player.pitch;
     pose.lean = glm::mat4(1);
     vec3 eye{};
-    if (movement.lean != 0 || player.grip) {
+    const bool firearm = sources.firearmContacts && gripsFirearm(player);
+    if (movement.lean != 0 || player.grip || firearm) {
         viewer::FPSController body;
         body.restoreMovement(movement);
         const auto height = body.eyeHeight();
@@ -49,7 +56,7 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
     const vec3 right(-std::sin(angle), 0, std::cos(angle));
     const auto contacts = player.grip ? propContacts(*player.grip, sources.boxes, sources.items,
                                                      eye - vec3(0,.26f,0), right)
-                                      : viewer::HandContacts{};
+                                      : firearm ? sources.firearmContacts(player) : viewer::HandContacts{};
 
     // Blend flags on the same playback clock as the feet. Discontinuous
     // samples start directly in the new pose, without old hand constraints.
@@ -90,14 +97,17 @@ void upperBody(viewer::PlayerUpperBody& pose, const PlayerState& player, const v
         } else if (contact) {
             target.palm = contact->palm;
             target.orientation = contact->orientation;
-            target.elbow = eye + (i == 0 ? -.265f : .265f) * right - vec3(0,.46f,0);
+            // Give the trigger elbow room outside the stock, even with the
+            // support shoulder forward and the wrist close to the chest.
+            const float width = firearm && i == 1 && player.slot != 0 ? .50f : .265f;
+            target.elbow = eye + (i == 0 ? -width : width) * right - vec3(0,.46f,0);
         } else if (target.weight > 0) {
             target.palm += displacement;
             target.elbow += displacement;
         }
         // Resting arms can brace against a ledge or the ground. An active
         // hand can still follow its physical target independently.
-        const bool active = ((body.striking | body.returning) & (1u << i)) != 0 || (i == 0 && contact);
+        const bool active = ((body.striking | body.returning) & (1u << i)) != 0 || ((firearm || i == 0) && contact);
         const float weight = body.enabled || contact ? (active ? 1.f : 1.f - support) : 0.f;
         target.weight = approach(target.weight, weight, active ? .045f : .12f);
         // A planted hand takes precedence over an interpolated action.
@@ -143,16 +153,21 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         const bool warp = seconds == actor.time && glm::distance(movement.feet, actor.feet) > .4f;
         const bool reset = created || actor.seated || seconds < actor.time || warp;
         const float dt = reset ? 0 : static_cast<float>(seconds - actor.time);
-        if (!reset && dt == 0 && !p.grip) continue;
+        if (!reset && dt == 0 && !p.grip && !(sources.firearmContacts && gripsFirearm(p))) continue;
         const viewer::PlayerGround ground(world, sources.stairs);
         if (reset) actor.motion.reset(movement, ground);
         const bool snapped = reset || (dt > 0 && !actor.motion.update(dt, movement, ground));
         if (snapped) actor.upper = {};
-        upperBody(actor.upper, p, actor.motion.pose(), dt, snapped, movement.feet - actor.feet, sources);
+        auto pose = actor.motion.pose();
+        if (sources.firearmContacts && gripsFirearm(p) && p.slot != 0) {
+            // Lead with the support shoulder as in the two-handed view
+            // model. Keep the pelvis, planted feet and gaze independent.
+            pose.torsoYaw += 25.f * (1.f - glm::smoothstep(1.f,2.f,pose.posture));
+        }
+        upperBody(actor.upper, p, pose, dt, snapped, movement.feet - actor.feet, sources);
         actor.seated = false;
         actor.feet = movement.feet;
         actor.time = seconds;
-        auto pose = actor.motion.pose();
         viewer::playerRig::applyKick(pose, p.kick, ground);
         actor.palette = viewer::playerSkinMatrices(pose, actor.upper);
     }

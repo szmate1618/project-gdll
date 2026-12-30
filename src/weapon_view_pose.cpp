@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <vector>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace viewer {
 namespace {
@@ -77,4 +78,24 @@ glm::mat4 weaponViewPose(const Model& model, bool handgun, WeaponViewBody body) 
     return glm::translate(glm::mat4(1), target) * rotation * glm::translate(glm::mat4(1), -mount);
 }
 
+glm::mat4 firearmMount(std::size_t slot, const glm::mat4& ready, const FirearmPose& pose) {
+    if (slot >= 3 || pose.raise == 0) return ready;
+    if (pose.raise < 0) {
+        const auto low = glm::translate(glm::mat4(1), glm::vec3(0, .055f, 0) * pose.raise);
+        return glm::rotate(low * ready, glm::radians(10.f * pose.raise), {1,0,0});
+    }
+    // Front references on the slide, rail and rib in model metres. Leave
+    // room just above them for the reticle. Drop the rear of the stock
+    // slightly so the player's cheek and trigger hand clear the eye.
+    constexpr glm::vec3 sights[] = {{0,.049f,-.09f},{-.0113f,.074f,-.23f},{0,.028f,-.45f}};
+    constexpr float pitch[] = {2, 4, 5};
+    const glm::vec3 origin(ready[3]);
+    const auto tilt = glm::angleAxis(glm::radians(pitch[slot]), glm::vec3(1,0,0));
+    const glm::vec3 aligned(-glm::vec2(tilt * sights[slot]), origin.z);
+    const auto position = glm::mix(origin, aligned, pose.raise);
+    const auto rotation = glm::slerp(glm::quat_cast(ready), tilt, pose.raise);
+    // Rotate around the eye, keeping the front reference on the projected ray.
+    const auto point = glm::inverse(glm::lookAt(glm::vec3(0), glm::vec3(pose.slope,-1), glm::vec3(0,1,0)));
+    return glm::translate(point, position) * glm::mat4_cast(rotation);
+}
 } // namespace viewer

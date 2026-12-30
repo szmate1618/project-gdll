@@ -1145,8 +1145,9 @@ for a left hook, left for a right hook, up for an uppercut or down to cancel.
 The camera holds steady during the gesture. Each press allows one attempt
 after 12 pixels of travel. Hold **B** to guard while standing or crouching.
 The server checks facing, guard timing and [stamina costs](../docs/VIEWER.md#prototype-weapons-and-inventory).
-With other items, left click fires or throws and
-right click cycles the scope. R reloads and L toggles the flashlight.
+Left click fires or throws. On foot, **hold right mouse** to aim the pistol,
+SMG or shotgun and release for hip fire. The sniper cycles scope views on
+right click. R reloads and L toggles the flashlight.
 Other players' flashlights illuminate the scene day and night, following their aim and
 stance. Each player's L toggle is replicated independently. Switching off your own
 light leaves theirs visible. Remote beams use the same 40 m range and exposure
@@ -1276,8 +1277,10 @@ displayed animation frames, including predicted movement and animation LoD.
 The ray query reuses the renderer's two-level zombie visibility grid and checks
 client scene occlusion; it adds no spatial index or historical pose buffer.
 Reports contain pellet IDs, zombie IDs, hit classifications and bone-local
-contact points. The report also includes scope mode. The server traces any
-pellet that missed actors against window glass and intervening geometry.
+contact points. The report also includes scope mode and the combined sight
+offset and random dispersion. Retries reuse that offset for every pellet.
+For pellets that miss actors, the server checks window glass and intervening
+geometry.
 
 Reports travel inside numbered input commands, so retransmission cannot apply
 a hit twice. The server accepts shots using its equipped weapon, switching and
@@ -1413,7 +1416,15 @@ pump shotgun as single-player, including the eye-height hand/shoulder poses.
 The displayed model follows the server-confirmed equipped slot; a pending or
 rejected selection keeps the current model. Scope and Object handling hide
 the weapon. Only scoped weapons enable zoom, and a confirmed weapon change
-resets zoom. Remote players retain their simple body models.
+resets zoom.
+
+Held aim keeps the camera steady. The hands, crosshair and shot center follow
+one [sight calculation](../docs/VIEWER.md#prototype-weapons-and-inventory).
+The client predicts the slower aimed walk and the server applies the same cap.
+Protocol 138 carries the raise fraction and eye-relative sight direction for
+the pistol, SMG and shotgun. Other clients interpolate the pose and fit both
+palms to the displayed weapon, including recoil and shotgun pump travel.
+Use matching clients, servers and weapon settings.
 
 Slot 5 throws a grey/red octagonal HE grenade on left click. The server owns
 its 3-second fuse, shared prop physics, 8 m occluded blast, and outward impulses.

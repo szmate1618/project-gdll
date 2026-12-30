@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model.hpp"
+#include "weapon_aim.hpp"
 
 namespace viewer {
 
@@ -14,5 +15,8 @@ struct WeaponViewBody {
 // Rigid model-to-eye transform: camera-local X right, Y up, forward -Z.
 // Handguns anchor at the palm; stocked weapons anchor at the shoulder pocket.
 glm::mat4 weaponViewPose(const Model& model, bool handgun, WeaponViewBody body);
+
+// Blend the relaxed and sighted mounts around the ready transform.
+glm::mat4 firearmMount(std::size_t slot, const glm::mat4& ready, const FirearmPose& pose);
 
 } // namespace viewer
