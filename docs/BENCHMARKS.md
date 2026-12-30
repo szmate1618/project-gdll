@@ -25,6 +25,9 @@ The [first wind gust](benchmarks/wind-debris-2026-12-27.md) explains the
 later frame 874 stall, benchmark readbacks and variation between launches.
 The [nearby crowd depth pass](benchmarks/crowd-depth-2026-12-27.md) explains
 the earlier street and forest hitches and measures them with instant replay on.
+The [first flashlight shadow](benchmarks/flashlight-casters-2026-12-30.md)
+compares the house, truck and sunset routes when multiplayer starts with
+dormant zombies. It measures the loading cost separately from gameplay.
 The [painted town comparison](benchmarks/merged-rendering-2026-12-27.md)
 measures the merged renderer against master at matched and default shadow
 resolutions with ambient occlusion off and on.

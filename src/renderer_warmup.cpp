@@ -35,22 +35,42 @@ void Renderer::warmInteriorDraws() {
     glBindVertexArray(0);
 }
 
-const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const Model& model, BirdRenderer* birds) {
+void Renderer::prepareIdleFlashlightCaster() {
+    // Multiplayer slots can all be dormant until the first snapshot. Exercise
+    // the real animated depth draw once, even when the beam starts empty.
+    if (zombieGpuCrowd_ || zombieRenderStats_.flashlightLevels[0]) return;
+    for (auto& batch : zombieBatches_) {
+        if (!batch.count) continue;
+        ZombieGPUInstance idle{};
+        idle.transform = glm::mat4(1);
+        idle.animationStep = 1;
+        idle.boneBase = -1;
+        // Only this hidden view's light list changes. prepareZombieDraws
+        // clears it before the next view without publishing a camera pose.
+        batch.flashlightInstances.push_back(idle);
+        break;
+    }
+}
+
+const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const Model& model, BirdRenderer* birds,
+                                                  CosmeticDetail startupDetail) {
     // The driver can defer work until a draw uses actual geometry and
     // textures. These hidden views never advance simulation or presentation.
-    const auto draw = [&](const Camera& view, CosmeticDetail detail, const std::function<void()>& opaque = {},
-                          const std::function<void(const glm::mat4&)>& npcShadows = {}) {
+    const auto draw = [&](const Camera& view, CosmeticDetail detail) {
         setCosmeticDetail(detail, model);
-        render(view, 0., opaque, 0., npcShadows);
+        render(view, 0., {}, 0.);
     };
     const auto saved = dayNight_;
     dayNight_ = dayNightLighting(12);
-    // Interior draws share a program across Low, Cached and Full. Off has its own.
+    // Low, Cached and Full share a program. Warm the animated flashlight
+    // shadow only for the program that will be used on entering play.
     const auto interiors = [this] { warmInteriorDraws(); };
-    draw(camera, CosmeticDetail::Off, interiors, [birds](const glm::mat4&) {
+    setCosmeticDetail(CosmeticDetail::Off, model);
+    renderFrame(camera, 0., interiors, 0., [birds](const glm::mat4&) {
         if (birds) birds->warmDiveShadows();
-    });
-    draw(camera, CosmeticDetail::Low, interiors);
+    }, startupDetail == CosmeticDetail::Off);
+    setCosmeticDetail(CosmeticDetail::Low, model);
+    renderFrame(camera, 0., interiors, 0., {}, startupDetail != CosmeticDetail::Off);
 
     // In particular, a forest start may not submit any close cars. Use
     // a real instance so the daylight programs see glass and wheel meshes.

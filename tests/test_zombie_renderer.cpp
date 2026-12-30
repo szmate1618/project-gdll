@@ -290,6 +290,18 @@ void renderSharedTextures() {
     }
 }
 
+template<class Draw>
+GLuint countPrimitives(Draw draw) {
+    GLuint query = 0, primitives = 0;
+    glGenQueries(1, &query);
+    glBeginQuery(GL_PRIMITIVES_GENERATED, query);
+    draw();
+    glEndQuery(GL_PRIMITIVES_GENERATED);
+    glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
+    glDeleteQueries(1, &query);
+    return primitives;
+}
+
 void renderCombatStartup() {
     // Installing eyesight after resize gives the same camera without the
     // loading draws. Compare both the first clear and the first real impact.
@@ -313,16 +325,6 @@ void renderCombatStartup() {
         glEnable(GL_BLEND);
         glColorMask(GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        const auto countPrimitives = [&](auto draw) {
-            GLuint query = 0, primitives = 0;
-            glGenQueries(1, &query);
-            glBeginQuery(GL_PRIMITIVES_GENERATED, query);
-            draw();
-            glEndQuery(GL_PRIMITIVES_GENERATED);
-            glGetQueryObjectuiv(query, GL_QUERY_RESULT, &primitives);
-            glDeleteQueries(1, &query);
-            return primitives;
-        };
         auto primitives = countPrimitives([&] { renderer.resize(width - 1, height); });
         if ((primitives != 0) != prepare || countPrimitives([&] { renderer.resize(width, height); }) != 0)
             throw std::runtime_error("Combat draws must run once on the first player target");
@@ -373,6 +375,58 @@ void renderCombatStartup() {
     // makeAsset's one mesh contains two quads, four triangles in total.
     if (check(viewer::CrowdShading::OpaqueForward) != standard + 4)
         throw std::runtime_error("Expected exactly one startup draw for nearby crowd depth");
+}
+
+void renderFlashlightStartup() {
+    // As on a client waiting for its first snapshot, there is a slot but
+    // nobody to draw. The first asset has no instance buffer capacity.
+    viewer::ZombieLayer layer;
+    layer.assets = {makeAsset(2, 2), makeAsset(1, 2)};
+    auto& actor = layer.instances.emplace_back();
+    actor.asset = 1;
+    actor.removed = true;
+    layer.rebuildSpatialIndex();
+    const viewer::Model model{};
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR, nullptr, &layer);
+    renderer.resize(128, 72);
+    viewer::Camera camera;
+    camera.setPosition({0, .75f, 4});
+    camera.setOrientation(-90, 0);
+    const auto warm = [&](viewer::CosmeticDetail detail) {
+        return countPrimitives([&] { renderer.warmMaterials(camera, model, nullptr, detail); });
+    };
+    renderer.setShadowCasters(viewer::ShadowCasters::Trees);
+    const auto empty = warm(viewer::CosmeticDetail::Cached);
+    renderer.setShadowCasters(viewer::ShadowCasters::Npcs);
+    for (auto detail : {viewer::CosmeticDetail::Off, viewer::CosmeticDetail::Cached}) {
+        if (warm(detail) != empty + 4)
+            throw std::runtime_error("Expected one four-triangle flashlight caster during loading");
+    }
+    renderer.render(camera);
+    if (!actor.removed || renderer.zombieVisibleCount() || renderer.zombieRenderStats().shadowTriangles ||
+        renderer.zombieRenderStats().flashlightTriangles)
+        throw std::runtime_error("Loading left a synthetic caster in the live scene");
+
+    layer.activateInteriorZombie(0, glm::mat4(1));
+    renderer.updateZombies(layer);
+    // A real caster already fills the one available slot during loading.
+    warm(viewer::CosmeticDetail::Cached);
+    bool checked = false;
+    renderer.render(camera, 0., {}, 0., [&](const glm::mat4&) {
+        GLint program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        const auto location = glGetUniformLocation(program, "uAnimationLayout");
+        std::array<GLint, 3> layout{};
+        if (location < 0) throw std::runtime_error("Expected the shared shadow shader");
+        glGetUniformiv(program, location, layout.data());
+        if (layout != std::array<GLint, 3>{})
+            throw std::runtime_error("Animated shadow state leaked into rigid draws");
+        checked = true;
+    });
+    if (!checked || renderer.zombieVisibleCount() != 1 || renderer.zombieRenderStats().shadowTriangles != 4 ||
+        renderer.zombieRenderStats().flashlightTriangles != 4)
+        throw std::runtime_error("First live zombie must cast both shadows after loading");
+    viewer::Renderer::checkErrors("flashlight shadow startup");
 }
 
 void renderBodyStains() {
@@ -2261,6 +2315,7 @@ int main(int argc, char** argv) {
         renderAnimationFloatFallbackAndLivePalette();
         renderHealthyAndWoundedBatches();
         renderCombatStartup();
+        renderFlashlightStartup();
         renderBodyStains();
         renderDistantHeadSurfaces();
         renderFrustumCulling();

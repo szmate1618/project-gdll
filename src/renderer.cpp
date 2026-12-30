@@ -753,6 +753,12 @@ void Renderer::applyBasicSamplersAndVisibility() {
 void Renderer::render(const Camera& camera, double animationSeconds, const std::function<void()>& drawOpaque,
                       std::optional<double> presentationSeconds,
                       const std::function<void(const glm::mat4&)>& drawNpcSunShadows) {
+    renderFrame(camera, animationSeconds, drawOpaque, presentationSeconds, drawNpcSunShadows, false);
+}
+
+void Renderer::renderFrame(const Camera& camera, double animationSeconds, const std::function<void()>& drawOpaque,
+                           std::optional<double> presentationSeconds,
+                           const std::function<void(const glm::mat4&)>& drawNpcSunShadows, bool warmZombieShadow) {
     staticPass_ = StaticPass::All;
     vegetationStats_ = {};
     liveVegetation_.reset();
@@ -848,6 +854,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
     }
     if (flashlightCasting) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::shadows);
+        if (warmZombieShadow && zombieShadows_) prepareIdleFlashlightCaster();
         // First-use shadow-map allocation changes the unit-0 texture binding.
         materialState_.reset();
         drawFlashlightShadows(flashlight, animationSeconds);

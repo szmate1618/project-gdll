@@ -180,6 +180,9 @@ void Renderer::drawShadowCasters(const glm::mat4& view, const glm::mat4& project
     if (zombieShadows_) {
         drawZombies(pass);
         drawDogs(pass);
+        // Rigid casters share this program. A stale animation layout can
+        // trigger a separate driver specialization for their first draw.
+        glUniform3i(animationLayoutLocation_, 0, 0, 0);
     }
     drawFloorplans();
     if (objectShadows_) {

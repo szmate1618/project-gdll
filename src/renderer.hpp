@@ -364,7 +364,8 @@ public:
     // Pass the validated pole manifest. An empty path disables night lighting.
     void setStreetlights(const std::filesystem::path& poles);
     // Hidden startup draws only, before applying the saved graphics settings.
-    const StreetlightRenderer* warmMaterials(const Camera& camera, const Model& model, BirdRenderer* birds = nullptr);
+    const StreetlightRenderer* warmMaterials(const Camera& camera, const Model& model, BirdRenderer* birds = nullptr,
+                                            CosmeticDetail startupDetail = CosmeticDetail::Full);
     // Borrow only during render's drawOpaque callback, while the field is bound.
     const StreetlightRenderer* streetlightFrame() const { return streetlightFrame_; }
     void setRain(bool enabled, RainEffects effects = {});
@@ -756,7 +757,11 @@ private:
     void setVehicleAppearance(const VehicleAppearance* fit, glm::vec4 damageFit = {});
     void drawVehicleMesh(const ModelGPU& model, const MeshGPU& mesh, const glm::mat4& transform,
                          bool shadowPass, bool twoSided = false);
+    void renderFrame(const Camera& camera, double animationSeconds, const std::function<void()>& drawOpaque,
+                     std::optional<double> presentationSeconds,
+                     const std::function<void(const glm::mat4&)>& drawNpcSunShadows, bool warmZombieShadow);
     void warmInteriorDraws();
+    void prepareIdleFlashlightCaster();
     void warmVehicleDraws();
     void prepareVehicleDraws(const Camera& camera, const glm::mat4& projection);
     void releaseVehicleAssets() noexcept;

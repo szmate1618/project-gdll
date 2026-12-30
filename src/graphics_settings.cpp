@@ -55,7 +55,7 @@ const StreetlightRenderer* initializeRendererSettings(Renderer& renderer, const 
     renderer.updateVehicles(vehicles);
     // Include the flashlight's detailed actor silhouettes in the loading draws.
     renderer.setShadowCasters(settings.shadowCasters);
-    const auto* lamps = renderer.warmMaterials(camera, model, birds);
+    const auto* lamps = renderer.warmMaterials(camera, model, birds, settings.cosmeticDetail);
     applyRendererSettings(renderer, model, settings);
     return lamps;
 }

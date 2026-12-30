@@ -81,6 +81,10 @@ now uses the configured shadow casters and draws one idle pose for
 each eligible close [zombie mesh](../../src/zombie_renderer.cpp).
 It does not move any actors. The regular frame loop has no added waits.
 
+The [multiplayer follow-up](flashlight-casters-2026-12-30.md) covers a
+different start where all slots can still be dormant. The current renderer
+prepares one idle caster for the startup material program if needed.
+
 The table reports ranges across four runs per build, including both AO
 settings. The two crowd rows show the maximum CPU frame time in each
 window, using the one-based frame numbers in the profile. CPU and GPU
