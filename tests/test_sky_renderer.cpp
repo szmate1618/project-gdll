@@ -209,12 +209,14 @@ void checkRainbow(viewer::Renderer& renderer, viewer::Camera camera) {
 }
 
 void checkMoonPhases(viewer::Renderer& renderer, viewer::Camera camera) {
-    auto night = viewer::dayNightLighting(0);
-    camera = camera.aimed(-night.sun.direction);
+    const auto midnight = viewer::dayNightLighting(0);
+    camera = camera.aimed(-midnight.sun.direction);
     camera.cycleViewMode(); // Resolve the curve of the crescent at ten degrees.
     int area[8]{};
     for (unsigned phase = 0; phase < 8; ++phase) {
+        auto night = midnight;
         night.moonPhase = phase;
+        viewer::applyMoonlight(night, {});
         renderer.setDayNightLighting(night);
         renderer.render(camera);
         const auto image = pixels();

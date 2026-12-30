@@ -42,6 +42,7 @@
 #include "upload_memory.hpp"
 #include "voice.hpp"
 #include "flashlights.hpp"
+#include "night_lighting.hpp"
 #include "renderer.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
@@ -587,6 +588,7 @@ struct Graphics {
     bool hidden = false;
     viewer::WeatherOptions weather;
     viewer::Atmosphere atmosphere;
+    viewer::DarkAdaptation darkAdaptation;
     std::optional<viewer::CameraOcclusion> cameraOcclusion;
     std::optional<viewer::TerrainHorizon> terrainHorizon;
     std::optional<viewer::SceneryOcclusion> sceneryOcclusion;
@@ -1215,6 +1217,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     if (scene.campaignMode) while (scene.boxes->count()) scene.boxes->remove(scene.boxes->count()-1);
 #ifdef MP_GRAPHICS
                     in.combatCamera={};
+                    graphics.darkAdaptation = {};
                     graphics.weaponFeedback = {};
                     localPunch = {};
                     if (graphics.players) graphics.players->resetLocomotion();
@@ -1808,14 +1811,15 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             const double seconds = snapshots.animationSeconds();
             auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(seconds));
             if (lighting.sun.direction.y < 0) lighting.moonPhase = scene.dayNight.moonPhaseAt(seconds);
+            const auto weather = graphics.weather.at(seconds);
             if (graphics.weather.changing) {
-                const auto weather = graphics.weather.at(seconds);
                 weather.applyLighting(lighting, seconds, options.lightning);
                 graphics.renderer->setWeather(weather);
                 graphics.renderer->setAtmosphere(weather.atmosphere(graphics.atmosphere));
                 graphics.audio->setWeather(weather);
             }
             if (lighting.lightning.brightness > 0) graphics.audio->lightning(lighting.lightning);
+            viewer::applyMoonlight(lighting, weather);
             const auto listener = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : prediction.eye();
             graphics.audio->setUnderwater(viewer::waterExposure(*scene.collision,listener,in.driver.car()).submerged());
             const auto radio = ownState.health > 0 && !in.inSleepSession
@@ -1888,6 +1892,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     viewer::equippedTorchItem(ownState.slot < viewer::weaponIds.size() ? inventoryWeapons : weaponDefinitions,
                                               *inventory) : nullptr;
                 renderer.setFlashlight(in.flashlight && !localTorch);
+                const bool heldLight = !in.driver.occupied() && (in.flashlight || localTorch);
+                if (!in.inSleepSession)
+                    graphics.darkAdaptation.apply(lighting, static_cast<float>(dt), heldLight, viewCamera.position(), pointLights);
                 if (showWeapon && ownState.slot == viewer::swordSlot)
                     pointLights.push_back(graphics.weapon->swordLight(heldMotion, glm::inverse(viewCamera.view())));
                 auto remoteEffects = graphics.players->weaponEffects(snapshots.players(), self, snapshots.animationSeconds());

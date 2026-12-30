@@ -11,6 +11,7 @@
 #include "scene_upload_memory.hpp"
 #include "gpu_trees.hpp"
 #include "building_appearance.hpp"
+#include "night_lighting.hpp"
 #include "weather.hpp"
 #include "camera_occlusion.hpp"
 #include "terrain_horizon.hpp"
@@ -2759,6 +2760,7 @@ int run(const Options& options) {
         }
     };
     anchorGroundFog();
+    viewer::DarkAdaptation darkAdaptation;
     double displayedHour = options.dayNight.startHour;
     if (!options.night) {
         renderer.setDayNightLighting(viewer::dayNightLighting(displayedHour, {}, {}, atmosphere));
@@ -3099,8 +3101,8 @@ int run(const Options& options) {
         auto lighting = viewer::dayNightLighting(displayedHour, {}, {}, atmosphere);
         if (!options.night && lighting.sun.direction.y < 0)
             lighting.moonPhase = options.dayNight.moonPhaseAt(simulationClock.seconds());
+        const auto weather = options.weather.at(app.displayedAnimationSeconds);
         if (options.weather.changing) {
-            const auto weather = options.weather.at(app.displayedAnimationSeconds);
             weather.applyLighting(lighting, app.displayedAnimationSeconds, options.lightning);
             renderer.setWeather(weather);
             renderer.setAtmosphere(weather.atmosphere(atmosphere));
@@ -3108,8 +3110,7 @@ int run(const Options& options) {
         } else if (options.weather.rain && options.lightning)
             viewer::applyRainLightning(lighting, app.displayedAnimationSeconds);
         if (lighting.lightning.brightness > 0) audio.lightning(lighting.lightning);
-        renderer.setDayNightLighting(lighting);
-        const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
+        viewer::applyMoonlight(lighting, weather);
         // Mouse orientation remains immediate; interpolate only solved position
         // and body snapshots so render rate never changes movement or punch work.
         const float presentationAlpha = physics->interpolationAlpha();
@@ -3173,6 +3174,12 @@ int run(const Options& options) {
         const auto* localTorch=!movement.vault && !app.driver.occupied() && !app.weaponSwitch.pending() && !contacts.right ?
             viewer::equippedTorchItem(app.weapons,app.inventory) : nullptr;
         renderer.setFlashlight(app.flashlight && !localTorch);
+        auto pointLights = grenades.lights(simulationClock.seconds());
+        const bool heldLight = !app.driver.occupied() && (app.flashlight || localTorch);
+        if (!sleepPlan.state().asleep(1))
+            darkAdaptation.apply(lighting, dt, heldLight, viewCamera.position(), pointLights);
+        renderer.setDayNightLighting(lighting);
+        const auto dayNightTint = viewer::dayNightDisplayTint(lighting);
         weaponOverlay.setLighting(lighting, viewCamera);
         const auto heldFlames=weaponOverlay.torchFlames(app.weapons.slot(),localTorch,heldMotion,glm::inverse(viewCamera.view()));
         auto flash = muzzleFlash.light(simulationClock.seconds());
@@ -3195,7 +3202,6 @@ int run(const Options& options) {
         renderer.setFireEffects(fireEffects,simulationClock.seconds());
         renderer.updateGrenades(grenades.poses());
         renderer.updateVegetationBlasts(grenades.explosions(simulationClock.seconds()));
-        auto pointLights=grenades.lights(simulationClock.seconds());
         if (showWeapon && app.weapons.slot() == viewer::swordSlot)
             pointLights.push_back(weaponOverlay.swordLight(heldMotion, glm::inverse(viewCamera.view())));
         const auto heldLights=viewer::torchLights(heldFlames,simulationClock.seconds());

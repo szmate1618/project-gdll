@@ -84,8 +84,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
     const float twilight = (1.f - glm::smoothstep(0.f, .32f, sun.y)) * glm::smoothstep(-.105f, 0.f, sun.y);
     const bool moon = sun.y < -.06f;
     // The projected terminator sweeps across the disc, then reverses sides.
-    const float phase = moon ? glm::cos(glm::radians(45.f * lighting.moonPhase)) : 1.f;
-    const float litFraction = .5f * (1.f + phase);
+    const float litFraction = moon ? moonLitFraction(lighting.moonPhase) : 1.f;
     const auto light = moon ? -sun : sun;
     const float visibility = moon ? glm::smoothstep(.06f, .18f, light.y)
                                   : glm::smoothstep(-.06f, .01f, sun.y);
@@ -144,7 +143,7 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         glUniformMatrix4fv(discProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
         glUniform4f(discLight_, light.x, light.y, light.z, moon ? .016f : .012f);
         glUniform4f(discColor_, color.r, color.g, color.b, visibility * (1.f - overcast));
-        glUniform2f(discPhase_, phase, lighting.moonPhase < 4 ? 1.f : -1.f);
+        glUniform2f(discPhase_, 2.f * litFraction - 1.f, lighting.moonPhase < 4 ? 1.f : -1.f);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
     if (overcast < 1.f && sun.y < 0.f) {

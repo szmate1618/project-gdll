@@ -5633,8 +5633,27 @@ volume. Very tall or distant casters can still exceed that volume. At zero
 sunlight the pass is skipped and shadow sampling is disabled, then both resume
 at dawn. The cycle reuses the same shadow map.
 The simulation clock and midnight scheduling are in `src/day_night_clock.hpp/.cpp`;
-lighting evaluation remains in `src/day_night.hpp/.cpp`. The same session clock
+the solar cycle is in `src/day_night.hpp/.cpp`. The same session clock
 wakes [upstairs interior zombies](FLOORPLANS.md#interior-zombie-encounters) at midnight.
+
+### Moonlight and dark adaptation
+
+The viewer and multiplayer client use the visible moon phase to light the
+landscape. As twilight fades, a clear full moon adds cool ambient light to
+surfaces, foliage and the distant haze. The new moon leaves the base night
+palette intact. Overcast skies and mist reduce the moonlight. The moon casts
+no directional light or shadows.
+
+Each local player gradually sees more in the dark. With the flashlight off,
+the eyes recover about 95% of the available sensitivity in 25 seconds. A
+flashlight or a burning torch in hand reduces sensitivity over about two
+seconds. Lightning and nearby grenade flashes can briefly reduce it further.
+Daylight resets adaptation. The effect leaves the HUD and light sources alone.
+
+`src/night_lighting.hpp/.cpp` adjusts the existing ambient colors once per view.
+It uses the clock, weather and local light state without sampling the screen.
+Freezing the world clock keeps the moon fixed while the eyes still adapt.
+For repeatable captures use `--fixed-step` and the same frame count.
 
 ### Sky
 
@@ -5767,12 +5786,12 @@ Enable fixed night mode explicitly at launch:
 ./build/godollo_viewer output/godollo.glb --fps --night
 ```
 
-Without `--night`, the viewer follows the day/night cycle. `--night` freezes
-the existing night lighting and cannot be combined with `--time-of-day` or
-`--day-length`. Fixed night mode disables sunlight and its shadow pass, uses
-weak blue ambient light, and changes the sky and fog to a
-dark matching color. Fog density, height, and start distances keep their current
-settings; `--no-haze` and `--no-ground-fog` still work.
+Without `--night`, the viewer follows the day/night cycle. `--night` fixes
+the time at midnight under a full moon and cannot be combined with
+`--time-of-day` or `--day-length`. It disables sunlight and its shadow pass.
+[Moonlight and dark adaptation](#moonlight-and-dark-adaptation) still respond
+to weather and local light. Fog density, height and start distances keep
+their current settings. `--no-haze` and `--no-ground-fog` still work.
 
 ### Flashlights and headlights throughout the day
 
@@ -6455,7 +6474,7 @@ src/sun_lighting.{hpp,cpp} Lighting settings and stable local shadow coverage
 src/day_night_clock.{hpp,cpp} Simulation clock hours and absolute midnight scheduling
 src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
-src/night_lighting.hpp     Night ambient, sky/fog color, and camera flashlight settings
+src/night_lighting.{hpp,cpp} Moonlight, dark adaptation and camera flashlight settings
 src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon, stars and rainbows
 src/cloud_renderer.{hpp,cpp}  Optional drifting clouds and storm cover
 src/streetlight_renderer.{hpp,cpp}  Optional night lamp halos and ground pools

@@ -653,7 +653,8 @@ add_library(viewer_weapon_pose STATIC src/weapon_view_pose.cpp)
 target_link_libraries(viewer_weapon_pose PUBLIC viewer_model)
 viewer_warnings(viewer_weapon_pose)
 
-add_library(viewer_sun_lighting STATIC src/sun_lighting.cpp src/day_night.cpp src/weather.cpp src/flashlight.cpp src/muzzle_flash.cpp)
+add_library(viewer_sun_lighting STATIC src/sun_lighting.cpp src/day_night.cpp src/night_lighting.cpp
+    src/weather.cpp src/flashlight.cpp src/muzzle_flash.cpp)
 target_include_directories(viewer_sun_lighting PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(viewer_sun_lighting PUBLIC glm::glm viewer_camera viewer_day_night_clock)
 viewer_warnings(viewer_sun_lighting)

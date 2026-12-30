@@ -1,4 +1,6 @@
 #include "day_night.hpp"
+#include "muzzle_flash.hpp"
+#include "weather.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -118,6 +120,94 @@ void checkOutdoorLight() {
             "Storms and thick mist must keep their local fog colour");
 }
 
+void checkMoonlight() {
+    const auto midnight = viewer::dayNightLighting(0);
+    const auto lit = [&](unsigned phase, viewer::WeatherState weather = {}) {
+        auto frame = midnight;
+        frame.moonPhase = phase;
+        viewer::applyMoonlight(frame, weather);
+        require(frame.sun.color == glm::vec3(0) && frame.sun.direction == midnight.sun.direction &&
+                frame.nightBlend == 1 && frame.beamExposure() == midnight.beamExposure(),
+                "Moonlight must keep the night shader, beams and disabled sun shadows");
+        return frame;
+    };
+    const auto full = lit(0), dark = lit(4);
+    require(dark.sun.skyAmbient == midnight.sun.skyAmbient && dark.sun.groundAmbient == midnight.sun.groundAmbient &&
+            dark.unlitColor == midnight.unlitColor && dark.fogColor == midnight.fogColor,
+            "The new moon must preserve the original night palette");
+    require(full.sun.skyAmbient.b > full.sun.skyAmbient.g && full.sun.skyAmbient.g > full.sun.skyAmbient.r &&
+            full.sun.skyAmbient.g > dark.sun.skyAmbient.g && full.sun.groundAmbient.g > dark.sun.groundAmbient.g &&
+            full.unlitColor.g > dark.unlitColor.g && full.fogColor.g > dark.fogColor.g,
+            "Cool moonlight must reach surfaces, cards and the horizon together");
+    for (unsigned phase = 1; phase <= 4; ++phase) {
+        const auto waning = lit(phase).sun.skyAmbient;
+        require(waning.g < lit(phase - 1).sun.skyAmbient.g &&
+                glm::distance(waning, lit(8 - phase).sun.skyAmbient) < 1e-6f,
+                "Matching waxing and waning crescents must give the same ambient light");
+    }
+    viewer::WeatherState cloud, mist;
+    cloud.overcast = mist.mist = 1.f;
+    require(lit(0, cloud).sun.skyAmbient.g < lit(2).sun.skyAmbient.g &&
+            lit(0, mist).fogColor.g < full.fogColor.g, "Storms and mist must attenuate moonlight");
+    // The last daylight and ambient moonlight must overlap, even before
+    // the disc is clear of the horizon. Check both ends of a full-moon night.
+    for (double hour : {18.25, 18.47, 5.53, 5.75}) {
+        auto twilight = viewer::dayNightLighting(hour);
+        viewer::applyMoonlight(twilight, {});
+        require(twilight.fogColor.g >= full.fogColor.g - .0001f,
+                "The full-moon horizon must not fade to black during twilight");
+    }
+}
+
+void checkDarkAdaptation() {
+    auto night = viewer::dayNightLighting(0);
+    night.moonPhase = 4;
+    const auto observe = [&](viewer::DarkAdaptation& eyes, int seconds, int fps, bool beam = false) {
+        auto frame = night;
+        for (int i = 0; i < seconds * fps; ++i) {
+            frame = night;
+            eyes.apply(frame, 1.f / fps, beam, {}, {});
+        }
+        return frame;
+    };
+    viewer::DarkAdaptation eyes, fast;
+    const auto early = observe(eyes, 2, 30);
+    const auto adapted = observe(eyes, 23, 30);
+    const auto settled = observe(fast, 25, 144);
+    require(early.sun.skyAmbient.g > night.sun.skyAmbient.g && early.sun.skyAmbient.g < adapted.sun.skyAmbient.g &&
+            glm::distance(adapted.sun.skyAmbient, settled.sun.skyAmbient) < 1e-5f,
+            "Sensitivity must grow gradually and consistently across frame rates");
+    auto withBeam = eyes;
+    const auto beam = observe(withBeam, 2, 60, true);
+    require(beam.sun.skyAmbient.g > night.sun.skyAmbient.g && beam.sun.skyAmbient.g < adapted.sun.skyAmbient.g &&
+            beam.beamExposure() == night.beamExposure() && beam.sun.color == glm::vec3(0),
+            "The held light should reduce adaptation without changing the beam or sun");
+    require(observe(withBeam, 25, 60).sun.skyAmbient.g > adapted.sun.skyAmbient.g,
+            "Eyes must recover after the beam is switched off");
+
+    auto flash = night;
+    viewer::applyRainLightning(flash, 8);
+    fast.apply(flash, 1.f / 60, false, {}, {});
+    const auto after = observe(fast, 1, 60);
+    require(after.unlitColor.g < beam.unlitColor.g && observe(fast, 25, 60).unlitColor.g > after.unlitColor.g,
+            "Lightning must briefly cost more sensitivity than steady flashlight use");
+    const viewer::MuzzleFlashLight blast{{1, 0, 0}, {35, 14, 3}, 12};
+    auto near = night, far = night;
+    auto other = eyes;
+    eyes.apply(near, .01f, false, {}, {blast});
+    other.apply(far, .01f, false, {20, 0, 0}, {blast});
+    require(near.sun.skyAmbient.g < beam.sun.skyAmbient.g && far.sun.skyAmbient.g >= adapted.sun.skyAmbient.g,
+            "Blast glare must be local to observers within the light range");
+    const auto noon = viewer::dayNightLighting(12);
+    auto day = noon;
+    viewer::applyMoonlight(day, {});
+    other.apply(day, .01f, false, {}, {blast});
+    require(day.sun.skyAmbient == noon.sun.skyAmbient && day.sun.groundAmbient == noon.sun.groundAmbient &&
+            day.unlitColor == noon.unlitColor && day.fogColor == noon.fogColor &&
+            observe(other, 1, 60).sun.skyAmbient.g < early.sun.skyAmbient.g,
+            "Daylight must reset adaptation and retain the original daytime grade");
+}
+
 void checkLightning() {
     for (double hour : {0.0, 6.0, 12.0}) {
         const auto base = viewer::dayNightLighting(hour);
@@ -183,6 +273,8 @@ int main() {
         checkClock();
         checkLighting();
         checkOutdoorLight();
+        checkMoonlight();
+        checkDarkAdaptation();
         checkLightning();
         checkContinuity();
         checkDisplayTint();
