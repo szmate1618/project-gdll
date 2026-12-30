@@ -105,6 +105,10 @@ void linearExtrapolation() {
     near(vehicles.pose(1).chassis.center.x, 11.9f, "Remote car did not extrapolate its own linear velocity");
     rotationNear(vehicles.pose(1).chassis.rotation, glm::angleAxis(-.075f, glm::vec3(0, 1, 0)),
         "Remote car did not extrapolate its own angular velocity");
+    const auto center = vehicles.pose(1).chassis.center;
+    const auto left = vehicles.pointVelocity(1,center - glm::vec3(.5f,0,0));
+    const auto right = vehicles.pointVelocity(1,center + glm::vec3(.5f,0,0));
+    near(right.z - left.z, 1, "Predicted riders on opposite sides lost the car's turn at takeoff");
     playback.apply(vehicles, 65.1);
     near(vehicles.pose(0).chassis.center.x, .51f, "Driver position did not advance between server updates");
     playback.apply(vehicles, 1000);
@@ -176,6 +180,7 @@ void angularExtrapolation() {
     playback.push(69, {});
     playback.apply(vehicles, 2000);
     rotationNear(vehicles.pose(0).chassis.rotation, atAngle(6), "Omitted unchanged car continued predicted rotation");
+    require(vehicles.pointVelocity(0, {0,2,1}) == next.velocity, "Rider kept the stopped car's angular motion");
     next.chassis.center.x = .9f;
     playback.push(72, {next});
     playback.apply(vehicles, 75);

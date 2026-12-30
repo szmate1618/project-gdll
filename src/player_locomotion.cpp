@@ -126,9 +126,22 @@ bool PlayerLocomotion::update(float dt, const FPSState& player, PlayerGround gro
     if (!std::isfinite(dt) || dt <= 0) return false;
     glm::vec3 travel = player.feet - root_;
     // Drop locks on teleports, large network corrections and long pauses.
-    if (!initialized_ || dt > .1f || glm::length(travel) > .4f + 9.f * dt) {
+    if (!initialized_ || dt > .1f || glm::length(travel) > .4f + (9.f + glm::length(player.vehicleCarry)) * dt) {
         reset(player, ground);
         return false;
+    }
+    if (player.grounded && player.vehicleCarry != glm::vec2(0)) {
+        // Keep planted feet and swing targets with the moving rider. Only
+        // voluntary travel drives the gait, even when the roof slides away.
+        const auto walking = player.horizontalVelocity - player.vehicleCarry;
+        const auto shift = travel - glm::vec3(walking.x, 0, walking.y) * dt;
+        travel -= shift;
+        for (int i = 0; i < 2; ++i) {
+            pose_.legs[i].foot.sole += shift;
+            pose_.legs[i].landing.sole += shift;
+            swings_[i].from.sole += shift;
+            swings_[i].aim += shift;
+        }
     }
     root_ = player.feet;
     elapsed_ += dt;

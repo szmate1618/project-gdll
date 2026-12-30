@@ -1264,6 +1264,29 @@ void jumpPose(const CollisionWorld& world, int rate, bool running) {
             "Landing did not release back to the controller's gait");
 }
 
+void roofJump(const CollisionWorld& world) {
+    FPSState state;
+    state.feet = {8, .002f, 4};
+    state.grounded = true;
+    state.horizontalVelocity = state.vehicleCarry = {0,-25};
+    PlayerLocomotion motion(clips());
+    motion.reset(state,world);
+    const auto foot = motion.pose().legs[0].foot.sole - state.feet;
+    for (int frame = 0; frame < 5; ++frame) {
+        state.feet.z -= 25.f/30;
+        require(motion.update(1.f/30,state,world) && motion.pose().speed < .001f &&
+                motion.pose().legs[0].planted && glm::distance(motion.pose().legs[0].foot.sole,state.feet+foot) < .003f,
+                "Passive riding at 90 km/h must not animate a sprint");
+    }
+    state.grounded = false;
+    state.verticalVelocity = 2;
+    state.feet += glm::vec3(0,2,-25)/30.f;
+    require(motion.update(1.f/30,state,world) && motion.pose().airborne,
+            "A roof jump at 90 km/h reset the airborne pose at 30 Hz");
+    state.feet.x += 8;
+    require(!motion.update(1.f/30,state,world), "Airborne momentum hid a teleport");
+}
+
 void shortDrop(const CollisionWorld& world, int rate) {
     // Drop from rest above the flat lane, roughly one stair height.
     FPSState state;
@@ -1308,6 +1331,7 @@ int main() try {
     const viewer::CollisionWorld world(locomotion::course());
     const viewer::CollisionWorld visible(locomotion::course(true));
     swimmingPose(world);
+    roofJump(world);
     gaitSampling();
     postureSampling();
     directionalSampling();

@@ -610,6 +610,13 @@ void thrustAuthority(const Options& options) {
         require(player.shots==3,"A physical release after handling must rearm thrust input");
     }
 }
+void equipPhysicalAxe(ServerPlayer& player) {
+    const auto* reference = player.inventory.find("reference_axe");
+    // Keep this gripped fixture distinct from the ungripped inventory prototype.
+    require(reference && player.weapons.equipCrafted(
+                reference->withCrafting(reference->inventory().model, {viewer::modelYMeleeGrip()}).renamed("velocity_fixture_axe")),
+            "Velocity fixture must equip the physical reference axe");
+}
 void currentVelocityForCraftedContact(const Options& options) {
     const auto healthAfterCut = [&](float publishedVelocityX) {
         Scene scene(options); openScene(scene);
@@ -624,11 +631,7 @@ void currentVelocityForCraftedContact(const Options& options) {
         // The world is mutable; its inspection API exposes players as const.
         auto& player = const_cast<ServerPlayer&>(world.players().at(id));
         require(player.started, "Velocity fixture must finish the input startup buffer");
-        const auto* reference = player.inventory.find("reference_axe");
-        // Keep this gripped fixture distinct from the ungripped inventory prototype.
-        require(reference && player.weapons.equipCrafted(
-                    reference->withCrafting(reference->inventory().model, {viewer::modelYMeleeGrip()}).renamed("velocity_fixture_axe")),
-                "Velocity fixture must equip the physical reference axe");
+        equipPhysicalAxe(player);
         const auto feet = player.controller.feet();
         for (std::uint64_t sequence = 1; sequence <= 50; ++sequence) {
             // Vary only last tick's published value. This stationary cut must
@@ -649,6 +652,49 @@ void currentVelocityForCraftedContact(const Options& options) {
     const float toward = healthAfterCut(-3), away = healthAfterCut(3);
     require(std::abs(toward - away) < 1e-6f,
             "Crafted contact damage must use current solved velocity rather than stale published velocity");
+}
+void airborneCraftedContact(const Options& options) {
+    const auto damage = [&](float riderSpeed, float targetSpeed) {
+        Scene scene(options); openScene(scene);
+        scene.zombies.instances.resize(1);
+        scene.zombies.rebuildSpatialIndex();
+        World world(scene);
+        const auto id = world.join();
+        for (int tick = 0; tick < 5; ++tick) world.step();
+        auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+        equipPhysicalAxe(player);
+        const auto car = scene.vehicles->add({0,viewer::vehiclePivotHeight,0});
+        player.controller.teleport({0,2,.2f});
+        player.controller.update(.5f,{},*scene.collision);
+        require(player.controller.grounded(), "Server melee fixture missed the roof");
+        auto cruising = player.controller.movementState();
+        cruising.horizontalVelocity = cruising.vehicleCarry = {riderSpeed,0};
+        player.controller.restoreMovement(cruising);
+        scene.vehicles->setPose(car,scene.vehicles->pose(car),{riderSpeed,0,0});
+        auto& zombie = scene.zombies.instances.front();
+        for (std::uint64_t sequence = 1; sequence <= 40; ++sequence) {
+            // Hold the contact geometry fixed for each run. Vary only the
+            // two velocities seen by the server's physical damage calculation.
+            const auto target = player.controller.feet() + glm::vec3(riderSpeed*tickSeconds,0,-1.25f);
+            zombie.restRoot = zombie.restTransform = zombie.transform = glm::translate(glm::mat4(1),target);
+            zombie.locomotionVelocity = {targetSpeed,0,0};
+            scene.zombies.rebuildSpatialIndex();
+            auto command = fists(sequence,true);
+            command.slot = static_cast<std::uint8_t>(viewer::craftedSlot);
+            command.movement.jump = sequence == 1;
+            if (sequence == 1) command.drag = {-40,0};
+            world.submit(id,Commands{{command}});
+            world.step();
+            require(!player.controller.grounded() && std::abs(player.velocity.x-riderSpeed) < .001f,
+                    "The server lost the rider's velocity during an airborne swing");
+            if (zombie.ragdoll) return 1.f;
+            if (const auto* injury = scene.zombies.damage().injury(0)) return 1-injury->health;
+        }
+        throw std::runtime_error("Server missed the airborne axe contact");
+    };
+    const float still = damage(0,0), together = damage(-25,-25), closing = damage(-25,0);
+    require(still > 0 && std::abs(together-still) < .001f && closing > still,
+            "A fast airborne hit must gain damage only from motion relative to the target");
 }
 void authoritativeSwingMovement(const Options& options) {
     for (const float fraction : {.5f, 2.f}) {
@@ -1056,6 +1102,7 @@ int main(int argc,char** argv) {
         require(argc==2,"Expected test map");
         Options options; options.map=argv[1]; options.zombieCount=0; options.trees=options.forests=false;
         poseProtocol(); swordAuthority(options); axeAuthority(options); knifeThrusts(options); thrustAuthority(options); currentVelocityForCraftedContact(options); authoritativeSwingMovement(options); swordCorpseUpgrade(options); authoritativeHits(options); rejectedPunches(options); movingTargetContactsMatchSnapshot(options);
+        airborneCraftedContact(options);
         runningPunchStartsAtSolvedEye(options); simultaneousSharedImpact(options); seatedFists(options); interpolation(options);
         authoritativeKick(options);
         directionalFists(options);

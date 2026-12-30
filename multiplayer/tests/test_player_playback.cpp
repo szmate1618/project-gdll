@@ -180,6 +180,26 @@ void corrections() {
                 "Correction crossed a seat change, death, teleport, flight or departure");
     }
 }
+void roofJump() {
+    std::deque<Snapshot> frames{packet(0),packet(1),packet(2)};
+    for (int i = 0; i < 3; ++i) {
+        auto& motion = frames[i].players.front().movement;
+        motion.feet.z = -1.25f * i; // 25 m/s over consecutive 50 ms samples
+        motion.grounded = i < 2;
+        motion.horizontalVelocity = motion.vehicleCarry = {0,-25};
+    }
+    for (const int tick : {601,602,604,605}) {
+        PlayerPlayback playback;
+        playback.sample(frames,tick,0);
+        const auto& motion = playback.players().front().movement;
+        viewer::FPSController body;
+        body.restoreMovement(motion);
+        require(std::abs(body.feet().z + (tick - 600) * 25.f / 60) < .001f &&
+                motion.vehicleCarry == glm::vec2(0,-25),
+                "A fast ride and jump from a car was presented as a series of teleports");
+    }
+}
+
 // Sample a real 60 Hz solve through the same encoding and buffered playback
 // as observers. Every alignment of a strike to the 20 Hz snapshot is tested.
 void punchPlayback(const viewer::CollisionWorld& floor) {
@@ -271,6 +291,7 @@ int main(int argc, char** argv) try {
     interior_fixture::bounds(model);
     const viewer::CollisionWorld floor(model);
     corrections();
+    roofJump();
     punchPlayback(floor);
     for (int rate : {30,60,120,144}) lossAndBursts(scene,floor,rate);
 } catch (const std::exception& e) {

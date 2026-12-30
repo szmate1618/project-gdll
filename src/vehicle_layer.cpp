@@ -266,8 +266,8 @@ glm::vec3 VehicleLayer::velocity(std::size_t index) const {
     const auto& car=*impl_->cars.at(index);
     return car.detailed?vector(b3Body_GetLinearVelocity(car.body)):car.replicatedVelocity;
 }
-void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 velocity) {
-    impl_->cars.at(index)->setPose(pose,velocity);
+void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 velocity,glm::vec3 angularVelocity) {
+    impl_->cars.at(index)->setPose(pose,velocity,angularVelocity);
     // Mission restarts may reposition an already parked vehicle.
     impl_->checkedPlacements = std::min(impl_->checkedPlacements,index);
 }
@@ -284,7 +284,10 @@ void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start) {
 }
 glm::vec3 VehicleLayer::pointVelocity(std::size_t index, glm::vec3 p) const {
     const auto& car=*impl_->cars.at(index);
-    return car.detailed?vector(b3Body_GetWorldPointVelocity(car.body,{p.x,p.y,p.z})):car.replicatedVelocity;
+    if (car.detailed) return vector(b3Body_GetWorldPointVelocity(car.body,{p.x,p.y,p.z}));
+    if (car.replicatedAngularVelocity == glm::vec3(0)) return car.replicatedVelocity;
+    const auto center = vector(b3Body_GetPosition(car.body)) + rotation(car.body) * vehicleChassisCenterOfMass(car.config);
+    return car.replicatedVelocity + glm::cross(car.replicatedAngularVelocity, p - center);
 }
 void VehicleLayer::applyImpulse(std::size_t index, glm::vec3 impulse, glm::vec3 p) {
     impl_->activate(index);

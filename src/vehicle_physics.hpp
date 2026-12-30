@@ -19,7 +19,7 @@ struct VehiclePhysics {
     void park();
     VehiclePose pose(std::size_t index) const;
     std::array<WheelTraction, 4> suspensionTraction() const;
-    void setPose(const VehiclePose& pose, glm::vec3 velocity);
+    void setPose(const VehiclePose& pose, glm::vec3 velocity, glm::vec3 angularVelocity);
     void setLights(bool braking, bool reversing);
     void setPanels(const VehiclePanels& state);
     VehiclePart openPanel(b3ShapeId shape) const;
@@ -48,7 +48,7 @@ struct VehiclePhysics {
     std::array<glm::vec3, 6> parkedAxles{};
     std::array<WheelTraction, 6> traction{};
     std::array<glm::mat4, 4> storedWheels{};
-    glm::vec3 replicatedVelocity{0};
+    glm::vec3 replicatedVelocity{0}, replicatedAngularVelocity{0};
     VehiclePowertrainState powertrain;
     VehicleDamage damage;
     VehiclePanels panels;

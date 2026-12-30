@@ -6,7 +6,7 @@
 #include <cmath>
 
 namespace viewer {
-glm::vec3 FPSController::swim(float dt, const FPSInput& input, float surface, glm::vec2 current) {
+void FPSController::swim(float dt, const FPSInput& input, float surface, glm::vec2 current) {
     const float yaw = glm::radians(input.yawDegrees);
     const float pitch = glm::radians(std::clamp(input.pitchDegrees, -89.f, 89.f));
     const glm::vec2 forward(std::cos(yaw),std::sin(yaw));
@@ -40,7 +40,6 @@ glm::vec3 FPSController::swim(float dt, const FPSInput& input, float surface, gl
     auto costs = config_.exertion;
     costs.runningDrain *= (input.run ? 1.45f : .45f) * (1+2*load);
     exertion_.advance(dt,effort > .01f,.55f,costs,attributes_.baseStats());
-    return {horizontalVelocity_.x,0,horizontalVelocity_.y};
 }
 
 bool FPSController::mouthSubmerged(const CollisionWorld& world) const {

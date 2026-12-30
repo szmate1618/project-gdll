@@ -1440,7 +1440,6 @@ void moveCamera(AppState& app, float dt) {
         app.driver.updateLean(dt, lean, *app.cars, app.rig.camera(), app.world);
         return;
     }
-    const auto previousFeet = app.rig.player().feet();
     const auto& use = app.context.vehicle;
     const auto walk = use.kind == viewer::VehicleUse::enter ? use.walk :
         glm::vec2(held(GLFW_KEY_W) - held(GLFW_KEY_S),held(GLFW_KEY_D) - held(GLFW_KEY_A));
@@ -1461,18 +1460,7 @@ void moveCamera(AppState& app, float dt) {
         app.rig.setMovementHealth(app.vitals.healthState());
         app.lastDamageSeconds = viewer::SimulationClock::instance().seconds();
     }
-    app.playerVelocity = app.rig.walking() && dt > 0 ? (app.rig.player().feet() - previousFeet) / dt : glm::vec3(0);
-    if (app.rig.walking()) {
-        // Fixed player steps can span several short render frames. Bound the
-        // measured horizontal speed and use the actual airborne velocity.
-        const float horizontal = glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z));
-        const float speed = glm::length(app.rig.player().movementState().horizontalVelocity);
-        if (horizontal > speed) {
-            app.playerVelocity.x *= speed / horizontal;
-            app.playerVelocity.z *= speed / horizontal;
-        }
-        app.playerVelocity.y = app.rig.player().verticalVelocity();
-    }
+    app.playerVelocity = app.rig.walking() ? app.rig.player().solvedVelocity() : glm::vec3(0);
     if (dt > 0) app.proneToggleQueued = false;
     app.interaction.setCraftingMode(app.hudScreen == viewer::HudScreen::Crafting,app.groundItems);
     const auto handlingCamera = app.handlingCamera();

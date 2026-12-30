@@ -75,6 +75,8 @@ void FPSController::teleport(glm::vec3 feet) {
     feet_ = feet;
     verticalVelocity_ = 0.0F;
     horizontalVelocity_ = {0, 0};
+    vehicleCarry_ = {};
+    solvedVelocity_ = {};
     movementIntent_ = {0, 0};
     groundNormal_ = {0.0F, 1.0F, 0.0F};
     accumulator_ = 0.0;
@@ -88,7 +90,6 @@ void FPSController::teleport(glm::vec3 feet) {
     posture_ = 0;
     traversal_ = {};
     vault_.reset();
-    vehicleSupport_.reset();
     vaultRunUp_ = 0;
     noiseEmitter_.reset();
     noises_.clear();
@@ -135,6 +136,17 @@ bool FPSController::resolve(const CollisionWorld& world, bool horizontal, glm::v
         }
 
         const glm::vec3 normal = deepest->normal;
+        if (horizontal && vehicleCarry_ != glm::vec2(0) && !walkable(normal)) {
+            // A wall stops the inward part of a slide or jump, leaving travel along it.
+            const glm::vec2 wall(normal.x, normal.z);
+            const float length2 = glm::dot(wall, wall);
+            if (length2 > .0001f) {
+                const float inward = std::max(glm::dot(vehicleCarry_, wall), glm::dot(horizontalVelocity_, wall));
+                const auto blocked = wall * (std::min(0.f, inward) / length2);
+                vehicleCarry_ -= blocked;
+                horizontalVelocity_ -= blocked;
+            }
+        }
         glm::vec3 correction = normal * deepest->depth;
         if (horizontal && normal.y > 0.0F && !walkable(normal)) {
             // Treat steep uphill contacts as walls. A full normal correction here
@@ -233,10 +245,12 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
     water_.swimming = !vault_ && (water_.swimming ?
         immersed > config_.height * (grounded_ ? .57f : .30f) : immersed >= config_.height * .67f);
     if (water_.swimming) {
+        vehicleCarry_ = {}; // Water drag now acts on the entire incoming velocity.
         proneRequested_ = false;
         grounded_ = false;
         groundNormal_ = {0,1,0};
     }
+    const auto deck = vehicleSurfaceVelocity(world);
     const float wading = glm::smoothstep(.05f, .72f, immersed / config_.height);
     // Space first gets up from prone; another press can jump after standing.
     if (jump && stance_ == PlayerStance::Prone) {
@@ -277,14 +291,20 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         }
         // A failed automatic probe must leave ordinary running untouched.
         if ((!bankClimb && jump) || vault_) {
-            // A jump inside a narrow passage must retain the reduced
-            // shoulder width until adaptToPassage finds room to turn back.
-            if (vault_) traversal_ = {};
-            else traversal_.coyote = traversal_.jumpBuffer = traversal_.landingBrace = 0;
             water_.swimming = false;
             vaultRunUp_ = 0;
             takeoffStance_ = stance_;
             verticalVelocity_ = launch * (1 - .6f*wading);
+            if (vault_) {
+                traversal_ = {};
+                vehicleCarry_ = {};
+            } else {
+                // Keep reduced shoulder width until adaptToPassage finds room to turn.
+                traversal_.coyote = traversal_.jumpBuffer = traversal_.landingBrace = 0;
+                // The horizontal velocity already includes any grip acquired
+                // before takeoff. Jumping mid-slide must not catch up to the car.
+                if (deck) verticalVelocity_ += deck->y;
+            }
             grounded_ = false;
             if (!catchLedge) exertion_.load += config_.exertion.jumpLoad;
         }
@@ -301,19 +321,20 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
 
     const bool airborne = !grounded_;
     const auto start = feet_;
-    const glm::vec3 movement = water_.swimming ? swim(dt,input,surface->height,surface->current) :
-        updateHorizontalMovement(dt, input, wading, surface ? surface->current : glm::vec2(0));
+    if (water_.swimming) swim(dt,input,surface->height,surface->current);
+    else updateHorizontalMovement(dt, input, wading, surface ? surface->current : glm::vec2(0), deck);
 
     // Limit displacement in addition to timestep, including fast falls. Each
     // capsule move is much smaller than its radius, so thin walls cannot be
     // crossed between discrete collision queries at normal or running speeds.
-    const float maxTravel = (glm::length(movement) + std::abs(verticalVelocity_) +
+    const float maxTravel = (glm::length(horizontalVelocity_) + std::abs(verticalVelocity_) +
                              config_.gravity * dt) * dt;
     const int subdivisions = std::max(1, static_cast<int>(std::ceil(
         maxTravel / (bodyRadius() / 3.0F))));
     const float subDt = dt / static_cast<float>(subdivisions);
     for (int substep = 0; substep < subdivisions; ++substep) {
         const bool wasGrounded = grounded_;
+        const glm::vec3 movement(horizontalVelocity_.x, 0, horizontalVelocity_.y);
         glm::vec3 horizontal = movement * subDt;
         if (wasGrounded && walkable(groundNormal_)) {
             horizontal.y = -(horizontal.x * groundNormal_.x +
@@ -328,7 +349,7 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
         if (wasGrounded && verticalVelocity_ <= 0) {
             const bool highStep = posture_ == 0 && input.forward > .5f && !input.crouch &&
                 !proneRequested_ && !traversal_.sideways && injuryMovement_.forwardAcceleration > .65f &&
-                !water_.swimming && glm::dot(movementIntent_, horizontalVelocity_) > 0;
+                !water_.swimming && glm::dot(movementIntent_, horizontalVelocity_ - vehicleCarry_) > 0;
             if (tryStep(previous, requested, world, highStep)) continue;
         }
         resolve(world, true, previous);
@@ -376,11 +397,13 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
             landing = {descent, glm::dot(horizontalVelocity_, right) < -.05f};
         }
     }
+    if (deck && !airborne && !grounded_) verticalVelocity_ += deck->y;
     if (water_.swimming) return; // Stroke effort is charged in swim().
     if (runningForward && grounded_ && !airborne) {
         // Momentum persists against walls. Only credit actual ground travel
         // above walking speed, so a held run key cannot climb out of cover.
-        const float travel = glm::dot(glm::vec2(feet_.x - start.x, feet_.z - start.z), movementIntent_);
+        const glm::vec2 distance(feet_.x - start.x, feet_.z - start.z);
+        const float travel = glm::dot(distance - vehicleCarry_ * dt, movementIntent_);
         vaultRunUp_ = travel > config_.walkSpeed * dt ? std::min(1.f, vaultRunUp_ + travel) : 0;
     } else vaultRunUp_ = 0;
     if (airborne && grounded_) exertion_.load += config_.exertion.landingLoad;
@@ -399,7 +422,8 @@ void FPSController::step(float dt, const FPSInput& input, const CollisionWorld& 
 FPSState FPSController::movementState() const {
     return {feet_, groundNormal_, verticalVelocity_, accumulator_, stance_, takeoffStance_,
             grounded_, jumpHeld_, jumpQueued_, proneRequested_, proneQueued_, bodyYawDegrees_, posture_, horizontalVelocity_,
-            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_, lean_, vault_, vaultRunUp_, water_, traversal_};
+            exertion_, movementIntent_, injuryMovement_, attributes_, equipmentMassKg_, lean_, vault_, vaultRunUp_, water_, traversal_,
+            vehicleCarry_};
 }
 
 void FPSController::restoreMovement(const FPSState& state) {
@@ -414,6 +438,8 @@ void FPSController::restoreMovement(const FPSState& state) {
         !(state.vaultRunUp >= 0 && state.vaultRunUp <= 1) ||
         !std::isfinite(state.bodyYawDegrees) || !std::isfinite(state.lean) || std::abs(state.lean) > 1 ||
         !std::isfinite(state.horizontalVelocity.x) || !std::isfinite(state.horizontalVelocity.y) ||
+        !std::isfinite(state.vehicleCarry.x) || !std::isfinite(state.vehicleCarry.y) ||
+        ((state.water.swimming || state.vault) && state.vehicleCarry != glm::vec2(0)) ||
         !state.exertion.valid(state.attributes.baseStats()) || !state.injuryMovement.valid() ||
         !std::isfinite(state.equipmentMassKg) || state.equipmentMassKg < 0 ||
         !std::isfinite(state.movementIntent.x) || !std::isfinite(state.movementIntent.y) ||
@@ -424,10 +450,11 @@ void FPSController::restoreMovement(const FPSState& state) {
         state.takeoffStance < PlayerStance::Standing || state.takeoffStance > PlayerStance::Prone)
         throw std::invalid_argument("Invalid movement state");
     feet_ = state.feet;
-    vehicleSupport_.reset();
     groundNormal_ = state.groundNormal;
     verticalVelocity_ = state.verticalVelocity;
     horizontalVelocity_ = state.horizontalVelocity;
+    vehicleCarry_ = state.vehicleCarry;
+    solvedVelocity_ = {};
     exertion_ = state.exertion;
     injuryMovement_ = state.injuryMovement;
     attributes_ = state.attributes;
@@ -465,13 +492,16 @@ void FPSController::setEquipmentMassKg(float kilograms) {
 }
 
 void FPSController::restSeated(float dt, bool submerged) {
+    horizontalVelocity_ = {};
+    verticalVelocity_ = 0;
+    vehicleCarry_ = {};
+    solvedVelocity_ = {};
     drowningDamage_ = 0;
     water_.swimming = false;
     noises_.clear();
     if (!std::isfinite(dt) || dt <= 0) return;
     traversal_ = {};
     vault_.reset();
-    vehicleSupport_.reset();
     vaultRunUp_ = 0;
     movementIntent_ = {0, 0};
     accumulator_ += std::min(dt, 1.f);
@@ -496,6 +526,7 @@ void FPSController::standGuard(float dt) {
     vault_.reset();
     vaultRunUp_ = 0;
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
+    vehicleCarry_ = {}; solvedVelocity_ = {};
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
     lean_ = 0;
     exertion_.decay(dt, config_.exertion);
@@ -508,6 +539,7 @@ void FPSController::restSleeping(float dt) {
     vault_.reset();
     vaultRunUp_ = 0;
     horizontalVelocity_ = {}; verticalVelocity_ = 0; movementIntent_ = {};
+    vehicleCarry_ = {}; solvedVelocity_ = {};
     jumpHeld_ = jumpQueued_ = proneQueued_ = false;
     lean_ = 0;
     exertion_.decay(dt, config_.exertion);
@@ -515,41 +547,15 @@ void FPSController::restSleeping(float dt) {
         attributes_.baseStats(), config_.exertion.sleepingStrainRecoveryMultiplier);
 }
 
-void FPSController::followVehicle(const CollisionWorld& world) {
+std::optional<glm::vec3> FPSController::vehicleSurfaceVelocity(const CollisionWorld& world) const {
     const auto* cars = world.vehicles();
-    if (!vehicleSupport_ || !cars || vehicleSupport_->layer != cars->instanceId()) return;
-    const auto pose = cars->pose(vehicleSupport_->car).chassis;
-    const auto start = feet_;
-    const auto target = pose.center + pose.rotation * vehicleSupport_->localFeet;
-    const float distance = glm::distance(start, target);
-    // Drop support on a teleport. Check the intervening space too, so a fast
-    // platform cannot carry a rider through a wall or under a low bridge.
-    if (distance < .00001f || distance > 3.f) return;
-    const int steps = int(std::ceil(distance / config_.radius));
-    for (int i = 1; i <= steps; ++i) {
-        const auto candidate = glm::mix(start, target, float(i) / steps);
-        // The vehicle is already at its final pose. Testing its new tailgate
-        // against an earlier rider position would push the rider off the deck.
-        // Check scenery along the way and all contacts at the destination.
-        const auto hits = i == steps ? contactsAt(candidate, posture_, world) :
-            posture_ > 1 ? world.contacts(proneBox(candidate, bodyYawDegrees_, posture_), 0, ContactPolicy::seatedLean) :
-            world.contacts(candidate, bodyRadius(), bodyHeight(), 0, 0, ContactPolicy::seatedLean);
-        for (const auto& hit : hits)
-            if (hit.depth > config_.skin && !walkable(hit.normal)) return;
-        feet_ = candidate;
-    }
-}
-
-void FPSController::rememberVehicle(const CollisionWorld& world) {
-    vehicleSupport_.reset();
-    const auto* cars = world.vehicles();
-    if (!grounded_ || !cars || !cars->count() || !walkable(groundNormal_)) return;
-    const float base = feet_.y + config_.radius - (config_.radius + config_.skin) / groundNormal_.y;
+    if (!grounded_ || !cars || !cars->count() || !walkable(groundNormal_)) return {};
+    const float base = feet_.y + bodyRadius() - (bodyRadius() + config_.skin) / groundNormal_.y;
     std::size_t car = 0;
-    const auto floor = cars->groundAt(feet_.x, feet_.z, base - .01f, base + .01f, &car);
-    if (!floor || !walkable(floor->normal)) return;
-    const auto pose = cars->pose(car).chassis;
-    vehicleSupport_ = VehicleSupport{cars->instanceId(), car, glm::conjugate(pose.rotation) * (feet_ - pose.center)};
+    // Allow a little suspension travel between the vehicle and player steps.
+    const auto floor = cars->groundAt(feet_.x, feet_.z, base - .04f, base + .04f, &car);
+    if (!floor || !walkable(floor->normal)) return {};
+    return cars->pointVelocity(car, feet_);
 }
 
 PlayerLanding FPSController::update(float dt, const FPSInput& input, const CollisionWorld& world, bool emitNoise) {
@@ -565,21 +571,23 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
     }
     jumpHeld_ = input.jump;
     if (input.toggleProne) proneQueued_ = !proneQueued_;
-    // Platform motion happens once per world update, outside footstep and
-    // exertion accounting, even when multiple walking substeps follow.
-    followVehicle(world);
+    const auto start = feet_;
 
     // One second already covers unusually stalled interactive frames. Dropping
     // excess time after a debugger pause avoids an unbounded catch-up loop.
     accumulator_ += std::min(dt, 1.0F);
+    const double accumulated = accumulator_;
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
-        const PlayerNoiseMotion before{feet_, grounded_, water_.swimming};
+        PlayerNoiseMotion before{feet_, grounded_, water_.swimming};
         step(config_.fixedDt, input, world, jumpQueued_, landing);
         lean_ = posture_ > 1 || vault_ ? 0 : updatePlayerLean(lean_, input.lean, config_.fixedDt,
             feet_ + glm::vec3(0, eyeHeight(), 0), eyeHeight(), bodyYawDegrees_, world);
         const bool effort = input.run && (input.forward || input.right || input.jump || input.crouch);
         breathe(config_.fixedDt, mouthSubmerged(world), effort);
         if (emitNoise) {
+            // Passive motion on a roof or deck is not a footstep.
+            if (before.grounded && grounded_)
+                before.feet += glm::vec3(vehicleCarry_.x, 0, vehicleCarry_.y) * config_.fixedDt;
             const bool quiet = stance_ != PlayerStance::Standing;
             const auto emitted = noiseEmitter_.update(config_.fixedDt, before,
                 {feet_, grounded_, water_.swimming, quiet, bodyYawDegrees_},
@@ -590,7 +598,16 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
         jumpQueued_ = false;
         accumulator_ -= config_.fixedDt;
     }
-    rememberVehicle(world);
+    // A render frame can be shorter than a physics step. Keep the last
+    // solved velocity until another step actually runs.
+    const float elapsed = static_cast<float>(accumulated - accumulator_);
+    if (elapsed <= 0) return landing;
+    solvedVelocity_ = (feet_ - start) / elapsed;
+    const float horizontal = glm::length(glm::vec2(solvedVelocity_.x, solvedVelocity_.z));
+    const float speed = glm::length(horizontalVelocity_);
+    if (horizontal > speed) solvedVelocity_ *= speed / horizontal;
+    solvedVelocity_.y = verticalVelocity_; // Tucking the legs can move the feet without accelerating the body.
+    if (const auto deck = vehicleSurfaceVelocity(world)) solvedVelocity_.y = deck->y;
     return landing;
 }
 

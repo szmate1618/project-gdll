@@ -224,6 +224,7 @@ void VehiclePhysics::activate() {
     }
     detailed = true;
     replicatedVelocity = {};
+    replicatedAngularVelocity = {};
     settlingSeconds = 0;
     ++revision;
 }
@@ -240,6 +241,7 @@ void VehiclePhysics::park() {
     fitParkedTires(position(body),rotation(body));
     detailed = false;
     replicatedVelocity = {};
+    replicatedAngularVelocity = {};
     throttle = steering = steeringAngle = 0;
     powertrain = {};
     brake = true;
@@ -263,14 +265,15 @@ void VehiclePhysics::setLights(bool braking, bool reversing) {
     reverseLights = reversing;
     ++revision;
 }
-void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
+void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity, glm::vec3 angularVelocity) {
     const auto valid = [](glm::vec3 p, glm::quat q) {
         return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
             std::isfinite(glm::length(q)) && std::abs(glm::length(q) - 1) < .001f;
     };
     if (!(pose.water.fill >= 0 && pose.water.fill <= 1))
         throw std::invalid_argument("Invalid vehicle cabin fill");
-    if (!valid(pose.chassis.center, pose.chassis.rotation) || !valid(velocity, glm::quat(1, 0, 0, 0)))
+    if (!valid(pose.chassis.center, pose.chassis.rotation) || !valid(velocity, glm::quat(1, 0, 0, 0)) ||
+        !std::isfinite(glm::length(angularVelocity)))
         throw std::invalid_argument("Invalid replicated vehicle pose");
     for (const auto& wheel : pose.wheels) if (!valid(glm::vec3(wheel[3]), glm::quat_cast(glm::mat3(wheel))))
         throw std::invalid_argument("Invalid replicated wheel pose");
@@ -281,7 +284,7 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
         }
         if (detailed) {
             b3Body_SetLinearVelocity(target, vector(velocity));
-            b3Body_SetAngularVelocity(target, b3Vec3_zero);
+            b3Body_SetAngularVelocity(target, vector(angularVelocity));
         }
     };
     set(body, pose.chassis.center, pose.chassis.rotation);
@@ -301,6 +304,7 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity) {
     storedWheels = pose.wheels;
     if (!detailed) fitParkedTires(pose.chassis.center,pose.chassis.rotation);
     replicatedVelocity = velocity;
+    replicatedAngularVelocity = angularVelocity;
     setLights(pose.brakeLights, pose.reverseLights);
     setPanels(pose.panels);
     if (water.fill != pose.water.fill || water.stalled != pose.water.stalled) {

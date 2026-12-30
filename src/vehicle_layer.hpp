@@ -73,8 +73,9 @@ public:
                                             std::optional<std::size_t> raisedGlassCar = {}) const;
     void movePanel(std::size_t car, VehiclePart part, std::uint8_t travel);
     bool breakPane(std::size_t car, VehiclePart part);
-    // Replicated rigid poses for clients that do not step vehicle physics.
-    void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity);
+    // Replicated rigid poses. World velocity at the centre of mass (m/s)
+    // and the client's estimated chassis angular velocity (rad/s).
+    void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity, glm::vec3 angularVelocity = {});
     // Authority respawn. Discard driver inputs, gear changes and suspension
     // physics immediately, even when the previous driver was still moving.
     void resetParked(std::size_t car, const VehiclePose& start);

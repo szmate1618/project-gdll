@@ -741,6 +741,70 @@ void swingMovementPrediction() {
     require(!client.outstanding() && client.controller().exertion().stamina==expected.exertion.stamina,
             "Acknowledged efforts must leave the prediction queue without another charge");
 }
+void vehicleJumpPrediction() {
+    using namespace multiplayer;
+    const auto model = ground();
+    viewer::CollisionWorld collision(model);
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>());
+    cars.add({0, viewer::vehiclePivotHeight, 0});
+    collision.setVehicles(&cars);
+    viewer::FPSController server;
+    server.teleport({0, 2, .2f});
+    server.update(.5f, {}, collision);
+    require(server.grounded(), "Prediction fixture missed the roof");
+    auto riding = server.movementState();
+    riding.horizontalVelocity = riding.vehicleCarry = {15,-20};
+    server.restoreMovement(riding);
+    // The car brakes before takeoff. Replay must preserve a slide even
+    // though the checkpoint no longer has the same speed as the roof.
+    cars.setPose(0,cars.pose(0),{0,1,0});
+    Snapshot snapshot;
+    auto& state = snapshot.players.emplace_back();
+    state.id = 1;
+    const auto checkpoint = [&](std::uint64_t resolved) {
+        state.resolved = resolved;
+        state.movement = server.movementState();
+        const auto bytes = encode(snapshot);
+        return std::get<Snapshot>(decode(bytes.data(), bytes.size())).players.front();
+    };
+    Prediction client;
+    client.reconcile(checkpoint(0), collision);
+    client.advance({}, collision);
+    server.update(tickSeconds, {}, collision);
+    const auto sliding = checkpoint(1);
+    const auto launch = sliding.movement.vehicleCarry;
+    require(sliding.movement.grounded && glm::length(launch) > 24.8f && glm::length(launch) < 25 &&
+            launch == client.controller().movementState().horizontalVelocity,
+            "The server and prediction must apply the same limited grip after braking");
+    Command jump;
+    jump.movement.jump = true;
+    jump.movement.swingMovementScale = 0;
+    client.advance(jump, collision);
+    server.update(tickSeconds, jump.movement, collision);
+    client.reconcile(sliding, collision);
+    require(!server.grounded() && server.movementState().horizontalVelocity == launch &&
+            server.verticalVelocity() > server.config().jumpVelocity &&
+            glm::distance(server.feet(),client.controller().feet()) < .0001f,
+            "Replaying a jump from a sliding checkpoint lost vehicle momentum");
+    const auto received = checkpoint(2);
+    cars.setPose(0,cars.pose(0),{});
+    for (int tick = 0; tick < 15; ++tick) {
+        client.advance(jump, collision);
+        server.update(tickSeconds, jump.movement, collision);
+    }
+    client.reconcile(received, collision);
+    require(glm::distance(server.feet(),client.controller().feet()) < .0001f &&
+            client.controller().movementState().horizontalVelocity == launch,
+            "Replaying an airborne swing must preserve the takeoff velocity after the car stops");
+    auto& invalid = state.movement;
+    invalid.water.swimming = true;
+    rejects([&] { encode(snapshot); }, "Swimming snapshot retained independent vehicle momentum");
+    rejects([&] { server.restoreMovement(invalid); }, "Swimming correction retained independent vehicle momentum");
+    invalid.water.swimming = false;
+    invalid.vehicleCarry.y = std::numeric_limits<float>::quiet_NaN();
+    rejects([&] { encode(snapshot); }, "Nonfinite vehicle momentum in snapshot");
+    rejects([&] { server.restoreMovement(invalid); }, "Nonfinite vehicle momentum in correction");
+}
 void swimPrediction() {
     using namespace multiplayer;
     auto model = ground();
@@ -2511,6 +2575,7 @@ void inputRecovery(const std::filesystem::path& asset) {
 int main(int argc, char** argv) {
     try {
         protocol(); bindingLineProtocol(); playerHealthProtocol(); playerAttributesProtocol(); fragments(); prediction(); muscleMassPrediction(); injuryPrediction(); seatedExertionPrediction(); swimPrediction(); leanPrediction(); swingMovementPrediction(); partialPosturePrediction(); predictionPresentation(); physicsPoses(); multiplayerPerception(); occludedShooting();
+        vehicleJumpPrediction();
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         for (auto crossing : {Crossing::jump, Crossing::run, Crossing::climb, Crossing::ledge})
             vaultPrediction(argv[1], crossing);

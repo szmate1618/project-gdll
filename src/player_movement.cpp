@@ -6,6 +6,12 @@
 #include <cmath>
 
 namespace viewer {
+namespace {
+// A forward walk transitions to a run in 0.3125 s at base strength.
+float walkingAcceleration(const FPSConfig& config) {
+    return (config.runSpeed - config.walkSpeed) / .3125f;
+}
+} // namespace
 
 float FPSController::baseMovementSpeed(bool run, float forward, float right) const {
     const auto movingStance = grounded_ ? stance_ : takeoffStance_;
@@ -27,7 +33,26 @@ float FPSController::movementSpeed(bool run, float forward, float right) const {
     return baseMovementSpeed(run, forward, right) * attributes_.movementSpeedMultiplier() * multiplier;
 }
 
-glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& input, float wading, glm::vec2 current) {
+void FPSController::updateHorizontalMovement(float dt, const FPSInput& input, float wading,
+                                             glm::vec2 current, std::optional<glm::vec3> deck) {
+    // Steering, effort and swing braking act only on the rider's own motion.
+    const auto walking = steer(horizontalVelocity_ - vehicleCarry_, dt, input, wading, current);
+    if (grounded_ && (deck || vehicleCarry_ != glm::vec2(0))) {
+        // Match gentle changes exactly. Brake or turn harder than the grip
+        // allows and the rider slides. A road landing sheds the remaining
+        // speed at the ordinary braking rate without turning it into steps.
+        constexpr float grip = .6f;
+        const float acceleration = deck ? grip * config_.gravity : 2 * walkingAcceleration(config_);
+        const auto target = deck ? glm::vec2(deck->x, deck->z) : glm::vec2(0);
+        const auto slip = target - vehicleCarry_;
+        const float speed = glm::length(slip);
+        const float limit = acceleration * dt;
+        vehicleCarry_ = speed <= limit ? target : vehicleCarry_ + slip * (limit / speed);
+    }
+    horizontalVelocity_ = vehicleCarry_ + walking;
+}
+
+glm::vec2 FPSController::steer(glm::vec2 motion, float dt, const FPSInput& input, float wading, glm::vec2 current) {
     const float yaw = glm::radians(input.yawDegrees);
     const glm::vec2 forward(std::cos(yaw), std::sin(yaw));
     const glm::vec2 right(-forward.y, forward.x);
@@ -38,10 +63,10 @@ glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& inpu
     // during acceleration must not charge the same velocity error every tick.
     const float intentLength = glm::length(target);
     const glm::vec2 intent = intentLength > 0 ? (forward * target.x + right * target.y) / intentLength : glm::vec2(0);
-    const float speed = glm::length(horizontalVelocity_);
+    const float speed = glm::length(motion);
     if (intentLength > 0 && speed > 0) {
         const float turn = std::min(glm::length(intent - movementIntent_),
-            glm::length(intent - horizontalVelocity_ / speed));
+            glm::length(intent - motion / speed));
         exertion_.load += config_.exertion.directionLoad * turn *
             std::min(1.f, speed / (config_.runSpeed * attributes_.movementSpeedMultiplier()));
     }
@@ -60,21 +85,20 @@ glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& inpu
     if (swingScale < 1 && speed > targetSpeed) {
         const float swingBraking = swingDecelerationMetresPerSecondSquared * attributes_.lowerBodyMuscleMass() *
             (1 - equipmentPenalty);
-        if (swingBraking <= 0) return {horizontalVelocity_.x, 0, horizontalVelocity_.y};
+        if (swingBraking <= 0) return motion;
         const float brakingSeconds = std::min(dt, (speed - targetSpeed) / swingBraking);
         const float reducedSpeed = std::max(targetSpeed,
             speed - swingBraking * brakingSeconds);
-        horizontalVelocity_ *= reducedSpeed / speed;
+        motion *= reducedSpeed / speed;
         dt -= brakingSeconds;
-        if (dt <= 0) return {horizontalVelocity_.x, 0, horizontalVelocity_.y};
+        if (dt <= 0) return motion;
     }
 
     // Project world momentum onto the current input axes; looking around must
     // not rotate the existing velocity with the camera.
-    const glm::vec2 velocity(glm::dot(horizontalVelocity_, forward), glm::dot(horizontalVelocity_, right));
+    const glm::vec2 velocity(glm::dot(motion, forward), glm::dot(motion, right));
     const glm::vec2 delta = target - velocity;
-    // One shared acceleration in m/s²: forward walk -> run takes 0.3125 s.
-    const float baseAcceleration = (config_.runSpeed - config_.walkSpeed) / .3125f * attributes_.lowerBodyMuscleMass();
+    const float baseAcceleration = walkingAcceleration(config_) * attributes_.lowerBodyMuscleMass();
     // Lateral force uses the opposite leg, including when braking or reversing.
     const glm::vec2 injuryAcceleration(injuryMovement_.forwardAcceleration,
         delta.y < 0 ? injuryMovement_.leftAcceleration : injuryMovement_.rightAcceleration);
@@ -98,9 +122,8 @@ glm::vec3 FPSController::updateHorizontalMovement(float dt, const FPSInput& inpu
         const float travel = acceleration[axis] * (effort[axis] + std::min(effort[axis], brakingTime[axis]));
         change[axis] = std::copysign(std::min(travel, std::abs(delta[axis])), delta[axis]);
     }
-    if (change == delta) horizontalVelocity_ = forward * target.x + right * target.y;
-    else horizontalVelocity_ += forward * change.x + right * change.y;
-    return {horizontalVelocity_.x, 0, horizontalVelocity_.y};
+    if (change == delta) return forward * target.x + right * target.y;
+    return motion + (forward * change.x + right * change.y);
 }
 
 } // namespace viewer

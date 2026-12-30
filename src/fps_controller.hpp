@@ -119,7 +119,7 @@ struct FPSState {
     bool proneRequested = false, proneQueued = false;
     float bodyYawDegrees = -90; // Collision orientation can lag view yaw near obstacles.
     float posture = 0; // Continuous pose: 0 standing, 1 crouched, 2 prone.
-    glm::vec2 horizontalVelocity{0}; // World X/Z, m/s; retained while braking.
+    glm::vec2 horizontalVelocity{0}; // World X/Z, m/s, including motion from a vehicle.
     PlayerExertion exertion;
     glm::vec2 movementIntent{0}; // Previous world X/Z input direction, before fatigue.
     PlayerInjuryMovement injuryMovement; // Derived from authoritative health, independent of exertion.
@@ -130,6 +130,7 @@ struct FPSState {
     float vaultRunUp = 0; // Actual uninterrupted forward running distance, capped at one metre.
     PlayerWater water;
     TraversalState traversal;
+    glm::vec2 vehicleCarry{0}; // Passive part of horizontalVelocity acquired through grip, retained in flight.
 };
 
 // The strongest unsupported touchdown during a single update. Presentation
@@ -184,6 +185,8 @@ public:
     [[nodiscard]] float movementSpeed(bool run = false, float forward = 1, float right = 0) const;
     [[nodiscard]] bool grounded() const { return grounded_; }
     [[nodiscard]] float verticalVelocity() const { return verticalVelocity_; }
+    // World m/s for contacts and throws during the latest walking update.
+    [[nodiscard]] glm::vec3 solvedVelocity() const { return solvedVelocity_; }
     [[nodiscard]] glm::vec3 groundNormal() const { return groundNormal_; }
     [[nodiscard]] const FPSConfig& config() const { return config_; }
     // Noise events produced during the latest update; never plays audio.
@@ -217,8 +220,11 @@ private:
     [[nodiscard]] glm::vec2 groundSlope() const;
     bool changePosture(float posture, const CollisionWorld& world);
     void updateStance(float dt, bool crouch, const CollisionWorld& world);
-    glm::vec3 updateHorizontalMovement(float dt, const FPSInput& input, float wading, glm::vec2 current);
-    glm::vec3 swim(float dt, const FPSInput& input, float surface, glm::vec2 current);
+    std::optional<glm::vec3> vehicleSurfaceVelocity(const CollisionWorld& world) const;
+    void updateHorizontalMovement(float dt, const FPSInput& input, float wading, glm::vec2 current,
+                                  std::optional<glm::vec3> deck);
+    glm::vec2 steer(glm::vec2 motion, float dt, const FPSInput& input, float wading, glm::vec2 current);
+    void swim(float dt, const FPSInput& input, float surface, glm::vec2 current);
     void breathe(float dt, bool submerged, bool effort);
     float baseMovementSpeed(bool run, float forward, float right) const;
 
@@ -227,6 +233,8 @@ private:
     glm::vec3 groundNormal_{0.0F, 1.0F, 0.0F};
     float verticalVelocity_ = 0.0F;
     glm::vec2 horizontalVelocity_{0};
+    glm::vec2 vehicleCarry_{0};
+    glm::vec3 solvedVelocity_{0};
     PlayerExertion exertion_;
     PlayerWater water_;
     float drowningDamage_ = 0;
@@ -245,15 +253,6 @@ private:
     float posture_ = 0;
     float lean_ = 0;
     std::optional<PlayerVault> vault_;
-    // Transient contact with a moving surface, rebuilt after a pose correction.
-    struct VehicleSupport {
-        std::uint64_t layer;
-        std::size_t car;
-        glm::vec3 localFeet;
-    };
-    std::optional<VehicleSupport> vehicleSupport_;
-    void followVehicle(const CollisionWorld& world);
-    void rememberVehicle(const CollisionWorld& world);
     float vaultRunUp_ = 0;
     TraversalState traversal_;
     PlayerNoiseEmitter noiseEmitter_;

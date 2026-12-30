@@ -132,15 +132,6 @@ Numbers are stable identifiers for review follow-ups.
   remaining hardcoded properties, their source files and which could move to
   the [existing TOML item system](../storage/items/README.md).
 
-- [ ] **15. Preserve vehicle momentum when jumping from a moving vehicle.**
-  Stand still on a car roof moving at 90 km/h and jump. The player's horizontal
-  speed drops from 25 m/s to zero on the first frame after takeoff.
-  Have the [player controller](../src/fps_controller.cpp) inherit the vehicle's
-  velocity at the player's feet once at takeoff. Preserve that momentum in the
-  air even during a swing. Extend the [vehicle rider tests](../tests/test_vehicle_collision.cpp)
-  and verify that airborne melee impacts use the player's velocity relative to
-  the target in both standalone and multiplayer play.
-
 - [ ] **16. Account for contact area in blunt melee damage.**
   Estimate the contact area from the shape and orientation of the part that
   [hits the target first](../src/crafted_combat.cpp). At equal impact energy,

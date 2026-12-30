@@ -3414,8 +3414,20 @@ car reaches about 10 m. Stay out of sight as you leave.
 Each [vehicle collision profile](../src/vehicle_collision.cpp) follows the
 fitted model. Small objects can pass beneath the raised body between the tires.
 Bonnet, sloping glass and roof contacts follow the same shapes used by loose
-objects and the player. A grounded player follows the vehicle's translation
-and rotation until jumping, stepping off or encountering an obstruction.
+objects and the player.
+
+On a roof or cargo deck, friction pulls you toward the speed of the surface
+under your feet, including the effect of turning. Grip limits that
+horizontal acceleration to 0.6 g (about 5.9 m/s²). Gentle driving
+lets you stand or walk on the vehicle. Hard braking can slide you toward
+the windscreen, and a sharp turn can throw you over the side.
+
+Jump or slip off and you keep the speed you actually reached. Jump straight
+up while cruising at 90 km/h and you keep moving forward at 25 m/s, even
+if the driver brakes. Swinging a weapon slows your own movement and leaves
+that momentum intact. Walls stop motion into them. Landing on a vehicle
+lets its surface grip you again, while landing on the road slows you at
+the usual braking rate.
 
 To climb onto the kei truck’s 0.65 m open deck, stand close to the stopped
 truck facing the rear or either side of the bed squarely. Hold W and press

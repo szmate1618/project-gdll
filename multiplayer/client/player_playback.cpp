@@ -26,7 +26,8 @@ bool continuous(const PlayerState& before, const PlayerState& after, double tick
     const float span = float(ticks / 60.);
     const auto delta = b.feet - a.feet;
     const float fall = std::max(std::abs(a.verticalVelocity), std::abs(b.verticalVelocity));
-    return glm::length(glm::vec2(delta.x,delta.z)) <= .4f + 9 * span &&
+    const float carry = std::max(glm::length(a.vehicleCarry), glm::length(b.vehicleCarry));
+    return glm::length(glm::vec2(delta.x,delta.z)) <= .4f + (9 + carry) * span &&
            std::abs(delta.y) <= .4f + std::max(9.f, fall) * span;
 }
 
@@ -95,6 +96,10 @@ void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 s
     p.pitch = glm::mix(before.pitch, p.pitch, t);
     movement.verticalVelocity = glm::mix(old.verticalVelocity, movement.verticalVelocity, t);
     if (t < .5f) movement.grounded = old.grounded;
+    if (!movement.vault && !movement.water.swimming) {
+        movement.horizontalVelocity = glm::mix(old.horizontalVelocity, movement.horizontalVelocity, t);
+        movement.vehicleCarry = glm::mix(old.vehicleCarry, movement.vehicleCarry, t);
+    }
     movement.lean = glm::mix(old.lean, movement.lean, t);
     movement.posture = glm::mix(old.posture, movement.posture, t);
     if (p.vehicleClimb && before.vehicleClimb && p.vehicleClimb->route == before.vehicleClimb->route &&

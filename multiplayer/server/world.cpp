@@ -461,7 +461,7 @@ void World::step(Clock::time_point wallTime) {
     for (const auto& hit : scene_.zombies.attackHits()) receiveAttack(hit);
     for (auto& [id, player] : players_) {
         if (!player.playing()) continue;
-        auto movementOrigin = player.controller.feet();
+        glm::vec3 tickVelocity{0};
         player.controller.setMovementHealth(player.vitals.healthState());
         player.controller.setMovementAttributes(player.vitals.attributes());
         player.weapons.setMeleeStrength(player.vitals.attributes().upperBodyMuscleMass());
@@ -592,7 +592,7 @@ void World::step(Clock::time_point wallTime) {
                                    !arena_ && !player.interaction.grabbing() && !player.handInventory.active(),
                                    player.context.vehicle)) {
                 // Never turn a crossing into impact velocity.
-                movementOrigin = player.controller.feet();
+                tickVelocity = {};
                 player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons); player.weapons.cancelTrigger();
                 player.triggerNeedsRelease = command.left;
                 player.secondaryNeedsRelease = command.right;
@@ -644,7 +644,10 @@ void World::step(Clock::time_point wallTime) {
                         {controller.feet(), controller.bodyHeight(), controller.config().radius, controller.grounded(), running},
                         scene_.undergrowth))
                     noises.push_back(event->noise);
-                playerVelocity = (player.controller.feet() - previousFeet) / (tickSeconds / inputs);
+                playerVelocity = controller.solvedVelocity();
+                // Backlogged commands split the tick evenly. Keep their mean
+                // for incoming hits, and the current command for outgoing ones.
+                tickVelocity += playerVelocity / float(inputs);
                 for (const auto& noise : player.controller.noises()) {
                     noises.push_back(noise);
                     if (noise.kind == viewer::NoiseEvent::Kind::splash)
@@ -894,7 +897,7 @@ void World::step(Clock::time_point wallTime) {
         }
         player.interaction.updateGripStrength(player.vitals.healthState());
         scene_.doors->activateNear(player.controller.feet());
-        player.velocity = (player.controller.feet() - movementOrigin) / tickSeconds;
+        player.velocity = tickVelocity;
     }
     for (auto& [id,player] : players_) {
         if (!player.playing()) continue;

@@ -96,9 +96,9 @@ bool FPSController::recoverOverlap(const CollisionWorld& world) {
         feet_ = candidate;
         groundNormal_ = normal;
         horizontalVelocity_ = {};
+        vehicleCarry_ = {};
         verticalVelocity_ = lean_ = vaultRunUp_ = 0;
         traversal_ = {};
-        vehicleSupport_.reset();
         return true;
     };
 

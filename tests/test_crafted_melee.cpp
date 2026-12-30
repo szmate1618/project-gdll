@@ -4,6 +4,7 @@
 #include "crafted_swing.hpp"
 #include "collision_world.hpp"
 #include "dog_layer.hpp"
+#include "fps_controller.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
 #include "melee_sweep.hpp"
@@ -11,6 +12,7 @@
 #include "melee_thrust.hpp"
 #include "player_exertion.hpp"
 #include "sword_fixture.hpp"
+#include "vehicle_layer.hpp"
 #include "weapon_switch.hpp"
 #include "weapons.hpp"
 #include "zombie_layer.hpp"
@@ -702,6 +704,34 @@ void relativeVelocity() {
     require(std::abs(damage({-1,0,0},{})-approaching)<1e-6f &&
             std::abs(damage({1,0,0},{})-receding)<1e-6f,
         "Equivalent player-relative-to-zombie velocities must produce the same contact damage");
+
+    // Sample the same contact with the viewer's solved velocity on takeoff.
+    // Move the car one tick first so including platform follow would double the speed.
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>());
+    cars.add({0,viewer::vehiclePivotHeight,0});
+    viewer::CollisionWorld road(viewer::Model{});
+    road.setVehicles(&cars);
+    viewer::FPSController rider;
+    rider.teleport({0,2,.2f});
+    rider.update(.5f,{},road);
+    require(rider.grounded(),"Melee fixture missed the car roof");
+    auto cruising = rider.movementState();
+    cruising.horizontalVelocity = cruising.vehicleCarry = {-25,0};
+    rider.restoreMovement(cruising);
+    const float dt = rider.config().fixedDt;
+    auto pose = cars.pose(0);
+    pose.chassis.center.x -= 25*dt;
+    for (auto& wheel : pose.wheels) wheel[3].x -= 25*dt;
+    cars.setPose(0,pose,{-25,0,0});
+    viewer::FPSInput jump;
+    jump.jump = true;
+    jump.swingMovementScale = 0;
+    rider.update(dt,jump,road);
+    const auto velocity = rider.solvedVelocity();
+    require(!rider.grounded() && std::abs(velocity.x+25)<.001f && velocity.y>3 &&
+            std::abs(damage(velocity,{-25,velocity.y,0})-stationary)<.0001f &&
+            damage(velocity,{})>stationary,
+            "Airborne melee must include the car's velocity once and cancel matching target motion");
 
     const float strong=damage({},{},2.f);
     auto model=item.inventory().model;

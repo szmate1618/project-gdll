@@ -985,7 +985,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 136. Rebuild both client and server together.
+The current wire protocol is version 137. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
@@ -1395,6 +1395,11 @@ contacts. Starting to drive or receiving an impact activates suspension on the s
 the driver leaves or disconnects, the car brakes and returns to static contacts
 once settled. Passengers do not activate it. Walking players can ride on roofs
 and cargo decks and [climb through the Ural's rear opening](../docs/VIEWER.md#prototype-vehicles).
+The server and client apply the same grip limit at the rider's feet.
+The server uses the chassis velocity there, and the client estimates turns
+from successive poses. Movement checkpoints include the horizontal speed
+gained through friction so a correction can replay a slide, a jump or an
+airborne swing even if the car has since stopped.
 Each updated vehicle carries one byte for the brake and reverse switches
 and two bytes for [eight damage zones](../docs/VIEWER.md#vehicle-damage-prototype).
 Changes to either trigger replication even at rest. Clients retain confirmed

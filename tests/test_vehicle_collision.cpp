@@ -5,6 +5,7 @@
 #include "vehicle_collision.hpp"
 #include "vehicle_physics.hpp"
 #include "vehicle_player.hpp"
+#include "vehicle_suspension.hpp"
 #include <box3d/box3d.h>
 #include <iostream>
 #include <stdexcept>
@@ -46,6 +47,12 @@ struct Fixture {
             prepareVehicleScene(cars,scene);
             scene.prepare(boxes);
         });
+    }
+    void moveReplica(vec3 velocity, float dt) {
+        auto pose = cars.pose(0);
+        pose.chassis.center += velocity*dt;
+        for (auto& wheel : pose.wheels) wheel[3] += glm::vec4(velocity*dt,0);
+        cars.setPose(0,pose,velocity);
     }
     bool blocked(vec3 feet, float height) const {
         std::vector<Contact> hits;
@@ -146,17 +153,31 @@ void rider(const VehicleConfig& type, float height, float z, bool crouch) {
     player.update(.4f,input,f.world);
     require(player.grounded() && std::abs(player.feet().y-height-.002f)<.003f, "Player missed the top surface");
     const auto start = player.feet();
-    auto pose = f.cars.pose(0);
-    const auto p = pose.chassis.center;
-    const auto q = glm::angleAxis(.18f,vec3(0,1,0));
-    pose.chassis.rotation = q;
-    pose.chassis.center += vec3(.2f,0,-.65f);
-    for (auto& wheel : pose.wheels)
-        wheel = glm::translate(glm::mat4(1),pose.chassis.center)*glm::mat4_cast(q)*glm::translate(glm::mat4(1),-p)*wheel;
-    f.cars.setPose(0,pose,{0,0,-19.5f});
-    player.update(1.f/30,input,f.world);
-    require(player.grounded() && glm::distance(player.feet(),pose.chassis.center+q*(start-p))<.004f,
-            "Turning vehicle left its rider behind");
+    const auto initial = f.cars.pose(0);
+    const auto p = initial.chassis.center;
+    const auto localMass = vehicleChassisCenterOfMass(type);
+    const auto dt = player.config().fixedDt;
+    // Accelerate and turn within the available grip, including on the rear
+    // of the long truck where the point velocity differs most from the cab.
+    float previous = 0;
+    auto mass = p + localMass;
+    for (int i = 1; i <= 180; ++i) {
+        const float fraction = glm::smoothstep(0.f, 180.f, float(i));
+        const auto q = glm::angleAxis(.18f*fraction, vec3(0,1,0));
+        auto pose = initial;
+        pose.chassis.rotation = q;
+        pose.chassis.center += fraction * vec3(.2f,0,-.65f);
+        for (auto& wheel : pose.wheels)
+            wheel = glm::translate(glm::mat4(1),pose.chassis.center)*glm::mat4_cast(q)*glm::translate(glm::mat4(1),-p)*wheel;
+        const auto nextMass = pose.chassis.center + q * localMass;
+        f.cars.setPose(0,pose,(nextMass-mass)/dt,{0,.18f*(fraction-previous)/dt,0});
+        player.update(dt,input,f.world);
+        require(player.grounded() && glm::distance(player.feet(),pose.chassis.center+q*(start-p))<.004f,
+                "Gentle acceleration and turning left the rider behind");
+        require(player.noises().empty(), "Passive travel produced footsteps");
+        mass = nextMass;
+        previous = fraction;
+    }
     if (crouch) {
         input.crouch = false;
         player.update(.5f,input,f.world);
@@ -251,18 +272,189 @@ void tandemTires(const VehicleConfig& type) {
 }
 
 constexpr float golfRoof = 1.397f; // Flat support area under the curved 1.410 m roof.
+void onGolfRoof(Fixture& f, FPSController& player, glm::vec2 speed = {}) {
+    player.teleport({0,golfRoof+.01f,.3f});
+    player.update(16*player.config().fixedDt,{},f.world);
+    auto state = player.movementState();
+    require(state.grounded && std::abs(state.feet.y-golfRoof) < .01f, "Player missed the Golf roof");
+    if (speed == glm::vec2(0)) return;
+    // Start the rider and the car already cruising together.
+    f.cars.setPose(0,f.cars.pose(0),{speed.x,0,speed.y});
+    state.horizontalVelocity = state.vehicleCarry = speed;
+    player.restoreMovement(state);
+}
+
+void walkOnRoof(const VehicleConfig& type) {
+    Fixture f(type);
+    FPSController player, pedestrian;
+    onGolfRoof(f,player,{0,-10});
+    pedestrian.teleport({5,.002f,.3f});
+    const float dt = player.config().fixedDt;
+    pedestrian.update(16*dt,{},f.world);
+    FPSInput input;
+    input.run = true;
+    input.forward = 1;
+    for (int i = 0; i < 30; ++i) {
+        f.moveReplica({0,0,-10},dt);
+        player.update(dt,input,f.world);
+        pedestrian.update(dt,input,f.world);
+    }
+    const auto state = player.movementState();
+    require(state.grounded && state.vaultRunUp == 0 && pedestrian.feet().z < .1f &&
+            std::abs(player.feet().z - f.cars.pose(0).chassis.center.z - pedestrian.feet().z) < .001f &&
+            std::abs(player.solvedVelocity().z + 10 - pedestrian.solvedVelocity().z) < .001f,
+            "The car's speed changed walking acceleration or counted as a running start");
+}
+
+void brakingSlide(const VehicleConfig& type) {
+    Fixture f(type);
+    FPSController player;
+    onGolfRoof(f,player);
+    const auto start = player.feet();
+    const float dt = player.config().fixedDt;
+    const auto drive = [&](float speed) {
+        f.moveReplica({0,0,-speed},dt);
+        player.update(dt,{},f.world);
+        require(player.grounded() && player.noises().empty(), "Riding or sliding counted as walking");
+    };
+    // A gentle start followed by a steady cruise at 90 km/h.
+    for (int i = 1; i <= 600; ++i) drive(25.f*i/600);
+    for (int i = 0; i < 60; ++i) drive(25);
+    require(std::abs(player.feet().z - f.cars.pose(0).chassis.center.z - start.z) < .003f &&
+            std::abs(player.solvedVelocity().z + 25) < .002f,
+            "The player failed to reach cruising speed under gentle acceleration");
+    // Brake at 10 m/s² for 300 ms. The rider should slide a short way
+    // towards the windscreen, between full traction and a frictionless coast.
+    for (int i = 1; i <= 36; ++i) drive(25 - 10*i*dt);
+    const auto sliding = player.movementState();
+    const float forward = f.cars.pose(0).chassis.center.z + start.z - sliding.feet.z;
+    require(forward > .12f && forward < .25f && sliding.horizontalVelocity.y < -23 &&
+            sliding.horizontalVelocity.y > -24 && std::abs(player.solvedVelocity().z - sliding.horizontalVelocity.y) < .003f,
+            "Hard braking should transfer some speed while allowing the rider to slide");
+    FPSInput input;
+    input.jump = true;
+    input.swingMovementScale = 0;
+    player.update(12*dt,input,f.world);
+    require(!player.grounded() && player.movementState().horizontalVelocity == sliding.horizontalVelocity,
+            "Jumping mid-slide replaced the rider's speed with the car's speed");
+}
+
+void slideOffRoof(const VehicleConfig& type) {
+    Fixture f(type);
+    FPSController player;
+    onGolfRoof(f,player,{6,0});
+    f.cars.setPose(0,f.cars.pose(0),{});
+    // The car is stopped abruptly. Even without jump input the rider
+    // should travel over the side and keep the remaining speed in flight.
+    const auto dt = player.config().fixedDt;
+    for (int i = 0; i < 60 && player.grounded(); ++i) player.update(dt,{},f.world);
+    const auto leaving = player.movementState();
+    require(!leaving.grounded && leaving.horizontalVelocity.x > 4 && leaving.horizontalVelocity.x < 6,
+            "A hard stop failed to throw the sliding rider off the roof");
+    player.update(20*dt,{},f.world);
+    require(!player.grounded() && player.movementState().horizontalVelocity == leaving.horizontalVelocity &&
+            std::abs(player.solvedVelocity().x-leaving.horizontalVelocity.x) < .001f,
+            "The rider lost momentum going over the edge without jumping");
+}
+
+void jumpFromRoof(const VehicleConfig& type) {
+    Fixture f(type);
+    FPSController player;
+    onGolfRoof(f,player,{0,-25}); // 90 km/h
+    const auto start = player.feet();
+    FPSInput input;
+    input.jump = true;
+    player.update(1.f/120,input,f.world);
+    require(!player.grounded() && std::abs(player.feet().z-start.z+25.f/120)<.0001f &&
+            player.movementState().horizontalVelocity == glm::vec2(0,-25),
+            "A stationary rider lost the car's 90 km/h on the first step of a jump");
+
+    // Neither braking the car nor starting a heavy swing should brake the jump.
+    f.cars.setPose(0,f.cars.pose(0),{});
+    FPSController replay;
+    replay.restoreMovement(player.movementState());
+    input.swingMovementScale = 0;
+    input.yawDegrees = 45;
+    for (auto* rider : {&player,&replay}) {
+        rider->update(32 * player.config().fixedDt,input,f.world);
+        require(!rider->grounded() && std::abs(rider->feet().z-start.z+6.875f)<.001f &&
+                rider->movementState().horizontalVelocity == glm::vec2(0,-25),
+                "A swing or replay changed the rider's airborne momentum");
+    }
+    player.update(1.f,input,f.world);
+    const auto landing = player.movementState();
+    require(landing.grounded && landing.feet.y < .01f && landing.vehicleCarry == landing.horizontalVelocity &&
+            landing.horizontalVelocity.y < -15 && landing.horizontalVelocity.y > -25,
+            "Road landing should let normal ground braking slow the incoming momentum");
+    player.update(1.f,{},f.world);
+    player.update(.5f,{},f.world);
+    require(glm::length(player.movementState().horizontalVelocity) < .001f, "Rider kept sliding on the road");
+}
+
+void jumpFromTurningRoof(const VehicleConfig& type) {
+    Fixture f(type);
+    f.cars.setDriven(0,true);
+    FPSController player;
+    onGolfRoof(f,player);
+    f.cars.applyImpulse(0,{.5f*type.weightKg,0,0},{0,vehiclePivotHeight,1.5f});
+    // Let friction bring the rider up to the speed of the turning roof.
+    player.update(.32f,{},f.world);
+    const auto atFeet = f.cars.pointVelocity(0,player.feet());
+    require(glm::distance(player.movementState().vehicleCarry,glm::vec2(atFeet.x,atFeet.z)) < .02f,
+            "A turning car failed to transfer tangential velocity at the rider's feet");
+    auto state = player.movementState();
+    state.horizontalVelocity.x += 3;
+    player.restoreMovement(state);
+    require(glm::distance(atFeet,f.cars.velocity(0)) > .1f, "Fixture must turn at the rider's feet");
+    const float dt = player.config().fixedDt;
+    FPSInput input;
+    input.forward = 1;
+    input.yawDegrees = 0;
+    input.jump = true;
+    player.update(dt,input,f.world);
+    require(!player.grounded() && glm::distance(player.solvedVelocity(),
+            vec3(state.horizontalVelocity.x,atFeet.y+player.config().jumpVelocity-player.config().gravity*dt,
+                 state.horizontalVelocity.y)) < .001f,
+            "A jump lost the rider's walking or turning speed after correction");
+}
+
+void landBackOnRoof(const VehicleConfig& type) {
+    Fixture f(type);
+    FPSController player;
+    onGolfRoof(f,player,{0,-25});
+    const float dt = 1.f/60;
+    for (int tick = 0; tick <= 60; ++tick) {
+        f.moveReplica({0,0,-25},dt);
+        FPSInput input;
+        input.jump = tick == 0 || tick == 60;
+        player.update(dt,input,f.world);
+        require(std::abs(player.solvedVelocity().z+25) < .001f,
+                "Landing or jumping again lost or doubled the platform speed");
+        if (tick == 59)
+            require(player.grounded() && std::abs(player.feet().y-golfRoof) < .01f,
+                    "A straight jump missed the coasting car");
+        if (input.jump) require(!player.grounded(), "Rider failed to take off");
+    }
+}
+
 void blockedRider(const VehicleConfig& type) {
     Fixture f(type,true);
     FPSController player;
-    player.teleport({0,golfRoof+.01f,.3f});
-    player.update(.15f,{},f.world);
-    require(player.grounded(), "Player missed the Golf roof before the low beam");
-    auto pose = f.cars.pose(0);
-    pose.chassis.center.z -= 1.4f;
-    for (auto& wheel : pose.wheels) wheel[3].z -= 1.4f;
-    f.cars.setPose(0,pose,{0,0,-28});
+    onGolfRoof(f,player,{0,-28});
+    f.moveReplica({0,0,-28},.05f);
     player.update(.05f,{},f.world);
-    require(player.feet().z >= -.201f, "Fast car carried its rider through a low beam");
+    require(player.feet().z >= -.201f && player.feet().z < -.19f &&
+            std::abs(player.movementState().horizontalVelocity.y) < .01f,
+            "Fast rider should reach and stop at the low beam");
+
+    Fixture jumping(type,true);
+    onGolfRoof(jumping,player,{2,-25});
+    FPSInput input;
+    input.jump = true;
+    player.update(.12f,input,jumping.world);
+    require(!player.grounded() && player.feet().z >= -.201f &&
+            glm::distance(player.movementState().horizontalVelocity, glm::vec2(2,0)) < .01f,
+            "A beam must stop airborne travel through it while allowing motion along it");
 }
 
 void bonnet(const VehicleConfig& type) {
@@ -412,6 +604,12 @@ int main() {
             } else if (type.id=="volkswagen_golf_mk1_1983") {
                 replicaTires(type);
                 underneath(type);
+                walkOnRoof(type);
+                brakingSlide(type);
+                slideOffRoof(type);
+                jumpFromRoof(type);
+                jumpFromTurningRoof(type);
+                landBackOnRoof(type);
                 blockedRider(type);
                 bonnet(type);
                 payload(type,golfRoof,.3f);

@@ -256,6 +256,7 @@ void movement(Wire& w, viewer::FPSState& s) {
             throw std::runtime_error("Invalid player vault");
     } else if (w.reading) s.vault.reset();
     w.number(s.horizontalVelocity.x); w.number(s.horizontalVelocity.y);
+    w.number(s.vehicleCarry.x); w.number(s.vehicleCarry.y);
     w.number(s.exertion.stamina); w.number(s.exertion.strain); w.number(s.exertion.load);
     w.number(s.movementIntent.x); w.number(s.movementIntent.y);
     w.number(s.injuryMovement.speed); w.number(s.injuryMovement.forwardAcceleration);
@@ -265,6 +266,8 @@ void movement(Wire& w, viewer::FPSState& s) {
     if (!s.injuryMovement.valid()) throw std::runtime_error("Invalid player injury movement state");
     w.flag(s.water.swimming); w.number(s.water.breath); w.number(s.water.distress);
     if (!s.water.valid() || (s.water.swimming && s.vault)) throw std::runtime_error("Invalid player water state");
+    if ((s.water.swimming || s.vault) && s.vehicleCarry != glm::vec2(0))
+        throw std::runtime_error("Invalid vehicle momentum");
     w.number(s.equipmentMassKg);
     if (s.equipmentMassKg < 0) throw std::runtime_error("Invalid player equipment mass");
     if (!s.exertion.valid(s.attributes.baseStats()) || glm::length(s.movementIntent) > 1.001f)
