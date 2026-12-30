@@ -20,6 +20,7 @@ struct SleepTreatmentPlan {
     SleepBlock blocked = SleepBlock::None;
     std::vector<SleepTreatment> before;
     std::vector<SleepTreatment> estimatedAfter;
+    unsigned missingPainkillers = 0;
 };
 
 // No mutations. Pass a duration for the drawer's estimate. The authority

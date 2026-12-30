@@ -488,19 +488,23 @@ consumes one unit immediately.
 | --- | ---: | --- |
 | Bandage | 4 | Stops bleeding |
 | Advanced bandage | 2 | Stops bleeding and speeds healing by 100% for punctures or 50% for cuts |
-| Painkiller | 3 | Reduces pain across all injuries by 50 percentage points initially, fading linearly over four game hours |
+| Painkiller | 3 | Reduces pain across all injuries by 20 points at average muscle mass. Each dose fades linearly over four game hours. |
 | Splint | 2 | Reduces current limb weakness by 75% for sprains, 60% for fractures and 50% otherwise |
 
 Both kinds of dressing require active bleeding. A wound can receive one dressing
 and one splint. Splints require positive limb weakness. Both effects last until
 the wound heals. Systemic records recover through regeneration alone.
 
-**Pain relief** applies to all present and new injuries. A wound with 70% pain
-feels like 20% immediately after a dose and 45% two game hours later, assuming
-no healing. The Health page shows the current relief and time remaining.
-Only one dose can be active at a time. Take another after it expires if pain
-persists. Relief leaves weakness, bleeding, regeneration and pain tolerance
-unchanged. A paused game clock also pauses the dose.
+**Pain relief** applies to all present and new injuries. A dose starts at
+17–21.5 percentage points depending on [muscle mass](PLAYER_ATTRIBUTES.md#muscle-mass).
+You can take another while you still feel pain and total relief is below
+60 points. Each dose fades independently. At average muscle mass, taking a
+second dose two hours after the first gives 30 points of relief. Two hours
+later the first dose expires and the second still gives 10 points.
+
+The Health page shows the combined relief, number of overlapping doses and
+time until the last dose expires. Relief leaves weakness, bleeding, regeneration
+and pain tolerance unchanged. A paused game clock pauses all doses.
 
 ### Injury types and recovery
 
@@ -3999,15 +4003,16 @@ preview supply use at the start and estimate what will still be needed at
 wake-up. Enabling treatment spends nothing until sleep starts.
 
 - If any injury causes more than 50% pain after relief and tolerance, the
-  player needs relief to fall asleep. With treatment enabled, a single
-  painkiller covers all injuries. If sleep is still impossible, nobody spends
-  supplies. A player can stand guard while in pain.
+  player needs relief to fall asleep. Treatment uses the fewest additional
+  painkillers that bring every injury to 50% or less. If supplies fall short,
+  the drawer shows how many are missing and nobody spends supplies. A player
+  can stand guard while in pain.
 - At sleep onset, dress the fastest bleeds first, using standard bandages
-  before advanced ones. Use a painkiller only if pain would prevent sleep.
+  before advanced ones. Take painkillers only if pain would prevent sleep.
   Relief wearing off does not itself wake the player.
-- On completing sleep, splint the weakest remaining limbs first and take
-  one painkiller if pain remains and no dose is active. Older wounds win
-  ties. An interruption leaves initial treatment in place and skips this step.
+- On completing sleep, splint the weakest remaining limbs first. Older wounds
+  win ties. Take at most one more painkiller if pain remains and relief is
+  below 60 points. An interruption leaves initial treatment in place and skips this step.
   A guard receives care only upon joining sleep.
 
 Agreement starts sleep for players who accepted. Their screen goes black, with

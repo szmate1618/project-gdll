@@ -956,18 +956,28 @@ void sleepPlan(Wire& w, viewer::SleepPlanState& sleep) {
             throw std::runtime_error("Invalid guard alert");
     } else if (w.reading) sleep.guardAlert = {};
 }
+constexpr std::uint32_t checkpointVersion = 5;
 void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const viewer::PlayerAttributes& attributes,
-                    bool legacyPain = false) {
+                    std::uint32_t version = checkpointVersion) {
     bool present = medical.has_value(); w.flag(present);
     if (!present) { medical.reset(); return; }
     viewer::PlayerHealth restored;
     restored.attributes() = attributes;
-    if (!legacyPain) {
-        float hours = w.reading ? 0.f : static_cast<float>(medical->painReliefHours());
+    if (version >= 5) {
+        // Even the weakest dose gives at least 8.5 points in its first two
+        // hours. The cap allows at most eight new doses per half-duration.
+        const auto doses = w.recordCount(w.reading ? 0 : medical->painkillerDoses().size(), 16, "Too many painkiller doses");
+        for (std::uint32_t i = 0; i < doses; ++i) {
+            viewer::PainkillerDose dose = w.reading ? viewer::PainkillerDose{} : medical->painkillerDoses()[i];
+            w.number(dose.hoursRemaining);
+            w.number(dose.strength);
+            if (w.reading) restored.restorePainkiller(dose);
+        }
+    } else if (version == 4) {
+        // Preserve the strength and remaining lifetime of a pre-stacking dose.
+        float hours = 0;
         w.number(hours);
-        if (hours < 0 || hours > viewer::PlayerHealth::painReliefDurationHours)
-            throw std::runtime_error("Invalid pain relief duration");
-        if (w.reading) restored.restorePainRelief(hours);
+        if (hours != 0) restored.restorePainkiller({hours, .5f});
     }
     const auto count = w.recordCount(w.reading ? 0 : medical->injuries().size(), 1024, "Too many player injuries");
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -996,7 +1006,7 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
         modifiers.dressing = static_cast<viewer::Dressing>(dressing);
         // Versions 1–3 already baked relief into the saved wound score.
         // Keep that score without starting a new dose at load time.
-        if (legacyPain) { bool treated = false; w.flag(treated); }
+        if (version < 4) { bool treated = false; w.flag(treated); }
         w.flag(modifiers.splinted);
         if (!id || damage <= 0) throw std::runtime_error("Invalid player injury");
         restored.addInjury({static_cast<viewer::InjuryBodyPart>(part), static_cast<viewer::InjuryType>(type & 15),
@@ -1653,9 +1663,9 @@ void payload(Wire& w, ZombieSetupAck& ack) {
 // record codecs are shared. Packet budgets never apply to a whole campaign.
 constexpr std::size_t checkpointLimit=15*1024*1024;
 void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
-    std::uint32_t version=4;
+    std::uint32_t version=checkpointVersion;
     w.integer(version);
-    if (version<1 || version>4) throw std::runtime_error("Unsupported campaign checkpoint");
+    if (version<1 || version>checkpointVersion) throw std::runtime_error("Unsupported campaign checkpoint");
     w.text(state.fingerprint,64);
     w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
     if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<16)
@@ -1703,7 +1713,7 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
     table(state.operators,[&](CampaignOperator& entry){
         playerAttributes(w,entry.health.attributes());
         std::optional<viewer::PlayerHealth> medical=entry.health;
-        medicalRecords(w,medical,entry.health.attributes(),version<4);
+        medicalRecords(w,medical,entry.health.attributes(),version);
         if (!medical) throw std::runtime_error("Missing operator health");
         if (w.reading) entry.health=std::move(*medical);
         w.integer(entry.damageEvents);

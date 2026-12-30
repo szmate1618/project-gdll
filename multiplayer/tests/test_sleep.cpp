@@ -245,8 +245,8 @@ void sleepTreatment(const char* map) {
     auto& optedOut = const_cast<ServerPlayer&>(world.players().at(third));
     sleeper.vitals.applyDamage(.2f, viewer::InjuryBodyPart::LeftHand);
     sleeper.vitals.applyDamage(.2f, viewer::InjuryBodyPart::RightKnee);
-    guard.vitals.applyDamage(.2f, viewer::InjuryBodyPart::RightHand);
-    guard.inventory.setQuantity("painkillers", 0);
+    guard.vitals.applyDamage(.3f, viewer::InjuryBodyPart::RightHand);
+    guard.inventory.setQuantity("painkillers", 1);
     optedOut.vitals.applyDamage(.04f, viewer::InjuryBodyPart::LeftFoot);
     const auto send = [&](std::uint32_t id, unsigned seq, Kind kind, bool treat = true) {
         Command command; command.sequence = seq;
@@ -268,12 +268,14 @@ void sleepTreatment(const char* map) {
             !sleeper.vitals.bleeding() && guard.vitals.bleeding() && optedOut.vitals.bleeding(),
             "Only the opted-in sleeper should receive dressings and one dose at sleep onset");
     send(second, 3, Kind::Accept);
-    require(world.snapshot(first).sleepPlan.guarding(second) && guard.inventory.quantity("bandages") == 4,
-            "An untreated guard slipped past the pain check");
-    guard.inventory.setQuantity("painkillers", 1);
+    require(world.snapshot(first).sleepPlan.guarding(second) && guard.inventory.quantity("bandages") == 4 &&
+            guard.inventory.quantity("painkillers") == 1 && !guard.vitals.healthState().painRelief(),
+            "A guard with too few doses must remain awake without spending any supplies");
+    guard.inventory.setQuantity("painkillers", 2);
     send(second, 4, Kind::Accept);
     require(world.snapshot(first).sleepPlan.asleep(second) && guard.inventory.quantity("painkillers") == 0 &&
-            !guard.vitals.bleeding() && guard.inventory.quantity("splints") == 2,
+            !guard.vitals.bleeding() && guard.inventory.quantity("splints") == 2 &&
+            guard.vitals.healthState().painkillerDoses().size() == 2,
             "A guard joining late should use only the necessary early supplies");
     send(first, 2, Kind::Cancel);
     require(world.simulationRate() == 1 && sleeper.inventory.quantity("splints") == 2 &&
@@ -286,10 +288,11 @@ void sleepTreatment(const char* map) {
     require(world.simulationRate() > 1, "A still-active dose must allow sleep without a second dose");
     for (int i = 0; i < 200 && world.simulationRate() > 1; ++i) world.step();
     require(world.snapshot(first).sleepPlan.wakeReason == viewer::SleepWakeReason::Rested &&
-            sleeper.inventory.quantity("splints") == 0 && sleeper.inventory.quantity("painkillers") == 2 &&
+            sleeper.inventory.quantity("splints") == 0 && sleeper.inventory.quantity("painkillers") == 1 &&
+            sleeper.vitals.healthState().painkillerDoses().size() == 2 &&
             guard.inventory.quantity("splints") == 2 && optedOut.inventory.quantity("splints") == 2 &&
             optedOut.inventory.quantity("painkillers") == 3,
-            "Only actual opted-in sleepers should be treated on waking");
+            "Only opted-in sleepers should receive splints and a single additional dose on waking");
 }
 void server(const char* map) {
     using namespace multiplayer;

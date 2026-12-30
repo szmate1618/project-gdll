@@ -12,6 +12,11 @@
 
 namespace viewer {
 
+struct PainkillerDose {
+    double hoursRemaining;
+    float strength; // Initial reduction as a fraction of the pain scale, fixed when taken.
+};
+
 // Current health comes from base health and injuries, whose damage remains a
 // fraction of the full pool. Medical presentation copies retain stable IDs.
 class PlayerHealth {
@@ -39,13 +44,27 @@ public:
     }
     const std::vector<PlayerInjury>& injuries() const { return injuries_; }
     static constexpr double painReliefDurationHours = 4;
-    static constexpr float fullPainRelief = .5f;
-    double painReliefHours() const { return painReliefHours_; }
-    float painRelief() const { return static_cast<float>(fullPainRelief * painReliefHours_ / painReliefDurationHours); }
-    void restorePainRelief(double hours) {
-        if (!std::isfinite(hours) || hours < 0 || hours > painReliefDurationHours)
-            throw std::invalid_argument("Invalid pain relief duration");
-        painReliefHours_ = hours;
+    static constexpr float maximumPainRelief = .6f;
+    const std::vector<PainkillerDose>& painkillerDoses() const { return doses_; }
+    float painkillerStrength() const {
+        const auto base = attributes_.baseStats();
+        return strengthForMuscleMass((base.upperBodyMuscleMass + base.lowerBodyMuscleMass) / 2);
+    }
+    double painReliefHours() const { return doses_.empty() ? 0 : doses_.back().hoursRemaining; }
+    float painRelief() const {
+        double total = 0;
+        for (const auto& dose : doses_) total += dose.strength * dose.hoursRemaining / painReliefDurationHours;
+        return std::min(maximumPainRelief, static_cast<float>(total));
+    }
+    // A snapshot can outlive the wounds that prompted a dose. Keep doses in
+    // order of expiry, including the original 50-point dose from older saves.
+    void restorePainkiller(PainkillerDose dose) {
+        if (!(dose.hoursRemaining > 0 && dose.hoursRemaining <= painReliefDurationHours) ||
+            dose.hoursRemaining < painReliefHours() ||
+            (dose.strength != .5f && !(dose.strength >= strengthForMuscleMass(PlayerAttributes::maximumMuscleMass) &&
+                                       dose.strength <= strengthForMuscleMass(PlayerAttributes::minimumMuscleMass))))
+            throw std::invalid_argument("Invalid painkiller dose");
+        doses_.push_back(dose);
     }
     float feltPain(const PlayerInjury& wound) const { return std::max(0.f, wound.pain() - painRelief()); }
     float effectivePain(const PlayerInjury& wound) const {
@@ -53,12 +72,13 @@ public:
     }
     float limbPenalty(const PlayerInjury& wound) const { return std::max(wound.weakness(), effectivePain(wound)); }
     bool canTakePainkiller() const {
-        return painReliefHours_ == 0 && health() > 0 && std::any_of(injuries_.begin(), injuries_.end(),
-            [](const auto& wound) { return wound.bodyPart() != InjuryBodyPart::None && wound.pain() > 0; });
+        const float relief = painRelief();
+        return relief < maximumPainRelief && health() > 0 && std::any_of(injuries_.begin(), injuries_.end(),
+            [relief](const auto& wound) { return wound.bodyPart() != InjuryBodyPart::None && wound.pain() > relief; });
     }
     bool takePainkiller() {
         if (!canTakePainkiller()) return false;
-        painReliefHours_ = painReliefDurationHours;
+        doses_.push_back({painReliefDurationHours, painkillerStrength()});
         return true;
     }
     bool bleeding() const {
@@ -139,8 +159,9 @@ public:
         if (!std::isfinite(seconds) || seconds <= 0 || !std::isfinite(cycle.dayLengthSeconds) || cycle.dayLengthSeconds <= 0 || health() <= 0) return;
         double days = seconds / cycle.dayLengthSeconds;
         // Sleep increases healing, but only elapsed game time wears off a dose.
-        painReliefHours_ = std::max(0., painReliefHours_ - days * 24);
-        if (painReliefHours_ < 1e-10) painReliefHours_ = 0;
+        for (auto& dose : doses_) dose.hoursRemaining -= days * 24;
+        doses_.erase(std::remove_if(doses_.begin(), doses_.end(),
+            [](const auto& dose) { return dose.hoursRemaining < 1e-10; }), doses_.end());
         const double regeneration = regenerationRate(sleeping);
         while (days > 1e-12 && health() > 0) {
             double step = days, bleedingRate = 0, healingRate = 0;
@@ -195,6 +216,9 @@ public:
     }
 
 private:
+    static constexpr float strengthForMuscleMass(float mass) {
+        return .2f - .03f * (mass - 1.f);
+    }
     double remainingFraction() const {
         double damage = 0;
         for (const auto& injury : injuries_) damage += injury.damage_;
@@ -204,7 +228,7 @@ private:
         return attributes_.baseStats().healthRegeneration * (sleeping ? 2. : 1.);
     }
     PlayerAttributes attributes_;
-    double painReliefHours_ = 0;
+    std::vector<PainkillerDose> doses_;
     std::uint64_t nextId_ = 1;
     std::vector<PlayerInjury> injuries_;
 };

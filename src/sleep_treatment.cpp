@@ -76,15 +76,15 @@ SleepTreatmentPlan planSleepTreatment(const PlayerHealth& health, const PlayerIn
             !supplies.take(Treatment::AdvancedBandage, wound->id(), plan.before)) break;
     }
 
-    // A single dose covers all wounds. Defer it until waking if the
-    // player can already fall asleep without it.
+    // Test the whole player after each dose so several wounds share the
+    // same relief. Count any shortfall before spending anyone's supplies.
     auto expected = health;
-    if (tooPainful(expected)) {
-        if (!expected.takePainkiller() || tooPainful(expected))
-            return {SleepBlock::PersistentPain, {}, {}};
-        if (!supplies.take(Treatment::Painkiller, 0, plan.before))
-            return {SleepBlock::MissingPainkillers, {}, {}};
+    unsigned missing = 0;
+    while (tooPainful(expected)) {
+        if (!expected.takePainkiller()) return {SleepBlock::PersistentPain, {}, {}};
+        if (!supplies.take(Treatment::Painkiller, 0, plan.before)) ++missing;
     }
+    if (missing) return {SleepBlock::MissingPainkillers, {}, {}, missing};
     if (previewMinutes) {
         for (const auto& dose : plan.before)
             if (dose.treatment != Treatment::Painkiller) expected.treat(dose.injury, dose.treatment);

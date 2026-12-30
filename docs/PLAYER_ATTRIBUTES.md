@@ -68,6 +68,13 @@ effects combine.
 
 ## Muscle mass
 
+For [painkillers](VIEWER.md#hud), let `M` be the average of the upper- and
+lower-body base muscle mass when the player takes a dose. Each dose starts at
+`20 − 3 × (M − 1)` percentage points of relief. At minimum, default and
+maximum muscle mass this gives 21.5, 20 and 17 points respectively. Each dose
+fades linearly over four game hours. Add the remaining contributions and cap
+the result at 60 points. Later attribute changes affect only future doses.
+
 Each muscle-mass attribute independently changes stamina capacity: `+0.25` at
 `0.5`, zero at `1.0`, and `−0.25` at `2.0`, with linear interpolation on each side
 of `1.0`. Add the two bonuses to the configured stamina attribute (default `1.0`)

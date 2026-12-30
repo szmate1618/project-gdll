@@ -1372,6 +1372,8 @@ int main(int argc, char** argv) {
             state.medical.emplace();
             using Part = viewer::InjuryBodyPart;
             using Injury = viewer::InjuryType;
+            state.medical->attributes().setUpperBodyMuscleMass(.5f);
+            state.medical->attributes().setLowerBodyMuscleMass(.5f);
             state.medical->addInjury({Part::RightHand, Injury::Sprain, .08f, .4f, .2f});
             state.medical->addInjury({Part::RightForearm, Injury::Bruise, .05f, .2f, .2f});
             state.medical->addInjury({Part::RightForearm, Injury::Bruise, .03f, .1f, .1f});
@@ -1426,7 +1428,9 @@ int main(int argc, char** argv) {
             state.handInventoryActive = false;
             drawHealth(640,360); drawHealth(640,360);
             if (argc > 1) capture((std::string(argv[1]) + "-health-supplies-small.ppm").c_str(), pixels(640,360), 640,360);
-            for (const auto* id : {"painkillers", "splints", "advanced_bandages"}) {
+            require(contains("health-medical-items", "21.5 pts") && contains("health-medical-items", "60 pt cap"),
+                    "The Health page must show this player's dose strength and the combined cap");
+            for (const auto* id : {"painkillers", "painkillers", "splints", "advanced_bandages"}) {
                 Rml::ElementList buttons;
                 healthPage->GetElementsByClassName(buttons, "health-apply");
                 const auto apply = std::find_if(buttons.begin(), buttons.end(), [&](const Rml::Element* control) {
@@ -1441,8 +1445,9 @@ int main(int argc, char** argv) {
                         "A compact treatment click must target the player or the selected wound");
                 drawHealth(640,360);
             }
-            require(contains("health-stats","PAIN RELIEF · 4h") && contains("health-detail","Pain 0%") &&
-                    contains("health-detail","Splinted") && contains("health-medical-items","Pain relief active on all injuries") &&
+            require(contains("health-stats","PAIN RELIEF ×2 · 4h") && contains("health-stats","43%") &&
+                    contains("health-detail","Pain 0%") && hudInventory.quantity("painkillers") == 1 &&
+                    contains("health-detail","Splinted") && contains("health-medical-items","No pain to relieve") &&
                     contains("health-detail","Advanced bandage") && contains("health-detail","Weakness 7.5%") &&
                     !contains("health-medical-items","data-supply") &&
                     contains("health-recovery","32h") && contains("health-recovery","16h") && !contains("health-effects","-15%"),
@@ -2199,17 +2204,27 @@ int main(int argc, char** argv) {
             require(action && action->kind == viewer::SleepActionKind::Suggest && action->minutes == 30 &&
                     action->replenish && !action->treatInjuries,
                 "Sleep must start with replenishment checked and medical spending unchecked");
-            rest.medical->addInjury({viewer::InjuryBodyPart::LeftFoot, viewer::InjuryType::Cut, .1, .7, .4, {true}});
+            rest.medical->addInjury({viewer::InjuryBodyPart::LeftFoot, viewer::InjuryType::Cut, .1, .88, .4, {true}});
             draw(); click(1195, 257);
             require(!hud.takeSleepAction(), "A painful injury must block an untreated sleep request");
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-pain.ppm").c_str(), pixels(1280,720),1280,720);
             click(1015, 341);
-            require(!hud.takeSleepAction() && inventory.quantity("bandages") == 4 && inventory.quantity("painkillers") == 3,
-                    "Previewing treatment must neither consume supplies nor start a proposal");
+            auto* sleepPage = Rml::GetContext("game-hud")->GetDocument(0);
+            const auto careText = [&](const char* id) { return sleepPage->GetElementById(id)->GetInnerRML(); };
+            require(!hud.takeSleepAction() && inventory.quantity("bandages") == 4 && inventory.quantity("painkillers") == 3 &&
+                    careText("sleep-care-before").find("2 painkillers") != std::string::npos &&
+                    careText("sleep-care-after").find("1 painkiller") != std::string::npos,
+                    "Preview the minimum doses to sleep and at most one more at wake-up without consuming anything");
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-care.ppm").c_str(), pixels(1280,720),1280,720);
+            inventory.setQuantity("painkillers", 1);
+            draw(); click(1195, 257);
+            require(!hud.takeSleepAction() && careText("sleep-care-before").find("Need 1 more painkiller") != std::string::npos &&
+                    inventory.quantity("painkillers") == 1, "The drawer must explain an insufficient supply and block sleep");
+            inventory.setQuantity("painkillers", 3);
+            draw();
             click(1195, 257); action = hud.takeSleepAction();
             require(action && action->treatInjuries && action->replenish,
-                    "The treatment checkbox must allow sleep after the required dose");
+                    "The treatment checkbox must allow sleep with enough doses");
             click(1015, 315);
             require(!hud.takeSleepAction(), "Toggling replenishment alone must not suggest sleep");
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-unchecked.ppm").c_str(), pixels(1280,720),1280,720);

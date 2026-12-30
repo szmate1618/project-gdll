@@ -57,27 +57,50 @@ void globalPainRelief() {
     require(!health.takePainkiller(), "A healthy player cannot waste a dose");
     health.addInjury({InjuryBodyPart::RightHand, InjuryType::Cut, .05, .9, .1});
     health.addInjury({InjuryBodyPart::LeftFoot, InjuryType::Bruise, .02, .2, .15});
-    require(health.takePainkiller() && !health.takePainkiller(), "One active dose per player");
-    near(health.painRelief(), .5f, "Relief starts at full strength");
-    near(health.feltPain(health.injuries()[0]), .4f, "A dose must affect the hand");
+    require(health.takePainkiller(), "Could not take the first dose");
+    near(health.painRelief(), .2f, "An average player should receive 20 points");
+    near(health.feltPain(health.injuries()[0]), .7f, "A dose must affect the hand");
     near(health.feltPain(health.injuries()[1]), 0, "A dose must affect the foot and floor pain at zero");
     near(health.limbPenalty(health.injuries()[1]), .15f, "Relief must leave weakness alone");
-    near(health.limbPenalty(health.injuries()[0]), .3f, "Tolerance and relief must combine once");
+    near(health.limbPenalty(health.injuries()[0]), .6f, "Tolerance and relief must combine once");
     near(health.attributes().baseStats().painTolerance, .5f, "The underlying tolerance changed");
     health.addInjury({InjuryBodyPart::Head, InjuryType::Fracture, .1, .6});
-    near(health.feltPain(health.injuries().back()), .1f, "New wounds must also receive relief");
+    near(health.feltPain(health.injuries().back()), .4f, "New wounds must also receive relief");
     health.advance(100, {12,0}, false);
-    near(health.painRelief(), .5f, "Paused time must preserve relief");
+    near(health.painRelief(), .2f, "Paused time must preserve relief");
     health.advance(100, {12,1200}, true);
-    near(health.painRelief(), .25f, "Relief must fade linearly in game time while sleeping");
-    near(health.feltPain(health.injuries()[0]), .65f, "Pain must return as the dose wears off");
+    near(health.painRelief(), .1f, "Relief must fade linearly in game time while sleeping");
+    near(health.feltPain(health.injuries()[0]), .8f, "Pain must return as the dose wears off");
+    require(health.takePainkiller() && health.painkillerDoses().size() == 2, "Allow another dose during relief");
+    near(health.painRelief(), .3f, "A second dose should add to the first without refreshing it");
+    health.advance(100, {12,1200}, false);
+    require(health.painkillerDoses().size() == 1 && health.painReliefHours() == 2, "Only the older dose should expire");
+    near(health.painRelief(), .1f, "The later dose must retain its own timer");
     health.advance(100, {12,1200}, false);
     near(health.painRelief(), 0, "Expired doses must clear");
     near(health.feltPain(health.injuries()[0]), .9f, "Relief must never overwrite underlying pain");
+    rejected([&] { health.restorePainkiller({-1, .2f}); });
+    rejected([&] { health.restorePainkiller({std::numeric_limits<double>::quiet_NaN(), .2f}); });
+    rejected([&] { health.restorePainkiller({PlayerHealth::painReliefDurationHours + 1, .2f}); });
+    rejected([&] { health.restorePainkiller({1, std::numeric_limits<float>::quiet_NaN()}); });
+    rejected([&] { health.restorePainkiller({1, .61f}); });
+
+    health.attributes().setUpperBodyMuscleMass(.5f);
+    health.attributes().setLowerBodyMuscleMass(.5f);
     require(health.takePainkiller(), "A later dose should be possible after expiry");
-    rejected([&] { health.restorePainRelief(-1); });
-    rejected([&] { health.restorePainRelief(std::numeric_limits<double>::quiet_NaN()); });
-    rejected([&] { health.restorePainRelief(PlayerHealth::painReliefDurationHours + 1); });
+    near(health.painRelief(), .215f, "Minimum muscle mass should give 21.5 points");
+    require(health.takePainkiller() && health.takePainkiller() && !health.takePainkiller(),
+            "Doses should stack until further relief cannot help");
+    near(health.painRelief(), .6f, "Three strong doses cannot exceed the 60 point cap");
+    health.attributes().setUpperBodyMuscleMass(2.f);
+    near(health.painkillerStrength(), .1925f, "Both muscle attributes should contribute equally");
+    health.attributes().setLowerBodyMuscleMass(2.f);
+    near(health.painkillerStrength(), .17f, "Maximum muscle mass should give 17 points");
+    health.advance(50, {12,1200}, false);
+    near(health.painRelief(), .48375f, "Existing doses must keep their strength and fade independently of the cap");
+    require(health.takePainkiller(), "There is no cooldown once total relief drops below the cap");
+    near(health.painRelief(), .6f, "Mixed doses must still respect the cap");
+    rejected([&] { health.restorePainkiller({1, .2f}); }); // Out of expiry order.
 }
 void injuryProfiles() {
     using namespace viewer;
@@ -110,9 +133,9 @@ void injuryProfiles() {
         near(health.bloodLossPerHour(), test.bleeding, "Bleeding must follow the injury profile");
         require(health.bandage(id) == (test.bleeding > 0) && !health.bleeding(), "Only bleeding wounds accept dressings");
         require(health.takePainkiller() && health.treat(id, Treatment::Splint) == (test.weakness > 0) &&
-                !health.takePainkiller() && !health.treat(id, Treatment::Splint), "No repeated relief");
+                !health.treat(id, Treatment::Splint), "Only weak limbs accept a single splint");
         near(wound.pain(), test.pain, "A dose must preserve raw wound scores");
-        near(health.feltPain(wound), 0, "All these wounds fall below the initial pain relief");
+        near(health.feltPain(wound), std::max(0.f, test.pain - .2f), "One dose must subtract 20 points for every wound type");
         near(wound.weakness(), test.weaknessTreated, "Splint effectiveness must depend on the injury");
         near(health.recoveryHours(wound, {}, false).value(), test.hours, "Expected awake recovery time");
         health.advance(test.hours * 25, {}, false);

@@ -175,10 +175,12 @@ std::string bodyMarkup(const std::optional<PlayerHealth>& medical, std::uint64_t
 }
 std::string treatmentDescription(Treatment treatment, const PlayerInjury* target, const PlayerHealth* health) {
     if (treatment == Treatment::Painkiller) {
-        if (health && health->painReliefHours() > 0) return "Pain relief active on all injuries";
-        if (health && !health->canTakePainkiller()) return "No pain to relieve";
-        return "All injuries · −" + std::to_string(std::lround(PlayerHealth::fullPainRelief * 100)) +
-               " points, fades over " + std::to_string(std::lround(PlayerHealth::painReliefDurationHours)) + "h";
+        if (!health) return "Relieves pain across all injuries";
+        if (health->painRelief() >= PlayerHealth::maximumPainRelief) return "Maximum pain relief active";
+        if (!health->canTakePainkiller()) return "No pain to relieve";
+        return "All injuries · −" + percentagePoints(health->painkillerStrength()) +
+               " pts · " + std::to_string(std::lround(PlayerHealth::painReliefDurationHours)) +
+               "h · " + percentagePoints(PlayerHealth::maximumPainRelief) + " pt cap";
     }
     if (target && !target->canTreat(treatment)) {
         const auto& status = target->modifiers();

@@ -427,11 +427,12 @@ stack limits and inventory footprints. The starter tactical backpack carries
 four bandages in the main grid. Its 4×2 front utility pocket holds three
 painkillers, two splints and two advanced bandages beside the two bottles.
 On [F3](VIEWER.md#hud), select a wound to apply a dressing or splint. Use
-**Take** for a painkiller. One dose temporarily reduces pain across all injuries.
+**Take** for a painkiller. Doses stack and temporarily reduce pain across all injuries.
 [Treatment](../src/player_medical.hpp) resolves the effect from the owned
 item's tags, so transferred stacks keep their function when renamed.
 [Sleep treatment](../src/sleep_treatment.cpp) uses the same checks. Stale
-wound requests, empty stacks and attempts to take overlapping doses consume nothing.
+wound requests, empty stacks and attempts to take a painkiller with no pain
+left or at the 60-point relief cap consume nothing.
 
 ## General equipment
 

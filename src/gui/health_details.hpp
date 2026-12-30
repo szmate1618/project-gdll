@@ -7,6 +7,7 @@ struct DayNightCycle;
 class PlayerHealth;
 class PlayerInjury;
 
+std::string percentagePoints(float fraction);
 std::string woundPercentage(float fraction);
 std::string painReliefLabel(const PlayerHealth* health);
 std::string healthEffects(const PlayerHealth& health);

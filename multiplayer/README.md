@@ -985,7 +985,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 140. Rebuild both client and server together.
+The current wire protocol is version 141. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
@@ -1062,9 +1062,10 @@ A [Health page](../docs/VIEWER.md#hud) action sends the owned stack ID and
 stable wound ID, or zero to take a painkiller for the whole player.
 The server validates the target and supply,
 consumes one unit, and refreshes movement in the same tick. The owner's medical
-records include the remaining pain relief time, dressing type, splint status and raw scores.
-The HUD uses these records for penalties and recovery estimates. Repeat requests
-for an applied effect consume nothing. Clients use a replicated direct-hit
+records include each dose's initial strength and time remaining, dressing
+type, splint status and raw scores. The HUD uses these records for penalties
+and recovery estimates. A player can take another painkiller while pain remains
+and combined relief is below 60 points. Clients use a replicated direct-hit
 counter for damage pulses on hits and hard landings. Blood loss never restarts
 the pulse. Clients present health without resolving attacks. Movement owns
 stamina and strain. Weariness remains reserved.
@@ -1217,12 +1218,14 @@ from their own backpacks. Standing guard and interrupted sleep skip this step.
 
 **Treat injuries before sleep** is off by default. The server checks every
 sleeper's current pain and supplies before spending anything. It applies
-available dressings and any dose needed to fall asleep when the group starts
-resting. On natural completion it checks remaining injuries for splints and
-pain relief. Guards joining sleep later get their own check at that point.
-Protocol 140 carries both sleep choices, reserved storage slots and the
-owner's pain relief timer. Checkpoint version 4 saves the timer. Versions
-1–3 keep their existing wound scores and start with no active dose.
+available dressings and the fewest extra doses needed to fall asleep when the
+group starts resting. On natural completion it checks remaining injuries for
+splints and at most one additional dose. Guards joining sleep later get their
+own check at that point.
+
+Protocol 141 and campaign checkpoint version 5 preserve each active dose
+independently. The reader keeps the original strength and remaining time of a
+version 4 dose. Versions 1–3 retain their wound scores and start with no active dose.
 
 Once everyone agrees, sleepers see a black screen with the remaining time
 and a Wake up control.

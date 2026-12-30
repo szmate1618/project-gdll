@@ -7,11 +7,12 @@
 #include <cmath>
 
 namespace viewer {
-std::string woundPercentage(float fraction) {
+std::string percentagePoints(float fraction) {
     const auto tenths = std::lround(fraction * 1000);
-    if (tenths == 0 && fraction > 0) return "&lt;0.1%";
-    return std::to_string(tenths / 10) + (tenths % 10 ? "." + std::to_string(tenths % 10) : "") + "%";
+    if (tenths == 0 && fraction > 0) return "&lt;0.1";
+    return std::to_string(tenths / 10) + (tenths % 10 ? "." + std::to_string(tenths % 10) : "");
 }
+std::string woundPercentage(float fraction) { return percentagePoints(fraction) + "%"; }
 
 namespace {
 std::string row(const char* label, const std::string& value) {
@@ -45,8 +46,11 @@ std::string duration(double hours) {
 } // namespace
 
 std::string painReliefLabel(const PlayerHealth* health) {
-    if (!health || !health->painReliefHours()) return "PAIN RELIEF";
-    return "PAIN RELIEF · " + duration(health->painReliefHours());
+    std::string label = "PAIN RELIEF";
+    if (!health || health->painkillerDoses().empty()) return label;
+    const auto count = health->painkillerDoses().size();
+    if (count > 1) label += " ×" + std::to_string(count);
+    return label + " · " + duration(health->painReliefHours());
 }
 
 std::string healthEffects(const PlayerHealth& health) {

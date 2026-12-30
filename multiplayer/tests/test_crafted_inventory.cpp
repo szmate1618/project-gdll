@@ -242,15 +242,37 @@ void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
     health.addInjury({viewer::InjuryBodyPart::LeftHand, viewer::InjuryType::Bruise, .1, .6});
     require(health.takePainkiller(), "Could not prepare an active dose");
     health.advance(50, {}, false);
+    health.attributes().setUpperBodyMuscleMass(2);
+    require(health.takePainkiller(), "Could not stack a later dose");
     const auto saved=multiplayer::decodeCheckpoint(multiplayer::encodeCheckpoint(checkpoint));
-    const auto& restored = saved.operators.at("operator").health;
-    require(restored.painReliefHours() == health.painReliefHours() &&
+    auto restored = saved.operators.at("operator").health;
+    require(restored.painkillerDoses().size() == 2 && restored.painkillerDoses().front().hoursRemaining == 3 &&
+            restored.painReliefHours() == 4 && std::abs(restored.painRelief() - .335f) < 1e-6f &&
             restored.feltPain(restored.injuries().front()) == health.feltPain(health.injuries().front()),
-            "A campaign save must keep the remaining dose without applying it twice");
+            "A checkpoint must preserve each dose's original strength and timer");
+    restored.advance(150, {}, false);
+    require(restored.painkillerDoses().size() == 1 && std::abs(restored.painRelief() - .04625f) < 1e-6f,
+            "The later dose must continue independently after loading");
     require(multiplayer::applyInventory(replica,catalog,saved.operators.at("operator").inventory) &&
             replica.vacantSlots().size()==1 && !replica.allowsPickup(vest,{"",0,1,1,1},*catalog.find("pistol_rounds_1")) &&
             replica.allowsPickup(vest,{"",0,0,1,2},bottle),
             "Saved affinity must protect both cells and accept the matching supply");
+}
+void previousPainkillerCheckpoint() {
+    // Written by the version 4 encoder with one bruise and three hours of relief remaining.
+    auto save = multiplayer::decodeCheckpoint(
+        "040000000000000000000000000000000000000000000000000000000000000000000100000008006f70657261746f72"
+        "0000803f0000803f0000803f0000803f0000003f0000803f8988083c0000000001000040400100000001000000000000"
+        "0000034444c43dcdcccc3d3333133f000000000000000000000000000000000000000000000000000000000000000000"
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+    auto& health = save.operators.at("operator").health;
+    require(health.painReliefHours() == 3 && health.painRelief() == .375f && health.takePainkiller() &&
+            std::abs(health.painRelief() - .575f) < 1e-6f, "Retain the old dose and allow a new dose alongside it");
+    const auto updated = multiplayer::decodeCheckpoint(multiplayer::encodeCheckpoint(save));
+    auto resumed = updated.operators.at("operator").health;
+    resumed.advance(150, {}, true);
+    require(resumed.painkillerDoses().size() == 1 && std::abs(resumed.painRelief() - .05f) < 1e-6f,
+            "Re-saving must let the old dose expire on its original schedule");
 }
 void handOnlyShortcut(const viewer::PlayerInventory& catalog, const viewer::Item& item) {
     viewer::PlayerInventory owner(catalog.storage(),{}), replica(catalog.storage(),{});
@@ -303,6 +325,7 @@ int main() {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         const auto catalog=viewer::loadPlayerInventory(root);
         readyAccessSnapshots(catalog);
+        previousPainkillerCheckpoint();
         carriedWeaponSnapshots(catalog, root);
         liquidTransfers(catalog);
         soakingTransfers(catalog);

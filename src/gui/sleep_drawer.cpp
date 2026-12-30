@@ -31,10 +31,12 @@ std::string suppliesLabel(const std::vector<SleepTreatment>& doses) {
     add(Treatment::Painkiller, "painkiller");
     return result.empty() ? "none" : result;
 }
-const char* blockedMessage(SleepBlock block) {
-    switch (block) {
+std::string blockedMessage(const SleepTreatmentPlan& plan) {
+    switch (plan.blocked) {
     case SleepBlock::Pain: return "Too much pain to sleep";
-    case SleepBlock::MissingPainkillers: return "You need a painkiller to sleep";
+    case SleepBlock::MissingPainkillers:
+        return "Need " + std::to_string(plan.missingPainkillers) +
+            (plan.missingPainkillers == 1 ? " more painkiller to sleep" : " more painkillers to sleep");
     case SleepBlock::PersistentPain: return "Pain is still too high to sleep";
     case SleepBlock::InventoryBusy: return "Finish moving your item before treatment";
     case SleepBlock::None: return "";
@@ -108,7 +110,7 @@ void SleepDrawer::update(const HudState& state) {
     if (open_) {
         elements_.at("sleep-care-before")->SetClass("warning", blocked_);
         if (blocked_) {
-            text("sleep-care-before", blockedMessage(care.blocked));
+            text("sleep-care-before", blockedMessage(care));
             text("sleep-care-after", care.blocked == SleepBlock::Pain ?
                 "Enable treatment or use the Health page (F3)." : "No supplies will be used.");
         } else if (treatInjuries_) {
@@ -124,7 +126,7 @@ void SleepDrawer::update(const HudState& state) {
     text("sleep-rest-clock", now.clock); text("sleep-rest-day", dayLabel(now.day));
     const double remaining = state.dayNight.dayLengthSeconds > 0 ? std::max(0., plan.endsAt - state.gameSeconds) * 1440 / state.dayNight.dayLengthSeconds : 0;
     text("sleep-rest-remaining", sleepDurationLabel(static_cast<std::uint16_t>(std::ceil(remaining))) + " remaining");
-    text("sleep-rest-rate", guarding && blocked_ ? blockedMessage(care.blocked) :
+    text("sleep-rest-rate", guarding && blocked_ ? blockedMessage(care) :
          guarding ? "Automatic watch · time passing at 30×" : "Time passing · 30×");
     elements_.at("sleep-rest-sleep")->SetClass("disabled", blocked_);
     std::string wakeMessage;
