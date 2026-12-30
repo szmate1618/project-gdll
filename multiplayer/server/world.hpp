@@ -137,7 +137,7 @@ private:
     void releaseRagdoll(std::uint32_t id,ServerPlayer& player);
     void loadOperator(ServerPlayer& player);
     void storeOperator(std::uint32_t id, ServerPlayer& player);
-    void dropOperator(ServerPlayer& player);
+    void dropOperator(std::uint32_t id, ServerPlayer& player);
     void withdraw(std::uint32_t id);
     enum class FieldEnd { Pause, Retry, Victory };
     void finishField(const std::string& reason, FieldEnd end);

@@ -19,6 +19,37 @@ VehicleCollision::Hull own(b3HullData* hull) {
     return {hull,b3DestroyHull};
 }
 
+std::optional<VehicleCollision::Cabin> keiCabin(const VehicleConfig& car) {
+    const auto lo=car.cabin->center-car.cabin->halfExtents;
+    const auto hi=car.cabin->center+car.cabin->halfExtents;
+    // Fit the footwell below the solid upper cab. Leave clearance for the
+    // seated hip and spine capsules, whose centres lie on the visual rig.
+    const float floor=-.131f, cushion=-.064f;
+    const V innerLo{lo.x+.035f,floor,lo.z+.030f}, innerHi=hi-V(.035f,.029f,.035f);
+    if (car.seats.size()!=2 || innerHi.y<.85f || innerLo.z> -1.4f || innerHi.z<-.53f) return {};
+    for (const auto& seat:car.seats)
+        if (seat.eyePosition.x-.25f<innerLo.x || seat.eyePosition.x+.25f>innerHi.x) return {};
+    VehicleCollision::Cabin result{innerLo,innerHi,{0,.649f-vehiclePivotHeight,.55f},.20f-vehiclePivotHeight,{}};
+    const auto surface=[&](V a,V b) {
+        const auto h=(b-a)*.5f;
+        const auto hull=b3MakeOffsetBoxHull(h.x,h.y,h.z,vector(a+h));
+        result.surfaces.push_back(own(b3CloneHull(&hull.base)));
+    };
+    const float width=car.bodyWidth.value_or(car.dimensions.x)*.5f;
+    surface({-width,result.underside,-car.dimensions.z*.5f},{width,floor,-.465f});
+    surface({lo.x,innerHi.y,lo.z},hi);
+    surface({lo.x,floor,lo.z},{hi.x,innerHi.y,innerLo.z});
+    surface({lo.x,floor,innerHi.z},{hi.x,innerHi.y,hi.z});
+    surface({lo.x,floor,lo.z},{innerLo.x,innerHi.y,hi.z});
+    surface({innerHi.x,floor,lo.z},{hi.x,innerHi.y,hi.z});
+    for (const auto& seat:car.seats) {
+        const float x=seat.eyePosition.x;
+        surface({x-.25f,floor,-.966f},{x+.25f,cushion,-.53f});
+        surface({x-.245f,cushion,-.587f},{x+.245f,.633f,-.515f});
+    }
+    return result;
+}
+
 VehicleCollision::Hull tireHull(const VehicleConfig& c) {
     const float r = c.tireRadius, w = c.tireWidth;
     if (w <= r) return own(b3CreateCylinder(w,r,-w*.5f,24));
@@ -141,6 +172,8 @@ VehicleCollision::VehicleCollision(const VehicleConfig& c) : panels(c), tire(tir
     if (c.cabin && c.id=="japanese_kei_truck_1990s" && end>1.56f) {
         box(width,.20f,.71f,-end,-.465f);
         cab();
+        cabin=keiCabin(c);
+        for (auto& part:body) part.enclosesCabin=cabin.has_value();
         box(width,.307f,.649f,-.465f,end);
         for (float side : {-1.f,1.f}) box(.03f,.649f,.882f,-.465f,1.54f,side*(width-.03f));
         box(width,.649f,.882f,1.54f,end);

@@ -67,14 +67,15 @@ void World::releaseRagdoll(std::uint32_t id,ServerPlayer& p) {
     }
     fallen_.add(scene_.physics,body,p.velocity);
 }
-void World::dropOperator(ServerPlayer& p) {
+void World::dropOperator(std::uint32_t player,ServerPlayer& p) {
     // HandInventory::release has already unreserved any physical prop and
     // removed its inventory reservation. Guns and hotbar slots reference the
     // same physical items by ID. Only a loose crafted item can be additional.
+    const auto* seat=vehicleSeats_.cabinSeat(player);
     std::size_t n=0;
     const auto drop=[&](const viewer::Item& item,int quantity,std::optional<viewer::WeaponItem> magazine) {
         const auto offset=glm::vec3((int(n%4)-1.5f)*.2f,.45f+.08f*(n/16),(int(n/4%4)-1.5f)*.2f);
-        scene_.groundItems->add(item,quantity,magazine,p.controller.feet()+offset);
+        scene_.groundItems->addDropped(item,quantity,magazine,p.controller.feet()+offset,*scene_.collision,seat);
         ++n;
     };
     for (const auto& [id,item]:p.inventory.items()) {
@@ -104,7 +105,7 @@ void World::withdraw(std::uint32_t id) {
     p.deployed=p.missionReady=p.choosingVictory=false;
     p.campaignSlot.reset();
     p.pending.clear(); p.held={}; p.started=false;
-    if (p.vitals.health()<=0) dropOperator(p);
+    if (p.vitals.health()<=0) dropOperator(id,p);
     p.fall.reset();
     storeOperator(id,p);
     vehicleSeats_.leave(id);
@@ -135,7 +136,7 @@ void World::restoreEnvironment() {
         pose.water={s.cabinFill,s.stalled};
         for (std::size_t i=0;i<pose.wheels.size();++i)
             pose.wheels[i]=glm::translate(glm::mat4(1),s.wheels[i].center)*glm::mat4_cast(s.wheels[i].rotation);
-        scene_.vehicles->resetParked(s.id,pose);
+        scene_.vehicles->resetParked(s.id,pose,&scene_.groundItems->collisionBodies());
         scene_.vehicles->setRadioOn(s.id,s.radioOn);
         if (checkpoint_.inferLegacySeats) {
             // Older saves recorded the exact seated feet, but no ignition state.

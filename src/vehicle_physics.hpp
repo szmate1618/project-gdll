@@ -17,6 +17,8 @@ struct VehiclePhysics {
     VehiclePhysics& operator=(const VehiclePhysics&) = delete;
     void activate();
     void park();
+    bool cabinHasContents() const;
+    void setCabinContacts(bool enabled);
     VehiclePose pose(std::size_t index) const;
     std::array<WheelTraction, 4> suspensionTraction() const;
     void setPose(const VehiclePose& pose, glm::vec3 velocity, glm::vec3 angularVelocity);
@@ -60,6 +62,7 @@ struct VehiclePhysics {
     float settlingSeconds = 0;
     bool detailed = false, driven = false, brake = true;
 private:
+    std::vector<b3ShapeId> cabinSolids, cabinSurfaces;
     bool brakeLights = false, reverseLights = false;
     std::array<b3ShapeId, 5> openPanels{};
     void attachParkedTires();

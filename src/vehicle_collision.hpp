@@ -15,10 +15,19 @@ struct VehicleCollision {
     struct Part {
         Hull hull;
         b3AABB bounds;
+        bool enclosesCabin = false;
+    };
+    struct Cabin {
+        // Inside faces in chassis-local metres. Only loose props and ragdolls
+        // use the fitted surfaces in place of the enclosing body hulls.
+        glm::vec3 minimum, maximum, overflowDeck;
+        float underside;
+        std::vector<Hull> surfaces;
     };
     explicit VehicleCollision(const VehicleConfig& config);
     VehiclePanelLayout panels;
     std::vector<Part> body;
+    std::optional<Cabin> cabin;
     std::optional<b3AABB> coveredTailgate; // Chassis-local bounds of the rear board.
     struct Tire {
         std::size_t suspension; // FL, FR, RL, RR. Tandem axles share the rear stations.

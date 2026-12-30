@@ -561,6 +561,52 @@ void checkSeatedDeath(const Scene& scene,const ServerPlayer& player,std::size_t 
                 "Seated death changed the occupant's pose before the first physics tick");
 }
 
+void takeKnife(Scene& scene,ServerPlayer& player,std::uint64_t groundId,glm::vec3 feet) {
+    for (const auto& [ref,container]:player.inventory.layout())
+        for (int y=0;y<container.grid.height;++y)
+            for (int x=0;x<container.grid.width;++x)
+                if (scene.groundItems->take(groundId,player.inventory,player.weapons,{ref,x,y,0},feet)) return;
+    throw std::runtime_error("Could not take the campaign knife into inventory");
+}
+
+void recoverDriver(const Options& options,const std::filesystem::path& directory,bool actualMap,
+                   const std::string& run,const std::string& knife) {
+    Scene scene(options);
+    if (!actualMap) fixture(scene);
+    World world(scene,{true,"Campaign","",run,directory});
+    const auto id=world.join("Rescue","host","replacement",true);
+    const auto revision=world.missionStatus(id).revision;
+    world.missionControl(id,{MissionAction::Ready,revision,true});
+    world.missionControl(id,{MissionAction::Start,revision});
+    require(world.missionStatus(id).running && !scene.vehicles->simulating(0),"Retry did not start with the truck parked");
+    const auto frame=scene.vehicles->pose(0).chassis;
+    const auto inside=[&](glm::vec3 worldPoint) {
+        const auto p=glm::inverse(frame.rotation)*(worldPoint-frame.center);
+        return std::abs(p.x)<.70f && p.y>-.14f && p.y<1.04f && p.z> -1.58f && p.z<-.465f;
+    };
+    for (int t=0;t<=300;++t) {
+        if (t) world.step();
+        if (t!=0 && t!=60 && t!=300) continue;
+        const auto snapshot=world.snapshot(id);
+        require(snapshot.fallen.size()==1,"Retry lost the seated body");
+        const auto rig=viewer::playerSkeleton(snapshot.fallen.front().parts);
+        require(inside(rig.tips[2]) && inside(glm::vec3(rig.bones[0][3])),
+                "The cab forced the driver into the bed after loading");
+        const auto drops=scene.groundItems->poses();
+        require(std::count_if(drops.begin(),drops.end(),[&](const auto& pose) {
+            return pose.entry.item.id()==knife && inside(pose.body.center);
+        })==1,"Driver's knife was lost or dropped through the footwell");
+    }
+    // The ground grid and server pickup share the same 3D reach test.
+    const auto feet=frame.center+frame.rotation*glm::vec3(-.96f,-viewer::vehiclePivotHeight,-.9f);
+    const auto grid=scene.groundItems->nearby(feet);
+    const auto entry=std::find_if(grid.begin(),grid.end(),[&](const auto& item){return item.item.id()==knife;});
+    require(entry!=grid.end(),"Saved knife missing from ground inventory beside the cab");
+    auto& rescuer=const_cast<ServerPlayer&>(world.players().at(id));
+    takeKnife(scene,rescuer,entry->id,feet);
+    require(rescuer.inventory.owns(knife) && !scene.groundItems->prop(entry->id),"Recovery duplicated or lost the knife");
+}
+
 void seatedReload(const Options& options,const std::filesystem::path& directory,bool actualMap) {
     CampaignSaves saves(directory);
     const auto run=saves.create("Truck crew");
@@ -620,23 +666,50 @@ void seatedReload(const Options& options,const std::filesystem::path& directory,
         exit();
         require(world.savedAndExiting(),"The host could not exit after saving successfully");
     }
-    Scene scene(options);
-    if (!actualMap) fixture(scene);
-    World world(scene,{true,"Campaign","",run.id,directory});
-    const auto id=world.join("Driver","guest","two",true);
-    const auto revision=world.missionStatus(id).revision;
-    world.missionControl(id,{MissionAction::Ready,revision,true});
-    world.missionControl(id,{MissionAction::Start,revision});
-    require(observed(world,id).driving,"Driver was not in the truck before death");
-    auto& driver=const_cast<ServerPlayer&>(world.players().at(id));
-    driver.vitals.applyDamage(1,viewer::InjuryBodyPart::UpperTorso);
-    world.step();
-    const auto dead=world.snapshot(id);
-    require(dead.fallen.size()==1 && dead.players.front().vehicle==noVehicle,"Driver death did not release its seat");
-    checkSeatedDeath(scene,driver,0,dead.fallen.front());
-    const auto disk=decodeCheckpoint(saves.read(run.id).checkpoint);
-    require(disk.fallen.size()==1,"Saved checkpoint lost the driver");
-    checkSeatedDeath(scene,driver,0,disk.fallen.front());
+    std::string knife;
+    {
+        Scene scene(options);
+        if (!actualMap) fixture(scene);
+        World world(scene,{true,"Campaign","",run.id,directory});
+        const auto id=world.join("Driver","guest","two",true);
+        const auto revision=world.missionStatus(id).revision;
+        world.missionControl(id,{MissionAction::Ready,revision,true});
+        world.missionControl(id,{MissionAction::Start,revision});
+        require(observed(world,id).driving,"Driver was not in the truck before death");
+        auto& driver=const_cast<ServerPlayer&>(world.players().at(id));
+        for (const auto& drop:scene.groundItems->poses()) if (drop.entry.item.prototype()=="hunting_knife") {
+            knife=drop.entry.item.id();
+            takeKnife(scene,driver,drop.entry.id,drop.body.center);
+            break;
+        }
+        require(!knife.empty() && driver.inventory.owns(knife),"Missing knife for the driver death fixture");
+        Command drop;
+        drop.sequence=driver.resolved+1;
+        drop.movement.yawDegrees=driver.camera.yawDegrees();
+        drop.preserveEquippedSlot=true;
+        drop.inventoryActions={{viewer::InventoryDragActionKind::PickUp,knife,""},
+                               {viewer::InventoryDragActionKind::DropGround,knife,""}};
+        world.submit(id,Commands{{drop}});
+        // A newly connected driver buffers the first input packets.
+        for (int tick=0;tick<6 && driver.resolved<drop.sequence;++tick) world.step();
+        require(driver.resolved==drop.sequence,"Driver drop command was not processed");
+        const auto grid=scene.groundItems->nearby(driver.controller.feet());
+        const auto loose=std::find_if(grid.begin(),grid.end(),[&](const auto& item){return item.item.id()==knife;});
+        require(!driver.inventory.owns(knife) && loose!=grid.end(),"Seated inventory drop missing from the ground grid");
+        const auto cab=scene.vehicles->pose(0).chassis;
+        const auto local=glm::inverse(cab.rotation)*(scene.groundItems->rootBody(loose->id)->pose.center-cab.center);
+        require(local.y>-.14f && local.z<-.465f,"Inventory drop used the seated operator's virtual feet");
+        takeKnife(scene,driver,loose->id,driver.controller.feet());
+        driver.vitals.applyDamage(1,viewer::InjuryBodyPart::UpperTorso);
+        world.step();
+        const auto dead=world.snapshot(id);
+        require(dead.fallen.size()==1 && dead.players.front().vehicle==noVehicle,"Driver death did not release its seat");
+        checkSeatedDeath(scene,driver,0,dead.fallen.front());
+        const auto disk=decodeCheckpoint(saves.read(run.id).checkpoint);
+        require(disk.fallen.size()==1,"Saved checkpoint lost the driver");
+        checkSeatedDeath(scene,driver,0,disk.fallen.front());
+    }
+    recoverDriver(options,directory,actualMap,run.id,knife);
 }
 
 Snapshot departForBasilica(Scene& scene,World& world,std::uint32_t id) {

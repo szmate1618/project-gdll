@@ -247,6 +247,7 @@ bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, Ca
         if (!rig.walking()) return false;
         const auto place = access_.board(dt,cars,world,rig.player(),input,{},use);
         if (!place) return false;
+        cars.setCabinOccupied(place->car,true);
         rig.enterFreeFly();
         followCar(place->car,cars,rig.camera(),place->seat,access_.climb,false);
         rig.setOccupantState(access_.movement(cars,*place,rig.player(),input.yawDegrees));
@@ -257,6 +258,7 @@ bool VehiclePlayer::move(float dt, const FPSInput& input, VehicleLayer& cars, Ca
     seat_ = place.seat;
     if (exit) {
         if (driving()) cars.setDriven(*car_,false);
+        cars.setCabinOccupied(*car_,false);
         followCar({},cars,rig.camera());
         rig.resumeWalking(*exit);
         return true;

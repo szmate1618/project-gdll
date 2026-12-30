@@ -3359,6 +3359,13 @@ The chassis still supports players and props. A player climbing through an open 
 can cross that part of the shell. The moving leaf, nearby cars, walls and
 props still block the path.
 
+The kei truck uses separate seat cushions, backrests, floor, walls and
+roof for loose items and ragdolls while someone is aboard or the cab has
+contents. Restoring a saved truck checks for these contents before physics
+resumes. Exterior walking and chassis contacts keep using the solid shell.
+The cabin sides still block physical objects even when a window is down.
+See the [vehicle interior follow-up](../tasks/vehicle-interiors.md).
+
 **Walking in.** In walking mode, open a door wide, release it and walk into
 the opening. Keep moving inward for about a quarter of a second. Walking
 past the door or tapping a movement key leaves you on foot. You can also

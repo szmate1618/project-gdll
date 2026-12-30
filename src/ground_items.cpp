@@ -13,6 +13,8 @@
 #include "application_paths.hpp"
 #include "object_interaction.hpp"
 #include "physics_mount.hpp"
+#include "vehicle_access.hpp"
+#include "vehicle_layer.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -113,6 +115,11 @@ void GroundItems::setModels(const std::array<Model, weaponIds.size()>& models) {
                 points.push_back(glm::vec3(draw.transform*glm::vec4(vertex.position,1)));
     }
 }
+glm::vec3 GroundItems::boxSize(const Item& item, std::optional<WeaponItem> weapon) const {
+    if (item.inventory().model.parts.empty() && item.hasTag("stake")) return sizes_[stakeSlot];
+    if (weapon) return sizes_.at(weapon->slot);
+    return {.16f,.08f,.12f};
+}
 std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<WeaponItem> weapon,
     glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
     BoxSpawnMotion motion;
@@ -132,8 +139,7 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
     motion.continuous = true;
     if (item.hasTag("wood")) motion.materialId=propMaterialId("wood");
     else if (item.hasTag("cardboard")) motion.materialId=propMaterialId("cardboard");
-    auto size = weapon ? sizes_.at(weapon->slot) : glm::vec3(.16f,.08f,.12f);
-    if (item.inventory().model.parts.empty() && item.hasTag("stake")) size = sizes_[stakeSlot];
+    auto size = boxSize(item,weapon);
     if (item.hasTag("canopy")) {
         auto cloth = Canopy::motion(bodies_.physicsWorld(),replica_);
         cloth.velocity = velocity; cloth.angularVelocity = angularVelocity; cloth.rotation = rotation;
@@ -156,8 +162,25 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
     }
     return id;
 }
+std::uint64_t GroundItems::addDropped(const Item& item, int quantity, std::optional<WeaponItem> weapon,
+    glm::vec3 center, const CollisionWorld& collision, const VehicleSeatRef* seat) {
+    const auto* cars=collision.vehicles();
+    if (seat && cars) {
+        auto size=boxSize(item,weapon);
+        if (item.hasTag("canopy")) {
+            const float span=Canopy::side*Canopy::panelSize;
+            size={span,Canopy::thickness,span};
+        } else if (!item.inventory().model.parts.empty()) {
+            const auto bounds=itemModelBounds(itemStackModel(item,quantity));
+            size=bounds.maximum-bounds.minimum;
+        }
+        if (const auto drop=cars->cabinDrop(seat->car,seat->seat,size))
+            return add(item,quantity,weapon,drop->center,cars->pointVelocity(seat->car,drop->center),drop->rotation);
+    }
+    return add(item,quantity,weapon,center);
+}
 bool GroundItems::drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons& weapons,
-    glm::vec3 feet, glm::vec3 forward, const CollisionWorld& collision) {
+    glm::vec3 feet, glm::vec3 forward, const CollisionWorld& collision, const VehicleSeatRef* seat) {
     if (!drag.held() || drag.pending() || weapons.reloading()) return false;
     forward.y = 0;
     const float length = glm::length(forward);
@@ -169,7 +192,7 @@ bool GroundItems::drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons&
     const auto weapon = weapons.carriedWeapon(item.id());
     if (weapon.has_value() != (item.inventory().type == "weapon")) return false;
     const auto itemId = item.id();
-    const auto groundId = add(withoutWallMount(item), inventory.quantity(item.id()), weapon, center);
+    const auto groundId = addDropped(withoutWallMount(item),inventory.quantity(item.id()),weapon,center,collision,seat);
     if (weapons.craftedItem() && weapons.craftedItem()->id()==item.id()) weapons.clearCrafted();
     if (weapon) weapons.discardItem(itemId);
     drag.release();

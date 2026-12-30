@@ -70,7 +70,9 @@ bool validFirearmReport(const Scene& scene, const ServerPlayer& player, const Co
     }
     return true;
 }
-void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& command, bool onFoot) {
+void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& command,
+                           const VehicleSeats& seats, std::uint32_t id) {
+    const bool onFoot=seats.car(id)==noVehicle;
     const bool crafting = command.crafting && onFoot;
     const bool temporaryHandling = command.objectHandling || crafting;
     if (player.interaction.craftingMode() && !crafting)
@@ -175,7 +177,7 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
         case viewer::InventoryDragActionKind::DropGround:
             if (player.inventoryDrag.held() && player.inventoryDrag.held()->item == action.item && !player.weaponSwitch.pending())
                 scene.groundItems->drop(player.inventory, player.inventoryDrag, player.weapons,
-                    player.controller.feet(), player.camera.direction(), *scene.collision);
+                    player.controller.feet(), player.camera.direction(), *scene.collision,seats.cabinSeat(id));
             // A rejected world transfer must restore the held item, otherwise
             // a predicted client completion can leave the server stuck in hand.
             if (player.inventoryDrag.held()) player.inventoryDrag.cancel();
@@ -430,7 +432,7 @@ void World::step(Clock::time_point wallTime) {
         player.inventoryDrag.advance(tickSeconds);
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
         const auto previousDoor = player.interaction.grabbedDoor();
-        if (!player.fall.active()) applyInventoryActions(player, scene_, player.held, vehicleSeats_.car(id) == noVehicle);
+        if (!player.fall.active()) applyInventoryActions(player, scene_, player.held, vehicleSeats_, id);
         grabDoorFeedback(id, player, previousDoor);
         bodies.push_back({player.body, id});
         if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
@@ -581,7 +583,7 @@ void World::step(Clock::time_point wallTime) {
             player.pendingInventoryActions.insert(player.pendingInventoryActions.end(), command.inventoryActions.begin(), command.inventoryActions.end());
             const auto slotBeforeInventory = player.weapons.slot();
             const auto previousDoor = player.interaction.grabbedDoor();
-            applyInventoryActions(player, scene_, command, vehicleSeats_.car(id) == noVehicle);
+            applyInventoryActions(player, scene_, command, vehicleSeats_, id);
             grabDoorFeedback(id, player, previousDoor);
             player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
             if (player.weapons.slot() != slotBeforeInventory) {

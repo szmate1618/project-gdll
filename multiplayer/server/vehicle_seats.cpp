@@ -12,6 +12,11 @@ std::uint8_t VehicleSeats::seat(std::uint32_t player) const {
     const auto it = occupants_.find(player);
     return it == occupants_.end() ? noVehicleSeat : static_cast<std::uint8_t>(it->second.seat);
 }
+const viewer::VehicleSeatRef* VehicleSeats::cabinSeat(std::uint32_t player) const {
+    const auto it=occupants_.find(player);
+    if (it==occupants_.end() || !access(player).inCabin(it->second.seat)) return nullptr;
+    return &it->second;
+}
 bool VehicleSeats::occupied(std::size_t car) const {
     for (const auto& [id, occupied] : occupants_) {
         (void)id;
@@ -23,8 +28,10 @@ void VehicleSeats::leave(std::uint32_t player) {
     access_.erase(player);
     const auto it = occupants_.find(player);
     if (it == occupants_.end()) return;
-    if (it->second.seat == 0) scene_.vehicles->setDriven(it->second.car, false);
+    const auto car=it->second.car;
+    if (it->second.seat == 0) scene_.vehicles->setDriven(car, false);
     occupants_.erase(it);
+    if (!occupied(car)) scene_.vehicles->setCabinOccupied(car,false);
 }
 const viewer::VehicleAccess& VehicleSeats::access(std::uint32_t player) const {
     return access_.at(player);
@@ -54,6 +61,7 @@ bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
             allowEntry ? command.movement : viewer::FPSInput{},available,&use);
         if (!place) return false;
         occupants_.emplace(player,*place);
+        cars.setCabinOccupied(place->car,true);
         updateSeat(player,controller,camera);
         return true;
     }
@@ -87,6 +95,7 @@ bool VehicleSeats::tryAssign(std::uint32_t player, std::size_t car, std::size_t 
     access_[player] = {};
     if (driving) access_[player].toggleDriving(*scene_.vehicles,{car,seat});
     occupants_.emplace(player, viewer::VehicleSeatRef{car, seat});
+    scene_.vehicles->setCabinOccupied(car,true);
     const auto forward = scene_.vehicles->pose(car).chassis.rotation * glm::vec3(0, 0, -1);
     camera.setOrientation(glm::degrees(std::atan2(forward.z, forward.x)), 0);
     updateSeat(player, controller, camera);

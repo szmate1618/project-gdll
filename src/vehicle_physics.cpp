@@ -55,7 +55,10 @@ VehiclePhysics::VehiclePhysics(PhysicsWorld& w, const VehicleConfig& c, const Ve
     shape.baseMaterial.friction = .4f;
     shape.density = 0.f;
     shape.enableHitEvents=!collision.panels.areas.empty();
-    for (const auto& part : collision.body) b3CreateHullShape(body,&shape,part.hull.get());
+    for (const auto& part : collision.body) {
+        const auto id = b3CreateHullShape(body,&shape,part.hull.get());
+        if (part.enclosesCabin) cabinSolids.push_back(id);
+    }
     attachParkedTires();
     const auto axle = glm::angleAxis(-glm::half_pi<float>(), glm::vec3(0, 0, 1));
     for (std::size_t i = 0; i < 4; ++i)

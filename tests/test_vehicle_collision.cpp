@@ -546,6 +546,68 @@ void openBedBoarding(const VehicleConfig& type) {
     f.boxes.add({0,1.05f,1.f},vec3(.8f));
     require(!board({0,.002f,2.2f},-90).movementState().vault,"Boarding ignored cargo");
 }
+void selectiveCabin(const VehicleConfig& type) {
+    Fixture f(type);
+    auto& cars=f.cars;
+    const auto other=cars.add({10,vehiclePivotHeight,0},glm::radians(45.f));
+    const auto fitted=[&](std::size_t car) {
+        const auto center=cars.pose(car).chassis.center;
+        auto filter=b3DefaultQueryFilter();
+        filter.maskBits=vehicleCabinCategory;
+        bool found=false;
+        b3World_OverlapAABB(f.physics->id(),{{center.x-3,-1,-3},{center.x+3,4,3}},filter,
+            [](b3ShapeId,void* context) {
+                *static_cast<bool*>(context)=true;
+                return false;
+            },&found);
+        return found;
+    };
+    require(!fitted(0) && !fitted(other),"An empty truck started with interior contacts");
+    cars.setCabinOccupied(0,true);
+    require(fitted(0) && !fitted(other) && !cars.simulating(0),"Cabin contacts woke a parked truck or its neighbours");
+    const auto count=b3World_GetCounters(f.physics->id()).shapeCount;
+    cars.setCabinOccupied(0,true);
+    require(b3World_GetCounters(f.physics->id()).shapeCount==count,"A second occupant duplicated the cabin");
+    const auto stake=cars.cabinDrop(0,0,{.06f,.04f,1.5f});
+    require(stake && stake->center.z>0 && stake->center.y>.65f,"Long gear was forced through the cab wall");
+    cars.setCabinOccupied(0,false);
+    require(!fitted(0),"Empty cab retained contacts after the last exit");
+
+    // Load loose items without a player. A corner of the world-aligned cab
+    // bounds lies outside the rotated door, and the deck is already hollow.
+    const auto saved=cars.pose(other);
+    const auto& frame=saved.chassis;
+    const auto point=[&](vec3 local){return frame.center+frame.rotation*local;};
+    f.boxes.add(point({0,.12f,.8f}),vec3(.1f));
+    f.boxes.add(point({.82f,.25f,-1}),vec3(.1f));
+    cars.resetParked(other,saved);
+    require(!fitted(other),"Bed cargo or a box outside a tilted door enabled the cab");
+    const auto road=point({0,-.62f,-.92f});
+    const auto under=f.boxes.add(road,vec3(.06f));
+    const auto buried=f.boxes.add(point({-.58f,-.425f,-1.09f}),{.03f,.30f,.05f});
+    cars.resetParked(other,saved,&f.boxes);
+    const auto recovered=glm::inverse(frame.rotation)*(f.boxes.pose(buried).center-frame.center);
+    require(fitted(other) && recovered.y>-.13f && recovered.z<-.5f && f.boxes.pose(under).center==road,
+            "Legacy gear recovery missed a buried item or moved an item on the road");
+    f.boxes.remove(buried);
+    cars.resetParked(other,saved,&f.boxes);
+    require(!fitted(other),"An item beneath the truck kept its cabin active");
+    const auto item=f.boxes.add(point({.285f,.15f,-.79f}),vec3(.10f));
+    cars.resetParked(other,saved);
+    require(fitted(other) && !cars.simulating(other),"Saved item did not enable the parked cab");
+    f.tick(120);
+    const auto rest=glm::inverse(frame.rotation)*(f.boxes.pose(item).center-frame.center);
+    require(fitted(other) && std::abs(rest.y)<.04f && std::abs(rest.z+.79f)<.1f,
+            "Sleeping item lost the passenger seat");
+    cars.setDriven(other,true);
+    f.tick(2);
+    require(fitted(other),"Starting the truck discarded its contents");
+    cars.setDriven(other,false);
+    f.boxes.remove(item);
+    f.tick(60);
+    require(!fitted(other),"An emptied cabin never reverted to simple collision");
+}
+
 void openBedRide(const VehicleConfig& type) {
     Fixture f(type);
     FPSController player;
@@ -597,6 +659,7 @@ int main() {
                 rider(type,3.005f,1.3f,false);
                 coveredBoarding(type);
             } else if (type.id=="japanese_kei_truck_1990s") {
+                selectiveCabin(type);
                 payload(type,.649f,.6f);
                 rider(type,.649f,.6f,false);
                 openBedBoarding(type);

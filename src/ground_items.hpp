@@ -15,6 +15,7 @@ namespace viewer {
 class Camera;
 class DoorLayer;
 class CollisionWorld;
+struct VehicleSeatRef;
 class WaterWorld;
 class PhysicsScene;
 class Canopy;
@@ -61,8 +62,12 @@ public:
     void setWorldBoxes(BoxLayer& boxes);
     std::uint64_t add(const Item& item, int quantity, std::optional<WeaponItem> weapon,
         glm::vec3 center, glm::vec3 velocity = {}, glm::quat rotation = {1,0,0,0}, glm::vec3 angularVelocity = {});
+    // Both inventory transfers and death drops use the occupied cabin when
+    // available. The walking controller's feet can be below the vehicle floor.
+    std::uint64_t addDropped(const Item& item, int quantity, std::optional<WeaponItem> weapon,
+        glm::vec3 center, const CollisionWorld& collision, const VehicleSeatRef* seat);
     bool drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons& weapons,
-        glm::vec3 feet, glm::vec3 forward, const CollisionWorld& collision);
+        glm::vec3 feet, glm::vec3 forward, const CollisionWorld& collision, const VehicleSeatRef* seat = nullptr);
     // For hand-to-storage transfers, the caller may use a validated grip as
     // the reach origin, since a held item can be lifted beyond ground reach.
     bool take(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
@@ -118,6 +123,7 @@ public:
 private:
     friend class HandInventory;
     friend class GripPlacement;
+    glm::vec3 boxSize(const Item& item, std::optional<WeaponItem> weapon) const;
     bool storeProp(const PhysicsProp&,PlayerInventory&,Weapons&,bool gripped);
     bool store(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
         glm::vec3 reachOrigin, bool gripped, bool reserved = false);

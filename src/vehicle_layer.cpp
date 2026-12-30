@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <set>
 #include <stdexcept>
 
 namespace viewer {
@@ -32,6 +33,9 @@ struct VehicleLayer::Impl {
     std::shared_ptr<PhysicsWorld> world;
     std::vector<VehicleConfig> types;
     std::vector<std::size_t> simulated;
+    // Only unoccupied cabs still supporting bodies or loose items need polling.
+    std::set<std::size_t> loadedCabins;
+    float cabinCheckSeconds = 0;
     std::size_t checkedPlacements = 0;
     std::unordered_map<std::uint64_t,std::size_t> owners;
     std::vector<VehicleCollision> collisions;
@@ -199,6 +203,14 @@ void VehicleLayer::setDriven(std::size_t index,bool driven) {
         car.setLights(false,false);
     }
 }
+void VehicleLayer::setCabinOccupied(std::size_t index,bool occupied) {
+    auto& car=*impl_->cars.at(index);
+    if (!car.collision.cabin) return;
+    const bool loaded=!occupied && car.cabinHasContents();
+    car.setCabinContacts(occupied || loaded);
+    if (loaded) impl_->loadedCabins.insert(index);
+    else impl_->loadedCabins.erase(index);
+}
 VehiclePose VehicleLayer::pose(std::size_t index) const { return impl_->cars.at(index)->pose(index); }
 bool VehicleLayer::radioOn(std::size_t index) const { return impl_->cars.at(index)->radioOn; }
 void VehicleLayer::toggleRadio(std::size_t index) {
@@ -271,7 +283,7 @@ void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 v
     // Mission restarts may reposition an already parked vehicle.
     impl_->checkedPlacements = std::min(impl_->checkedPlacements,index);
 }
-void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start) {
+void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start,BoxLayer* savedItems) {
     setPose(index,start,{});
     setDriven(index,false);
     impl_->cars[index]->radioOn = false;
@@ -281,6 +293,28 @@ void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start) {
         auto& active=impl_->simulated;
         active.erase(std::remove(active.begin(),active.end(),index),active.end());
     }
+    auto& car=*impl_->cars[index];
+    if (savedItems && car.collision.cabin) {
+        // Older death drops used the seated controller's virtual feet. Only
+        // lift centres buried in the floor slab, leaving road and bed loot alone.
+        const auto& cabin=*car.collision.cabin;
+        const auto& frame=start.chassis;
+        const auto radius=car.collision.radius;
+        for (const auto& item:savedItems->query(frame.center-radius,frame.center+radius)) {
+            const auto p=glm::inverse(frame.rotation)*(item.center-frame.center);
+            if (p.y<=cabin.underside || p.y>=cabin.minimum.y ||
+                p.x<=cabin.minimum.x || p.x>=cabin.maximum.x ||
+                p.z<=cabin.minimum.z || p.z>=cabin.maximum.z) continue;
+            // Articulated cloth cannot be moved by repositioning just its root.
+            if (b3Shape_GetFilter(savedItems->colliderShape(item.index,0)).categoryBits & canopyBodyCategory) continue;
+            car.setCabinContacts(true);
+            if (auto drop=cabinDrop(index,p.x<0 ? 0 : 1,item.halfExtents*2.f))
+                savedItems->setPose(item.index,drop->center,drop->rotation);
+        }
+    }
+    // On checkpoint restore the items and fallen operators already exist.
+    // Resolve their contacts at the saved transform before the first solve.
+    setCabinOccupied(index,false);
 }
 glm::vec3 VehicleLayer::pointVelocity(std::size_t index, glm::vec3 p) const {
     const auto& car=*impl_->cars.at(index);
@@ -326,6 +360,16 @@ void VehicleLayer::drive(std::size_t index, float throttle, float steering, bool
 }
 void VehicleLayer::beforeStep(float seconds, const WaterWorld* water) {
     if (!std::isfinite(seconds) || seconds <= 0) return;
+    if (!impl_->loadedCabins.empty() && (impl_->cabinCheckSeconds-=seconds)<=0) {
+        impl_->cabinCheckSeconds=.5f;
+        auto& loaded=impl_->loadedCabins;
+        for (auto it=loaded.begin();it!=loaded.end();) {
+            auto& car=*impl_->cars[*it];
+            if (car.cabinHasContents()) { ++it; continue; }
+            car.setCabinContacts(false);
+            it=loaded.erase(it);
+        }
+    }
     advanceHorns(seconds);
     const float gravity = std::abs(b3World_GetGravity(impl_->world->id()).y);
     // Water is static. Check new parked placements once, including submerged

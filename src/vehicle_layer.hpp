@@ -53,6 +53,12 @@ public:
     // Driver occupancy keeps detailed physics active. After release, brake and
     // settle before returning to static contacts; passengers do not activate it.
     void setDriven(std::size_t car, bool driven);
+    // Seat owners report the first entry and last exit, independently of
+    // the ignition. Loaded props and bodies can keep the cabin open to physics.
+    void setCabinOccupied(std::size_t car, bool occupied);
+    // Fit a loose item in the seated operator's cab, with overflow on the
+    // open deck. Returns a world pose only for vehicles with a fitted cabin.
+    std::optional<BoxPose> cabinDrop(std::size_t car, std::size_t seat, glm::vec3 size) const;
     bool simulating(std::size_t car) const;
     const std::vector<std::size_t>& simulatedCars() const;
     VehiclePose pose(std::size_t car) const;
@@ -78,7 +84,8 @@ public:
     void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity, glm::vec3 angularVelocity = {});
     // Authority respawn. Discard driver inputs, gear changes and suspension
     // physics immediately, even when the previous driver was still moving.
-    void resetParked(std::size_t car, const VehiclePose& start);
+    // On a campaign restore, recover loose items embedded in the cab floor.
+    void resetParked(std::size_t car, const VehiclePose& start, BoxLayer* savedItems = nullptr);
     glm::vec3 velocity(std::size_t car) const;
     glm::vec3 pointVelocity(std::size_t car, glm::vec3 point) const;
     // Authority only. Local metres relative to the chassis at the time of contact.

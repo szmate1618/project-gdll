@@ -61,11 +61,16 @@ cooldown or quota. Random generation uses the standard starting stats.
   out of this run and remains in the local library. Their body becomes a
   ragdoll wearing their saved outfit, prints and dyes. The server captures
   the pose before releasing the operator's seat, grip or active fall. The
-  ragdoll then moves freely. A seated operator starts in the cab and the
-  solid cab collider can push the body out. The X-eyed expression
-  uses their face colors and also marks the operator in the roster. It leaves
-  the original character save intact. Equipment, including the item in hand, stays at the scene for
-  recovery. Choose another operator or generate one for the retry.
+  ragdoll then moves freely. In the kei truck the seats and cab support
+  the body even when the engine is off. Gear drops into free space in
+  the cab, with overflow on the open bed. The ground inventory grid
+  includes items within 2 m of your feet, even through a closed door.
+  Loading an older save brings loose items embedded in the cab floor back
+  into reach. Items already on the road or in the bed stay where they were.
+  The X-eyed expression uses their face colors and also marks the operator
+  in the roster. The original character save stays intact. Equipment,
+  including the item in hand, stays at the scene for recovery. Choose
+  another operator or generate one for the retry.
 - **Victory** is saved for the whole team when the objective completes.
   **Accept victory** sends only you to briefing. **Keep playing** or **Escape**
   resumes the same live mission. The HUD points back to **Escape** to accept
@@ -435,7 +440,9 @@ configure time. The real-map test uses the movement controller to walk through
 both open entrances and drives the truck in both directions with steering,
 throttle and braking. It checks wheel support at both truck spawns. The server
 tests cover boarding through both cab doors, reconnecting as the driver and
-replacing a dead passenger. They check a death on the extraction tick,
+replacing a dead passenger. They also check seated inventory drops, a dead
+driver's pose after reloading and knife recovery from beside the truck.
+Other cases cover a death on the extraction tick,
 standing down with injuries, post-victory casualties and gear recovery,
 recall cancellation and expiry, host-only reset and restoration after restart.
 

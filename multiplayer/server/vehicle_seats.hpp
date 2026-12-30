@@ -12,6 +12,7 @@ public:
     explicit VehicleSeats(Scene& scene) : scene_(scene) {}
     std::uint32_t car(std::uint32_t player) const;
     std::uint8_t seat(std::uint32_t player) const;
+    const viewer::VehicleSeatRef* cabinSeat(std::uint32_t player) const;
     bool occupied(std::size_t car) const; // Any driver or passenger reserves the car against grid reset.
     bool move(std::uint32_t player, float dt, const Command& command,
               viewer::FPSController& controller, viewer::Camera& camera, bool allowEntry, viewer::VehicleUse& use);
