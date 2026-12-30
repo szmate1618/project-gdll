@@ -9,6 +9,8 @@ working agreements and verification steps.
 | Work area | Start here |
 | --- | --- |
 | Visual effects backlog | [Remaining weather, lighting and vehicle ideas](../tasks/visual-effects.md) |
+| Firearm handling backlog | [Automatic weapon resting](../tasks/automatic-weapon-resting.md), [realistic reloads](../tasks/realistic-reloads.md) |
+| Firearm audio backlog | [Audible ammunition feedback](../tasks/audible-ammunition-feedback.md), [environment-dependent gunshot audio](../tasks/environmental-gunshot-audio.md) |
 | Map generation backlog | [Walls and retaining walls in Gödöllő and Máriabesnyő](../tasks/mapped-walls.md) |
 | Suggested optimization backlog | [tasks/suggested-optimizations.md](../tasks/suggested-optimizations.md), [multiplayer up to 100,000 zombies](../tasks/multiplayer-100k-zombies.md) |
 | Standard benchmarks and reports | [docs/BENCHMARKS.md](BENCHMARKS.md), [CPU-load-dependent GPU timing on integrated hardware](benchmarks/cpu-gpu-overlap-2026-10-22.txt), `tests/benchmark_*.cpp`, `src/frame_profile.hpp/.cpp`, `tools/summarize_render_benchmark.py`; rendering comparisons include the 100,000-zombie open-area case |
