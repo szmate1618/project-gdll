@@ -18,6 +18,7 @@
 #include "sleep_watch.hpp"
 #include "resources.hpp"
 #include "prediction.hpp"
+#include "player_fall_pose.hpp"
 #include "punch_prediction.hpp"
 #include "snapshots.hpp"
 #include "firearm_hits.hpp"
@@ -111,6 +112,7 @@ struct Input {
     bool arenaMode = false;
     bool cancelInteraction = false; // Preserve cancellation even between outgoing commands.
     std::array<bool, 2> altHeld{};
+    bool seatDoorHeld = false;
     glm::vec2 wheelOffset{0}; // Design dp; same scale as the shared HUD.
     multiplayer::SignalKind pendingSignal = multiplayer::SignalKind::None;
     void cancelSignal() { wheelOpen = false; pendingSignal = multiplayer::SignalKind::None; }
@@ -279,8 +281,11 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
             if (in.temporaryHandling()) while (in.camera.viewMode() != viewer::Camera::ViewMode::original)
                 in.camera.cycleViewMode();
         }
-        if (action == GLFW_PRESS && in.driver.occupied() && in.hudScreen == viewer::HudScreen::Gameplay)
-            in.toggleDrivingCamera = true;
+        if (!in.altHeld[0] && !in.altHeld[1]) in.seatDoorHeld = false;
+        return;
+    }
+    if (code == GLFW_KEY_CAPS_LOCK && in.driver.occupied()) {
+        if (action == GLFW_PRESS && in.hudScreen == viewer::HudScreen::Gameplay) in.toggleDrivingCamera = true;
         return;
     }
     if (action != GLFW_PRESS) return;
@@ -420,6 +425,10 @@ void mouse(GLFWwindow* window, double x, double y) {
         if (length > viewer::commandPageOuterRadius) in.wheelOffset *= viewer::commandPageOuterRadius / length;
         return;
     }
+    if (in.seatDoorHeld) {
+        in.drag = glm::clamp(in.drag + glm::vec2(dx,dy),glm::vec2(-2000),glm::vec2(2000));
+        return;
+    }
     const bool meleeDrag = viewer::directionalMeleeSlot(in.equippedSlot) && in.leftHeld && !in.suppressLeftUntilRelease &&
         !in.handling() && !in.driver.occupied() && !in.weaponSwitching && !in.actionSelection.open();
     const bool rotateGrip = in.handling() && in.rightHeld && !in.suppressRightUntilRelease;
@@ -452,7 +461,16 @@ void button(GLFWwindow* window, int buttonCode, int action, int modifiers) {
     }
     if (buttonCode == GLFW_MOUSE_BUTTON_LEFT) {
         in.leftHeld = action == GLFW_PRESS;
-        if (action == GLFW_RELEASE) in.suppressLeftUntilRelease = false;
+        if (action == GLFW_RELEASE) {
+            in.suppressLeftUntilRelease = false;
+            in.seatDoorHeld = false;
+        } else if (in.capture && in.driver.canReachDoor() && (in.altHeld[0] || in.altHeld[1]) &&
+                   in.hudScreen == viewer::HudScreen::Gameplay) {
+            in.leftPressed = in.punchWindow = false;
+            in.seatDoorHeld = in.suppressLeftUntilRelease = true;
+            in.drag = {};
+            return;
+        }
     }
     if (buttonCode == GLFW_MOUSE_BUTTON_RIGHT) {
         in.rightHeld = action == GLFW_PRESS;
@@ -817,6 +835,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
         c.movement.run = held(GLFW_KEY_LEFT_SHIFT); c.movement.jump = held(GLFW_KEY_SPACE);
         c.movement.crouch = held(GLFW_KEY_LEFT_CONTROL) || held(GLFW_KEY_RIGHT_CONTROL);
         c.movement.toggleProne = in.prone; in.prone = false;
+        c.movement.curl = held(GLFW_KEY_X);
         if (in.capture && !in.wheelOpen && !in.actionSelection.open())
             c.movement.lean = held(GLFW_KEY_E) - held(GLFW_KEY_Q);
         c.guard = in.capture && !in.wheelOpen && !in.actionSelection.open() && !in.handling() &&
@@ -861,6 +880,12 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
         (in.rightPressed || in.rightHeld);
     c.throwHeld = in.handling() && !in.driver.occupied() && !c.cancelInteraction && !in.suppressThrowUntilRelease &&
         !in.weaponSwitching && !in.weaponReloading && in.selectionReady() && (in.throwPressed || in.throwHeld);
+    if (!in.driver.canReachDoor() || !in.leftHeld || !(in.altHeld[0] || in.altHeld[1]))
+        in.seatDoorHeld = false;
+    if (in.seatDoorHeld && !c.cancelInteraction) {
+        c.objectHandling = c.left = true;
+        c.punchWindow = c.reload = false;
+    }
     in.throwPressed = false;
     in.leftPressed = in.rightPressed = false;
 #endif
@@ -987,6 +1012,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     double ownStateReceivedAt = 0;
     std::uint64_t localMeleeCommand = 0;
 #ifdef MP_GRAPHICS
+    std::shared_ptr<const viewer::PhysicalPlayerPose> previousPhysical;
+    double physicalInterval = 0;
     PunchPrediction localPunch;
     bool inputWasPaused = false;
     bool showingBriefingTitle = false;
@@ -1327,6 +1354,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #ifdef MP_GRAPHICS
                     graphics.weaponFeedback.reconcile(p);
                     localPunch.reconcile(p, snapshot->tick, now);
+                    previousPhysical = ownState.physical;
+                    physicalInterval = std::clamp(now - ownStateReceivedAt, .01, .10);
 #endif
                     ownStateReceivedAt = now;
                     prediction.reconcile(p,*scene.collision);
@@ -1602,7 +1631,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (!prediction.controller().grounded() || prediction.controller().stance() == viewer::PlayerStance::Prone)
                     nextCommand.guard = false;
 #ifdef MP_GRAPHICS
-                if (prediction.controller().movementState().vault) {
+                if (ownState.physical || (!in.driver.occupied() && nextCommand.movement.curl) ||
+                    prediction.controller().movementState().vault) {
                     nextCommand.cancelInteraction = true;
                     nextCommand.reload = false;
                     in.suppressLeftUntilRelease |= in.leftHeld;
@@ -1837,8 +1867,14 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 graphics.audio->setSprayers(sprayers);
             }
             graphics.audio->update(in.camera, scene, snapshots, self, static_cast<float>(dt), now);
-            const auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
+            auto viewCamera = in.combatCamera.camera(in.weaponMotion.aimCamera(in.camera, in.equippedSlot, now,
                 !in.driver.occupied() && !in.handling(), swayScale()), now);
+            std::optional<viewer::PhysicalPlayerPose> physical;
+            if (ownState.physical) {
+                physical = previousPhysical ? viewer::interpolatePhysicalPose(*previousPhysical,*ownState.physical,
+                    float(std::clamp((now - ownStateReceivedAt)/physicalInterval,0.,1.))) : *ownState.physical;
+                physical->applyCamera(viewCamera);
+            }
             viewer::BirdAlert birdAlert;
             if (birds.ready() && prediction.ready() && !in.driver.occupied() && ownState.health > 0) {
                 const auto& player = prediction.controller();
@@ -1865,7 +1901,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 renderer.updateGrenades(snapshots.grenades());
                 renderer.updateVegetationBlasts(snapshots.explosions(now));
                 auto pointLights = snapshots.explosionLights(now);
-                const bool handsVisible = prediction.ready() && !in.inSleepSession && !in.weaponSwitching &&
+                const bool handsVisible = !physical && prediction.ready() && !in.inSleepSession && !in.weaponSwitching &&
                     viewCamera.viewMode() == viewer::Camera::ViewMode::original && ownState.health > 0;
                 const auto movement = prediction.controller().movementState();
                 const bool showHandling = handsVisible && in.handling() && !in.driver.occupied() && !movement.vault;
@@ -1883,7 +1919,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.weaponMotion.pose(ownState.slot,now,in.temporaryHandling(),firearmSight.pose);
                 if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
                 const auto escape = in.driver.traversalPose(*scene.vehicles);
-                graphics.body->updateTraversal(escape ? *escape : movement,
+                if (physical) graphics.body->updatePhysical(viewer::physicalPalette(physical->parts));
+                else graphics.body->updateTraversal(escape ? *escape : movement,
                     {*scene.collision, &scene.floorplans->stairs()}, float(dt), viewCamera.position(),
                     handsVisible && !showWeapon && (escape || (!in.driver.occupied() &&
                     (movement.vault || (!in.handling() && viewer::unarmedSlot(in.equippedSlot))))),
@@ -1994,7 +2031,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.mapPlayers.push_back({{position.x, position.z}, player.yaw,
                         "PLAYER " + std::to_string(player.id), false});
                 }
-                hudState.movement = in.driver.occupied() && prediction.controller().water().breath == viewer::PlayerWater::fullBreath ?
+                hudState.movement = physical ? "FALLEN" : in.driver.occupied() && prediction.controller().water().breath == viewer::PlayerWater::fullBreath ?
                     in.driver.status() :
                     viewer::movementStatus(prediction.controller());
                 hudState.mode = in.handling() ? "OBJECT HANDLING" : in.equippedSlot >= viewer::punchSlot && !viewer::spraySlot(in.equippedSlot) ? "SKILL" : "ITEM";

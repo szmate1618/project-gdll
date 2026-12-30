@@ -48,6 +48,8 @@
 #include <array>
 #include <optional>
 
+namespace viewer { struct PhysicalPlayerPose; }
+
 namespace multiplayer {
 constexpr float tickSeconds = 1.0f / 60;
 constexpr std::size_t maxPlayers = 8, maxOutdoorZombies = 100000;
@@ -61,7 +63,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 141; // Independent painkiller doses in medical records.
+constexpr std::uint32_t protocolVersion = 142; // Physical players, tuck input and moving vehicle exits.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -276,6 +278,7 @@ struct PlayerState {
     bool spraying = false;
     std::string equippedItem{}; // Observer's exact native weapon or gripped item.
     viewer::FirearmPose firearm{};
+    std::shared_ptr<const viewer::PhysicalPlayerPose> physical{};
 };
 struct ZombieState {
     std::uint32_t id = 0, asset = 0;

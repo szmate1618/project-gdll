@@ -69,6 +69,7 @@
 #include "weapon_overlay.hpp"
 #include "player_body.hpp"
 #include "player_body_renderer.hpp"
+#include "player_fall_pose.hpp"
 #include "player_model.hpp"
 #include "application_paths.hpp"
 #include <cstdlib>
@@ -607,7 +608,7 @@ void printHelp() {
               << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Kick, 8 Stake, 9 Axe; R reload; hold left mouse for automatic fire\n"
               << "Combat: hold right mouse on foot to aim. The sniper cycles normal, 10-degree, and 1-degree views\n"
               << "Assign the Laser Sword from F2 Skills. For melee weapons, left click + drag swings and right click thrusts forward\n"
-              << "Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab Sleep/Inventory cursor, wheel preview action, F throw, G pick up, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
+              << "X hold to curl up, Alt handling, Caps Lock vehicle camera, J toggle car radio, K driver horn, Tab Sleep/Inventory cursor, wheel preview action, F throw, G pick up, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
               << "  --renderer MODE     opengl (default) or vulkan (experimental map viewer, build with -DGD_VULKAN=ON)\n"
@@ -766,6 +767,10 @@ struct AppState {
     viewer::Renderer* renderer = nullptr; // Borrowed displayed poses for chase-camera aim.
     viewer::PlayerInteraction interaction;
     viewer::ContextAction context;
+    std::shared_ptr<viewer::PhysicsWorld> physics;
+    viewer::PlayerFall fall;
+    bool seatDoorHeld = false;
+    glm::vec2 seatDoorDrag{};
     bool enterQueued = false;
     viewer::Weapons weapons{VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY, true};
     viewer::PlayerInventory inventory = viewer::loadPlayerInventory(std::filesystem::path(VIEWER_INVENTORY).parent_path());
@@ -963,7 +968,11 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
             if (app.temporaryHandling()) while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
                 app.rig.camera().cycleViewMode();
         }
-        if (action == GLFW_PRESS && app.driver.occupied() && app.hudScreen == viewer::HudScreen::Gameplay && app.cars)
+        if (!app.keys[GLFW_KEY_LEFT_ALT] && !app.keys[GLFW_KEY_RIGHT_ALT]) app.seatDoorHeld = false;
+        return;
+    }
+    if (key == GLFW_KEY_CAPS_LOCK && app.driver.occupied()) {
+        if (action == GLFW_PRESS && app.hudScreen == viewer::HudScreen::Gameplay && app.cars)
             app.driver.toggleThirdPerson(*app.cars, app.rig.camera(), app.world);
         return;
     }
@@ -1010,6 +1019,7 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
         std::cout << "Distant scenery cache: " << (app.distantSceneCache ? "on" : "off") << '\n';
         return;
     }
+    if (app.fall.active() && key != GLFW_KEY_C && key != GLFW_KEY_ESCAPE) return;
     if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) {
         if (app.capture && !app.driver.busy() && !app.actionSelection.open()) app.enterQueued = true;
         return;
@@ -1122,7 +1132,9 @@ void cursorCallback(GLFWwindow* window, double x, double y) {
     if (!app.capture || !viewer::hudShowsGameplay(app.hudScreen)) return;
     if (!app.firstMouse && std::isfinite(x) && std::isfinite(y)) {
         const glm::vec2 drag(static_cast<float>(x - app.lastX), static_cast<float>(app.lastY - y));
-        if (app.weapons.draggingPunch() && !app.handling() && !app.driver.occupied() &&
+        if (app.seatDoorHeld) {
+            app.seatDoorDrag += drag;
+        } else if (app.weapons.draggingPunch() && !app.handling() && !app.driver.occupied() &&
             !app.actionSelection.open() && !app.weaponSwitch.pending()) {
             app.weapons.dragPunch(drag);
         } else if (viewer::directionalMeleeSlot(app.weapons.slot()) && !app.handling() && !app.driver.occupied() &&
@@ -1148,6 +1160,7 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
     auto& app = state(window);
     if (!app.active()) return;
     if (app.sleepPlan && app.sleepPlan->state().asleep(1) && app.capture && viewer::hudShowsGameplay(app.hudScreen)) return;
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE) app.seatDoorHeld = false;
     if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_RELEASE)
         app.weapons.secondaryTrigger(false, viewer::SimulationClock::instance().seconds());
     if (!viewer::hudShowsGameplay(app.hudScreen) || !app.capture || (app.freehandCursor() && !app.actionSelection.open())) {
@@ -1202,6 +1215,14 @@ void mouseButtonCallback(GLFWwindow* window, int button, int action, int) {
                 app.rig.camera().cycleViewMode();
         }
         return; // Confirmation never fires, punches or grabs an object.
+    }
+    if (app.fall.active()) return;
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS && app.driver.canReachDoor() &&
+        (app.keys[GLFW_KEY_LEFT_ALT] || app.keys[GLFW_KEY_RIGHT_ALT])) {
+        app.seatDoorHeld = true;
+        app.seatDoorDrag = {};
+        app.weapons.cancelTrigger();
+        return;
     }
     if (app.driver.occupied() && app.weapons.slot() == viewer::punchSlot && button == GLFW_MOUSE_BUTTON_LEFT &&
         app.cars && app.vitals.health() > 0 && !app.weaponSwitch.pending() && !app.weaponReload.pending()) {
@@ -1419,6 +1440,24 @@ void moveCamera(AppState& app, float dt) {
         vehicleInput.jump = app.keys[GLFW_KEY_SPACE];
         vehicleInput.crouch = app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL];
     }
+    vehicleInput.curl = app.capture && app.keys[GLFW_KEY_X];
+    vehicleInput.toggleProne = app.proneToggleQueued;
+    const auto physical = [&](bool launched) {
+        if (!app.physics || !app.rig.walking() || (!app.fall.active() && app.vitals.health() <= 0) ||
+            !app.fall.input(dt,vehicleInput,launched,app.rig.player(),app.world,app.physics)) return false;
+        app.enterQueued = app.proneToggleQueued = app.seatDoorHeld = false;
+        app.context = {};
+        app.weapons.cancelTrigger();
+        app.kick.cancel();
+        app.weaponReload.cancel(app.weapons);
+        if (app.handInventory.active() && app.groundItems)
+            app.handInventory.release(app.interaction,*app.groundItems,app.weapons);
+        app.interaction.cancel();
+        return true;
+    };
+    if (physical(false)) return;
+    if (!app.driver.canReachDoor() || !app.capture ||
+        (!app.keys[GLFW_KEY_LEFT_ALT] && !app.keys[GLFW_KEY_RIGHT_ALT])) app.seatDoorHeld = false;
     if (app.doors && (app.rig.walking() || app.driver.occupied()) && app.vitals.health() > 0 &&
         !app.handInventory.active() && !app.rig.player().movementState().vault) {
         std::optional<viewer::VehicleSeatRef> seat;
@@ -1426,6 +1465,8 @@ void moveCamera(AppState& app, float dt) {
         if (const auto car = app.driver.car()) {
             seat = {*car,app.driver.seat()};
             camera.setPosition(app.driver.eyePosition(*app.cars));
+            app.context.dragSeatDoor(camera,app.world,*seat,app.seatDoorHeld,app.seatDoorDrag);
+            app.seatDoorDrag = {};
         }
         const auto latch = app.context.update(dt,app.enterQueued && app.capture && !app.driver.busy() &&
             app.hudScreen == viewer::HudScreen::Gameplay,camera,*app.doors,app.world,app.interaction,vehicleInput.crouch,
@@ -1435,6 +1476,7 @@ void moveCamera(AppState& app, float dt) {
     app.enterQueued = false;
     if (app.cars && app.driver.move(dt,vehicleInput,*app.cars,app.rig,app.world,&app.context.vehicle)) {
         app.weapons.cancelTrigger(); app.interaction.cancel(); app.proneToggleQueued = false;
+        if (app.context.vehicle.kind == viewer::VehicleUse::launched && physical(true)) return;
         app.playerVelocity = {};
         while (app.rig.camera().viewMode() != viewer::Camera::ViewMode::original)
             app.rig.camera().cycleViewMode();
@@ -2550,6 +2592,7 @@ int run(const Options& options) {
     app.doors = &doors;
     app.boxes = &boxes;
     app.physicsScene = &physicsScene;
+    app.physics = physics;
     physicsScene.prewarmGround(app.rig.camera().position());
     app.floorplans = &floorplans;
     auto audioOptions = options.audio;
@@ -2582,7 +2625,7 @@ int run(const Options& options) {
     std::cout << "Camera mode: " << app.rig.modeName() << "; speed: " << app.rig.speed()
               << " m/s; F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 walk, F10 collisions, WASD move, Space jump, Ctrl hold crouch/airborne tuck, "
               << (proneKeyName ? proneKeyName : "C")
-              << " toggle prone, mouse look, F throw, G pick up, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab cursor, Escape mission menu\n";
+              << " toggle prone, mouse look, F throw, G pick up, H pick up and equip, L flashlight, End frame scene, X hold to curl up, Alt handling, Caps Lock vehicle camera, J toggle car radio, K driver horn, Tab cursor, Escape mission menu\n";
     std::array<viewer::Model,viewer::weaponIds.size()> droppedModels;
     for (std::size_t i=0; i<droppedModels.size(); ++i)
         droppedModels[i] = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
@@ -2875,10 +2918,11 @@ int run(const Options& options) {
         bool simulated = false;
         const auto followPlayerBody = [&] {
             playerBody.follow(app.rig.camera().position(), app.rig.camera().direction(),
-                !sleepPlan.state().asleep(1) && !app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() &&
+                !app.fall.active() && !sleepPlan.state().asleep(1) && !app.driver.occupied() && !app.weaponSwitch.pending() && !app.handling() &&
                 app.weapons.slot() == viewer::punchSlot && !app.rig.player().movementState().vault);
         };
         const auto fireWeapons = [&] {
+            if (app.fall.active() || (app.rig.walking() && app.keys[GLFW_KEY_X])) return;
             viewer::frame_stage_profile::Timer timer(viewer::frame_stage_profile::Stage::weapons);
             if (updateWeapons(app, simulationClock.seconds())) {
                 muzzleSlot = app.weapons.slot();
@@ -2948,7 +2992,8 @@ int run(const Options& options) {
             const viewer::UndergrowthMotion shrubBefore{movingPlayer.feet(), movingPlayer.bodyHeight(),
                 movingPlayer.config().radius, movingPlayer.grounded(), false};
             moveCamera(app, step);
-            const bool canAim = app.capture && !app.driver.occupied() && !app.handling() && !app.weaponSwitch.pending() &&
+            app.fall.prepare(physicsScene);
+            const bool canAim = !app.fall.active() && app.capture && !app.driver.occupied() && !app.handling() && !app.weaponSwitch.pending() &&
                 !app.rig.player().movementState().vault && app.weapons.equipped().owned && app.vitals.health() > 0;
             app.weaponAim.update(step, canAim ? app.weapons.slot() : viewer::handlingSlot,
                 app.weapons.aiming(), app.weaponReload.pending(), glm::length(glm::vec2(app.playerVelocity.x,app.playerVelocity.z)));
@@ -3001,6 +3046,13 @@ int run(const Options& options) {
             vehicleZombies.capture(cars);
         };
         const auto afterPhysics = [&](float step) {
+            if (app.fall.active()) {
+                const auto damage = app.vitals.damageEvents();
+                app.fall.finish(step,app.rig.player(),app.vitals,app.world);
+                app.rig.camera().setPosition(app.rig.player().eyePosition());
+                app.playerVelocity = app.fall.active() ? app.fall.velocity() : glm::vec3(0);
+                if (app.vitals.damageEvents() != damage) app.lastDamageSeconds = simulationClock.seconds();
+            }
             dogs.updateRagdolls(model.boundsMin.y-10.f);
             if (zombies) {
                 vehicleZombies.resolve(cars, *zombies, collision, step, app.displayedAnimationSeconds);
@@ -3118,7 +3170,8 @@ int run(const Options& options) {
             playerPresentation.reset(app.rig.camera().position(), playerBody.presentationPose(app.vitals.healthState()));
         if (app.driver.occupied()) app.driver.updateCamera(cars, app.rig.camera(), app.world);
         auto presentedCamera = app.rig.camera();
-        if (!app.driver.occupied()) presentedCamera.setPosition(playerPresentation.eye(presentationAlpha));
+        if (app.fall.active()) app.fall.pose().applyCamera(presentedCamera);
+        else if (!app.driver.occupied()) presentedCamera.setPosition(playerPresentation.eye(presentationAlpha));
         const auto presentedBody = playerPresentation.pose(presentationAlpha);
         const float sway = viewer::sniperSwayScale(glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),
             app.rig.player().movementState().posture, app.rig.player().config());
@@ -3150,7 +3203,7 @@ int run(const Options& options) {
             continue;
         }
         const auto& heldWeapon = app.weapons.equipped();
-        const bool handsVisible = !sleepPlan.state().asleep(1) && !app.weaponSwitch.pending() &&
+        const bool handsVisible = !app.fall.active() && !sleepPlan.state().asleep(1) && !app.weaponSwitch.pending() &&
             viewCamera.viewMode() == viewer::Camera::ViewMode::original;
         const auto movement = app.rig.player().movementState();
         const bool showHandling = handsVisible && !app.driver.occupied() && app.handling() && !movement.vault;
@@ -3166,7 +3219,8 @@ int run(const Options& options) {
             app.weaponMotion.pose(app.weapons.slot(),simulationClock.seconds(),app.temporaryHandling(),firearmSight.pose);
         if (showWeapon && movement.vault) showWeapon = heldMotion.lowerForTraversal(movement.vault->progress);
         const auto escape = app.driver.traversalPose(cars);
-        const bool traversing = bodyRenderer.updateTraversal(escape ? *escape : movement,
+        const bool traversing = app.fall.active() ? bodyRenderer.updatePhysical(viewer::physicalPalette(app.fall.pose().parts)) :
+            bodyRenderer.updateTraversal(escape ? *escape : movement,
             {app.world, &floorplans.stairs()}, dt, viewCamera.position(),
             handsVisible && !showWeapon && (escape || (app.rig.walking() && !app.driver.occupied() &&
             (movement.vault || (!app.handling() && viewer::unarmedSlot(app.weapons.slot()))))),
@@ -3312,6 +3366,7 @@ int run(const Options& options) {
         hudState.carRadio = radio.cabinPower;
         if (app.driver.occupied() && app.rig.player().water().breath == viewer::PlayerWater::fullBreath)
             hudState.movement = app.driver.status();
+        else if (app.fall.active()) hudState.movement = app.keys[GLFW_KEY_X] ? "CURLED UP" : "FALLEN";
         else if (app.rig.walking() || app.driver.occupied()) hudState.movement = viewer::movementStatus(app.rig.player());
         else hudState.movement = "FREE FLY";
         hudState.mode = app.handling() ? "OBJECT HANDLING" : app.weapons.slot() >= viewer::punchSlot && !viewer::spraySlot(app.weapons.slot()) ? "SKILL" : "ITEM";

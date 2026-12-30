@@ -31,7 +31,7 @@ private:
     struct Pending { Command command; float craftedCost; };
     std::deque<Pending> pending_;
     std::uint64_t sequence_ = 0, resolved_ = 0;
-    bool ready_ = false;
+    bool ready_ = false, physical_ = false;
     std::uint32_t vehicle_ = noVehicle;
     void move(const Pending& input, const viewer::CollisionWorld& collision, bool emitNoise);
 };

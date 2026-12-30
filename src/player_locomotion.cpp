@@ -217,11 +217,18 @@ void PlayerLocomotion::flight(float dt, glm::vec3 travel, const FPSState& player
         }
     }
     const bool rising = player.verticalVelocity > 0;
-    const auto motion = gaits_.airborne(unsupportedTime_, rising);
+    auto motion = gaits_.airborne(unsupportedTime_, rising);
+    if (!rising && !player.vault) {
+        // Keep the jump and traversal clips, but don't reach out to brace for a fall.
+        const auto rest = gaits_.sample(0, 0, elapsed_);
+        for (int i=0; i<2; ++i) {
+            motion.sides[i].arm = glm::slerp(pose_.gait.sides[i].arm,rest.sides[i].arm,.42f);
+            motion.sides[i].forearm = glm::slerp(pose_.gait.sides[i].forearm,rest.sides[i].forearm,.42f);
+        }
+    }
     const float response = 1.f - std::exp(-14.f * dt);
-    // Keep a short step down from throwing both arms out.
-    const float reach = rising ? 1.f : glm::smoothstep(.08f, .35f, unsupportedTime_);
-    pose_.gait = blendGait(pose_.gait, motion, response * reach);
+    const float blend = rising ? 1.f : glm::smoothstep(.08f, .35f, unsupportedTime_);
+    pose_.gait = blendGait(pose_.gait, motion, response * blend);
     if (player.vault && player.vault->climb) {
         // A climb finishes by standing up on supported feet. Settle into
         // stance here so the next grounded tick doesn't play a second landing.
@@ -340,7 +347,12 @@ void PlayerLocomotion::sampleGait(float dt, float interval, glm::vec3 velocity) 
         // Absorb the impact while the controller is already free to move.
         // Return to the live stride before the source's long settling tail.
         const float weight = landingStrength_ * (1.f - glm::smoothstep(.12f, .48f, landingAge_));
-        gait = blendGait(gait, gaits_.landing(landingAge_ * 1.35f), weight);
+        auto landing = gaits_.landing(landingAge_ * 1.35f);
+        for (int i=0; i<2; ++i) {
+            landing.sides[i].arm = gait.sides[i].arm;
+            landing.sides[i].forearm = gait.sides[i].forearm;
+        }
+        gait = blendGait(gait, landing, weight);
         const float response = glm::mix(1.f - std::exp(-20.f * dt), 1.f,
                                         glm::smoothstep(.07f, .16f, landingAge_));
         gait = blendGait(pose_.gait, gait, response);

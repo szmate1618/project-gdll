@@ -1,5 +1,6 @@
 #include "vehicle_access.hpp"
 #include "vehicle_player.hpp"
+#include "player_fall_pose.hpp"
 #include "vehicle_escape.hpp"
 #include "door_interaction.hpp"
 #include <algorithm>
@@ -149,6 +150,32 @@ vec3 threshold(const VehicleLayer& cars, VehicleSeatRef place) {
     point.y += place.seat == vehicleTrunk ? .045f : .12f;
     return worldPoint(cars.pose(place.car).chassis,point);
 }
+// Both the takeoff and its clearance follow the moving car until release.
+// +Z is rearward in the chassis. Push outward with a small forward component.
+struct Launch {
+    vec3 hips, direction;
+    float yaw() const { return glm::degrees(std::atan2(direction.z,direction.x)); }
+    vec3 eye() const { return playerLaunchPose(hips,yaw()).eye(); }
+};
+Launch launchPose(const VehicleLayer& cars, VehicleSeatRef place) {
+    const auto& layout = cars.panelLayout(place.car);
+    const auto door = opening(layout,vehicleOpening(layout,place.seat));
+    const auto box = cars.pose(place.car).chassis;
+    const auto outward = box.rotation*door.outward;
+    const auto ahead = box.rotation*vec3(0,0,-1);
+    auto hips = worldPoint(box,door.sill) + .87f*outward - .10f*ahead;
+    hips.y += .10f;
+    return {hips,glm::normalize(outward+.32f*ahead)};
+}
+bool launchClear(const VehicleLayer& cars, VehicleSeatRef place, const CollisionWorld& world, const Launch& launch) {
+    if (!vehicleOpeningClear(cars,place) || !world.lineOfSight(threshold(cars,place),launch.eye())) return false;
+    for (float along : {-.52f,-.26f,0.f,.30f,.60f}) {
+        const auto base = launch.hips + along*launch.direction + vec3(0,along*.6f-.25f,0);
+        if (!vehiclePassageClear(cars,place.car,world,base,.18f,.54f)) return false;
+    }
+    return true;
+}
+
 vec3 pathEye(vec3 outside, vec3 through, vec3 inside, float t) {
     const float s = glm::smoothstep(0.f,1.f,t);
     // Keep the middle of the turn at the opening. The outside leg ducks
@@ -182,6 +209,21 @@ VehiclePart vehicleOpening(const VehiclePanelLayout& layout, std::size_t seat) {
     if (seat >= maxVehicleSeats) throw std::out_of_range("Invalid vehicle seat");
     return Part(layout.hinges[seat].radians ? seat : seat%2);
 }
+bool vehicleJumpSpeed(const VehicleLayer& cars, VehicleSeatRef place) {
+    // At speeds the player can run out, keep the existing stopped-car exit.
+    const auto v = cars.pointVelocity(place.car,vehicleSeat(cars,place.car,place.seat));
+    return std::hypot(v.x,v.z) > FPSConfig{}.runSpeed;
+}
+
+PhysicalPlayerPose vehicleJumpPose(const VehicleLayer& cars, VehicleSeatRef place, const VehicleClimb& climb) {
+    const auto launch = launchPose(cars,place);
+    const auto eye = pathEye(launch.eye(),threshold(cars,place),vehicleSeat(cars,place.car,place.seat),1-climb.progress);
+    auto pose = playerLaunchPose(launch.hips,launch.yaw(),climb.progress);
+    const auto delta = glm::vec4(eye-pose.eye(),0);
+    for (auto& m : pose.parts) m[3] += delta;
+    return pose;
+}
+
 bool vehicleOpeningClear(const VehicleLayer& cars, VehicleSeatRef place) {
     const auto part = vehicleOpening(cars.panelLayout(place.car),place.seat);
     return cars.panels(place.car).travel[partIndex(part)] >= openTravel;
@@ -339,6 +381,9 @@ glm::vec3 VehicleAccess::eye(const VehicleLayer& cars, VehicleSeatRef place) con
     if (!climb) return vehicleSeat(cars,place.car,place.seat);
     if (climb->route == VehicleRoute::across)
         return worldPoint(cars.pose(place.car).chassis,vehicleCabinEye(cars.config(place.car),place.seat,climb->progress));
+    if (climb->route == VehicleRoute::bailout)
+        return pathEye(launchPose(cars,place).eye(),threshold(cars,place),vehicleSeat(cars,place.car,place.seat),
+                       1-climb->progress);
     if (climb->emergency()) return vehicleEscapeEye(cars,place,*climb);
     return pathEye(climb->outsideEye,threshold(cars,place),vehicleSeat(cars,place.car,place.seat),
                    climb->exiting ? 1-climb->progress : climb->progress);
@@ -380,7 +425,7 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
         toggleDriving(cars,place);
         release_ = input.forward != 0 || input.right != 0;
         use->toggleDriving = false;
-        if (use->kind == VehicleUse::exit) *use = {};
+        if (use->kind == VehicleUse::exit || use->kind == VehicleUse::manual) *use = {};
         return {};
     }
     // Keep the immediate deep-water rescue available even at the wheel.
@@ -420,6 +465,25 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
         const auto outside = climb->outsideEye;
         const float t0 = climb->progress;
         climb->progress = std::min(1.f,t0 + dt/climb->duration());
+        if (climb->route == VehicleRoute::bailout) {
+            const auto pose = launchPose(cars,place);
+            climb->outsideEye = pose.eye();
+            if (!use || !launchClear(cars,place,world,pose)) {
+                climb.reset();
+                return {};
+            }
+            if (climb->progress < 1.f) return {};
+            auto state = movement(cars,place,player,input.yawDegrees);
+            const auto velocity = cars.pointVelocity(car,pose.hips)+2.6f*pose.direction+vec3(0,1.1f,0);
+            state.feet = pose.hips-vec3(0,.89f,0);
+            state.bodyYawDegrees = pose.yaw();
+            state.grounded = false;
+            state.horizontalVelocity = {velocity.x,velocity.z};
+            state.verticalVelocity = velocity.y;
+            climb.reset();
+            use->kind = VehicleUse::launched;
+            return state;
+        }
         if (climb->route == VehicleRoute::across) {
             if (settled(cars,place) && clearAcross(cars,place,world,available)) {
                 if (climb->progress < 1.f) return {};
@@ -453,18 +517,46 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
         }
         return {};
     }
-    if (use && use->kind == VehicleUse::exit) {
+    if (use && (use->kind == VehicleUse::exit || use->kind == VehicleUse::manual)) {
         intent_ = Intent::none;
         intentSeconds_ = 0;
         const auto part = use->part;
-        if (!settled(cars,place) || (cars.pose(car).chassis.rotation*opening(layout,part).outward).y < -.35f) {
+        const auto box = cars.pose(car).chassis;
+        const bool moving = !settled(cars,place);
+        if (part != vehicleOpening(layout,place.seat) ||
+            (moving && use->kind == VehicleUse::exit && !vehicleJumpSpeed(cars,place)) ||
+            (moving && (place.seat == vehicleTrunk || (box.rotation*vec3(0,1,0)).y < .75f)) ||
+            (box.rotation*opening(layout,part).outward).y < -.35f) {
             *use = {};
             return {};
         }
-        const auto result = swingPanel(dt,use->fraction,cars,place,world,part,false);
-        if (result == Travel::moving) return {};
-        if (result == Travel::ready) startExit(cars,place,world,player,input,true);
-        use->kind = climb ? VehicleUse::close : VehicleUse::none;
+        if (use->kind == VehicleUse::manual) {
+            const int old = cars.panels(car).travel[partIndex(part)];
+            const float delta = std::clamp(use->fraction-old,-650.f*dt,650.f*dt);
+            const auto next = std::uint8_t(std::lround(old+delta));
+            if (!tryMoveVehiclePanel(cars,world,car,part,next)) {
+                use->fraction = float(old);
+                return {};
+            }
+            if (!moving || next <= old || !vehicleOpeningClear(cars,place)) return {};
+        } else {
+            const auto result = swingPanel(dt,use->fraction,cars,place,world,part,false);
+            if (result == Travel::moving) return {};
+            if (result == Travel::blocked) { *use = {}; return {}; }
+            if (!moving) {
+                startExit(cars,place,world,player,input,true);
+                use->kind = climb ? VehicleUse::close : VehicleUse::none;
+                return {};
+            }
+        }
+        if (!vehicleJumpSpeed(cars,place)) {
+            if (use->kind == VehicleUse::exit) *use = {};
+            return {};
+        }
+        *use = {};
+        const auto launch = launchPose(cars,place);
+        if (launchClear(cars,place,world,launch))
+            climb = VehicleClimb{launch.eye(),0,true,VehicleRoute::bailout};
         return {};
     }
     if (release_ || (intent_ == Intent::none && !input.forward && !input.right)) return {};

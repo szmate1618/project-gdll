@@ -985,7 +985,10 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 141. Rebuild both client and server together.
+The current wire protocol is version 142. Rebuild both client and server together.
+Commands carry the **X** hold. During a fall the server sends eleven rigid
+body transforms and owns impacts and recovery. The client keeps sending
+stance input and suspends walking prediction until the player gets up.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
@@ -1159,7 +1162,7 @@ Holding **Alt** on foot temporarily enables Object handling without changing the
 equipped weapon. The weapon lowers and a centered hand pointer replaces the
 crosshair. Tab centers the detached pointer and pauses camera turning.
 Releasing Alt cancels the grip or charge and restores weapon controls.
-Release held mouse buttons before firing again. In any vehicle seat, Alt toggles first/third-person view.
+Release held mouse buttons before firing again. In any vehicle seat, Caps Lock toggles first/third-person view.
 
 Aim at a door or window within 1.5 m and press **Enter** or **keypad Enter**.
 The server opens the leaf if it's less than 45° open and closes it otherwise.
@@ -1376,8 +1379,12 @@ and sends the crossing and driving state to all clients. Hold **Ctrl** to
 reach a rear seat through a front door on a two-door car.
 
 In the front-left seat, look forward and press **Enter** to drive. WASD drives and
-Space brakes. While driving, **Enter** always stops driving first. Once stopped,
-aim at your door and press **Enter** to climb out and close it. From the trunk,
+Space brakes. **Enter** stops driving and leaves you seated. Aim at your own
+door and press **Enter** again. At rest you climb out and close the door.
+Above running speed you [jump out](../docs/VIEWER.md#prototype-vehicles)
+with the car’s momentum. Opening the door with **Alt** and an upward left
+mouse drag in first person can also trigger the jump. Hold **X** to curl
+up and release it to uncurl, even while rolling. From the trunk,
 press **Enter** to get out and close the lid. Aim at a side window from inside
 and press **Enter** to lower or raise the glass. Aim at its fully raised position
 even when the glass is down.
@@ -1405,7 +1412,7 @@ Move toward the broken window to crawl out. If the car is on its side,
 look up and hold **W** to reach the upper seat or climb out from it.
 The server checks strikes at contact and verifies the crossing and landing.
 In [deep water](../docs/VIEWER.md#driving-and-escaping-in-water), move
-toward a side to swim out even while the car drifts. Alt toggles
+toward a side to swim out even while the car drifts. Caps Lock toggles
 first/third person for any occupied seat. Tab toggles mouse capture and F12 toggles Settings.
 Both drivers and passengers can select firearms with the hotbar or mouse wheel,
 confirm with left click, reload with R, scope with right click, and fire in either

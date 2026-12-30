@@ -37,6 +37,9 @@ public:
     std::optional<float> cameraWaterDepth(const VehicleLayer& cars) const;
     std::string exitPrompt(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world) const;
     bool climbing() const { return access_.climb.has_value(); }
+    bool canReachDoor() const {
+        return occupied() && !driving() && !thirdPerson_ && !busy() && seat_ != vehicleTrunk;
+    }
     bool busy() const { return climbing() || access_.strike.has_value(); }
     const VehicleAccess& access() const { return access_; }
     std::optional<FPSState> traversalPose(const VehicleLayer& cars) const;

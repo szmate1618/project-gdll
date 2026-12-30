@@ -582,17 +582,31 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             require(command(in,window,false,0).left, "Driver left click must request firearm shooting");
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_PRESS, 0);
+            require(!in.toggleDrivingCamera, "Seated Alt must leave the camera alone");
+            key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_RELEASE, 0);
+            key(window, GLFW_KEY_CAPS_LOCK, 0, GLFW_PRESS, 0);
             break;
         }
         case 25:
             require(in.driver.thirdPerson() && glm::distance(in.camera.position(), car->chassis.center) > 5,
-                    "Alt must select the driving chase camera");
+                    "Caps Lock must select the driving chase camera");
             capture("driving_third_person");
             require(differences(23,24) > 500, "Driving camera modes produced the same view");
-            key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_PRESS, 0);
+            key(window, GLFW_KEY_CAPS_LOCK, 0, GLFW_PRESS, 0);
+            authoritative.driving = false;
             break;
         case 26: {
-            require(!in.driver.thirdPerson(), "Alt must return to the driver seat");
+            require(!in.driver.thirdPerson(), "Caps Lock must return to the driver seat");
+            key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_PRESS, 0);
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
+            in.firstMouse = false;
+            mouse(window,in.lastX,in.lastY-120);
+            const auto push = command(in,window,false,0);
+            require(push.left && push.objectHandling && push.drag.y==120 && !push.punchWindow && !in.toggleDrivingCamera,
+                    "Seated Alt drag must push the door without firing or switching cameras");
+            key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_RELEASE, 0);
+            require(!command(in,window,false,0).left, "Releasing Alt first fired a shot");
+            button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
             key(window, GLFW_KEY_F1, 0, GLFW_PRESS, 0);
             require(in.hudScreen == viewer::HudScreen::Inventory, "F1 must open inventory while seated");
             require(glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_NORMAL, "Inventory must release the cursor while seated");
@@ -718,8 +732,9 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_LEFT_ALT, 0, GLFW_RELEASE, 0);
             key(window, GLFW_KEY_2, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_GRAVE_ACCENT, 0, GLFW_PRESS, 0);
-            require(in.toggleDrivingCamera && !in.temporaryHandling() && in.slot == oldSlot && in.actionSelection.open(),
-                    "Passenger Alt must keep handling disabled while number keys preview equipment");
+            require(!in.toggleDrivingCamera && !in.temporaryHandling() && in.slot == oldSlot && in.actionSelection.open(),
+                    "Passenger Alt must leave the seat camera alone while number keys preview equipment");
+            key(window, GLFW_KEY_CAPS_LOCK, 0, GLFW_PRESS, 0);
             key(window, GLFW_KEY_ESCAPE, 0, GLFW_PRESS, 0);
             const auto previousAction = in.actions[1];
             in.actions[1].equipment = 0;
@@ -744,7 +759,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             break;
         }
         case 29:
-            require(in.driver.occupied() && in.driver.thirdPerson(), "Passenger Alt did not enable the chase camera");
+            require(in.driver.occupied() && in.driver.thirdPerson(), "Passenger Caps Lock did not enable the chase camera");
             (void)command(in,window,false,0);
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
             require(command(in,window,false,0).left, "Passenger chase camera must allow firearm shooting");

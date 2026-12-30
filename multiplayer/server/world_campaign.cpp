@@ -71,6 +71,7 @@ void World::withdraw(std::uint32_t id) {
         checkpoint_.positions.erase(p.key());
         dropOperator(p);
     } else checkpoint_.positions[p.key()]=p.controller.feet();
+    p.fall.reset();
     storeOperator(p);
 }
 

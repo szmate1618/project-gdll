@@ -15,6 +15,15 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
   Replay the same paths in the demo, client prediction and server simulation.
 - [x] Adapt the [soles and body](../src/player_terrain.cpp) to curbs, uneven ground and steep grades.
 - [x] Coordinate both hands, shoulders, spine, hips and knees with [full-body IK](../src/player_body_ik.cpp).
+- [ ] Restore spinal flexion in the player ragdoll. The [physical pose](../src/player_fall_pose.cpp)
+  currently drives both [spine and chest bones](../src/player_rig.cpp) from one rigid torso.
+  Evaluate separate torso bodies or a skeletal blend so the back rounds during
+  the fetal tuck without pushing the head forward. Check hand placement at the
+  head and smooth uncurling mid-roll in first person and multiplayer playback.
+- [ ] Prevent neck stretching in the [player ragdoll](../src/player_fall_pose.cpp).
+  Check for separation at the head joint during [rolls and wall impacts](../tests/test_player_fall.cpp).
+  When releasing X, distribute the bend across the neck and head as in
+  [normal locomotion](../src/player_rig.cpp), even when the joint stays connected.
 - [x] Inspect [clips, match costs, trajectories and foot targets](#inspect-a-step) in the demo.
 - [x] Smooth [remote playback](#packet-loss-and-corrections) through packet loss and corrections.
 

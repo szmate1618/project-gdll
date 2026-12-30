@@ -1197,7 +1197,7 @@ to the depth buffer before shading the scenery they hide. Glass stays in
 the transparent pass. The optional daylight surface buffer already delays
 lighting until after opaque geometry, so it skips the extra depth draw.
 The cabin and wheel ignore their own headlights while keeping light from
-other cars and handheld flashlights. **Alt** restores the ordinary exterior
+other cars and handheld flashlights. **Caps Lock** restores the ordinary exterior
 rendering path even if a wall pushes the chase camera close to a seat.
 
 For the normal CPU camera view, each branch of the tree index keeps a
@@ -3366,9 +3366,18 @@ trunk. The player crouches under tall hatches and lies prone in smaller boots.
 This position travels with the car and has no driving controls.
 
 **Getting out.** While driving, **Enter** always releases the controls first.
-Once the car settles, aim at the painted part of your door and press **Enter**
-to open it, climb out and close it. In the trunk, press **Enter** to climb
+You stay seated while the car brakes. Aim at the painted part of your door.
+Once the car settles, press **Enter** to open it, climb out and close it. In the trunk, press **Enter** to climb
 out and close the lid. A closed lid opens first.
+
+**Jumping out at speed.** As a passenger or after releasing the driving
+controls, press **Enter** on your own door. In first person you can also
+hold **Alt**, hold the left mouse button on the door and drag upward.
+If the doorway opens far enough while the seat is still moving faster
+than running speed (6 m/s), you lean forward and jump outward. The jump
+carries the speed and turn of the car. A blocked opening cancels the jump.
+At lower speeds wait for the car to settle before climbing out.
+Opening the window leaves you seated. Hold **X** if you want to curl up.
 
 For a manual exit, release the movement keys, then move toward your door
 as you would when walking in. Face it and hold **W**, or strafe toward it.
@@ -3406,7 +3415,7 @@ it again to apply the brakes and stay seated. Stop driving before climbing
 out. Only the driver can steer, accelerate or brake.
 See [vehicle definitions](../vehicles/README.md) for the per-type TOML fields.
 **W/S** accelerate forward or brake into reverse,
-**A/D** steer, and **Space** brakes the wheels. **Alt** toggles first/third person
+**A/D** steer, and **Space** brakes the wheels. **Caps Lock** toggles first/third person
 in any occupied seat. On foot, holding Alt temporarily enables Object handling
 and lowers the equipped weapon.
 Mouse look follows chassis turns. In third person it orbits the car from above,
@@ -3440,9 +3449,25 @@ the windscreen, and a sharp turn can throw you over the side.
 Jump or slip off and you keep the speed you actually reached. Jump straight
 up while cruising at 90 km/h and you keep moving forward at 25 m/s, even
 if the driver brakes. Swinging a weapon slows your own movement and leaves
-that momentum intact. Walls stop motion into them. Landing on a vehicle
-lets its surface grip you again, while landing on the road slows you at
-the usual braking rate.
+that momentum intact. Sliding more than about 42 cm relative to a vehicle
+while standing can tip you into a fall. The threshold increases as you lower
+your stance. Jumping straight up and landing on the same coasting roof
+keeps your footing. Coming down fast relative to the road can start a roll.
+
+**Falling and curling up.** Descending faster than 11.5 m/s, losing your
+footing or jumping out at speed gives control to the physical body. The
+joints yield to contact. A hard hit against the ground or an obstacle can
+injure the struck body part, including a shoulder or the head. Sliding speed
+alone causes no damage. Existing landing injuries still apply.
+
+Hold **X** to bring the knees up and cover the sides of the head, even
+from standing, crouching, prone or midair. Release **X** to uncurl during a
+roll. You can tuck again at any point. Once settled with **X** released,
+you get up according to the current **Ctrl** hold and **C** prone toggle.
+Low ceilings can keep you in a lower stance. The existing nearby overlap
+search is a fallback when geometry blocks every stance at the landing.
+The camera follows the head through the roll. Zombie attacks still use
+the existing player hit shapes and grant no special head protection.
 
 To climb onto the kei truck’s 0.65 m open deck, stand close to the stopped
 truck facing the rear or either side of the bed squarely. Hold W and press
@@ -3877,7 +3902,9 @@ fires. Seated lean ignores vehicle hull collision.
 | F4 | Open / close the full Sentinel map |
 | F5 | Open / close the Crafting frame with Object handling and Inventory |
 | F10 | Toggle collision visualization |
-| Alt | Hold for temporary Object handling on foot; toggle first/third person in any vehicle seat |
+| Alt | Hold for temporary Object handling on foot or drag your own door open while seated |
+| Caps Lock | Toggle first/third person in a vehicle |
+| X | Hold to curl up on foot, in the air or while rolling. Release to uncurl |
 | F12 | Open / close Settings |
 | Tab | Release / recapture the cursor for the Sleep and Inventory drawers |
 | L | Toggle the flashlight on/off |
@@ -3936,8 +3963,8 @@ You can also **hold either Alt key** for temporary Object handling on foot.
 The equipped weapon stays selected and is lowered while Alt is held; firing,
 punching, reloading and scope clicks are disabled during this gesture. Releasing
 Alt cancels any grip/charge and raises the weapon. A mouse button already held
-when Alt ends must be released before it can fire. In a vehicle, Alt continues
-to toggle the local first/third-person camera for both drivers and passengers.
+when Alt ends must be released before it can fire. Seated Alt dragging is
+limited to your own door after you stop driving.
 
 While Object handling is selected or Alt is held, a vertical **Inventory** tab
 appears on the right edge. Press **Tab** to free the cursor while preserving

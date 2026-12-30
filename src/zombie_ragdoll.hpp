@@ -40,7 +40,7 @@ public:
     static float massKg();
     std::size_t create(glm::vec3 feet, float yaw, glm::vec3 impulse);
     std::size_t create(glm::vec3 feet, float yaw, glm::vec3 impulse,
-                       const RagdollPose& referencePose, const RagdollPose& currentPose);
+                       const RagdollPose& referencePose, const RagdollPose& currentPose, bool mobilePlayer = false);
     void step(float seconds);
     // Call before each fixed solve. The scene must use this rig's PhysicsWorld.
     // The first successful preparation replaces the rig's fallback floor;
@@ -79,6 +79,9 @@ public:
     // Moving animation targets in world meters. Lower-body frames are supported;
     // torso/head/arms remain dynamic and follow damped joint springs.
     void drivePose(std::size_t handle, const RagdollPose& target, float seconds);
+    // Drive only relative angles. All bodies remain dynamic, including the legs.
+    void driveFreePose(std::size_t handle, const RagdollPose& target, float curl);
+    b3BodyId bodyId(std::size_t handle, RagdollPart part) const;
     void releasePose(std::size_t handle); // Preserve current transforms/velocities for death.
     bool ownsBody(std::size_t handle, b3BodyId body) const;
     void destroy(std::size_t handle);

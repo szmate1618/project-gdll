@@ -592,9 +592,20 @@ include(cmake/Doodads.cmake)
 
 add_library(viewer_vehicles STATIC src/vehicle_player.cpp src/vehicle_access.cpp src/vehicle_escape.cpp src/context_action.cpp
     src/vehicle_placement.cpp src/vehicle_ground.cpp src/vehicle_zombie_collision.cpp)
-target_link_libraries(viewer_vehicles PUBLIC viewer_objects viewer_fps viewer_zombies)
+target_link_libraries(viewer_vehicles PUBLIC viewer_objects viewer_fps viewer_zombies viewer_player_fall)
 target_include_directories(viewer_vehicles SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_vehicles)
+
+add_library(viewer_player_fall STATIC src/player_fall.cpp src/player_fall_pose.cpp)
+target_link_libraries(viewer_player_fall PUBLIC viewer_fps viewer_zombies)
+viewer_warnings(viewer_player_fall)
+if(BUILD_TESTING)
+    add_executable(test_player_fall tests/test_player_fall.cpp)
+    target_link_libraries(test_player_fall PRIVATE viewer_player_fall viewer_vehicles)
+    target_compile_definitions(test_player_fall PRIVATE TEST_VEHICLE_CONFIGS="${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
+    viewer_warnings(test_player_fall)
+    add_test(NAME viewer_player_fall COMMAND test_player_fall)
+endif()
 
 set(VIEWER_TEST_ASSET "${CMAKE_CURRENT_SOURCE_DIR}/assets/test.glb")
 set(VIEWER_TEST_NAVMESH "${CMAKE_CURRENT_SOURCE_DIR}/assets/test.navmesh")
@@ -749,7 +760,7 @@ target_compile_definitions(vehicle_damage_demo PRIVATE GLFW_INCLUDE_NONE GL_GLEX
 viewer_warnings(vehicle_damage_demo)
 
 add_executable(godollo_viewer src/main.cpp src/collision_debug.cpp src/frame_profile.cpp)
-target_link_libraries(godollo_viewer PRIVATE viewer_sword_combat viewer_player_kick viewer_vegetation
+target_link_libraries(godollo_viewer PRIVATE viewer_player_fall viewer_sword_combat viewer_player_kick viewer_vegetation
     viewer_renderer viewer_hud viewer_fps viewer_interaction viewer_objects viewer_stakes viewer_vehicles viewer_poles viewer_guardrails viewer_water viewer_weapons viewer_scene_audio glfw
 )
 replay_client(godollo_viewer)

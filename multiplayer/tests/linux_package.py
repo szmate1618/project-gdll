@@ -206,8 +206,9 @@ def main():
                 raise RuntimeError("Package is missing a shader: " + name)
         if not (package / "assets/pigeon/flock.json").is_file():
             raise RuntimeError("Package is missing the animated pigeon meshes")
-        if not (package / "assets/player/locomotion.json").is_file():
-            raise RuntimeError("Package is missing player locomotion clips")
+        for name in ("locomotion.json", "seats.json"):
+            if not (package / "assets/player" / name).is_file():
+                raise RuntimeError("Package is missing player motion data " + name)
         if any(path.suffix.lower() in {".fbx", ".gdp", ".gdr", ".key"} for path in package.rglob("*")):
             raise RuntimeError("Loose player model or development key in the standard package")
         client, asset = package / "run-client.sh", package / "assets/test.glb"

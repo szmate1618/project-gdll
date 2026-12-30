@@ -45,7 +45,7 @@ add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playba
     server/sounds.cpp server/vehicle_replication.cpp client/prediction.cpp client/snapshots.cpp client/player_playback.cpp client/vehicle_playback.cpp client/ragdoll_interpolation.cpp
     client/blood_playback.cpp client/ragdoll_playback.cpp client/zombie_prediction.cpp client/zombie_presentation_clock.cpp client/firearm_hits.cpp client/weapon_feedback.cpp client/weapon_audio.cpp client/sound_cues.cpp client/remote_weapon_playback.cpp)
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world)
+target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world viewer_player_fall)
 target_sources(multiplayer_core PRIVATE scene_preload.cpp arena.cpp server/arena_session.cpp server/voice_relay.cpp
     diagnostics/receiver.cpp)
 target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp

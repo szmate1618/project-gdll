@@ -148,6 +148,29 @@ bool ContextAction::conflicts(const PlayerInteraction& hands, const ContextActio
            other.vehicle.place.car == vehicle.place.car && other.vehicle.part == vehicle.part;
 }
 
+void ContextAction::dragSeatDoor(const Camera& camera, const CollisionWorld& world, VehicleSeatRef seat,
+                                 bool held, glm::vec2 pixels) {
+    if (!held || seat.seat == vehicleTrunk || !world.vehicles()) {
+        if (vehicle.kind == VehicleUse::manual) vehicle = {};
+        return;
+    }
+    const auto& cars = *world.vehicles();
+    if (vehicle.kind == VehicleUse::none) {
+        const auto request = seatAction(camera,world,seat,false);
+        if (request.kind != VehicleUse::exit) return;
+        vehicle = request;
+        vehicle.kind = VehicleUse::manual;
+        vehicle.fraction = cars.panels(seat.car).travel[partIndex(vehicle.part)];
+    }
+    if (vehicle.kind != VehicleUse::manual) return;
+    const auto side = cars.pose(seat.car).chassis.rotation * glm::vec3(seat.seat%2 ? 1 : -1,0,0);
+    const auto yaw = glm::radians(camera.yawDegrees());
+    const glm::vec3 right(-std::sin(yaw),0,std::cos(yaw));
+    // Push forward from inside. Horizontal motion contributes when facing along the car.
+    const float drag = pixels.y + pixels.x*glm::dot(right,side);
+    vehicle.fraction = std::clamp(vehicle.fraction+1.6f*drag,0.f,255.f);
+}
+
 std::optional<std::size_t> ContextAction::update(float dt, bool pressed, const Camera& camera, DoorLayer& doors,
         const CollisionWorld& world, PlayerInteraction& hands, bool rear, std::optional<VehicleSeatRef> seat,
         bool driving, const Blocked& blocked) {

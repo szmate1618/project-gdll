@@ -1,3 +1,4 @@
+#include "player_fall_pose.hpp"
 #include "scene_depth.hpp"
 #include "players.hpp"
 #include "character_canvas.hpp"
@@ -320,18 +321,7 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
             const auto& look=body.appearanceId ? found->second : legacyBody_;
             const auto& rig=bindRig(&look);
             glBindTexture(GL_TEXTURE_2D_ARRAY,look.texture);
-            viewer::PlayerPalette palette;
-            palette.fill(body.parts[0]);
-            palette[viewer::playerRig::chest]=palette[viewer::playerRig::spine]=body.parts[1];
-            palette[viewer::playerRig::neck]=palette[viewer::playerRig::head]=body.parts[2];
-            for (int i=0;i<2;++i) {
-                const viewer::playerRig::Side side(i);
-                palette[side.collar]=body.parts[1];
-                palette[side.arm]=body.parts[3+2*i];
-                palette[side.hand]=palette[side.forearm]=body.parts[4+2*i];
-                palette[side.thigh]=body.parts[7+2*i];
-                palette[side.foot]=palette[side.shin]=body.parts[8+2*i];
-            }
+            const auto palette = viewer::physicalPalette(body.parts);
             glUniformMatrix4fv(uniforms.joints,palette.size(),GL_FALSE,glm::value_ptr(palette.front()));
             glDrawArrays(GL_TRIANGLES,0,rig.count+rig.hands[0].openCount+rig.hands[1].openCount);
         }

@@ -59,7 +59,10 @@ window title also shows the camera/control modes and grounded state. **Tab**
 switches between mouse look and the free cursor. Returning to the window
 restores that choice. Hold **Alt** on foot for Object handling, then hold
 **left mouse** on a door within 1.5 m and drag or move with WASD to push or
-pull it. In a vehicle, **Alt** toggles the first/third person camera.
+pull it. In a vehicle, **Caps Lock** toggles the first/third person camera.
+**Enter** stops driving and leaves you seated. At speed, aim at your door
+and press **Enter** again or hold **Alt** and drag the door open with
+the left mouse button to jump out. Hold **X** to curl up during a fall or roll.
 **F12** opens Settings and **Escape** opens the mission menu.
 
 The walking player is a 1.80 m capsule with radius 0.30 m and eye height 1.70 m.

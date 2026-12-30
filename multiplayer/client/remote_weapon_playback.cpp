@@ -34,6 +34,7 @@ void RemoteWeaponPlayback::receiveShots(const std::vector<SoundEvent>& shots,
 }
 
 std::optional<RemoteWeaponSample> RemoteWeaponPlayback::sample(const PlayerState& player, double seconds) const {
+    if (player.physical) return {};
     if ((player.vehicle != noVehicle && player.slot >= 4) || (player.slot >= 4 && !viewer::directionalMeleeSlot(player.slot) && !viewer::spraySlot(player.slot)) || player.weaponSwitchRemaining > 0) return {};
     viewer::FPSController body;
     body.restoreMovement(player.movement);

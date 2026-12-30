@@ -1,4 +1,5 @@
 #include "remote_locomotion.hpp"
+#include "player_fall_pose.hpp"
 #include "player_fists.hpp"
 #include "player_body_ik.hpp"
 #include "player_injury_animation.hpp"
@@ -13,7 +14,7 @@
 
 namespace multiplayer {
 bool gripsFirearm(const PlayerState& player) {
-    return player.slot < 4 && !player.melee.enabled && !player.grip && !player.holdingProp &&
+    return !player.physical && player.slot < 4 && !player.melee.enabled && !player.grip && !player.holdingProp &&
         !player.handInventoryActive && !player.movement.vault && player.vehicle == noVehicle &&
         player.weaponSwitchRemaining <= 0;
 }
@@ -138,6 +139,17 @@ void RemoteLocomotion::update(const std::vector<PlayerState>& players, std::uint
         if (!supported(p)) continue;
         auto [it, created] = actors_.try_emplace(p.id, gaits_);
         auto& actor = it->second;
+        if (p.physical) {
+            actor.palette = viewer::physicalPalette(p.physical->parts);
+            actor.seated = true; // Reset foot plants on return to ALS.
+            continue;
+        }
+        if (p.vehicleClimb && p.vehicleClimb->route == viewer::VehicleRoute::bailout) {
+            const auto pose = viewer::vehicleJumpPose(*sources.vehicles,{p.vehicle,p.seat},*p.vehicleClimb);
+            actor.palette = viewer::physicalPalette(pose.parts);
+            actor.seated = true;
+            continue;
+        }
         if (p.vehicle != noVehicle && p.seat != viewer::vehicleTrunk &&
             (!p.vehicleClimb || p.vehicleClimb->route == viewer::VehicleRoute::across)) {
             // Cars are predicted independently of the buffered player clock.

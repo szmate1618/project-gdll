@@ -1,4 +1,5 @@
 #include "player_playback.hpp"
+#include "player_fall.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,7 @@ const PlayerState* find(const Snapshot& frame, std::uint32_t id) {
 bool continuous(const PlayerState& before, const PlayerState& after, double ticks) {
     if (ticks > maxGap || before.vehicle != after.vehicle || before.seat != after.seat ||
         (before.health > 0) != (after.health > 0)) return false;
+    if (before.physical || after.physical) return before.physical && after.physical;
     if (after.vehicle != noVehicle) return true;
     const auto& a = before.movement;
     const auto& b = after.movement;
@@ -85,6 +87,9 @@ viewer::PlayerBodyPose interpolateArms(const PlayerState& before, const PlayerSt
 }
 
 void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 shift, double ticks) {
+    if (p.physical && before.physical)
+        p.physical = std::make_shared<viewer::PhysicalPlayerPose>(
+            viewer::interpolatePhysicalPose(*before.physical,*p.physical,t));
     auto& movement = p.movement;
     const auto& old = before.movement;
     movement.feet = glm::mix(old.feet, movement.feet, t) + shift;

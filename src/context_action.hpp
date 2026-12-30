@@ -22,6 +22,10 @@ public:
     bool conflicts(const PlayerInteraction& hands, const ContextAction& other) const;
     static std::string prompt(const Camera& camera, const DoorLayer& doors, const CollisionWorld& world, bool rear,
                               const VehicleAvailability& available = {});
+    // A seated hand can operate only the adjacent door. A held drag retains
+    // that leaf even as it swings away from the original ray.
+    void dragSeatDoor(const Camera& camera, const CollisionWorld& world, VehicleSeatRef seat,
+                      bool held, glm::vec2 pixels);
     VehicleUse vehicle;
 private:
     std::optional<std::size_t> door_;

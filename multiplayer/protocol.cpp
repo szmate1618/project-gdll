@@ -1,4 +1,5 @@
 #include "protocol.hpp"
+#include "player_fall.hpp"
 #include "campaign_checkpoint.hpp"
 #include "race_level.hpp"
 #include "interaction_camera.hpp"
@@ -371,7 +372,7 @@ void command(Wire& w, Command& c) {
     w.number(c.drag.x); w.number(c.drag.y);
     w.number(c.gripScroll);
     if (!std::isfinite(c.gripScroll) || std::abs(c.gripScroll) > 20) throw std::runtime_error("Invalid grip scroll");
-    w.flag(c.movement.run); w.flag(c.movement.jump); w.flag(c.movement.crouch); w.flag(c.movement.toggleProne);
+    w.flag(c.movement.run); w.flag(c.movement.jump); w.flag(c.movement.crouch); w.flag(c.movement.toggleProne); w.flag(c.movement.curl);
     w.flag(c.cancelInteraction); w.flag(c.objectHandling); w.flag(c.left); w.flag(c.right); w.flag(c.throwHeld);
     w.flag(c.crafting);
     w.flag(c.guard);
@@ -991,7 +992,7 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
             // The type and its cause each fit in four bits. Keep the existing
             // record size and share the new information only with the owner.
             static_assert(static_cast<unsigned>(viewer::InjuryType::Count) <= 16);
-            static_assert(static_cast<unsigned>(viewer::InjuryCause::SevereFall) < 16);
+            static_assert(static_cast<unsigned>(viewer::InjuryCause::BodyImpact) < 16);
             type = static_cast<std::uint8_t>(static_cast<unsigned>(injury.type()) |
                                             (static_cast<unsigned>(injury.cause()) << 4));
             damage = injury.damage();
@@ -1311,8 +1312,8 @@ void payload(Wire& w, Snapshot& s) {
                 auto route = static_cast<std::uint8_t>(climb.route);
                 w.integer(route);
                 climb.route = static_cast<Route>(route);
-                if (!(climb.progress >= 0 && climb.progress <= 1) || climb.route > Route::endWindow ||
-                    (climb.emergency() && !climb.exiting) ||
+                if (!(climb.progress >= 0 && climb.progress <= 1) || climb.route > Route::bailout ||
+                    ((climb.emergency() || climb.route == Route::bailout) && !climb.exiting) ||
                     (climb.route == Route::across && climb.exiting) ||
                     (p.seat == viewer::vehicleTrunk && climb.route != Route::normal && climb.route != Route::door))
                     throw std::runtime_error("Invalid vehicle climb");
@@ -1369,6 +1370,28 @@ void payload(Wire& w, Snapshot& s) {
             if (p.punchSequence > p.resolved || p.punchTick > s.tick || bool(p.punchSequence) != bool(p.punchTick))
                 throw std::runtime_error("Invalid punch confirmation");
             for (auto& part : p.melee.parts) w.bodyPart(part);
+        }
+        bool physical = bool(p.physical);
+        w.flag(physical);
+        if (physical) {
+            if (p.vehicle != noVehicle || p.melee.enabled || p.movement.vault)
+                throw std::runtime_error("Conflicting player movement modes");
+            viewer::PhysicalPlayerPose pose;
+            if (!w.reading) pose = *p.physical;
+            for (auto& m : pose.parts) {
+                glm::quat rotation{1,0,0,0};
+                glm::vec3 origin{0};
+                if (!w.reading) {
+                    rotation = glm::normalize(glm::quat_cast(m));
+                    origin = glm::vec3(m[3]);
+                }
+                w.vector(origin);
+                w.number(rotation.w); w.number(rotation.x); w.number(rotation.y); w.number(rotation.z);
+                if (std::abs(glm::length(rotation)-1)>.001f || glm::distance(origin,p.movement.feet)>6.f)
+                    throw std::runtime_error("Invalid player ragdoll transform");
+                if (w.reading) m = glm::translate(glm::mat4(1),origin)*glm::mat4_cast(glm::normalize(rotation));
+            }
+            if (w.reading) p.physical = std::make_shared<viewer::PhysicalPlayerPose>(pose);
         }
         if (!viewer::validPlayerBodyPose(p.melee) ||
             (p.melee.enabled && (p.slot != viewer::punchSlot || p.vehicle != noVehicle)))

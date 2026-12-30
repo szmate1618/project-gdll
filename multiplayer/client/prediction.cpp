@@ -5,6 +5,9 @@
 
 namespace multiplayer {
 void Prediction::move(const Pending& input, const viewer::CollisionWorld& collision, bool emitNoise) {
+    // A shared-world solve cannot be replayed as walking. Keep queuing
+    // commands (including X release) for the authority during the tumble.
+    if (physical_) return;
     const auto& command = input.command;
     if (vehicle_ == noVehicle) {
         controller_.update(tickSeconds, command.movement, collision, emitNoise);
@@ -30,12 +33,13 @@ Command Prediction::advance(Command command, const viewer::CollisionWorld& colli
 void Prediction::reconcile(const PlayerState& state, const viewer::CollisionWorld& collision) {
     if (state.resolved > sequence_ || state.resolved < resolved_) throw std::runtime_error("Invalid server command acknowledgement");
     const auto before = eye();
-    const bool walking = ready_ && vehicle_ == noVehicle && state.vehicle == noVehicle;
+    const bool walking = ready_ && !physical_ && !state.physical && vehicle_ == noVehicle && state.vehicle == noVehicle;
     resolved_ = state.resolved;
     auto movement = state.movement;
     movement.attributes = state.attributes;
     controller_.restoreMovement(movement);
     vehicle_ = state.vehicle;
+    physical_ = bool(state.physical);
     while (!pending_.empty() && pending_.front().command.sequence <= resolved_) pending_.pop_front();
     // A retry can discard commands that never reached the server. With
     // nothing left to resend, the next input must follow the server's ack.

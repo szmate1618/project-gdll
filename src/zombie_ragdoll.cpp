@@ -99,24 +99,25 @@ constexpr std::array<float, partCount> masses{12, 25, 5, 2.2f, 1.6f, 2.2f, 1.6f,
 class Ragdoll {
 public:
     Ragdoll(PhysicsWorld& simulation, ZombieDetachedParts& detached, glm::vec3 feet, float yaw, glm::vec3 impulse, int collisionGroup,
-            const RagdollPose& reference, const RagdollPose& current)
+            const RagdollPose& reference, const RagdollPose& current, bool mobilePlayer)
         : simulation_(simulation), detached_(detached), world_(simulation.id()), feet_(feet), yaw_(yaw) {
         const auto facing = glm::mat3(glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0, 1, 0)));
         const auto forward = facing * glm::vec3(0, 0, 1);
         const auto position = [](const RagdollPose& pose, Part part) {
             return glm::vec3(pose.bones[part][3]);
         };
-        auto groundDef = b3DefaultBodyDef();
-        groundDef.type = b3_staticBody;
-        groundDef.position = toB3Pos({feet.x, feet.y - 0.05f, feet.z});
-        ground_ = b3CreateBody(world_, &groundDef);
-        auto groundShape = b3DefaultShapeDef();
-        groundShape.filter.categoryBits = ragdollFloorCategory;
-        groundShape.filter.groupIndex = -collisionGroup;
-        groundShape.enableCustomFiltering = true;
-        const auto groundBox = b3MakeBoxHull(3.0f, 0.05f, 3.0f);
-        b3CreateHullShape(ground_, &groundShape, &groundBox.base);
-
+        if (!mobilePlayer) {
+            auto groundDef = b3DefaultBodyDef();
+            groundDef.type = b3_staticBody;
+            groundDef.position = toB3Pos({feet.x, feet.y - 0.05f, feet.z});
+            ground_ = b3CreateBody(world_, &groundDef);
+            auto groundShape = b3DefaultShapeDef();
+            groundShape.filter.categoryBits = ragdollFloorCategory;
+            groundShape.filter.groupIndex = -collisionGroup;
+            groundShape.enableCustomFiltering = true;
+            const auto groundBox = b3MakeBoxHull(3.0f, 0.05f, 3.0f);
+            b3CreateHullShape(ground_, &groundShape, &groundBox.base);
+        }
         const float hipWidth = glm::distance(position(reference, upperLegLeft), position(reference, upperLegRight));
         const float shoulderWidth = glm::distance(position(reference, upperArmLeft), position(reference, upperArmRight));
         const std::array<float, partCount> radiusRatios{0.4f, 0.25f, 0.5f, 0.18f, 0.16f,
@@ -152,11 +153,13 @@ public:
             // solver lifted the entire skeleton to resolve that penetration.
             // Also trim a collider if an unusually low animation pose needs it;
             // never move the visible pose upward just to fit a collision shape.
-            const float clearance = std::max(0.001f, center.y - feet.y);
-            radius = std::min(radius, clearance);
-            const float verticalAxis = std::abs((liveRotation * glm::vec3(0, 1, 0)).y);
-            if (verticalAxis > 1e-5f)
-                halfLength = std::min(halfLength, std::max(0.0f, (clearance - radius) / verticalAxis));
+            if (!mobilePlayer) {
+                const float clearance = std::max(0.001f, center.y - feet.y);
+                radius = std::min(radius, clearance);
+                const float verticalAxis = std::abs((liveRotation * glm::vec3(0, 1, 0)).y);
+                if (verticalAxis > 1e-5f)
+                    halfLength = std::min(halfLength, std::max(0.0f, (clearance - radius) / verticalAxis));
+            }
             bodies_[part] = addBody(center, liveRotation, radius, halfLength, masses[part], collisionGroup);
             simulation_.waterForces().limb(bodies_[part], radius, halfLength,
                                            part == torso || part == pelvis ? 880.f : 1080.f);
@@ -170,7 +173,9 @@ public:
         const auto ball = [&](Part parent, Part child, float cone, float twist) {
             auto axis = reference.tips[child] - position(reference, child);
             if (glm::dot(axis, axis) < 1e-8f) axis = glm::vec3(0, 1, 0);
-            addBallJoint(parent, child, position(current, child), frameFromZ(axis, forward), cone, -twist, twist);
+            const bool hip = mobilePlayer && (child == upperLegLeft || child == upperLegRight);
+            addBallJoint(parent, child, position(current, child), frameFromZ(axis, forward), cone, -twist, twist,
+                         hip ? 58.f : 0.f);
         };
         const auto hinge = [&](Part parent, Part child, glm::vec3 bendDirection, float lower, float upper) {
             auto direction = glm::normalize(reference.tips[parent] - position(reference, parent));
@@ -185,8 +190,10 @@ public:
         ball(torso, upperArmRight, 120, 95);
         hinge(upperArmLeft, lowerArmLeft, forward, -20, 160);
         hinge(upperArmRight, lowerArmRight, forward, -20, 160);
-        ball(pelvis, upperLegLeft, 70, 45);
-        ball(pelvis, upperLegRight, 70, 45);
+        // Box3D caps the cone half-angle at 90 degrees. Centre an 80 degree
+        // cone forward to allow 138 degrees of flexion and 22 of extension.
+        ball(pelvis, upperLegLeft, mobilePlayer ? 80.f : 70.f, 45);
+        ball(pelvis, upperLegRight, mobilePlayer ? 80.f : 70.f, 45);
         hinge(upperLegLeft, lowerLegLeft, -forward, -15, 165);
         hinge(upperLegRight, lowerLegRight, -forward, -15, 165);
 
@@ -486,6 +493,41 @@ public:
                 b3Body_SetTargetTransform(bodies_[part], transform, seconds, true);
             }
         }
+        targetJoints(rotations);
+    }
+
+    b3BodyId bodyId(std::size_t part) const { return bodies_[part]; }
+
+    void driveFreePose(const RagdollPose& target, float curl) {
+        if (!poseHeld_) {
+            poseHeld_ = true;
+            for (const auto body : bodies_) {
+                simulation_.corpseSettling().setEnabled(body, false);
+                b3Body_EnableHitEvents(body, true);
+            }
+            captureJoints();
+        }
+        // Only internal torques. Changing the pose cannot reset linear or
+        // angular velocity, support the pelvis or anchor the player's feet.
+        std::array<glm::quat, partCount> rotations{};
+        for (int i = 0; i < partCount; ++i) {
+            rotations[i] = rigidRotation(target.bones[i] * boneToBody_[i]);
+            b3Body_SetAwake(bodies_[i], true);
+        }
+        targetJoints(rotations);
+        for (int i = torso; i < partCount; ++i) {
+            const auto j = joints_[i];
+            const float strength = glm::mix(.28f, 1.f, curl);
+            if (b3Joint_GetType(j) == b3_sphericalJoint) {
+                const float limit = i == head ? 14.f : i == torso ? 85.f : i >= upperLegLeft ? 132.f : 50.f;
+                b3SphericalJoint_SetMaxSpringTorque(j, strength * limit);
+            } else {
+                b3RevoluteJoint_SetMaxSpringTorque(j, strength * (i >= upperLegLeft ? 54.f : 22.f));
+            }
+        }
+    }
+
+    void targetJoints(const std::array<glm::quat, partCount>& rotations) {
         for (int child = torso; child < partCount; ++child) {
             const auto joint = joints_[child];
             if (!b3Joint_IsValid(joint)) continue;
@@ -664,11 +706,12 @@ private:
     }
 
     void addBallJoint(Part parent, Part child, glm::vec3 pivot, glm::quat referenceFrame,
-                      float cone, float lowerTwist, float upperTwist) {
+                      float cone, float lowerTwist, float upperTwist, float forwardDegrees) {
         auto joint = b3DefaultSphericalJointDef();
         joint.base.bodyIdA = bodies_[parent];
         joint.base.bodyIdB = bodies_[child];
-        joint.base.localFrameA = localJointFrame(parent, pivot, referenceFrame);
+        const auto centre = referenceFrame * glm::angleAxis(glm::radians(forwardDegrees),glm::vec3(0,1,0));
+        joint.base.localFrameA = localJointFrame(parent, pivot, centre);
         joint.base.localFrameB = localJointFrame(child, pivot, referenceFrame);
         joint.base.collideConnected = false;
         joint.enableConeLimit = true;
@@ -780,7 +823,7 @@ std::size_t ZombieRagdollWorld::create(glm::vec3 feet, float yaw, glm::vec3 impu
 }
 
 std::size_t ZombieRagdollWorld::create(glm::vec3 feet, float yaw, glm::vec3 impulse,
-                                      const RagdollPose& referencePose, const RagdollPose& currentPose) {
+                                      const RagdollPose& referencePose, const RagdollPose& currentPose, bool mobilePlayer) {
     const auto finite = [](glm::vec3 value) {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     };
@@ -810,7 +853,7 @@ std::size_t ZombieRagdollWorld::create(glm::vec3 feet, float yaw, glm::vec3 impu
     if (!std::isfinite(hipWidth) || hipWidth < 1e-5f)
         throw std::invalid_argument("Ragdoll reference hips must be separated");
     const auto group = impl_->simulation->allocateCollisionGroup();
-    auto ragdoll = std::make_unique<Ragdoll>(*impl_->simulation, impl_->detached, feet, yaw, impulse, group, referencePose, currentPose);
+    auto ragdoll = std::make_unique<Ragdoll>(*impl_->simulation, impl_->detached, feet, yaw, impulse, group, referencePose, currentPose, mobilePlayer);
     ragdoll->trackMotion();
     impl_->entries.push_back({std::move(ragdoll)});
     return impl_->entries.size() - 1;
@@ -901,6 +944,14 @@ void ZombieRagdollWorld::holdPose(std::size_t handle) {
 void ZombieRagdollWorld::resistFall(std::size_t handle, float strength) {
     if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
     impl_->entries[handle].ragdoll->resistFall(std::clamp(strength, 0.f, 1.f));
+}
+void ZombieRagdollWorld::driveFreePose(std::size_t handle, const RagdollPose& target, float curl) {
+    if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
+    impl_->entries[handle].ragdoll->driveFreePose(target, std::clamp(curl, 0.f, 1.f));
+}
+b3BodyId ZombieRagdollWorld::bodyId(std::size_t handle, RagdollPart part) const {
+    if (!valid(handle) || part >= RagdollPart::count) throw std::out_of_range("Invalid ragdoll body");
+    return impl_->entries[handle].ragdoll->bodyId(static_cast<std::size_t>(part));
 }
 bool ZombieRagdollWorld::settled(std::size_t handle) const {
     return valid(handle) && impl_->entries[handle].ragdoll->settled();

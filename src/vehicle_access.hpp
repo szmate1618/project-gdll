@@ -15,7 +15,7 @@ using VehicleAvailability = std::function<bool(std::size_t, std::size_t)>;
 // Authority-side intent survives the change between seated and walking
 // controllers so a door can finish closing after a successful exit.
 struct VehicleUse {
-    enum Kind { none, enter, exit, close, lower, raise };
+    enum Kind { none, enter, exit, close, lower, raise, manual, launched };
     Kind kind = none;
     VehicleSeatRef place;
     VehiclePart part = VehiclePart::None;
@@ -27,16 +27,20 @@ struct VehicleUse {
     bool toggleDriving = false; // Independent of a door still swinging shut.
 };
 
-enum class VehicleRoute : std::uint8_t { normal, across, door, sideWindow, endWindow };
+enum class VehicleRoute : std::uint8_t { normal, across, door, sideWindow, endWindow, bailout };
 struct VehicleClimb {
     glm::vec3 outsideEye{}; // World anchor. The sill and inside end follow the chassis.
     float progress = 0;
     bool exiting = false;
     VehicleRoute route = VehicleRoute::normal;
     static constexpr float seconds = .85f;
-    bool emergency() const { return route >= VehicleRoute::door; }
-    float duration() const { return emergency() ? 1.45f : seconds; }
+    bool emergency() const { return route >= VehicleRoute::door && route <= VehicleRoute::endWindow; }
+    float duration() const { return route == VehicleRoute::bailout ? .34f : emergency() ? 1.45f : seconds; }
 };
+
+struct PhysicalPlayerPose;
+PhysicalPlayerPose vehicleJumpPose(const VehicleLayer& cars, VehicleSeatRef place, const VehicleClimb& climb);
+bool vehicleJumpSpeed(const VehicleLayer& cars, VehicleSeatRef place);
 
 struct VehicleStrike {
     glm::vec3 localHit{}; // Relative to the chassis, so the fist follows the car.

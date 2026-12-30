@@ -1,5 +1,6 @@
 #include "scene_depth.hpp"
 #include "player_body_renderer.hpp"
+#include "player_fall_pose.hpp"
 #include "player_body_ik.hpp"
 #include "fps_controller.hpp"
 #include "player_body.hpp"
@@ -162,6 +163,14 @@ void PlayerBodyRenderer::enableRig(const std::vector<PlayerSkinVertex>& skin, co
     upload(rigVao_, rigBuffer_, vertices);
 }
 
+bool PlayerBodyRenderer::updatePhysical(const PlayerPalette& skin) {
+    if (!traversal_) return false;
+    traversal_->skin = skin;
+    traversal_->grip = false;
+    traversal_->visible = true;
+    return true;
+}
+
 bool PlayerBodyRenderer::updateTraversal(const FPSState& player, PlayerGround ground, float dt,
                                          glm::vec3 eye, bool visible, KickPose kick) {
     if (!traversal_) return false;
@@ -309,6 +318,13 @@ void PlayerBodyRenderer::drawDriver(const VehiclePlayer& player, const VehicleLa
     if (!traversal_ || !player.occupied() || width<=0 || height<=0) return;
     const auto& access = player.access();
     const bool across = access.climb && access.climb->route == VehicleRoute::across;
+    if (access.climb && access.climb->route == VehicleRoute::bailout) {
+        const auto pose = vehicleJumpPose(cars,{*player.car(),player.seat()},*access.climb);
+        const auto skin = physicalPalette(pose.parts);
+        draw({},camera.projection(float(width)/height)*camera.view(),width,height,0,lights,camera.direction(),tint,
+             &skin,View::walking);
+        return;
+    }
     if (access.climb && access.climb->emergency()) {
         draw({},camera.projection(float(width)/height)*camera.view(),width,height,0,lights,camera.direction(),tint,
              nullptr,View::escape);

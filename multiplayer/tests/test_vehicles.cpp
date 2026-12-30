@@ -502,6 +502,62 @@ void floodedPassenger(const Options& o) {
     require(escaped.vehicle == noVehicle && escaped.movement.water.swimming && escaped.movement.water.breath == 0,
             "Emergency escape lost the passenger's breath state");
 }
+void movingExit(const Options& o, bool byHand) {
+    Scene scene(o);
+    openGround(scene);
+    auto& cars = *scene.vehicles;
+    cars.add({0,viewer::vehiclePivotHeight,0});
+    auto approach = vehicle_fixture::approach(scene,0);
+    World world(scene);
+    const auto id = world.join();
+    vehicle_fixture::walk(world,id,approach);
+    const auto part = viewer::VehiclePart::FrontLeft;
+    cars.movePanel(0,part,0);
+    vehicle_fixture::drive(world,id);
+    require(world.snapshot(id).players.front().driving,"Expected driver before moving exit");
+    cars.setPose(0,cars.pose(0),{0,0,-24});
+    const auto& layout = cars.panelLayout(0);
+    const auto& leaf = *std::find_if(layout.areas.begin(),layout.areas.end(),[&](const auto& a){return a.part==part;});
+    const auto& player = world.players().at(id);
+    const auto panel = [&] {
+        const auto box = cars.pose(0).chassis;
+        return player.camera.aimed(box.center+box.rotation*leaf.point(.63f,.44f)-player.camera.position());
+    };
+    const auto step = [&](Command command) {
+        command.sequence = player.resolved+1;
+        const auto bytes = encode(Commands{{command}});
+        world.submit(id,std::get<Commands>(decode(bytes.data(),bytes.size())));
+        world.step();
+    };
+    Command stop;
+    stop.movement.yawDegrees = panel().yawDegrees();
+    stop.pitch = panel().pitchDegrees();
+    stop.contextAction = true;
+    step(stop);
+    const auto seated = world.snapshot(id).players.front();
+    require(seated.vehicle==0 && !seated.driving && !seated.vehicleClimb && !cars.panels(0).travel[0],
+            "Enter aimed at the door while driving must only stop driving");
+    Command open;
+    open.movement.yawDegrees = panel().yawDegrees();
+    open.pitch = panel().pitchDegrees();
+    open.objectHandling = open.left = byHand;
+    bool crossing = false;
+    for (int i=0; i<100; ++i) {
+        open.contextAction = !byHand && i==0;
+        open.drag.y = byHand && i<12 ? 18.f : 0;
+        step(open);
+        const auto state = wire(world.snapshot(id)).players.front();
+        if (state.vehicleClimb) crossing |= state.vehicleClimb->route==viewer::VehicleRoute::bailout;
+        if (!state.physical) continue;
+        require(crossing && state.vehicle==noVehicle && !state.movement.grounded &&
+                state.movement.horizontalVelocity.y < -6 && state.movement.horizontalVelocity.x < -1,
+                "Moving door exit lost the outward jump or the car's speed");
+        require(player.shots==0,"A manual door push fired a weapon");
+        return;
+    }
+    throw std::runtime_error(byHand ? "Manual moving exit never launched" : "Enter moving exit never launched");
+}
+
 void leaningAndFiring(const Options& o) {
     Scene scene(o); openGround(scene); scene.vehicles->add({0,.8f,0});
     auto approach = vehicle_fixture::approach(scene,0);
@@ -1168,6 +1224,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         protocolChecks(); floodedPassenger(o); panelInteractions(o); contextBoarding(o); seatReservations(o);
+        movingExit(o,false); movingExit(o,true);
         luggage(o); emergencyExit(o); upperWindow(o);
         acknowledgedUpdates(o); seatedExertion(o); leaningAndFiring(o); seatedGunSelection(o); chaseCameraAim(o); ownershipAndDriving(o); passengerOnly(o); keiTruck(o); passengers(o);
         extrapolation(o); parkedRadioLure(o); zombieImpacts(o); physicsParity(o); environmentalActivation(o); parkedPopulation(o,argv[2]);

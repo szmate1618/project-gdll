@@ -1,36 +1,16 @@
 #include "operator_bodies.hpp"
-#include "player_rig.hpp"
+#include "player_fall_pose.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 
 namespace multiplayer {
-namespace {
-viewer::RagdollPose skeleton(const OperatorBody& pose) {
-    viewer::RagdollPose result;
-    const auto segment=[&](int i,glm::vec3 from,glm::vec3 to) {
-        result.bones[i]=glm::translate(pose.parts[i],from);
-        result.tips[i]=glm::vec3(pose.parts[i]*glm::vec4(to,1));
-    };
-    segment(0,{0,.89f,0},{0,1.02f,0});
-    segment(1,{0,1.02f,0},{0,1.51f,0});
-    segment(2,{0,1.51f,0},{0,1.78f,0});
-    for (int i=0;i<2;++i) {
-        const viewer::playerRig::Side side(i);
-        segment(3+2*i,side.shoulder,side.elbow);
-        segment(4+2*i,side.elbow,side.palm);
-        segment(7+2*i,side.hip,side.knee);
-        segment(8+2*i,side.knee,side.ankle);
-    }
-    return result;
-}
-}
 void OperatorBodies::create(const std::shared_ptr<viewer::PhysicsWorld>& world,const OperatorBody& initial,glm::vec3 velocity) {
     if (!rigs_) rigs_=std::make_unique<viewer::ZombieRagdollWorld>(world);
     OperatorBody reference;
     reference.parts.fill(glm::mat4(1));
-    const auto current=skeleton(initial);
+    const auto current=viewer::playerSkeleton(initial.parts);
     const auto feet=glm::vec3(current.bones[0][3])-glm::vec3(0,.89f,0);
-    const auto id=rigs_->create(feet,0,{},skeleton(reference),current);
+    const auto id=rigs_->create(feet,0,{},viewer::playerSkeleton(reference.parts),current);
     auto& bind=bodies_.emplace_back(Body{id,initial}).bind;
     bind.appearanceId=bind.appearance ? nextAppearance_++ : 0;
     const auto inverse=rigs_->inverseRestBodyTransforms(id);

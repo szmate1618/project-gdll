@@ -28,6 +28,7 @@ public:
     void prepareStreetlights(const StreetlightRenderer& lights);
     void enableRig(const std::vector<PlayerSkinVertex>& skin, const std::filesystem::path& clips = {},
                    const PlayerOutfit& outfit = playerOutfit());
+    bool updatePhysical(const PlayerPalette& skin);
     // Traversal and kicks share the full first-person limb mesh.
     bool updateTraversal(const FPSState& player, PlayerGround ground, float dt, glm::vec3 eye,
                          bool visible = true, KickPose kick = {});

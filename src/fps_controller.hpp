@@ -57,6 +57,7 @@ struct FPSInput {
     float swingMovementScale = 1; // Derived per update; scales the ordinary stance/direction speed cap.
     float lean = 0; // Held Q/E axis: -1 left, +1 right.
     float pitchDegrees = 0; // From the same camera as yaw, used while swimming.
+    bool curl = false; // Held protective posture, independent of crouch and prone.
 };
 
 // One approved crossing in world metres. The ledge is the top of the
@@ -154,6 +155,9 @@ public:
     void pushObstacles(float dt, const FPSInput& input, const CollisionWorld& world, DoorLayer& doors) const;
     FPSState movementState() const;
     void restoreMovement(const FPSState& state);
+    std::optional<glm::vec3> vehicleSurfaceVelocity(const CollisionWorld& world) const;
+    // Search on a copy. Failed stand-up attempts must leave the live proxy intact.
+    bool recoverFromFall(glm::vec3 anchor, float yaw, bool crouch, bool prone, const CollisionWorld& world);
     // Sitting has no movement/collision step but still decays load and recovers stamina.
     void restSeated(float dt, bool submerged = false);
     void updateSeated(float dt, const FPSInput& input, const CollisionWorld& world, bool submerged = false);
@@ -196,7 +200,7 @@ private:
     void step(float dt, const FPSInput& input, const CollisionWorld& world, bool jump, PlayerLanding& landing);
     bool resolve(const CollisionWorld& world, bool horizontal, glm::vec3 previous);
     bool embeddedInGeometry(const CollisionWorld& world) const;
-    bool recoverOverlap(const CollisionWorld& world);
+    bool recoverOverlap(const CollisionWorld& world, bool inPlaceOnly = false);
     bool snapToGround(const CollisionWorld& world, float distance);
     bool tryStep(glm::vec3 previous, glm::vec3 requested, const CollisionWorld& world, bool highStep);
     bool adaptToPassage(const FPSInput& input, const CollisionWorld& world);
@@ -220,7 +224,6 @@ private:
     [[nodiscard]] glm::vec2 groundSlope() const;
     bool changePosture(float posture, const CollisionWorld& world);
     void updateStance(float dt, bool crouch, const CollisionWorld& world);
-    std::optional<glm::vec3> vehicleSurfaceVelocity(const CollisionWorld& world) const;
     void updateHorizontalMovement(float dt, const FPSInput& input, float wading, glm::vec2 current,
                                   std::optional<glm::vec3> deck);
     glm::vec2 steer(glm::vec2 motion, float dt, const FPSInput& input, float wading, glm::vec2 current);

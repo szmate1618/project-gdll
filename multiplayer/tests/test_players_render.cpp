@@ -1,4 +1,6 @@
 #include "client/players.hpp"
+#include "player_fall_pose.hpp"
+#include "player_vitals.hpp"
 #include "application_paths.hpp"
 #include "resources.hpp"
 #include "collision_world.hpp"
@@ -495,6 +497,61 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
     if (red < 20 || misplaced > 0 || green < 500 || blue < 200)
         throw std::runtime_error("Rigged appearance, face or unpainted player missing or misplaced");
     if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-rig.ppm");
+    // Remote physical poses use the same metre-scale bind deltas as the local limbs.
+    for (auto& p : players) {
+        const auto hips = p.movement.feet + glm::vec3(0,.92f,0);
+        p.physical = std::make_shared<viewer::PhysicalPlayerPose>(
+            viewer::playerFallPose(hips, p.id==4 ? 160.f : 20.f, p.id==2 ? 54.f : 0.f, 0, p.id==2 ? 0.f : 1.f));
+    }
+    const auto fallen = render(.1);
+    if (differences(fallen,rest)<1000) throw std::runtime_error("Remote fall did not replace standing locomotion");
+    if (!screenshot.empty()) scene.writeScreenshot(screenshot.string() + "-fall.ppm");
+    {
+        auto physics = std::make_shared<viewer::PhysicsWorld>();
+        viewer::PhysicsScene floor(physics,world,model.boundsMin,model.boundsMax);
+        viewer::FPSController controller;
+        viewer::PlayerVitals vitals;
+        viewer::PlayerFall fall;
+        viewer::FPSInput input;
+        input.curl = true;
+        if (!controller.spawn({0,1.7f,0},world)) throw std::runtime_error("No floor for player tuck");
+        for (int tick=0;tick<120;++tick) {
+            fall.input(tickSeconds,input,false,controller,world,physics);
+            physics->step(tickSeconds,[&](float) { fall.prepare(floor); },
+                [&](float dt) { fall.finish(dt,controller,vitals,world); });
+        }
+        auto curled = players[1];
+        CharacterAppearance outfit;
+        outfit.base=viewer::dye(0xe4b287);
+        outfit.ink=viewer::dye(0x24102d);
+        outfit.rgb.resize(characterTextureBytes);
+        for (std::size_t i=0;i<outfit.rgb.size();++i) outfit.rgb[i]=outfit.base[i%3];
+        auto& kit = outfit.outfit.emplace();
+        for (const auto* name:{"varsity","work","jeans","socks"}) {
+            const auto& style=*viewer::clothingStyle(name);
+            kit[style.slot]=viewer::ClothingItem(style);
+        }
+        kit[viewer::ClothingSlot::Upper].colors[0]=viewer::dye(0xb03734);
+        renderer.setAppearance(curled.id,outfit);
+        curled.physical = std::make_shared<viewer::PhysicalPlayerPose>(fall.pose());
+        curled.movement = controller.movementState();
+        renderer.updateLocomotion({curled},1,2.,world,sources);
+        const auto& parts = fall.pose().parts;
+        const auto hips = glm::vec3(parts[0]*glm::vec4(0,.89f,0,1));
+        const auto centre = glm::mix(hips,fall.pose().eye(),.55f);
+        const auto front = glm::normalize(glm::vec3(parts[1][2])*glm::vec3(1,0,1));
+        viewer::Camera view;
+        for (int i=0;i<2;++i) {
+            view.setPosition(centre + (i ? .45f*front+glm::vec3(0,1.25f,0) : 1.35f*front+glm::vec3(0,.45f,0)));
+            view = view.aimed(centre-view.position());
+            scene.render(view,2.,[&] { renderer.draw(view,{curled},1,width,height); });
+            if (!screenshot.empty()) scene.writeScreenshot(screenshot.string()+"-tuck-"+std::to_string(i)+".ppm");
+        }
+        renderer.removeAppearance(curled.id);
+    }
+    for (auto& p : players) p.physical.reset();
+    renderer.resetLocomotion();
+    render(0);
     // Repaint the same motion sample at close range. The forearm must
     // change color while the glove keeps its own panels and cuff.
     viewer::Camera detail;

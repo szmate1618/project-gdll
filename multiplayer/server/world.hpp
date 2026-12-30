@@ -28,6 +28,7 @@
 #include "axe_combat.hpp"
 #include "crafted_combat.hpp"
 #include "player_kick.hpp"
+#include "player_fall.hpp"
 #include "vehicle_zombie_collision.hpp"
 #include "sleep_watch.hpp"
 #include <map>
@@ -40,6 +41,7 @@ struct ServerPlayer {
     ServerPlayer(const viewer::Weapons& initialWeapons, const viewer::PlayerInventory& initialInventory,
                  std::shared_ptr<viewer::PhysicsWorld> world);
     viewer::FPSController controller;
+    viewer::PlayerFall fall;
     viewer::PlayerVitals vitals;
     viewer::CombatFeedbackState combatFeedback;
     glm::vec3 velocity{0}; // Measured over the last complete solved server tick, m/s.

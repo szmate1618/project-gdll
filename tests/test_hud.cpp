@@ -295,7 +295,7 @@ int main(int argc, char** argv) {
             require(first == pixels(1280, 720), "Unchanged HUD state changed rendered output");
             auto seated = state;
             seated.movement = "DRIVING";
-            seated.prompt = "Enter to stop driving / Space to brake / Alt for camera";
+            seated.prompt = "Enter to stop driving / Space to brake / Caps Lock for camera";
             clear(); hud.draw(seated, 1280, 720); checkState();
             const auto noRadio = pixels(1280, 720);
             seated.carRadio = true;

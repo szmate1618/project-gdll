@@ -26,7 +26,7 @@ enum class InjuryType {
 // Keep the source on the record. A zombie graze and a bird pass are both
 // abrasions, but only the latter can extend a pass or trigger bird feedback.
 enum class InjuryCause : std::uint8_t {
-    Unspecified, ZombieStrike, ZombieGraze, DogBite, BirdPass, Block, HardLanding, SevereFall
+    Unspecified, ZombieStrike, ZombieGraze, DogBite, BirdPass, Block, HardLanding, SevereFall, BodyImpact
 };
 
 constexpr InjuryType injuryTypeFor(InjuryCause cause) {
@@ -39,6 +39,7 @@ constexpr InjuryType injuryTypeFor(InjuryCause cause) {
     case InjuryCause::Block: return InjuryType::Bruise;
     case InjuryCause::HardLanding: return InjuryType::Sprain;
     case InjuryCause::SevereFall: return InjuryType::Fracture;
+    case InjuryCause::BodyImpact: return InjuryType::BluntTrauma;
     }
     throw std::invalid_argument("Unknown injury cause");
 }

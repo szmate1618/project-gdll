@@ -26,6 +26,7 @@ public:
                          bool crouch = false, bool toggleProne = false, float swingMovementScale = 1, float lean = 0);
     Camera& camera() { return camera_; }
     const Camera& camera() const { return camera_; }
+    FPSController& player() { return player_; }
     const FPSController& player() const { return player_; }
     const PlayerExertion& exertion() const { return player_.exertion(); }
     void spendCombatStamina(float amount) { player_.spendCombatStamina(amount); }

@@ -115,6 +115,37 @@ void dogHitFeedback(const Options& options) {
             "A knee-height bite must replicate location, scores and the associated movement penalty");
 }
 
+void voluntaryTuck(const Options& options) {
+    Scene scene(options);
+    openScene(scene,false);
+    World world(scene);
+    const auto id = world.join();
+    const auto& player = world.players().at(id);
+    Command command;
+    const auto step = [&] {
+        ++command.sequence;
+        const auto packet = encode(Commands{{command}});
+        world.submit(id,std::get<Commands>(decode(packet.data(),packet.size())));
+        world.step();
+    };
+    command.movement.crouch = true;
+    for (int i=0;i<30;++i) step();
+    command.movement.curl = true;
+    command.left = true;
+    for (int i=0;i<60;++i) step();
+    // Drain the server's startup input buffer before checking the last acknowledgement.
+    for (int i=0; i<4 && player.resolved<command.sequence; ++i) world.step();
+    const auto state = wire(world.snapshot(id)).players.front();
+    require(state.physical && player.resolved==command.sequence && !player.shots &&
+            glm::distance(state.physical->eye(),player.controller.eyePosition()) < .01f,
+            "The server must publish a physical pose while acknowledging input without firing");
+    command.left = command.movement.crouch = command.movement.curl = false;
+    for (int i=0;i<200;++i) step();
+    const auto recovered = wire(world.snapshot(id)).players.front();
+    require(!recovered.physical && recovered.movement.grounded && recovered.movement.stance==viewer::PlayerStance::Standing &&
+            !recovered.damageEvents,"Releasing Ctrl during a tuck must return to standing without injury");
+}
+
 void landingInjuries(const Options& options) {
     for (const bool fracture : {false, true}) {
         Scene scene(options);
@@ -461,6 +492,7 @@ int main(int argc, char** argv) {
         stationaryHitsAndIndependentHealth(options);
         guardedAttack(options);
         dogHitFeedback(options);
+        voluntaryTuck(options);
         landingInjuries(options);
         escapedRagdollIsRetiredByServer(options);
         disabledPerceptionStopsDamage(options);

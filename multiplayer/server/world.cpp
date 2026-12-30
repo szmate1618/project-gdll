@@ -427,7 +427,7 @@ void World::step(Clock::time_point wallTime) {
         player.inventoryDrag.advance(tickSeconds);
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
         const auto previousDoor = player.interaction.grabbedDoor();
-        applyInventoryActions(player, scene_, player.held, vehicleSeats_.car(id) == noVehicle);
+        if (!player.fall.active()) applyInventoryActions(player, scene_, player.held, vehicleSeats_.car(id) == noVehicle);
         grabDoorFeedback(id, player, previousDoor);
         bodies.push_back({player.body, id});
         if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
@@ -517,7 +517,7 @@ void World::step(Clock::time_point wallTime) {
             }
             if (arena_) constrainArenaCommand(command,player.vitals.health()>0 && !arena_->progress().finished);
             player.camera.setOrientation(command.movement.yawDegrees, command.pitch);
-            if (command.sleepAction) applySleepAction(id, *command.sleepAction, now);
+            if (command.sleepAction && !player.fall.active()) applySleepAction(id, *command.sleepAction, now);
             if (sleepPlan_.state().inSleepSession(id)) {
                 player.context = {};
                 player.kick.cancel();
@@ -540,6 +540,31 @@ void World::step(Clock::time_point wallTime) {
                 player.held = command;
                 continue;
             }
+            // The input queue and acknowledgements keep running while the
+            // shared physics world owns this player. No walking/action replay.
+            const auto physical = [&](bool launched) {
+                if (vehicleSeats_.car(id)!=noVehicle || (!player.fall.active() && player.vitals.health()<=0))
+                    return false;
+                if (!player.fall.input(tickSeconds/inputs,command.movement,launched,player.controller,
+                                       *scene_.collision,scene_.physics)) return false;
+                player.handInventory.release(player.interaction,*scene_.groundItems,player.weapons);
+                player.interaction.cancel();
+                player.weaponReload.cancel(player.weapons);
+                player.weapons.cancelTrigger();
+                player.kick.cancel();
+                player.context = {};
+                player.spray = {};
+                player.body.follow(player.camera.position(),player.camera.direction(),false);
+                player.triggerNeedsRelease |= command.left;
+                player.secondaryNeedsRelease |= command.right;
+                player.held = {};
+                player.held.movement = command.movement;
+                player.held.pitch = command.pitch;
+                player.held.slot = player.weapons.slot();
+                player.held.flashlight = command.flashlight;
+                return true;
+            };
+            if (physical(false)) continue;
             if (player.pendingInventoryActions.size() + command.inventoryActions.size() > 1024) {
                 // A lost drop/cancel could strand a predicted drag forever.
                 // Discard only unfinished inventory work and publish the
@@ -577,6 +602,11 @@ void World::step(Clock::time_point wallTime) {
                     driving = access.driving;
                     busy = access.climb || access.strike;
                 }
+                if (seat) {
+                    const bool manual = !busy && !driving && command.objectHandling && command.left && !command.cancelInteraction;
+                    player.context.dragSeatDoor(player.camera,*scene_.collision,*seat,manual,command.drag);
+                    if (command.objectHandling) command.left = command.punchWindow = false;
+                }
                 const auto latch = player.context.update(tickSeconds/inputs,command.contextAction && !busy,
                     player.camera,*scene_.doors,*scene_.collision,player.interaction,command.movement.crouch,seat,driving,
                     [&](const viewer::ContextAction& action) {
@@ -591,6 +621,7 @@ void World::step(Clock::time_point wallTime) {
             if (vehicleSeats_.move(id,tickSeconds/inputs,command,player.controller,player.camera,
                                    !arena_ && !player.interaction.grabbing() && !player.handInventory.active(),
                                    player.context.vehicle)) {
+                if (player.context.vehicle.kind == viewer::VehicleUse::launched && physical(true)) continue;
                 // Never turn a crossing into impact velocity.
                 tickVelocity = {};
                 player.handInventory.release(player.interaction, *scene_.groundItems, player.weapons); player.weapons.cancelTrigger();
@@ -923,6 +954,7 @@ void World::step(Clock::time_point wallTime) {
     scene_.zombies.prepareWoundPhysics(tickSeconds, now, &physicsScene_);
     scene_.physics->step(tickSeconds, [&](float seconds) {
         fallen_.prepare(physicsScene_);
+        for (auto& entry : players_) if (entry.second.playing()) entry.second.fall.prepare(physicsScene_);
         scene_.dogs.prepareRagdolls(physicsScene_,scene_.doors.get());
         scene_.vehicles->beforeStep(seconds, &scene_.collision->water());
         viewer::prepareVehicleScene(*scene_.vehicles, physicsScene_);
@@ -940,6 +972,11 @@ void World::step(Clock::time_point wallTime) {
         melee_.finish(bodies.data(),bodies.size(),&scene_.zombies,now);
         for (auto& [id, player] : players_) {
             if (!player.playing()) continue;
+            if (player.fall.active()) {
+                player.fall.finish(seconds,player.controller,player.vitals,*scene_.collision);
+                player.velocity = player.fall.active() ? player.fall.velocity() : glm::vec3(0);
+                player.camera.setPosition(player.controller.eyePosition());
+            }
             auto& body = player.body;
             const auto prior = body.outcomeEvents();
             body.afterStep();
@@ -1076,6 +1113,8 @@ Snapshot World::snapshot(std::uint32_t id) {
             player.weaponSwitch.timing() ? static_cast<float>(player.weaponSwitch.timing()->total()) : 0.f,
             static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
             static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}});
+        if (player.fall.active())
+            s.players.back().physical = std::make_shared<viewer::PhysicalPlayerPose>(player.fall.pose());
         if (s.players.back().vehicle != noVehicle) {
             const auto& access = vehicleSeats_.access(playerId);
             s.players.back().vehicleClimb = access.climb;

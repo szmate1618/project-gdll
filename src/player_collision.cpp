@@ -60,8 +60,36 @@ bool FPSController::embeddedInGeometry(const CollisionWorld& world) const {
     });
 }
 
-bool FPSController::recoverOverlap(const CollisionWorld& world) {
-    // Called only after regular resolution and rollback both failed. Keep the
+bool FPSController::recoverFromFall(glm::vec3 anchor, float yaw, bool crouch, bool prone, const CollisionWorld& world) {
+    // Prefer a lower stance in the same place to teleporting out from under
+    // cover. Actor contacts can block recovery but never justify an escape.
+    const int first = prone ? 2 : crouch ? 1 : 0;
+    for (const bool relocate : {false, true}) {
+        for (int i = first; i <= 2; ++i) {
+            FPSController candidate(*this);
+            candidate.feet_ = anchor;
+            candidate.bodyYawDegrees_ = yaw;
+            candidate.posture_ = float(i);
+            candidate.stance_ = candidate.takeoffStance_ = static_cast<PlayerStance>(i);
+            candidate.traversal_ = {};
+            candidate.vault_.reset();
+            if (relocate && !candidate.embeddedInGeometry(world)) continue;
+            if (!candidate.recoverOverlap(world, !relocate)) continue;
+            candidate.grounded_ = true;
+            candidate.proneRequested_ = prone;
+            candidate.proneQueued_ = candidate.jumpQueued_ = false;
+            candidate.noises_.clear();
+            if (const auto deck = candidate.vehicleSurfaceVelocity(world))
+                candidate.horizontalVelocity_ = candidate.vehicleCarry_ = {deck->x, deck->z};
+            *this = std::move(candidate);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool FPSController::recoverOverlap(const CollisionWorld& world, bool inPlaceOnly) {
+    // Ordinary walking calls this after resolution and rollback both failed. Keep the
     // search bounded and deterministic for the server and prediction replay.
     constexpr float limit = 2.f;
     const auto origin = feet_;
@@ -103,7 +131,8 @@ bool FPSController::recoverOverlap(const CollisionWorld& world) {
     };
 
     // A streamed floor through the torso is usually the intended support.
-    if (place(origin, bodyHeight(), false)) return true;
+    if (place(origin, inPlaceOnly ? config_.stepHeight : bodyHeight(), false)) return true;
+    if (inPlaceOnly) return false;
     constexpr float diagonal = .70710678f;
     constexpr glm::vec3 directions[] = {
         {1,0,0}, {-1,0,0}, {0,0,1}, {0,0,-1},

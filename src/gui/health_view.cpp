@@ -92,6 +92,7 @@ const char* injuryCause(InjuryCause cause) {
     case InjuryCause::Block: return "Blocked hit";
     case InjuryCause::HardLanding: return "Hard landing";
     case InjuryCause::SevereFall: return "Severe fall";
+    case InjuryCause::BodyImpact: return "Body impact";
     case InjuryCause::Unspecified: return "";
     }
     return "";
