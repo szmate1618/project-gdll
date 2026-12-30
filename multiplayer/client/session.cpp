@@ -2095,7 +2095,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         return true;
                     });
                 if (hudState.prompt.empty() && in.handling())
-                    hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: backpack; H: equip";
+                    hudState.prompt = "Hold left: drag; right-drag: rotate; F: throw; G: pick up; H: equip";
                 hudState.birdWarning = birdAlert.warning;
                 if (hudState.prompt.empty() && ownState.slot == viewer::punchSlot && !in.handling())
                     hudState.prompt = viewer::punchStatus(ownState.melee.guard,ownState.movement.exertion.stamina);

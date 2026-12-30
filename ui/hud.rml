@@ -118,6 +118,7 @@
             <div class="sleep-stepper"><div id="sleep-less" class="sleep-button">−</div><div id="sleep-duration">00:30</div><div id="sleep-more" class="sleep-button">+</div></div>
             <div id="sleep-suggest" class="sleep-button primary">Suggest sleep</div>
             <div id="sleep-wake"></div>
+            <label id="sleep-replenish"><input id="sleep-replenish-box" type="checkbox" checked="checked"/><span class="sleep-tick"></span>Replenish ready-access storage</label>
             <div id="sleep-proposal"></div><div id="sleep-roster"></div>
             <div class="sleep-responses"><div id="sleep-accept" class="sleep-button">Accept</div><div id="sleep-guard" class="sleep-button">Stand guard</div></div>
             <div id="sleep-cancel" class="sleep-button">Cancel proposal</div>

@@ -37,7 +37,7 @@ bool WeaponSwitch::begin(Weapons& weapons, const PlayerInventory& inventory, std
     const auto& to = weapons.state(target);
     const auto& id = item.empty() ? to.itemId : item;
     if (target == weapons.slot() && id == from.itemId) return false;
-    const bool storedGrip = target == craftedSlot && !item.empty();
+    const bool storedGrip = target == craftedSlot && !item.empty() && inventory.owns(id);
     if (spraySlot(target)) {
         const auto* can=inventory.find(id);
         if (!can || firstSpraySlot+can->sprayColor()!=target) return false;
@@ -49,7 +49,7 @@ bool WeaponSwitch::begin(Weapons& weapons, const PlayerInventory& inventory, std
     } else if (target < weaponIds.size()) {
         const auto carried = weapons.carriedWeapon(id);
         if (!carried || carried->slot != target) return false;
-    } else if (!to.owned || !item.empty()) return false;
+    } else if (!to.owned || to.itemId != id) return false; // Skills or the exact gripped item retained outside storage.
 
     // Both access scores use the actual reserved footprints, even between
     // two copies with the same gameplay definition.

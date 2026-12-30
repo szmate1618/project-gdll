@@ -2,6 +2,7 @@
 #include "client/snapshots.hpp"
 #include "sleep_plan.hpp"
 #include "simulation_clock.hpp"
+#include "inventory_state.hpp"
 #include "zombie_navigation.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -94,14 +95,17 @@ void lifecycle() {
     require(plan.state().endsAt == 410, "Eight game hours must equal 400 simulation seconds on the default clock");
     plan.apply(2, {SleepActionKind::Accept,1,30},20);
     require(plan.state().rate() == 30, "The last guard joining sleep must permit acceleration");
-    plan.update(409.9); require(plan.state().sleeping, "Sleep ended before the deadline");
-    plan.update(410); require(!plan.state().sleeping && plan.state().rate() == 1 && plan.state().wakeReason == SleepWakeReason::Rested,
+    require(plan.update(409.9).empty() && plan.state().sleeping, "Sleep ended before the deadline");
+    require(plan.update(410) == std::vector<std::uint32_t>{1,2} && plan.update(411).empty(),
+        "Each opted-in sleeper, including a former guard, should replenish exactly once");
+    require(!plan.state().sleeping && plan.state().rate() == 1 && plan.state().wakeReason == SleepWakeReason::Rested,
         "Completed sleep did not restore normal time");
     require(!plan.begin(411,{12,1200}), "Completed sleep automatically restarted");
     plan.apply(1,{SleepActionKind::Suggest,plan.state().revision,30});
     plan.apply(2,{SleepActionKind::Accept,plan.state().revision,30});
     require(!plan.begin(500,{12,0}), "Frozen calendar entered an endless sleep");
     plan.begin(500,{12,1200}); plan.join(3,501);
+    require(plan.update(530).empty(), "Interrupted sleep triggered replenishment");
     require(!plan.state().sleeping && plan.state().rate() == 1 && plan.state().wakeReason == SleepWakeReason::PlayerJoined,
         "Joining a session did not end acceleration with an arrival reason");
     plan.apply(1,{SleepActionKind::Suggest,plan.state().revision,30});
@@ -139,10 +143,10 @@ void wire() {
     rejects([&] { encode(Hello{hello.fingerprint,std::string(33,'a')}); });
     rejects([&] { encode(Hello{hello.fingerprint,"Bandi\nspoof"}); });
     Command command; command.sequence = 1;
-    command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 42, 720};
+    command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 42, 720, false};
     auto bytes = encode(Commands{{command}});
     const auto copy = std::get<Commands>(decode(bytes.data(), bytes.size())).commands.front().sleepAction;
-    require(copy && copy->revision == 42 && copy->minutes == 720 && copy->kind == viewer::SleepActionKind::Suggest,
+    require(copy && !copy->replenish && copy->revision == 42 && copy->minutes == 720 && copy->kind == viewer::SleepActionKind::Suggest,
         "Sleep action roundtrip");
     command.sleepAction->minutes = 15; rejects([&] { encode(Commands{{command}}); });
     command.sleepAction->minutes = 30; command.sleepAction->kind = static_cast<viewer::SleepActionKind>(9);
@@ -180,6 +184,49 @@ void wire() {
     require(!snapshots.push(restored, 2) && snapshots.latest().sleepPlan.minutes == 30, "Reordered packet restored superseded sleep plan");
     snapshot.sleepPlan.participants.push_back({2, viewer::SleepResponse::Accept}); rejects([&] { encode(snapshot); });
     snapshot.sleepPlan.participants.pop_back(); snapshot.sleepPlan.proposer = 3; rejects([&] { encode(snapshot); });
+}
+void sleepSupplies(const char* map) {
+    using namespace multiplayer;
+    using Kind = viewer::SleepActionKind;
+    Options options; options.map = map; options.trees = options.forests = options.cars = false; options.zombieCount = 0;
+    Scene scene(options); scene.dayNight = {12, 120};
+    World world(scene);
+    const auto sleeper = world.join(), optedOut = world.join(), guard = world.join();
+    for (auto id : {sleeper, optedOut, guard}) {
+        auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+        auto& inventory = player.inventory;
+        require(inventory.consume("molotovs_1", 1) && inventory.consume("pistol_rounds_1", 60),
+                "Could not set up a depleted vest");
+        auto placements = inventory.placements();
+        placements.at("pistol_rounds_2") = {"backpack/tactical_backpack/front_utility", 1, 0};
+        require(inventory.synchronizePlacements(placements), "Could not move reserve ammo to the backpack");
+        player.weapons.syncAmmo(inventory);
+    }
+    const auto submit = [&](std::uint32_t id, Kind kind, std::uint64_t revision, bool replenish) {
+        Command command; command.sequence = 1;
+        command.sleepAction = viewer::SleepAction{kind, revision, 30, replenish};
+        const auto packet = encode(Commands{{command}});
+        world.submit(id, std::get<Commands>(decode(packet.data(), packet.size())));
+    };
+    submit(sleeper, Kind::Suggest, 0, true);
+    for (int i = 0; i < 10; ++i) world.step();
+    const auto revision = world.snapshot(sleeper).sleepPlan.revision;
+    submit(optedOut, Kind::Accept, revision, false);
+    submit(guard, Kind::Guard, revision, true);
+    for (int i = 0; i < 10; ++i) world.step();
+    require(world.snapshot(sleeper).sleepPlan.sleeping && world.players().at(sleeper).inventory.quantity("pistol_rounds_1") == 0,
+            "A pending or incomplete sleep should not move supplies");
+    for (int i = 0; i < 200 && world.simulationRate() > 1; ++i) world.step();
+    require(world.snapshot(sleeper).sleepPlan.wakeReason == viewer::SleepWakeReason::Rested, "Sleep did not complete");
+    for (auto id : {sleeper, optedOut, guard}) {
+        const auto snapshot = world.snapshot(id);
+        const auto owner = std::find_if(snapshot.players.begin(), snapshot.players.end(), [id](const auto& p) { return p.id == id; });
+        auto replica = scene.initialInventory;
+        require(owner != snapshot.players.end() && owner->inventoryState &&
+                applyInventory(replica, scene.initialInventory, *owner->inventoryState) &&
+                replica.quantity("pistol_rounds_1") == (id == sleeper ? 60 : 0) && replica.ammoCount("pistol_rounds") == 60,
+                "Only the opted-in sleeper should receive existing backpack supplies in the vest");
+    }
 }
 void server(const char* map) {
     using namespace multiplayer;
@@ -397,7 +444,7 @@ int main(int argc, char** argv) {
     try {
         calendar(); planning(); changingPlans(); lifecycle(); wire(); noiseThreshold();
         require(argc == 2, "Expected test map");
-        server(argv[1]); briefingDisconnect(argv[1]); bleedingDoesNotWake(argv[1]); guardedWake(argv[1]); brokenDoorWakesGroup(argv[1]);
+        sleepSupplies(argv[1]); server(argv[1]); briefingDisconnect(argv[1]); bleedingDoesNotWake(argv[1]); guardedWake(argv[1]); brokenDoorWakesGroup(argv[1]);
         std::cout << "Sleep planning, calendar, protocol and server checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

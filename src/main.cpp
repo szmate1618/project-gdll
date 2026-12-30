@@ -605,7 +605,7 @@ void printHelp() {
               << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Kick, 8 Stake, 9 Axe; R reload; hold left mouse for automatic fire\n"
               << "Combat: hold right mouse on foot to aim. The sniper cycles normal, 10-degree, and 1-degree views\n"
               << "Assign the Laser Sword from F2 Skills. For melee weapons, left click + drag swings and right click thrusts forward\n"
-              << "Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab Sleep/Inventory cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
+              << "Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab Sleep/Inventory cursor, wheel preview action, F throw, G pick up, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
               << "  --renderer MODE     opengl (default) or vulkan (experimental map viewer, build with -DGD_VULKAN=ON)\n"
@@ -2580,7 +2580,7 @@ int run(const Options& options) {
     std::cout << "Camera mode: " << app.rig.modeName() << "; speed: " << app.rig.speed()
               << " m/s; F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 walk, F10 collisions, WASD move, Space jump, Ctrl hold crouch/airborne tuck, "
               << (proneKeyName ? proneKeyName : "C")
-              << " toggle prone, mouse look, F throw, G pick up into backpack, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab cursor, Escape mission menu\n";
+              << " toggle prone, mouse look, F throw, G pick up, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab cursor, Escape mission menu\n";
     std::array<viewer::Model,viewer::weaponIds.size()> droppedModels;
     for (std::size_t i=0; i<droppedModels.size(); ++i)
         droppedModels[i] = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
@@ -2887,7 +2887,8 @@ int run(const Options& options) {
             simulated = true;
             app.vitals.advance(step, options.dayNight, sleepPlan.state().asleep(1));
             simulationClock.advance(step);
-            sleepPlan.update(simulationClock.seconds());
+            for (const auto player : sleepPlan.update(simulationClock.seconds()))
+                if (player == 1) app.weapons.replenishReadyAccess(app.inventory);
             if (zombies) zombies->setSleepTravel(sleepPlan.state().rate() > 1, collision);
             if (sleepPlan.state().asleep(1)) {
                 app.kick.cancel(); app.weapons.cancelTrigger(); app.interaction.cancel();
@@ -3332,10 +3333,10 @@ int run(const Options& options) {
             hudState.prompt = viewer::vehicleSlider(grip->second) ? "Drag down to lower the glass or up to raise it" :
                 grip->second==viewer::VehiclePart::Trunk ? "Drag up to lift the lid or down to close it" :
                 "Pull down to open the door or push up to close it";
-        else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: backpack; H: equip";
+        else if (app.interaction.grabbing()) hudState.prompt = "Right-drag: rotate; F: throw; G: pick up; H: equip";
         else if (app.rig.walking()) hudState.prompt = viewer::ContextAction::prompt(app.rig.camera(),doors,app.world,
             app.keys[GLFW_KEY_LEFT_CONTROL] || app.keys[GLFW_KEY_RIGHT_CONTROL]);
-        if (hudState.prompt.empty() && app.handling()) hudState.prompt = "Hold left: drag; F: push; G: backpack; H: equip";
+        if (hudState.prompt.empty() && app.handling()) hudState.prompt = "Hold left: drag; F: push; G: pick up; H: equip";
         hudState.birdWarning = birdAlert.warning;
         if (hudState.prompt.empty() && !app.handling() && app.weapons.slot() == viewer::punchSlot)
             hudState.prompt = viewer::punchStatus(playerBody.pose().guard,app.rig.exertion().stamina);

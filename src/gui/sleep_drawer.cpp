@@ -12,7 +12,7 @@
 
 namespace viewer {
 namespace {
-constexpr std::array<const char*, 12> controls{{"sleep-tab", "sleep-close", "sleep-less", "sleep-more",
+constexpr std::array<const char*, 13> controls{{"sleep-tab", "sleep-close", "sleep-less", "sleep-more", "sleep-replenish",
     "sleep-suggest", "sleep-accept", "sleep-guard", "sleep-cancel", "sleep-notice-accept",
     "sleep-notice-guard", "sleep-notice-another", "sleep-roster"}};
 std::string dayLabel(std::uint64_t day) { return "DAY " + std::to_string(day); }
@@ -30,7 +30,7 @@ SleepDrawer::SleepDrawer(Rml::ElementDocument& document) : document_(document) {
         "sleep-accept", "sleep-guard", "sleep-cancel", "sleep-notice", "sleep-notice-text", "sleep-notice-wake",
         "sleep-notice-accept", "sleep-notice-guard", "sleep-notice-another", "sleep-rest-clock", "sleep-rest-day",
         "sleep-rest-title", "sleep-rest-sleep", "sleep-rest-remaining", "sleep-rest-rate", "sleep-rest-wake",
-        "sleep-wake-reason", "sleep-wake-status"}) {
+        "sleep-wake-reason", "sleep-wake-status", "sleep-replenish", "sleep-replenish-box"}) {
         auto* element = document.GetElementById(id);
         if (!element) throw std::runtime_error(std::string("Missing sleep control: ") + id);
         elements_.emplace(id, element);
@@ -146,6 +146,17 @@ void SleepDrawer::update(const HudState& state) {
 bool SleepDrawer::activate(const std::string& id, const HudState& state) {
     if (id == "sleep-tab") { open_ = !open_; return true; }
     if (id == "sleep-close") { open_ = false; return true; }
+    if (id == "sleep-replenish") {
+        replenish_ = !replenish_;
+        auto* box = elements_.at("sleep-replenish-box");
+        if (replenish_) box->SetAttribute("checked", "checked");
+        else box->RemoveAttribute("checked");
+        // A proposer or early accepter can still change this personal
+        // preference while waiting for the rest of the group.
+        if (state.sleepPlan.response(state.localPlayer) == SleepResponse::Accept)
+            action_ = SleepAction{SleepActionKind::Accept, state.sleepPlan.revision, minutes_, replenish_};
+        return true;
+    }
     if (id == "sleep-less") { if (!state.sleepPlan.sleeping) minutes_ = std::max<int>(minimumSleepMinutes, minutes_ - 30); return true; }
     if (id == "sleep-more") { if (!state.sleepPlan.sleeping) minutes_ = std::min<int>(maximumSleepMinutes, minutes_ + 30); return true; }
     if (id == "sleep-notice-another") { open_ = true; return true; }
@@ -160,7 +171,7 @@ bool SleepDrawer::activate(const std::string& id, const HudState& state) {
     else if (id == "sleep-cancel") kind = SleepActionKind::Cancel;
     else return false;
     if (kind != SleepActionKind::Suggest && !state.sleepPlan.proposer) return true;
-    action_ = SleepAction{kind, state.sleepPlan.revision, minutes_};
+    action_ = SleepAction{kind, state.sleepPlan.revision, minutes_, replenish_};
     return true;
 }
 std::vector<HudPointerEvent> SleepDrawer::process(const HudState& state, const std::vector<HudPointerEvent>& events,
@@ -182,7 +193,7 @@ std::vector<HudPointerEvent> SleepDrawer::process(const HudState& state, const s
                 if (pressed == "wake" && contains("sleep-rest-wake"))
                     action_ = SleepAction{SleepActionKind::Cancel, state.sleepPlan.revision, minutes_};
                 else if (pressed == "join-sleep" && state.sleepPlan.guarding(state.localPlayer) && contains("sleep-rest-sleep"))
-                    action_ = SleepAction{SleepActionKind::Accept, state.sleepPlan.revision, minutes_};
+                    action_ = SleepAction{SleepActionKind::Accept, state.sleepPlan.revision, minutes_, replenish_};
             }
             continue;
         }

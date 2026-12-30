@@ -1,4 +1,5 @@
 #include "ground_items.hpp"
+#include "inventory/pickup_placement.hpp"
 #include "weapon_switch.hpp"
 #include "object_interaction.hpp"
 #include "camera.hpp"
@@ -30,12 +31,8 @@ std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot
         if (spraySlot(slot)) {
             if (firstSpraySlot+entry.item.sprayColor()!=slot) continue;
         } else if (slot == craftedSlot ? !entry.item.crafted() : !entry.weapon || entry.weapon->slot != slot) continue;
-        for (const auto& [reference, container] : inventory.layout())
-            for (int rotation : {0, 90}) for (int y = 0; y < container.grid.height; ++y) for (int x = 0; x < container.grid.width; ++x) {
-                const ItemPlacement destination{reference, x, y, rotation};
-                auto candidate = inventory;
-                if (candidate.insert(entry.item, entry.quantity, destination)) return GroundWeaponShortcut{entry, destination};
-            }
+        if (const auto destination = pickupPlacement(inventory, entry.item, entry.quantity))
+            return GroundWeaponShortcut{entry, *destination};
     }
     return {};
 }

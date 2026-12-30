@@ -86,8 +86,8 @@ InventoryContents loadInventoryContents(const Path& root) {
             if (id.empty() || !std::all_of(id.begin(),id.end(),[](char c) {
                 return (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_';
             })) invalid(file,"invalid equipment ID "+id);
-            // Preserve authored grips and spray colors when assigning an instance ID.
-            auto instance=item.crafted() || item.sprayColor()!=noSprayColor ?
+            // Preserve authored grips, spray colors and the supply type used for replenishment.
+            auto instance=item.crafted() || item.sprayColor()!=noSprayColor || item.hasTag("replenishable") ?
                 item.renamed(id) : Item(id,item.inventory(),{},item.tags());
             if (entry->contains("fill_litres")) {
                 const auto fill=(*entry)["fill_litres"].value<double>();

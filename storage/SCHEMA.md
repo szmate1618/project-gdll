@@ -130,8 +130,8 @@ replaces the legacy `<id>.tags.txt` source; an absent inline field retains
 the sidecar parser and its validation.
 
 The hip holster accepts `handgun`, both shoulder slings accept `long_gun`, and the
-tactical backpack's scabbard accepts `sword`. Quick pickup tries compatible
-tag-restricted backpack compartments before the main grid. The vest, belt,
+tactical backpack's scabbard accepts `sword`. Quick pickup chooses the lowest
+access time across all compatible compartments and orientations. The vest, belt,
 chest pouch and remaining backpack compartments accept all tags. Startup placement
 validation and drag/drop previews enforce the rule, including swaps and rotated
 items. Rotation never changes item tags. The item must also fit the grid.
@@ -142,6 +142,14 @@ Item descriptors use `schema_version = 2`. Equipment in `storage/items/`
 defaults to a single item. A stackable supply adds `stackable = true` and a
 positive `max_stack`; its `[equipment.<instance-id>]` entry in `inventory.toml`
 must then include `quantity`. Nonstackable equipment omits that field.
+
+Use the `replenishable` tag to opt equipment into
+[ready-access replenishment](../docs/INVENTORY.md#ready-access-storage).
+Instances of the same descriptor share a supply type. Gathered stones carry
+`stone`, `throwable` and `replenishable` and match other stones even when
+their generated IDs differ. The `throwable` tag alone leaves items such as
+stakes out. Ammo and grenade weapons (including Molotovs) already use
+`ammo_type` and need no extra tag.
 
 | Descriptor field | Meaning |
 | --- | --- |

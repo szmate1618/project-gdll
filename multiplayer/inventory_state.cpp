@@ -70,6 +70,7 @@ std::optional<glm::vec2> takeInventoryActions(Command& command, std::vector<view
 InventoryState captureInventory(const viewer::PlayerInventory& inventory, const viewer::Weapons* weapons) {
     InventoryState state;
     state.hotbar = inventory.hotbar();
+    state.vacantSlots = inventory.vacantSlots();
     for (const auto& [id, item] : inventory.shortcutItems()) {
         InventoryShortcutState entry;
         entry.id = id; entry.prototype = item.prototype();
@@ -132,8 +133,10 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
     contents.skills = catalog.skills();
     contents.definitions = catalog.definitions();
     contents.hotbar = state.hotbar;
+    contents.vacantSlots = state.vacantSlots;
     for (const auto& entry : state.shortcutItems) {
         if (contents.shortcutItems.count(entry.id)) return false;
+        changed |= inventory.shortcutGround(entry.id) != entry.ground;
         try { contents.shortcutItems.emplace(entry.id, restore(catalog, entry.id, entry.prototype, entry.crafted)); }
         catch (const std::exception&) { return false; }
         if (entry.ground) contents.shortcutGround.emplace(entry.id, entry.ground);

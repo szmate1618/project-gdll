@@ -1,5 +1,6 @@
 #include "ground_items.hpp"
 #include "inventory/item_mass.hpp"
+#include "inventory/pickup_placement.hpp"
 #include "canopy.hpp"
 #include "camera.hpp"
 #include "door_layer.hpp"
@@ -58,7 +59,9 @@ bool insertGroundItem(const GroundItem& entry, PlayerInventory& inventory, Weapo
         while (inventory.owns(itemId)) itemId += "_";
     }
     if (!inventory.insert(entry.item.renamed(itemId), entry.quantity, destination)) return false;
-    if (entry.weapon && !weapons.storeWeapon(*inventory.find(itemId), *entry.weapon)) return false;
+    const auto& acquired = *inventory.find(itemId);
+    if (entry.weapon && !weapons.storeWeapon(acquired, *entry.weapon)) return false;
+    inventory.assignPickupShortcut(acquired);
     weapons.syncAmmo(inventory);
     return true;
 }
@@ -212,10 +215,8 @@ bool GroundItems::takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons
     auto candidateWeapons = weapons;
     for (const auto& [targetId, placement] : inventory.placements()) {
         if (placement.storage != destination.storage || placement.x != destination.x || placement.y != destination.y) continue;
-        const auto& target = *inventory.find(targetId);
-        const int count = inventory.quantity(targetId);
-        if (!itemStacksCompatible(found->item,target) || found->quantity > target.inventory().maxStack-count) continue;
-        if (!candidateInventory.setQuantity(targetId,count+found->quantity)) return false;
+        if (!canMergePickup(inventory, found->item, found->quantity, targetId)) continue;
+        if (!candidateInventory.setQuantity(targetId, inventory.quantity(targetId) + found->quantity)) return false;
         inventory = std::move(candidateInventory);
         weapons.syncAmmo(inventory);
         remove(index);
@@ -361,24 +362,10 @@ bool GroundItems::pickUp(Weapons& weapons, PlayerInventory& inventory, const Cam
 }
 bool GroundItems::store(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
     glm::vec3 reachOrigin, bool gripped, bool reserved) {
-    const auto& pack = inventory.storage().backpack;
-    if (!pack) return false;
     const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const auto& entry) { return entry.id == id; });
     if (found == entries_.end()) return false;
-    const auto tryGrid = [&](const std::string& reference, const StorageGrid& grid) {
-        if (!inventoryItemAllowed(grid, found->item)) return false;
-        for (int rotation : {0,90}) {
-            const auto rect = inventoryRectangle(found->item, {reference,0,0,rotation});
-            for (int y = 0; y <= grid.height - rect.height; ++y)
-                for (int x = 0; x <= grid.width - rect.width; ++x)
-                    if (takeImpl(id, inventory, weapons, {reference,x,y,rotation}, reachOrigin, gripped, reserved)) return true;
-        }
-        return false;
-    };
-    // Prefer dedicated storage such as a sword scabbard. Leave ordinary pockets for manual placement.
-    for (const auto& slot : pack->slots)
-        if (!slot.grid.allowedTags.empty() && tryGrid(backpackStorageReference(pack->id,slot.id),slot.grid)) return true;
-    return tryGrid(backpackStorageReference(pack->id),pack->grid);
+    const auto destination = pickupPlacement(inventory, found->item, found->quantity);
+    return destination && takeImpl(id, inventory, weapons, *destination, reachOrigin, gripped, reserved);
 }
 bool GroundItems::equip(Weapons& weapons, PlayerInventory& inventory, const Camera& camera,
     const CollisionWorld& collision, glm::vec3 velocity, std::optional<PhysicsProp> held) {
@@ -412,14 +399,20 @@ bool GroundItems::equipCrafted(Weapons& weapons,PlayerInventory& inventory,const
     const auto* source=find(*prop);
     if (!source || source->item.grips().empty() || glm::distance(prop->center(),camera.position())>5 || (!held && prop->grabbed())) return false;
     const auto item=withoutWallMount(source->item);
+    if (inventory.owns(item.id())) return false;
     const auto old=weapons.craftedItem() ? std::optional<Item>(*weapons.craftedItem()) : std::nullopt;
     auto candidate=weapons;
     if (!candidate.equipCrafted(item)) return false;
-    // Prefer backpack ownership, but a full backpack must still allow the
+    // Prefer inventory ownership, but full storage must still allow the
     // equipped hand slot to own this complete immutable custom definition.
-    if (!store(*id,inventory,candidate,prop->center(),held.has_value(),reserved)) erase(*id);
-    if (old && old->id()!=item.id() && !inventory.owns(old->id()))
-        add(withoutWallMount(*old),0,{},camera.position()+camera.direction()*.8f);
+    if (!store(*id,inventory,candidate,prop->center(),held.has_value(),reserved)) {
+        if (!erase(*id)) return false;
+        inventory.assignPickupShortcut(item);
+    }
+    if (old && old->id()!=item.id() && !inventory.owns(old->id())) {
+        const auto dropped = add(withoutWallMount(*old),0,{},camera.position()+camera.direction()*.8f);
+        inventory.rememberGroundShortcut(old->id(), dropped);
+    }
     weapons=std::move(candidate);
     return true;
 }
@@ -453,20 +446,9 @@ bool GroundItems::equipImpl(Weapons& weapons, PlayerInventory& inventory, const 
         InventoryDrag outgoing(candidateInventory);
         if (!outgoing.pickUp(item->id()) || !outgoing.release() || !candidateWeapons.discard(slot)) return false;
     }
-    const auto acquire = [&] {
-        for (const auto& [reference, container] : candidateInventory.layout()) {
-            for (int rotation : {0,90}) for (int y = 0; y < container.grid.height; ++y) for (int x = 0; x < container.grid.width; ++x) {
-                auto attemptInventory = candidateInventory;
-                auto attemptWeapons = candidateWeapons;
-                if (!insertGroundItem(entry, attemptInventory, attemptWeapons, {reference,x,y,rotation})) continue;
-                candidateInventory = std::move(attemptInventory);
-                candidateWeapons = std::move(attemptWeapons);
-                return true;
-            }
-        }
-        return false;
-    };
-    if (!acquire() || !candidateWeapons.equip(entry.weapon->slot, entry.item.id())) return false;
+    const auto destination = pickupPlacement(candidateInventory, entry.item, entry.quantity);
+    if (!destination || !insertGroundItem(entry, candidateInventory, candidateWeapons, *destination) ||
+        !candidateWeapons.equip(entry.weapon->slot, entry.item.id())) return false;
     if (dropped) {
         const auto id = add(dropped->item, dropped->quantity, dropped->weapon, center, velocity,
             glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));

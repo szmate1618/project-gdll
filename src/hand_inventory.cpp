@@ -1,5 +1,6 @@
 #include "hand_inventory.hpp"
 #include "collision_world.hpp"
+#include "inventory/pickup_placement.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -34,6 +35,7 @@ bool HandInventory::begin(const std::string& item, bool crafting) {
 void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
     syncLiquidFill(ground);
     if (!active()) { interaction.cancel(); return; }
+    const bool thrown = groundId_ && interaction.thrownProp() && interaction.thrownProp() == ground.prop(*groundId_);
     interaction.cancel();
     if (singleNail_) {
         if (groundId_ && ground.prop(*groundId_)) ground.reserve(*groundId_, false);
@@ -49,7 +51,7 @@ void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground,
             const auto item = drag_.held()->item;
             weapons.discardItem(item);
             if (weapons.craftedItem() && weapons.craftedItem()->id()==item) weapons.clearCrafted();
-            drag_.release();
+            drag_.release(thrown);
             inventory_.rememberGroundShortcut(item, *groundId_);
         } else drag_.cancel();
     } else drag_.cancel();
@@ -136,7 +138,16 @@ bool HandInventory::store(PlayerInteraction& interaction, GroundItems& ground, W
     if (!prop) { if (!interaction.craftingMode()) interaction.cancel(); return false; }
     // The existing grip establishes reach even when cursor motion has lifted
     // the item beyond the ground query radius measured from the player feet.
-    if (ground.storeProp(*prop,inventory_,weapons,true)) {
+    // Returning a split crafting supply (e.g. a parked nail) to the drawer
+    // restores its source stack when possible, even after the preview ended.
+    const auto* entry = interaction.craftingMode() ? ground.find(*prop) : nullptr;
+    const auto source = entry ? inventory_.placements().find(entry->item.id()) : inventory_.placements().end();
+    const bool restoreStack = source != inventory_.placements().end() &&
+        canMergePickup(inventory_, entry->item, entry->quantity, entry->item.id());
+    const bool stored = restoreStack
+        ? ground.takeImpl(entry->id, inventory_, weapons, source->second, prop->center(), true)
+        : ground.storeProp(*prop, inventory_, weapons, true);
+    if (stored) {
         interaction.cancel();
         return true;
     }

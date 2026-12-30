@@ -1,4 +1,5 @@
 #include "inventory_state.hpp"
+#include "campaign_checkpoint.hpp"
 #include "inventory/crafted_item.hpp"
 #include "inventory/inventory_config.hpp"
 #include "collision_world.hpp"
@@ -217,6 +218,44 @@ void soakingTransfers(const viewer::PlayerInventory& catalog) {
     malformed.players[0].equippedCrafted->model.parts[0].tags={"rag","rag"};
     rejects([&] { multiplayer::encode(malformed); },"Duplicate component tags must fail wire validation");
 }
+void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
+    viewer::PlayerInventory owner(catalog.storage(),{}), replica(catalog.storage(),{});
+    const auto& bottle = *catalog.find("molotovs_1");
+    const auto vest = "body/tactical_vest/lower_right";
+    require(owner.insert(bottle,1,{vest,0,0}) && owner.consume(bottle.id(),1),
+            "Could not deplete a ready bottle for replication");
+    multiplayer::Snapshot snapshot;
+    multiplayer::PlayerState player; player.id=1;
+    player.inventoryState=multiplayer::captureInventory(owner);
+    snapshot.players.push_back(player);
+    const auto received = *roundTrip(snapshot).players.front().inventoryState;
+    require(multiplayer::applyInventory(replica,catalog,received) && replica.items().empty() &&
+            replica.vacantSlots().size()==1 && replica.vacantSlots().front().placement.storage==vest,
+            "An invisible reservation must survive the wire without inventing inventory");
+    auto invalid=received;
+    invalid.vacantSlots.push_back(invalid.vacantSlots.front());
+    require(!multiplayer::applyInventory(replica,catalog,invalid) && replica.vacantSlots().size()==1,
+            "Overlapping reservations must be rejected atomically");
+    multiplayer::CampaignCheckpoint checkpoint;
+    checkpoint.operators["operator"].inventory=received;
+    const auto saved=multiplayer::decodeCheckpoint(multiplayer::encodeCheckpoint(checkpoint));
+    require(multiplayer::applyInventory(replica,catalog,saved.operators.at("operator").inventory) &&
+            replica.vacantSlots().size()==1 && !replica.allowsPickup(vest,{"",0,1,1,1},*catalog.find("pistol_rounds_1")) &&
+            replica.allowsPickup(vest,{"",0,0,1,2},bottle),
+            "Saved affinity must protect both cells and accept the matching supply");
+}
+void handOnlyShortcut(const viewer::PlayerInventory& catalog, const viewer::Item& item) {
+    viewer::PlayerInventory owner(catalog.storage(),{}), replica(catalog.storage(),{});
+    owner.assignPickupShortcut(item);
+    require(multiplayer::applyInventory(replica,catalog,multiplayer::captureInventory(owner)) &&
+            !replica.owns(item.id()) && replica.hotbar()[0]==item.id(),
+        "An equipped grip outside storage must keep its shortcut on the client");
+    owner.rememberGroundShortcut(item.id(),17);
+    bool changed=false;
+    require(multiplayer::applyInventory(replica,catalog,multiplayer::captureInventory(owner),&changed) &&
+            changed && replica.shortcutGround(item.id())==17,
+        "Dropping a hand-only grip must refresh the hotbar even when its key stays the same");
+}
 void liquidTransfers(const viewer::PlayerInventory& catalog) {
     const auto* definition=catalog.definition("gasoline_can");
     require(definition && !catalog.owns("gasoline_can"),"A world container must resolve independently of starting ownership");
@@ -255,6 +294,7 @@ int main() {
     try {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         const auto catalog=viewer::loadPlayerInventory(root);
+        readyAccessSnapshots(catalog);
         carriedWeaponSnapshots(catalog, root);
         liquidTransfers(catalog);
         soakingTransfers(catalog);
@@ -269,6 +309,7 @@ int main() {
         auto definition=base.inventory(); definition.meleeDamage=.35f;
         const auto custom=viewer::Item(base.id(),definition,base.gameplay(),base.tags()).withCrafting(model,
             {{{0,.45f,.015f},glm::angleAxis(.7f,glm::vec3(0,1,0))}}).renamed("crafted_broom_1");
+        handOnlyShortcut(catalog,custom);
         viewer::InventoryContents empty; empty.skills=catalog.skills();
         viewer::PlayerInventory owner(catalog.storage(),empty), replicaInventory(catalog.storage(),empty);
         const auto reference=viewer::backpackStorageReference(catalog.storage().backpack->id);

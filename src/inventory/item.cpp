@@ -189,7 +189,7 @@ Item Item::withCrafting(ItemModelConfig model, std::vector<ItemGrip> grips) cons
     auto tags=tags_;
     tags.erase(std::remove_if(tags.begin(),tags.end(),[](const std::string& tag) {
         return tag=="canopy" || tag=="nail" || tag=="bind" || tag=="binding_marker" || tag=="stake" || tag=="throwable" ||
-            tag=="wall_mounted";
+            tag=="replenishable" || tag=="wall_mounted";
     }),tags.end());
     for (const auto* tag:{"crafted","melee","crafting"})
         if (std::find(tags.begin(),tags.end(),tag)==tags.end()) tags.emplace_back(tag);
@@ -239,8 +239,11 @@ bool itemStacksCompatible(const Item& source, const Item& target) {
     if (!a.stackable || !b.stackable || a.type != b.type || a.quantityUnit != b.quantityUnit) return false;
     if (a.type == "ammo") return a.ammoType == b.ammoType;
     if (source.tags()!=target.tags() || a.model.parts.size()!=b.model.parts.size()) return false;
+    // Two different supplies can have identical tags and impact sounds.
+    const bool replenish = source.hasTag("replenishable");
+    if (replenish && source.prototype() != target.prototype()) return false;
     for (std::size_t part=0;part<a.model.parts.size();++part)
         if (a.model.parts[part].tags!=b.model.parts[part].tags) return false;
-    return !a.acoustics.empty() && a.acoustics == b.acoustics;
+    return (replenish || !a.acoustics.empty()) && a.acoustics == b.acoustics;
 }
 } // namespace viewer

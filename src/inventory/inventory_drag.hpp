@@ -38,7 +38,7 @@ public:
     bool advance(double seconds);
     void cancel();
     // Commit the swap chain and relinquish the held item to the world.
-    bool release();
+    bool release(bool thrown = false);
     // Assignment may restore a simple pickup, never roll back a completed swap.
     bool canAssignShortcut() const;
 private:

@@ -114,6 +114,8 @@ class ClientBundleTests(unittest.TestCase):
         package = io.BytesIO()
         executable = "godollo_client.exe" if platform == "windows" else "godollo_client"
         files = {**self.configs, executable: b"game binary", "licenses/license.txt": b"License notice"}
+        for path in ("ui/hud.rml", "ui/sleep-drawer.rcss"):
+            files[path] = (Path(__file__).resolve().parents[1] / path).read_bytes()
         if platform == "windows":
             files["OpenAL32.dll"] = b"audio library"
             with zipfile.ZipFile(package, "w") as archive:
@@ -155,6 +157,8 @@ class ClientBundleTests(unittest.TestCase):
                     for name, data in self.assets.items():
                         self.assertEqual(archive.read(prefix + name), data)
                     self.assertEqual(archive.read(prefix + "licenses/license.txt"), b"License notice")
+                    self.assertIn(b'id="sleep-replenish-box"', archive.read(prefix + "ui/hud.rml"))
+                    self.assertIn(b"#sleep-replenish-box:checked", archive.read(prefix + "ui/sleep-drawer.rcss"))
                     self.assertEqual(json.loads(archive.read(prefix + "client-build.json"))["run_id"], 42)
                     self.assertTrue(archive.getinfo(prefix + "play-town.sh").external_attr >> 16 & stat.S_IXUSR)
                     if platform == "linux":

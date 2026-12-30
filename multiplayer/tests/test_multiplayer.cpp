@@ -2395,15 +2395,21 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
         scene.groundItems->erase(entry.id);
         return scene.groundItems->add(entry.item, entry.quantity, entry.weapon, player.camera.position() + direction * .8f);
     };
-    // Keep a spare backpack rectangle for the G/H pickup scenarios.
-    const auto clearedAxe=placeAtAim("reference_axe", {0, 0, -1});
-    scene.groundItems->erase(clearedAxe);
     placeAtAim("pistol", {0, 0, -1});
     const auto beforePickup = player.weapons.slot();
     submit({{Action::PickUpBackpack, "", ""}}, -90);
     require(player.inventory.owns("pistol") && player.inventory.placements().at("pistol").storage ==
-        "backpack/tactical_backpack/main" && player.weapons.slot() == beforePickup,
-        "G must use the current command aim and store in the backpack without equipping");
+        "body/hip_holster/holster" && player.weapons.slot() == beforePickup,
+        "G must use the current command aim and store in the free holster without equipping");
+    submit({{Action::AssignShortcut, "", "", 3}, {Action::AssignShortcut, "", "", 6}});
+    for (const auto* item : {"he_grenade", "molotov"}) {
+        placeAtAim(item, {0, 0, -1});
+        submit({{Action::PickUpBackpack, "", ""}}, -90);
+    }
+    const auto snapshot = world.snapshot(id);
+    require(player.inventory.hotbar()[3] == "he_grenade" && player.inventory.hotbar()[6] == "molotov" &&
+            snapshot.players.front().inventoryState && snapshot.players.front().inventoryState->hotbar == player.inventory.hotbar(),
+            "The server must publish grenade and Molotov shortcuts in pickup order");
     for (int i = 0; i < 600 && player.weapons.slot() != viewer::handlingSlot; ++i) {
         Command handling; handling.sequence = ++sequence;
         handling.slot = static_cast<std::uint8_t>(viewer::handlingSlot); handling.movement.yawDegrees = 0;
@@ -2424,7 +2430,8 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
         "Commands sent before H acknowledgement must preserve the new authoritative slot");
     placeAtAim("shotgun", {1, 0, 0});
     submit({{Action::EquipGround, "", ""}});
-    require(player.weapons.slot() == 2 && player.inventory.owns("shotgun") && !player.inventory.owns("pistol") &&
+    require(player.weapons.slot() == 2 && player.inventory.placements().at("shotgun").storage == "body/left_shoulder_sling/carry" &&
+        player.inventory.placements().at("shotgun").rotation == 90 && !player.inventory.owns("pistol") &&
         scene.groundItems->count() == 1 && groundPose(*scene.groundItems,"pistol").entry.item.id() == "pistol",
         "H must transfer the target once and drop the previously equipped weapon");
     submit({{Action::DiscardEquipped, "", ""}});
@@ -2499,7 +2506,7 @@ void serverHandInventory(const std::filesystem::path& asset) {
     require(player.interaction.grabbing(), "A released item must be grabbable through normal world interaction");
     submit({{Action::HandStore,"",""}}, false);
     require(scene.groundItems->count() == 0 && player.inventory.placements().at("pistol").storage ==
-        "backpack/tactical_backpack/main", "A regrabbed world item must return through the drawer into the backpack");
+        "body/hip_holster/holster", "A regrabbed pistol must return through the drawer into the free holster");
     scene.groundItems->add(*player.inventory.find("pistol"), 0, viewer::WeaponItem{0,12,0},
         player.camera.position() + player.camera.direction() * .7f);
     submit();

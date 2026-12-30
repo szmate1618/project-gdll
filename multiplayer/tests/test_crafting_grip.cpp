@@ -147,7 +147,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     });
     require(replicated!=groundSnapshot.groundItems.end() && replicated->crafted && replicated->crafted->id==saved.id(),
             "A completed ground assembly must replicate as a self-contained custom definition");
-    Command pickup; pickup.inventoryActions={{Action::PickUpBackpack,"",""}};
+    Command pickup; pickup.inventoryActions={{Action::AssignShortcut,"","",9},{Action::PickUpBackpack,"",""}};
     pickup.preserveEquippedSlot=true;
     send(pickup);
     require(player.weapons.slot()==viewer::craftedSlot && player.weapons.craftedItem() &&
@@ -169,7 +169,14 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     require(player.weapons.slot()==viewer::handlingSlot && switched.players.front().equippedCrafted &&
             switched.players.front().equippedCrafted->id==saved.id(),
             "Switching away from a crafted item must retain its replicated held definition");
-    send({},viewer::craftedSlot);
+    auto inventory = scene.initialInventory;
+    require(switched.players.front().inventoryState &&
+            applyInventory(inventory,scene.initialInventory,*switched.players.front().inventoryState) &&
+            inventory.hotbar()[9]==saved.id() && inventory.shortcutItem(saved.id()) && inventory.shortcutItem(saved.id())->crafted(),
+            "The acquired grip's automatic shortcut must survive snapshot restoration");
+    Command draw;
+    draw.switchItem=inventory.hotbar()[9];
+    send(draw,viewer::craftedSlot);
     for (int tick=0;tick<60 && player.weapons.slot()!=viewer::craftedSlot;++tick) send({},viewer::craftedSlot);
     require(player.weapons.slot()==viewer::craftedSlot && wire(world.snapshot(id)).players.front().equippedCrafted->grips.size()==1,
             "A retained custom item must switch back with its saved grip");

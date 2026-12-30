@@ -198,7 +198,10 @@ void movingAcrossCellsAndReconstructingLayer() {
 }
 void capturedGeometryAndAcquisition() {
     Fixture f;
-    const auto candidate=f.generator.generate({0,0}).front();
+    const auto props=f.generator.generate({0,0});
+    const auto stone=std::find_if(props.begin(), props.end(), [](const auto& p) { return p.kind == viewer::DoodadKind::Stone; });
+    require(stone!=props.end(), "Missing forest stone fixture");
+    const auto candidate=*stone;
     {
         viewer::DoodadLayer layer(f.physics,f.generator,f.state,f.assets);
         const auto eye=candidate.position+glm::vec3(0,1.7f,0);
@@ -214,6 +217,9 @@ void capturedGeometryAndAcquisition() {
         require(captured && captured->model.mesh.size()==36 && captured->model.parts.size()==1 &&
                 captured->model.massKg>0 && instance(layer,candidate.id),
                 "Doodad capture must retain its visual triangles and physical box without removing the source");
+        for (const auto* tag : {"stone", "throwable", "replenishable"})
+            require(std::find(captured->tags.begin(),captured->tags.end(),tag)!=captured->tags.end(),
+                    "A captured stone must be identifiable across separate world instances");
         const auto& mesh=asset.primitives[0];
         const auto& vertex=mesh.vertices[mesh.indices[0]];
         const auto expected=glm::vec3(sourceTransform*asset.draws[0].transform*glm::vec4(vertex.position,1));

@@ -1174,13 +1174,16 @@ Tap **F** to drop, or keep left held and hold **F** and release to throw (full
 charge and automatic release after two seconds). Without grabbing first, **F**
 pushes the object under the crosshair within reach; holding **F** charges a stronger push. Switching
 actions, opening menus or releasing input cancels grips and charges.
-**G** picks up a held or targeted equippable item into the backpack if it fits,
-without changing the equipped weapon. **H** picks up and equips a weapon,
-dropping the current weapon. Failed transfers preserve both items. Outside
+**G** picks up a held or targeted equippable item. The server chooses the
+fastest compatible spot across body and backpack storage. **H** picks up and
+equips a weapon, dropping the current weapon. Both keys equip items with saved
+grips. Firearms, melee weapons, HE grenades, Molotovs and spray cans take the
+first free hotbar slot from **0** through **9**. Existing shortcuts stay in
+place. Failed transfers preserve both items. Outside
 Object handling, **F** discards the equipped weapon.
 
 In free play, aim at a [spray can](../docs/VIEWER.md#spray-paint) beside the
-starting liquids and press **H** to equip it in a free backpack cell. Hold
+starting liquids and press **H** to equip it in a free storage cell. Hold
 left mouse to draw on ground, walls and floors within 2 m. The client previews
 the stroke immediately. The server checks reach and blockers, spends the
 paint, emits the hiss for zombie hearing and keeps the ordered strokes for
@@ -1193,8 +1196,8 @@ right to open the scrollable equipment list. Hold left mouse on an item to
 retrieve it after its server-calculated access time. Release outside the drawer
 to drop it, or inside to restore its original storage position. Closing and
 reopening the drawer while continuously holding preserves that position. After
-a ground drop and regrab, returning it searches the main backpack grid; a full
-backpack leaves the released item on the ground. A rejected return briefly
+a ground drop and regrab, returning it searches all compatible storage. If
+nothing fits, the released item stays on the ground. A rejected return briefly
 highlights the list in red and displays “Can’t store item”. These transfers preserve ammo
 and weapon magazines and use the same rules in standalone and multiplayer.
 
@@ -1204,8 +1207,18 @@ equipped. Tab frees the cursor; click Sleep to see the current game day and
 Other players see a notification offering Accept, Stand guard, or another
 duration. The server shares the proposal and each player's response, rejects
 responses to superseded proposals, and asks everyone again when the duration
-changes. Plans can be cancelled or responses withdrawn. Agreement blacks out
-accepted sleepers' screens, with a remaining-time display and Wake up control;
+changes. Plans can be cancelled or responses withdrawn.
+
+**Replenish ready-access storage** is checked by default. Each player chooses
+independently. When the agreed duration ends, the server refills opted-in
+sleepers' [ready-access slots](../docs/INVENTORY.md#ready-access-storage)
+from their own backpacks. Standing guard and interrupted sleep skip this step.
+Protocol 139 carries this preference and the reserved slots left by used
+supplies. Campaign checkpoint version 3 saves these slots and the reader
+also accepts versions 1 and 2.
+
+Once everyone agrees, sleepers see a black screen with the remaining time
+and a Wake up control.
 Escape opens the mission menu without waking sleepers. Guards use the same blackout on automatic watch,
 with Go to sleep and Wake up controls. Guarded sleep also targets 30× normal speed,
 retaining fixed physics ticks and sending snapshots at 20 Hz of wall time. All participants'
@@ -1421,18 +1434,20 @@ resets zoom.
 Held aim keeps the camera steady. The hands, crosshair and shot center follow
 one [sight calculation](../docs/VIEWER.md#prototype-weapons-and-inventory).
 The client predicts the slower aimed walk and the server applies the same cap.
-Protocol 138 carries the raise fraction and eye-relative sight direction for
+The protocol carries the raise fraction and eye-relative sight direction for
 the pistol, SMG and shotgun. Other clients interpolate the pose and fit both
 palms to the displayed weapon, including recoil and shotgun pump travel.
 Use matching clients, servers and weapon settings.
 
-Slot 5 throws a grey/red octagonal HE grenade on left click. The server owns
-its 3-second fuse, shared prop physics, 8 m occluded blast, and outward impulses.
+The starter HE grenade is on **6**. Equip it and left click to throw it.
+The server controls its 3-second fuse, shared prop physics, 8 m occluded blast
+and outward impulses.
 Clients interpolate thrown bodies and show the short explosion point light;
 the flashlight toggle does not disable that light. Grenade settings and starting
 counts are in `storage/weapons/he_grenade.gameplay.toml` and `inventory.toml`.
 
-Assign the Molotov cocktail to a hotbar slot from Inventory to use it.
+Assign the starter Molotov to a hotbar slot in Inventory. Molotovs picked up
+during play take the first free slot automatically.
 The server owns throwing and the bottle's
 first physical impact, including hits on animated zombies, then replicates only
 its impact ID, position, incoming flight direction and age. Each client casts

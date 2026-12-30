@@ -61,7 +61,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 138; // Firearm raise and eye-relative sight direction.
+constexpr std::uint32_t protocolVersion = 139; // Personal sleep preferences and vacant ready-access slots.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -202,6 +202,7 @@ struct InventoryState {
     std::vector<InventoryEntryState> items;
     std::array<std::string, 10> hotbar;
     std::vector<InventoryShortcutState> shortcutItems; // Metadata only, never carried ownership.
+    std::vector<viewer::ReadyAccessSlot> vacantSlots{};
 };
 struct GroundPanelState {
     glm::vec3 center{0};

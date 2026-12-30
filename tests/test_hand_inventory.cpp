@@ -1,5 +1,7 @@
 #include "hand_inventory.hpp"
 #include "inventory/inventory_config.hpp"
+#include "weapon_reload.hpp"
+#include "weapon_switch.hpp"
 #include "collision_world.hpp"
 #include <cmath>
 #include <iostream>
@@ -12,10 +14,6 @@ int main() {
     try {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
-        // Reserve room for the pistol's later backpack pickup independently of
-        // how many crafting tools the starter loadout carries.
-        viewer::InventoryDrag clearBackpack(inventory);
-        require(clearBackpack.pickUp("reference_axe") && clearBackpack.release(), "Could not clear fixture backpack space");
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
         auto physics = std::make_shared<viewer::PhysicsWorld>();
         viewer::BoxLayer boxes(physics);
@@ -26,6 +24,30 @@ int main() {
         viewer::HandInventory hand(inventory);
         viewer::Camera camera;
         camera.setPosition({0,1.65f,0});
+        {
+            viewer::PlayerInventory supplies(inventory.storage(), {});
+            auto gear = weapons;
+            gear.retainOnly(viewer::handlingSlot);
+            viewer::HandInventory hands(supplies);
+            const auto& model = inventory.find("hunting_knife")->inventory().model;
+            const auto stone = viewer::Item("world_prop_1", inventory.find("hunting_knife")->inventory(), {},
+                {"stone", "throwable", "replenishable"}).withModel(model).withFootprint(1,1);
+            const auto spare = viewer::Item("world_prop_2", stone.inventory(), {}, stone.tags()).withModel(model);
+            const auto vest = "body/tactical_vest/upper_left";
+            require(supplies.insert(stone,0,{vest,0,0}) && supplies.insert(spare,0,{"backpack/tactical_backpack/main",0,0}) &&
+                    hands.begin(stone.id()), "Could not retrieve a ready stone");
+            hands.update(10, camera, interaction, boxes, ground, gear, collision);
+            require(interaction.grabbing() && interaction.press(viewer::Hand::Throw, camera, doors, boxes, collision, 1),
+                    "Could not charge a physical throw");
+            interaction.release(viewer::Hand::Throw, camera, doors, boxes, collision, 2);
+            hands.update(0, camera, interaction, boxes, ground, gear, collision);
+            require(!supplies.owns(stone.id()) && ground.count() == 1 && supplies.vacantSlots().size() == 1,
+                    "A charged throw must leave the ready position reserved");
+            gear.replenishReadyAccess(supplies);
+            require(supplies.placements().at(spare.id()).storage == vest && supplies.vacantSlots().empty() &&
+                    ground.poses().front().entry.item.id() == stone.id(), "Refill must move a different stone and leave the thrown one alone");
+            ground.erase(ground.poses().front().entry.id);
+        }
         {
             const auto quantity=inventory.quantity("pistol_rounds_1");
             require(inventory.setQuantity("pistol_rounds_1",0) && !hand.begin("pistol_rounds_1") && !hand.active(),
@@ -75,17 +97,19 @@ int main() {
         const auto droppedId = ground.poses()[0].entry.id;
         require(interaction.grip(camera, boxes, *ground.prop(droppedId)), "Could not regrab dropped item");
         require(hand.store(interaction, ground, weapons), "Could not store regrabbed item");
-        require(inventory.placements().at("pistol").storage == "backpack/tactical_backpack/main" &&
+        require(inventory.placements().at("pistol").storage == "body/hip_holster/holster" &&
             weapons.state(0).owned && weapons.state(0).loaded == 12 && ground.count() == 0,
-            "An item regrabbed after a drop must use suitable backpack space, preserving its magazine");
+            "A regrabbed pistol must use the fastest available slot and preserve its magazine");
 
         const auto raisedId = ground.add(*inventory.find("pistol_rounds_1"), 7, {}, {1.4f,2.5f,-.7f});
         require(interaction.grip(camera, boxes, *ground.prop(raisedId)), "Could not grip lifted-item fixture");
         require(hand.store(interaction, ground, weapons) && ground.count() == 0 && inventory.ammoCount("pistol_rounds") == 127,
-            "A held item lifted beyond ground-query reach must still fit into the backpack");
+            "A held item lifted beyond ground-query reach must still fit into storage");
 
-        // Fill a one-cell backpack; releasing over the drawer still drops the item.
+        // Fill the only general-purpose cell. The remaining holster rejects ammo.
         auto storage = viewer::loadStorageLoadout(root / "storage"); storage.backpack->grid = {1,1,0};
+        storage.backpack->slots.clear();
+        storage.equipment.resize(1);
         auto fullItem = inventory.find("pistol_rounds_1")->renamed("full");
         viewer::InventoryContents fullContents;
         fullContents.owned.emplace("full", fullItem); fullContents.quantities.emplace("full", fullItem.inventory().maxStack);
@@ -102,7 +126,7 @@ int main() {
         require(interaction.grip(camera, boxes, *ground.prop(extraId)), "Could not regrab a rejected pickup fixture");
         require(!fullHand.pickUp(interaction, ground, weapons, camera, collision) && interaction.grabbing() &&
             ground.count() == 1 && fullHand.rejectedStores() == 2,
-            "An explicit backpack pickup must preserve the physical grip when the backpack is full");
+            "G must preserve the physical grip when no compatible storage is free");
         interaction.cancel();
         require(hand.rejectedStores() == 0, "Successful returns must not report a rejection");
         {
@@ -112,18 +136,21 @@ int main() {
             viewer::PlayerInventory reservedInventory(storage, reservedContents);
             viewer::HandInventory reservedHand(reservedInventory);
             auto reservedWeapons = weapons;
-            reservedWeapons.synchronizeOwnership(reservedInventory, 0, 12);
+            reservedWeapons.synchronizeOwnership(reservedInventory, 0, 7);
             viewer::GroundItems reservedGround(physics);
             viewer::PlayerInteraction reservedInteraction;
             require(reservedHand.begin("pistol"), "Could not retrieve a reserved full-backpack fixture");
             reservedHand.update(reservedHand.duration(), camera, reservedInteraction, boxes, reservedGround, reservedWeapons, collision);
+            viewer::WeaponReload reload;
+            require(reload.begin(reservedWeapons, reservedInventory, 0), "Could not start the conflicting reload");
             require(!reservedHand.pickUp(reservedInteraction, reservedGround, reservedWeapons, camera, collision) &&
                 reservedHand.active() && reservedInteraction.grabbing() && reservedInventory.owns("pistol") &&
-                reservedInventory.held() && reservedWeapons.state(0).loaded == 12 && reservedGround.count() == 1,
-                "A full backpack must preserve a reserved preview transaction and its magazine");
+                reservedInventory.held() && reservedWeapons.state(0).loaded == 7 && reservedGround.count() == 1,
+                "A reload must preserve a reserved preview transaction and its magazine");
+            reload.cancel(reservedWeapons);
             require(reservedHand.store(reservedInteraction, reservedGround, reservedWeapons) &&
                 reservedInventory.placements().at("pistol").storage == original.storage && reservedGround.count() == 0,
-                "A rejected backpack pickup must retain the original-location return privilege");
+                "A rejected pickup must retain the original-location return privilege");
         }
         require(hand.begin("pistol"), "Could not start lost-grip fixture"); update(hand.duration());
         const auto lostId = *ground.idOf(*interaction.heldProp());
@@ -135,19 +162,17 @@ int main() {
             "A lost grip must end the original-location return privilege and commit ownership");
         {
             auto swapInventory = viewer::loadPlayerInventory(root);
-            viewer::InventoryDrag clearSwapBackpack(swapInventory);
-            require(clearSwapBackpack.pickUp("reference_axe") && clearSwapBackpack.release(), "Could not clear swap fixture backpack space");
             viewer::Weapons swapWeapons(root / "storage/weapons", root / "inventory.toml", true);
             viewer::GroundItems swapGround(physics);
             viewer::PlayerInteraction swapInteraction;
             viewer::HandInventory swapHand(swapInventory);
             swapWeapons.equip(1);
-            require(swapHand.begin("pistol"), "Could not retrieve a backpack pickup fixture");
+            require(swapHand.begin("pistol"), "Could not retrieve a pistol for G pickup");
             swapHand.update(swapHand.duration(), camera, swapInteraction, boxes, swapGround, swapWeapons, collision);
             require(swapHand.pickUp(swapInteraction, swapGround, swapWeapons, camera, collision) &&
-                swapInventory.placements().at("pistol").storage == "backpack/tactical_backpack/main" &&
+                swapInventory.placements().at("pistol").storage == "body/hip_holster/holster" &&
                 swapWeapons.slot() == 1 && swapWeapons.state(0).loaded == 12 && !swapHand.active() && swapGround.count() == 0,
-                "Explicit backpack pickup must move a reserved preview into the backpack without equipping it");
+                "G must move a reserved preview into the fastest slot without equipping it");
             require(swapHand.begin("pistol"), "Could not retrieve an equip-swap fixture");
             swapHand.update(swapHand.duration(), camera, swapInteraction, boxes, swapGround, swapWeapons, collision);
             require(swapHand.equip(swapInteraction, swapGround, swapWeapons, camera, collision, {}),
@@ -234,26 +259,35 @@ int main() {
             auto starting=viewer::loadPlayerInventory(root);
             const auto model=starting.find("broom")->inventory().model;
             const viewer::ItemGrip grip{{.025f,.3f,-.015f},glm::angleAxis(.5f,glm::vec3(0,1,0))};
-            const auto custom=starting.find("pistol")->withCrafting(model,{grip}).renamed("crafted_world_pickup");
+            const auto custom=starting.find("broom")->withCrafting(model,{grip}).renamed("crafted_world_pickup");
             const auto id=customGround.add(custom,0,{},camera.position()+camera.direction()*.7f);
             require(customInteraction.grip(camera,boxes,*customGround.prop(id)),"Could not grip a world custom item");
             require(customHand.pickUp(customInteraction,customGround,customWeapons,camera,collision) &&
                     !customInteraction.grabbing() && customGround.count()==0 && customWeapons.slot()==viewer::craftedSlot &&
-                    customWeapons.craftedItem() && !customInventory.owns(custom.id()) && customInventory.items().size()==1,
+                    customWeapons.craftedItem() && !customInventory.owns(custom.id()) && customInventory.items().size()==1 &&
+                    customInventory.hotbar()[0]==custom.id() && !customInventory.shortcutGround(custom.id()),
                     "G must equip a gripped custom item despite a full backpack");
+            viewer::WeaponSwitch draw;
+            require(customWeapons.equip(viewer::handlingSlot) &&
+                    !draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,"another_tool") &&
+                    draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,customInventory.hotbar()[0]) &&
+                    draw.update(customWeapons,customInventory,10) && customWeapons.equipped().itemId==custom.id(),
+                    "The shortcut must reselect only the exact gripped item retained outside storage");
             require(customGround.discard(customWeapons,customInventory,camera,collision,{}) &&
                     !customWeapons.craftedItem() && customGround.count()==1,
                     "Dropping a custom item must transfer the complete held copy back to the ground");
             const auto droppedPoses=customGround.poses();
             const auto& dropped=droppedPoses[0].entry;
-            require(dropped.item.id()==custom.id() && dropped.item.grips().size()==1 && !dropped.weapon &&
+            require(dropped.item.id()==custom.id() && customInventory.shortcutGround(custom.id())==dropped.id &&
+                    dropped.item.grips().size()==1 && !dropped.weapon &&
                     glm::distance(dropped.item.grips()[0].position,grip.position)<1e-6f &&
                     std::abs(glm::dot(dropped.item.grips()[0].rotation,grip.rotation))>.999999f &&
                     dropped.item.inventory().model.parts.size()==model.parts.size(),
                     "Custom drops must retain primitive geometry and the exact grip frame");
             require(customInteraction.grip(camera,boxes,*customGround.prop(dropped.id)) &&
                     customHand.pickUp(customInteraction,customGround,customWeapons,camera,collision) &&
-                    customWeapons.craftedItem()->grips().size()==1 && customGround.count()==0,
+                    customWeapons.craftedItem()->grips().size()==1 && customGround.count()==0 &&
+                    !customInventory.shortcutGround(custom.id()) && customInventory.hotbar()[1].empty(),
                     "A dropped crafted tool must equip again with its saved grip");
         }
         {
@@ -274,10 +308,9 @@ int main() {
                     "Retrieving a custom tool must create an ordinary reserved physical preview");
             require(customHand.pickUp(customInteraction,customGround,customWeapons,camera,collision) &&
                     !customHand.active() && !customInventory.held() && !customInteraction.grabbing() && customGround.count()==0 &&
-                    !customInventory.owns(custom.id()) && customWeapons.slot()==viewer::craftedSlot &&
+                    customInventory.placements().at(custom.id()).storage==original.storage && customWeapons.slot()==viewer::craftedSlot &&
                     customWeapons.craftedItem() && customWeapons.craftedItem()->id()==custom.id(),
-                    "G must commit a reserved custom preview exactly once into the equipped hand slot when the backpack is full");
-            customInventory=viewer::PlayerInventory(storage,contents);
+                    "G must use the compatible holster for a gripped item even with a full backpack");
             require(customHand.begin(custom.id()),"Could not retrieve the equipped custom item for release");
             customHand.update(customHand.duration(),camera,customInteraction,boxes,customGround,customWeapons,collision);
             customHand.release(customInteraction,customGround,customWeapons);

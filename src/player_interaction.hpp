@@ -21,6 +21,7 @@ public:
     std::optional<glm::vec3> panelPoint() const { return doors_.panelPoint(); }
     std::optional<std::size_t> heldBox() const { return objects_.heldBox(); }
     std::optional<PhysicsProp> heldProp() const { return objects_.heldProp(); }
+    const std::optional<PhysicsProp>& thrownProp() const { return thrownProp_; }
     std::optional<HeldPropGrip> heldGrip() const { return objects_.heldGrip(); }
     // Sample arm strength once when a throw starts, including automatic release.
     bool press(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
@@ -52,6 +53,7 @@ private:
     DoorInteraction doors_;
     ObjectInteraction objects_;
     std::optional<double> chargeStarted_;
+    std::optional<PhysicsProp> thrownProp_;
     bool chargingGrip_ = false;
     float throwSpeedScale_ = 1;
 };

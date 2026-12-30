@@ -33,6 +33,7 @@ private:
     double arrivalEndedAt_ = -1;
     const char* arrivalMessage_ = nullptr; // String literal, chosen once per arrival wake notice.
     bool open_ = false, notice_ = false, available_ = false;
+    bool replenish_ = true;
     std::string pressed_;
     std::optional<SleepAction> action_;
 };

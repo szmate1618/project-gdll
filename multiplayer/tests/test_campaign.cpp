@@ -14,6 +14,7 @@
 #include "json.hpp"
 #include "../../tests/house_fixture.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -302,6 +303,9 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
     };
     for (int i = 0; i < 60; ++i) world.step(); // Let the supplies and lids fall.
     const auto cache=world.missionStatus(id);
+    auto expectedHotbar = scene.initialInventory.hotbar();
+    constexpr std::array freeKeys{1, 2, 3, 4, 5, 6, 8, 9}; // Punch and Kick stay assigned.
+    std::size_t nextKey = 0;
     for (const auto& pose : scene.groundItems->poses()) {
         if (glm::distance(pose.body.center,cache.target)>16 || pose.entry.item.hasTag("furniture")) continue;
         const auto crate=std::find_if(cache.locations.begin(),cache.locations.end(),[&](const auto& marker) {
@@ -327,6 +331,11 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
         send(pickup);
         if (!inventory.owns(entry.item.id()) || scene.groundItems->prop(entry.id))
             throw std::runtime_error("Could not collect " + entry.item.id());
+        const auto& type = entry.item.prototype();
+        const bool weapon = type == "pistol" || type == "submachine_gun" || type == "he_grenade" || type == "hunting_knife";
+        if (weapon && nextKey < freeKeys.size()) expectedHotbar[freeKeys[nextKey++]] = entry.item.id();
+        require(inventory.hotbar() == expectedHotbar && player.inventory.hotbar() == expectedHotbar,
+                "The server and snapshot must bind the first eight weapons in pickup order and leave the ninth unbound");
     }
     if (firearmsOnly) return;
     Command shortcuts;
@@ -335,6 +344,8 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
     int number = 1;
     for (const auto* item : {"pistol", "submachine_gun", "hunting_knife", "pistol_2", "submachine_gun_2", "hunting_knife_2"})
         shortcuts.inventoryActions.push_back({Kind::AssignShortcut, item, "", number++});
+    // Keep the remaining pistols unbound for the rejected draw below.
+    for (int key : {8, 9}) shortcuts.inventoryActions.push_back({Kind::AssignShortcut, "", "", key});
     const auto initial = send(shortcuts);
     require(initial.slot == viewer::punchSlot && inventory.items().size() == 16 &&
             inventory.findByType("weapon").size() == 7 && inventory.findByTag("crafted").size() == 2 &&

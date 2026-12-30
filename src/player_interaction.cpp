@@ -10,7 +10,7 @@
 #include <cmath>
 
 namespace viewer {
-void PlayerInteraction::cancel() { chargeStarted_.reset(); objects_.cancel(); doors_.release(); }
+void PlayerInteraction::cancel() { chargeStarted_.reset(); thrownProp_.reset(); objects_.cancel(); doors_.release(); }
 void PlayerInteraction::release(Hand hand, const Camera& camera, DoorLayer& doors, BoxLayer& boxes,
                                 const CollisionWorld& world, double seconds) {
     if (hand == Hand::Left) {
@@ -36,8 +36,10 @@ void PlayerInteraction::release(Hand hand, const Camera& camera, DoorLayer& door
     if (const auto prop = objects_.heldProp()) {
         const auto center = prop->center();
         objects_.drop(); // Remove the constraint before applying momentum.
-        if (glm::distance(center, camera.position()) <= 5)
+        if (glm::distance(center, camera.position()) <= 5) {
             prop->applyImpulse(throwImpulse(prop->mass()), center);
+            if (charge > 0) thrownProp_ = prop;
+        }
     } else if (doors_.grabbedWindow() || doors_.grabbedPanel()) {
         doors_.release();
     } else if (const auto heldDoor = doors_.grabbedDoor()) {

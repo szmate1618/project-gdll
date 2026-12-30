@@ -195,6 +195,8 @@ std::optional<PropItemGeometry> DoodadLayer::captureItem(const PhysicsProp& prop
     constexpr std::array<const char*,doodadKindCount> acoustics{"branch","stone","beer_bottle"};
     auto result=captureBoxPropItem(data.bodies,prop,names[kind]);
     if (!result) return {};
+    if (entry.pose.kind == DoodadKind::Stone)
+        result->tags.insert(result->tags.end(), {"stone", "throwable", "replenishable"});
     result->acoustics=acoustics[kind];
     result->model.mesh=data.visuals[kind];
     for (auto& vertex:result->model.mesh) vertex.position*=entry.pose.scale;

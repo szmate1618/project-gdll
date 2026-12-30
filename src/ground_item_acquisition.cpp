@@ -1,5 +1,6 @@
 #include "ground_items.hpp"
 #include "inventory/item_footprint.hpp"
+#include "inventory/pickup_placement.hpp"
 #include "item_model_geometry.hpp"
 #include "object_interaction.hpp"
 #include <algorithm>
@@ -43,7 +44,7 @@ bool GroundItems::storeProp(const PhysicsProp& prop,PlayerInventory& inventory,W
     if (!prop.valid() || inventory.held() || weapons.reloading() || (!gripped && prop.grabbed())) return false;
     if (const auto id=idOf(prop)) return store(*id,inventory,weapons,prop.center(),gripped);
     // Replicas never manufacture a second item while awaiting the authority.
-    if (replica_ || !inventory.storage().backpack) return false;
+    if (replica_) return false;
     if (!storageCalibrated_) calibrateStorage(inventory);
     for (const auto& source:propSources_) {
         const auto geometry=source.capture(prop);
@@ -70,17 +71,16 @@ bool GroundItems::storeProp(const PhysicsProp& prop,PlayerInventory& inventory,W
             item=Item(id,std::move(config),WeaponConfig{},std::move(tags)).withModel(std::move(model));
         } catch (const std::invalid_argument&) { return false; }
           catch (const std::overflow_error&) { return false; }
-        const auto reference=backpackStorageReference(inventory.storage().backpack->id);
-        const auto& grid=inventory.layout().at(reference).grid;
-        for (const int angle:{0,90}) for (int y=0;y<grid.height;++y) for (int x=0;x<grid.width;++x) {
-            auto candidate=inventory;
-            if (!candidate.insert(*item,0,{reference,x,y,angle})) continue;
-            // The source owner validates the generation again before retiring it.
-            // No inventory/world ownership is published on a rejected removal.
-            if (!source.remove(prop)) return false;
-            inventory=std::move(candidate); weapons.syncAmmo(inventory); return true;
-        }
-        return false;
+        const auto destination = pickupPlacement(inventory, *item, 0);
+        if (!destination) return false;
+        auto candidate = inventory;
+        if (!candidate.insert(*item, 0, *destination)) return false;
+        // The source owner validates the generation again before retiring it.
+        // No inventory/world ownership is published on a rejected removal.
+        if (!source.remove(prop)) return false;
+        inventory = std::move(candidate);
+        weapons.syncAmmo(inventory);
+        return true;
     }
     return false;
 }

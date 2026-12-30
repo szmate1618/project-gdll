@@ -27,6 +27,7 @@ PlayerInventory::PlayerInventory(StorageLoadout storage, InventoryContents conte
             throw std::invalid_argument("Invalid remembered shortcut item " + id);
     for (const auto& [id, ground] : contents_.shortcutGround)
         if (!ground || !contents_.shortcutItems.count(id)) throw std::invalid_argument("Invalid shortcut ground identity " + id);
+    validateVacancies();
 }
 std::uint64_t PlayerInventory::shortcutGround(const std::string& id) const {
     const auto found = contents_.shortcutGround.find(id);
@@ -39,6 +40,19 @@ const Item* PlayerInventory::shortcutItem(const std::string& id) const {
     if (const auto* item = find(id)) return item;
     const auto found = contents_.shortcutItems.find(id);
     return found == contents_.shortcutItems.end() ? nullptr : &found->second;
+}
+void PlayerInventory::assignPickupShortcut(const Item& item) {
+    if (held_ || (item.inventory().type != "weapon" && !item.crafted() && item.sprayColor() == noSprayColor)) return;
+    auto& slots = contents_.hotbar;
+    auto slot = std::find(slots.begin(), slots.end(), item.id());
+    if (slot == slots.end()) slot = std::find(slots.begin(), slots.end(), "");
+    if (slot == slots.end()) return;
+    if (!owns(item.id())) {
+        if (!item.crafted()) return;
+        contents_.shortcutItems.insert_or_assign(item.id(), item);
+        contents_.shortcutGround.erase(item.id());
+    }
+    *slot = item.id();
 }
 bool PlayerInventory::assignShortcut(int slot, const std::string& reference) {
     if (held_ || slot < 0 || slot >= 10) return false;
@@ -61,6 +75,8 @@ bool PlayerInventory::swapShortcuts(int source, int destination) {
 }
 void PlayerInventory::rebuild() {
     layout_ = buildInventoryLayout(storage_, contents_, held_ ? held_->item : "");
+    // Swaps are reversible until the last drop. A cancelled chain must keep its reservations.
+    if (!held_) forgetOccupiedSlots();
 }
 bool PlayerInventory::owns(const std::string& id) const { return find(id) != nullptr; }
 const Item* PlayerInventory::find(const std::string& id) const {
@@ -82,9 +98,12 @@ bool PlayerInventory::consume(const std::string& id, int amount) {
     if (amount < 0 || found == contents_.quantities.end() || amount > found->second) return false;
     found->second -= amount;
     if (amount>0 && found->second==0 && !find(id)->inventory().stackable) {
+        const auto placement = contents_.placements.find(id);
+        if (placement != contents_.placements.end()) rememberUse(*find(id), placement->second);
+        const auto consumed = id; // The caller may have passed the item's own ID.
         contents_.quantities.erase(found);
-        contents_.owned.erase(id); contents_.placements.erase(id);
-        for (auto& shortcut:contents_.hotbar) if (shortcut==id) shortcut.clear();
+        contents_.owned.erase(consumed); contents_.placements.erase(consumed);
+        for (auto& shortcut:contents_.hotbar) if (shortcut==consumed) shortcut.clear();
         rebuild();
     }
     return true;
@@ -134,6 +153,7 @@ bool PlayerInventory::synchronizePlacements(const std::map<std::string, ItemPlac
     catch (const std::runtime_error&) { return false; }
     contents_.placements = std::move(candidate.placements);
     layout_ = std::move(layout);
+    forgetOccupiedSlots();
     return true;
 }
 bool PlayerInventory::synchronizeContents(InventoryContents contents) {
@@ -152,6 +172,17 @@ bool PlayerInventory::insert(const Item& item, int quantity, const ItemPlacement
     candidate.placements.emplace(item.id(), placement);
     candidate.shortcutItems.erase(item.id());
     candidate.shortcutGround.erase(item.id());
+    // The automatic search checks affinity first. Explicit ground-grid placement overrides it.
+    auto& vacant = candidate.vacantSlots;
+    if (!vacant.empty()) {
+        if (placement.rotation < 0 || placement.rotation > 270 || placement.rotation % 90) return false;
+        const auto rect = inventoryRectangle(item, placement);
+        if (const auto grid = layout_.find(placement.storage);
+            grid == layout_.end() || !inventoryRectangleFits(grid->second.grid, rect)) return false;
+        vacant.erase(std::remove_if(vacant.begin(), vacant.end(), [&](const ReadyAccessSlot& slot) {
+            return slot.placement.storage == placement.storage && inventoryRectanglesOverlap(rect, slot.rectangle());
+        }), vacant.end());
+    }
     if (item.inventory().stackable || item.inventory().type=="ammo") candidate.quantities.emplace(item.id(), quantity);
     return synchronizeContents(std::move(candidate));
 }

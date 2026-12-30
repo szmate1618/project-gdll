@@ -392,7 +392,11 @@ void World::step(Clock::time_point wallTime) {
     if (scene_.interiorZombies)
         scene_.interiorZombies->update(*scene_.floorplans, scene_.zombies, *scene_.collision, interiorObservers, scene_.dayNight);
     const double now = clock.seconds();
-    sleepPlan_.update(now);
+    for (const auto id : sleepPlan_.update(now)) {
+        auto& player = players_.at(id);
+        player.weapons.replenishReadyAccess(player.inventory);
+        player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
+    }
     scene_.zombies.setSleepTravel(sleepPlan_.state().rate() > 1, *scene_.collision);
     std::vector<viewer::ZombiePlayer> targets;
     std::vector<viewer::ScentEmitter> scentEmitters;

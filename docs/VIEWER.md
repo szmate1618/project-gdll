@@ -417,6 +417,10 @@ include Object handling, Punch, Kick, firearms, an HE grenade, a stake and Axe.
 Their positions come from that configuration. Item descriptors carry N×M grid
 footprints separately from gameplay settings in `storage/weapons/*.gameplay.toml`.
 Ownership and shortcuts are loaded with the player inventory at startup.
+Picking up a firearm, melee weapon, HE grenade, Molotov or spray can assigns
+it to the first empty slot from **0** through **9**. Each copy gets its own
+shortcut. A full bar still lets you pick up the item. Existing assignments
+stay in place. Reserve ammunition leaves the bar unchanged.
 On Inventory or Skills, drag an item or skill onto a hotbar slot, or select it
 and press **0–9**, to assign it instantly. The item keeps its storage position
 and rotation. Drag between hotbar slots to swap assignments; right-click an idle
@@ -3940,13 +3944,13 @@ returns retain distinct feedback.
 Move the held item back over the drawer and release to return it to its exact
 original compartment, cell and orientation. Closing and reopening the drawer
 while keeping the mouse held preserves this return location. Once an item has
-been dropped, grabbing it again and releasing over the drawer searches the
-backpack's main grid for a suitable position. If none fits, it drops to the
+been dropped, grabbing it again and releasing over the drawer searches for
+the quickest compatible storage. If nothing fits, it drops to the
 ground. A rejected return highlights the scrolling list in red for 1.4 seconds
 and displays “Can’t store item”. Losing focus, changing actions and opening a
 full page end the grip. Tab and hover-closing the drawer preserve it.
 
-G, H, and returning a freehand object to the backpack also acquire liftable world
+G, H, and returning a freehand object to the drawer also acquire liftable world
 props such as crates, branches, stones, bottles, and loose wound contents. They
 become ordinary inventory items with their shape, materials, and mass preserved.
 Their storage footprint uses an oriented bounding box, ignores the thinnest
@@ -3961,7 +3965,7 @@ open while choosing a duration; use its close button or click outside to dismiss
 it. Inventory moves lower while this panel is open. The clock shows the current
 game day and 24-hour time. Since maps do not define a calendar date, sessions
 start on Day 1 at their configured time, and the day changes at midnight.
-The compact 330 × 308 dp panel pairs the duration selector with the proposal
+The compact 330 × 338 dp panel pairs the duration selector with the proposal
 button and combines the title, day and current clock in its header. It retains
 the wake-time preview, proposal status, three visible roster rows and all
 response controls; larger groups scroll within the roster.
@@ -3976,6 +3980,12 @@ A counterproposal clears previous responses, so acceptance always applies to
 the displayed duration. Players can change or withdraw their response; the
 proposer can cancel the plan. A departing proposer cancels their proposal,
 and newly joined players must answer before the plan is agreed.
+
+**Replenish ready-access storage** starts checked for each player. Completing
+sleep refills your [ready-access slots](INVENTORY.md#ready-access-storage)
+with matching backpack supplies, including ammunition, grenades, Molotovs
+and stones. Uncheck it to keep your current layout. Standing guard or waking
+early skips replenishment.
 
 Agreement starts sleep for players who accepted. Their screen goes black, with
 the current clock, remaining duration and a **Wake up** button. **Escape** also
@@ -4753,13 +4763,13 @@ interpolate the replicated bodies and fade explosion events by their age.
 `throw_speed` (0–30 m/s). All three must be finite and positive. Grenade inventory
 counts are whole grenades; `muzzle_position` is unused for throws.
 
-The Molotov cocktail stays in your inventory. Drag it onto a hotbar slot to
-equip the green bottle with a cloth wick. It shares
-HE grenade primary throws, right-click drops/charge, inventory retrieval and
-cooldown rules. One bottle starts ready and two more are stored in the backpack;
-each bottle or ammo stack occupies 1×2 cells. The bottle breaks on its first
-physical contact (including animated zombie surfaces and trunk overlaps), rather
-than waiting for a fuse. Bottle-volume sweeps catch fast throws and glancing
+The starter Molotov has no default shortcut. Assign it in Inventory to equip
+the green bottle with a cloth wick. A Molotov picked up during play takes
+the first free shortcut. Molotovs share the HE grenade's throw, drop, charge,
+retrieval and cooldown rules. One bottle starts ready and two more are stored
+in the backpack. Each bottle or ammo stack occupies 1×2 cells. The bottle
+breaks on its first physical contact, including animated zombie surfaces and
+trunk overlaps. Bottle-volume sweeps catch fast throws and glancing
 zombie hits; the impact's flames can attach to the hit zombie's bones.
 It creates no HE blast or explosion light. Uncollided bottles expire after 30
 seconds as a bounded cleanup policy.
@@ -4884,7 +4894,7 @@ flight and ground embedding as the equippable stake. Take the canopy from the
 equipment drawer, raise it over the stake ends, and release it. Its panels bend
 at their shared edges and drape over the supports; contact and friction carry
 the fabric. You can grab any panel to adjust it. **G** retrieves the whole canopy
-or either support stake into free backpack space.
+or either support stake into compatible storage.
 
 The canopy consists of **36 rigid 0.5 × 0.5 m panels**, joined by **60 spring
 hinges** along shared sides. Corners and diagonal neighbours have no joints.
@@ -4910,9 +4920,10 @@ for the limits on rejoining and viewing older marks.
 
 Look beside the starting bottle and gasoline can for red, yellow, blue, white
 and black spray paint. Aim at a can and press **H** to pick it up and equip it.
-It needs one free backpack cell. **G** stores it for later. To switch back to a
-stored can, assign it to a shortcut in Inventory, select the shortcut and
-confirm with left click. **F** drops the equipped can with its remaining paint.
+It needs one free storage cell. **G** stores it for later. To switch back to a
+stored can, select its shortcut and confirm with left click. If the bar was
+full at pickup, assign it in Inventory first. **F** drops the equipped can
+with its remaining paint.
 
 Aim at the ground, a wall or a floor within **2 m**. Hold **left mouse** and
 move the crosshair to draw freehand. Release to end the stroke. Move closer for
@@ -4935,8 +4946,8 @@ A zombie impact applies high-calibre-equivalent damage once. Walls occlude
 hits behind them and side impacts retain ordinary prop collision.
 
 Use Object handling (**Alt** or **0**) and left-drag to pull it free, then use
-**F** to throw it again. **G** puts an aimed embedded stake in the backpack;
-**H** retrieves and equips it. Normal reach, line-of-sight, ownership and
+**F** to throw it again. Aim at an embedded stake and press **G** to store it
+or **H** to retrieve and equip it. Normal reach, line-of-sight, ownership and
 storage-space checks apply. The stake uses a 1×6 inventory footprint, starts
 in the backpack, and needs no ammunition. To restore the Laser Sword shortcut,
 reassign a slot to `skill:sword` in `inventory.toml`. Multiplayer simulates
@@ -4967,9 +4978,14 @@ when it is visible and within normal Object handling reach (1.5 m horizontally,
 starts: the weapon is acquired then, and its timed draw finishes even if you
 walk away. Clearing a shortcut leaves the ground item intact.
 
-**G** picks up the held equippable item, or the item under the camera ray, and
-searches the backpack's main grid for space without changing the equipped weapon.
-If there is no backpack or the item does not fit, it stays where it is.
+**G** picks up the held equippable item or the item under the camera ray.
+Automatic pickups use the fastest compatible location across body storage,
+backpack pockets and the main grid. They consider both orientations, including
+the effect of other items on backpack access. To choose the exact cells yourself,
+use the Inventory ground grid. **G** keeps your current weapon selected except
+when picking up a melee item with a saved grip. Such items can go straight into
+your hands even when storage is full. Their shortcuts then show **HELD**.
+Other items stay in place if nothing fits.
 **H** picks up and equips a weapon, dropping the currently equipped weapon into
 the world. In slot 0 there is no current weapon to drop; with temporary Alt
 handling, the lowered weapon is replaced. Scenery blocks targeted pickups.

@@ -1843,12 +1843,17 @@ int main(int argc, char** argv) {
             click(pistol.x, pistol.y);
             require(ground.count() == 1 && !inventory.owns("second_pistol") && hud.takeInventoryActions().empty(),
                     "An occupied holster must reject a second pistol without losing the pickup");
-            click(610, 173);
+            const auto acquired = click(610, 173);
             const auto pickup = hud.takeInventoryActions();
             require(ground.count() == 0 && inventory.owns("second_pistol") && inventory.owns("pistol") &&
                     pickup.size() == 1 && pickup[0].kind == viewer::InventoryDragActionKind::TakeGround &&
                     pickup[0].ground == spare && pickup[0].storage == "backpack/tactical_backpack/top_quick_access",
                     "An empty pocket must accept a second pistol and identify its ground body");
+            auto* shortcut = inventoryPage->GetElementById("hotbar-slots")->GetChild(7);
+            require(inventory.hotbar()[7] == "second_pistol" && shortcut->IsClassSet("item") &&
+                    shortcut->GetInnerRML().find("Pistol") != std::string::npos,
+                    "The free hotbar slot must show the newly acquired pistol immediately");
+            if (argc > 1) capture((std::string(argv[1]) + "-auto-pickup.ppm").c_str(), acquired, 1280, 720);
             click(610, 173);
             hud.shortcutKey(7);
             draw();
@@ -1870,6 +1875,20 @@ int main(int argc, char** argv) {
             state.screen = viewer::HudScreen::Gameplay; draw();
             state.screen = viewer::HudScreen::Inventory; draw();
             require(scroll->GetScrollTop() == 0, "Reopening Inventory must show the first ground row");
+            const auto knife = viewer::loadItem(root/"storage/items", "hunting_knife");
+            const auto held = knife.withCrafting(knife.inventory().model, {{}}).renamed("held_knife");
+            inventory.assignShortcut(7, "");
+            inventory.assignPickupShortcut(held);
+            hud.refreshInventoryLayout();
+            const auto inHand = draw();
+            auto* heldSlot = inventoryPage->GetElementById("hotbar-slots")->GetChild(7);
+            Rml::ElementList previews;
+            heldSlot->GetElementsByClassName(previews, "item-preview");
+            require(heldSlot->GetInnerRML().find("HELD") != std::string::npos && previews.size() == 1 &&
+                    previews[0]->GetAttribute<Rml::String>("data-preview-item", "") == held.id() &&
+                    !previews[0]->GetAttribute<Rml::String>("src", "").empty(),
+                    "A gripped weapon carried outside storage must be labeled HELD with its own preview");
+            if (argc > 1) capture((std::string(argv[1]) + "-held.ppm").c_str(), inHand, 1280, 720);
         }
         {
             const auto root = std::filesystem::path(VIEWER_HUD_DIR).parent_path();
@@ -2175,12 +2194,15 @@ int main(int argc, char** argv) {
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-panel.ppm").c_str(), pixels(1280,720),1280,720);
             click(1195, 257);
             auto action = hud.takeSleepAction();
-            require(action && action->kind == viewer::SleepActionKind::Suggest && action->minutes == 30,
-                "Sleep drawer must start at half an hour");
+            require(action && action->kind == viewer::SleepActionKind::Suggest && action->minutes == 30 && action->replenish,
+                "Sleep drawer must start at half an hour with replenishment checked");
+            click(1015, 315);
+            require(!hud.takeSleepAction(), "Toggling replenishment alone must not suggest sleep");
+            if (argc > 1) capture((std::string(argv[1]) + "-sleep-unchecked.ppm").c_str(), pixels(1280,720),1280,720);
             require(hud.takeInventoryActions().empty(), "Sleep buttons leaked physical inventory actions");
             for (int step = 0; step < 26; ++step) click(1098, 257);
             click(1195, 257); action = hud.takeSleepAction();
-            require(action && action->minutes == 720, "Sleep duration must clamp at 12 hours");
+            require(action && action->minutes == 720 && !action->replenish, "Changing duration lost the unchecked preference");
             for (int step = 0; step < 26; ++step) click(982, 257);
             click(1195, 257); action = hud.takeSleepAction();
             require(action && action->minutes == 30, "Sleep duration must clamp at 30 minutes");
@@ -2193,9 +2215,13 @@ int main(int argc, char** argv) {
                 "Remote notification must offer a revision-bound guard response");
             click(1060, 301); draw(); // Another duration opens the existing proposal in the drawer.
             click(1098, 257); click(1195, 257); action = hud.takeSleepAction();
-            require(action && action->kind == viewer::SleepActionKind::Suggest && action->minutes == 510,
+            require(action && action->kind == viewer::SleepActionKind::Suggest && action->minutes == 510 && !action->replenish,
                 "Counterproposal must edit the suggested duration in half-hour steps");
             plan.apply(1, *action); rest.sleepPlan = plan.state(); draw();
+            click(973,315); action = hud.takeSleepAction();
+            require(action && action->kind == viewer::SleepActionKind::Accept && action->replenish &&
+                    action->revision == plan.state().revision && plan.apply(1, *action),
+                "Changing the checkbox while waiting must update this player's response");
             plan.apply(2, {viewer::SleepActionKind::Guard, plan.state().revision, 30}); rest.sleepPlan = plan.state(); draw();
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-agreed.ppm").c_str(), pixels(1280,720),1280,720);
             require(hud.takeInventoryActions().empty(), "Sleep notification changed equipment");

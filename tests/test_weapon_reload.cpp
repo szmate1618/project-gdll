@@ -1,5 +1,6 @@
 #include "weapon_reload.hpp"
 #include "inventory/player_inventory.hpp"
+#include "inventory/inventory_config.hpp"
 #include "camera.hpp"
 #include "collision_world.hpp"
 #include "dropped_weapons.hpp"
@@ -179,6 +180,36 @@ void grenadeHandLoading() {
     require(reload.update(gun, ammo, 100) == 1 && gun.equipped().loaded == 1 && ammo.quantity("near") == 0 &&
         ammo.quantity("far") == 4 && ammo.owns("near"), "Grenade autoload must consume one reserve grenade and retain its empty stack");
 }
+void sleepReplenishesThrowables() {
+    const auto catalog = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    viewer::StorageLoadout storage;
+    storage.equipment.push_back({"vest", "Vest", {{"front", "Front", 0, 0, {3, 2, .5}}}});
+    auto& pack = storage.backpack.emplace();
+    pack.id = "pack";
+    pack.grid = {3, 2, 1};
+    viewer::PlayerInventory items(storage, {});
+    const auto& reserves = *catalog.find("he_grenades_1");
+    const auto& bottle = *catalog.find("molotovs_1");
+    require(items.insert(*catalog.find("he_grenade"), 0, {"body/vest/front", 0, 0}) &&
+            items.insert(reserves, 0, {"body/vest/front", 0, 1}) &&
+            items.insert(catalog.find("molotov")->withLiquidFill(0), 0, {"body/vest/front", 1, 0}) &&
+            items.insert(reserves.renamed("pack_grenades"), 4, {"backpack/pack/main", 0, 0}) &&
+            items.insert(bottle.withLiquidFill(.45f), 1, {"backpack/pack/main", 1, 0}),
+            "Could not set up ready throwables");
+    auto gun = weapons();
+    gun.synchronizeOwnership(items, 4, 0, "he_grenade", {{"he_grenade",{4,0,0}}, {"molotov",{5,0,0}}});
+    gun.replenishReadyAccess(items);
+    require(gun.slot() == 4 && gun.state(4).loaded == 1 && gun.state(4).reserve == 3 &&
+            items.quantity(reserves.id()) == 3 && items.quantity("pack_grenades") == 0,
+            "Rest must load a ready HE grenade before topping up its separate reserve stack");
+    require(gun.state(5).loaded == 1 && gun.state(5).reserve == 0 && !items.owns(bottle.id()) &&
+            items.find("molotov")->liquidFillLitres() == .45f && items.vacantSlots().empty(),
+            "A ready Molotov must receive exactly the backpack bottle's actual fill");
+    fire(gun, 1);
+    gun.replenishReadyAccess(items);
+    require(!gun.state(4).loaded && items.quantity(reserves.id()) == 3,
+            "Replenishment may not take ammo from another ready position");
+}
 void reloadingCannotCreateDroppedCopies() {
     auto gun = weapons();
     fire(gun, 1);
@@ -207,7 +238,8 @@ void reloadingCannotCreateDroppedCopies() {
 }
 int main() {
     try {
-        escapedDroppedWeapons(); timingAndInteraction(); sourceSelectionAndPartialLoads(); backpackAccess(); grenadeHandLoading(); reloadingCannotCreateDroppedCopies();
+        escapedDroppedWeapons(); timingAndInteraction(); sourceSelectionAndPartialLoads(); backpackAccess(); grenadeHandLoading();
+        sleepReplenishesThrowables(); reloadingCannotCreateDroppedCopies();
         std::cout << "Timed inventory reload, source selection and grenade loading checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

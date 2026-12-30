@@ -53,8 +53,14 @@ bool SleepPlan::begin(double now, const DayNightCycle& cycle) {
     state_.guardAlert = {};
     return true;
 }
-void SleepPlan::update(double now) {
-    if (state_.sleeping && now >= state_.endsAt) wake(SleepWakeReason::Rested, now);
+std::vector<std::uint32_t> SleepPlan::update(double now) {
+    std::vector<std::uint32_t> replenish;
+    if (state_.sleeping && now >= state_.endsAt) {
+        for (const auto& member : state_.participants)
+            if (member.response == SleepResponse::Accept && member.replenish) replenish.push_back(member.player);
+        wake(SleepWakeReason::Rested, now);
+    }
+    return replenish;
 }
 void SleepPlan::wake(SleepWakeReason reason, double now) {
     if (!state_.sleeping) return;
@@ -98,8 +104,13 @@ bool SleepPlan::apply(std::uint32_t player, const SleepAction& action, double no
     const auto found = std::find_if(state_.participants.begin(), state_.participants.end(),
         [player](const auto& member) { return member.player == player; });
     if (found == state_.participants.end() || action.revision != state_.revision) return false;
+    const auto accept = [&] {
+        found->response = SleepResponse::Accept;
+        found->replenish = action.replenish;
+        return true;
+    };
     if (state_.sleeping) {
-        if (action.kind == SleepActionKind::Accept) { found->response = SleepResponse::Accept; return true; }
+        if (action.kind == SleepActionKind::Accept) return accept();
         if (action.kind == SleepActionKind::Guard) {
             found->response = SleepResponse::Guard;
             if (!state_.ready()) wake(SleepWakeReason::Cancelled, now);
@@ -116,12 +127,11 @@ bool SleepPlan::apply(std::uint32_t player, const SleepAction& action, double no
         state_.wakeReason = SleepWakeReason::None;
         state_.guardAlert = {};
         for (auto& member : state_.participants) member.response = SleepResponse::Pending;
-        found->response = SleepResponse::Accept;
-        return true;
+        return accept();
     }
     if (!state_.proposer) return false;
     switch (action.kind) {
-    case SleepActionKind::Accept: found->response = SleepResponse::Accept; return true;
+    case SleepActionKind::Accept: return accept();
     case SleepActionKind::Guard: found->response = SleepResponse::Guard; return true;
     case SleepActionKind::Cancel:
         if (player == state_.proposer) cancel();

@@ -1,6 +1,8 @@
 #include <algorithm>
 #include "inventory/inventory_placement.hpp"
 #include "inventory/inventory_config.hpp"
+#include "inventory/inventory_access.hpp"
+#include "inventory/pickup_placement.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -126,10 +128,42 @@ void boundariesAndExternalPockets() {
     inventory.owned.insert_or_assign("he_grenade", viewer::Item(grenade.id(), footprint, grenade.gameplay(), grenade.tags()));
     rejects(storage, inventory, "outside");
 }
+void pickupAccess() {
+    const auto catalog = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    const auto& pistol = *catalog.find("pistol");
+    const auto& ammo = *catalog.find("pistol_rounds_1");
+    viewer::StorageLoadout storage;
+    auto& pack = storage.backpack.emplace();
+    pack.id = "test";
+    pack.grid = {3, 5, 2, {}, viewer::BackpackAccessConfig{.5, .25}};
+    pack.slots = {{"pocket", "Pocket", 0, 0, {2, 1, 1.5}},
+                  {"sling", "Sling", 0, 0, {2, 5, .1, {"long_gun"}}}};
+    viewer::PlayerInventory inventory(storage, {});
+    const auto main = viewer::backpackStorageReference(pack.id);
+    const auto pocket = viewer::backpackStorageReference(pack.id, "pocket");
+    const auto first = viewer::pickupPlacement(inventory, pistol, 0);
+    require(first && first->storage == pocket,
+        "Pickup must skip incompatible fast storage and beat the first available main-grid cell");
+    require(inventory.insert(ammo.withFootprint(1, 3), 60, {main, 2, 2}), "Could not set up support");
+    const auto supported = viewer::pickupPlacement(inventory, pistol, 0);
+    require(supported && supported->storage == main && supported->x == 2 && supported->y == 0 &&
+            supported->rotation == 90, "A supported vertical pistol should beat the faster pocket's base time");
+    require(inventory.insert(pistol, 0, *supported), "The chosen rotation must actually fit");
+    const auto& bag = inventory.layout().at(main);
+    require(viewer::inventoryAccess(bag, viewer::inventoryRectangle(pistol, *supported)).seconds == 1.25,
+        "Pickup scoring disagrees with access after insertion");
+    require(inventory.insert(ammo.renamed("partial"), 50, {pocket, 1, 0}), "Could not set up a partial stack");
+    const auto merge = viewer::pickupPlacement(inventory, ammo, 10);
+    const auto separate = viewer::pickupPlacement(inventory, ammo, 11);
+    require(merge && merge->storage == pocket && merge->x == 1 && separate && separate->storage == pocket &&
+            separate->x == 0, "Prefer a whole-stack merge at equal time, but never overfill the destination");
+    require(!viewer::pickupPlacement(inventory, *catalog.find("stake"), 0),
+        "An oversized item has no pickup destination");
+}
 } // namespace
 int main() {
     try {
-        placements(); boundariesAndExternalPockets();
+        placements(); boundariesAndExternalPockets(); pickupAccess();
         std::cout << "Inventory placement checks passed\n";
         return 0;
     } catch (const std::exception& error) {

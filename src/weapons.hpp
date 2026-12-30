@@ -128,6 +128,8 @@ public:
     void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
         const std::string& equippedItem = {}, const std::map<std::string, WeaponItem>& magazines = {});
     void syncAmmo(const PlayerInventory& inventory);
+    // Top up ready throwables and supplies from the backpack at the end of sleep.
+    void replenishReadyAccess(PlayerInventory& inventory);
     bool reloading() const { return reloading_; }
     std::optional<WeaponItem> discard();
     std::optional<WeaponItem> discard(std::size_t slot);

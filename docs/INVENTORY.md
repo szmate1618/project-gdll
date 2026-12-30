@@ -13,8 +13,10 @@ targets are defined in `cmake/Inventory.cmake` for graphical and headless builds
 | Calculate grip inertia, swing speed and fallback blunt impact damage | `src/crafted_swing.hpp/.cpp`, `src/blunt_damage.hpp/.cpp` |
 | Read player ownership, placements and shortcuts | `src/inventory/inventory_config.hpp/.cpp` |
 | Read storage catalogs and equipped loadout | `src/inventory/storage_config.hpp/.cpp` |
-| Own player items, equipped storage, placements and held item; answer queries | `src/inventory/player_inventory.hpp/.cpp` |
+| Own player items, equipped storage, placements and held item, assign pickup shortcuts and answer queries | `src/inventory/player_inventory.hpp/.cpp` |
 | Resolve compartments and validate footprints, tags and overlaps | `src/inventory/inventory_placement.hpp/.cpp` |
+| Choose the quickest compatible storage for a pickup | `src/inventory/pickup_placement.hpp/.cpp` |
+| Remember depleted ready-access slots and refill them from the backpack | `src/inventory/ready_access.cpp`, `src/weapon_reload.cpp` |
 | Score backpack obstruction/support and calculate adjusted access times | `src/inventory/inventory_access.hpp/.cpp` |
 | Pick up, rotate, place, swap and cancel a placement transaction | `src/inventory/inventory_drag.hpp/.cpp` |
 | Own physical ground items and validate transfers within two metres | `src/ground_items.hpp/.cpp` |
@@ -45,12 +47,23 @@ Combat's `Weapons` uses the same gameplay parser; there is no second inventory
 interpretation of the gameplay schema.
 
 All acquired objects use the same `Item` and `PlayerInventory` representation.
-G, H, and returning a freehand prop to the backpack use one acquisition path.
+G, H, and returning a freehand prop to the inventory drawer use one acquisition path.
 Known items retain their configured footprint, stack, ammunition, model, and grip
 metadata. This includes the [supply crates, lids and warehouse pallets](../storage/items/README.md#crates-lids-and-pallets).
 Generic world boxes, forest doodads, and loose wound contents receive an
 in-memory custom definition when acquired. A saved grip is optional. H equips
-weapons or gripped items and otherwise stores the object in the backpack.
+weapons, spray cans or gripped items and otherwise stores the object.
+
+Automatic placement ranks compatible body slots, backpack pockets and the main
+grid by the incoming item's `inventoryAccess()` time. A stack that can absorb
+the whole pickup wins ties with free space. For each distinct orientation and
+horizontal position, only the highest free footprint needs scoring. Lower
+positions can only increase obstruction or reduce support. Fixed-time pockets
+need just one fit. The search stops for that orientation and compartment once
+the current best reaches its theoretical minimum. Only the chosen destination
+goes through the ownership transaction. Existing items stay put. Manual
+ground-grid transfers use the selected cells, and returning a split crafting
+supply through the drawer restores its original stack when possible.
 
 For an unknown prop, an approximate minimum-volume oriented box is fitted to its
 visual geometry, or its primitive geometry when no separate visual mesh exists.
@@ -153,10 +166,22 @@ restored before assignment, preserving its cells and rotation; an unfinished swa
 chain must be completed or cancelled first. Multiplayer replays these edits on
 the server and includes them in inventory snapshots.
 
+`PlayerInventory::assignPickupShortcut()` binds a newly acquired firearm, melee
+weapon (including an item with a saved grip), HE grenade, Molotov or spray can
+to the first empty slot in 0–9 order. Each copy can have its own shortcut.
+Existing assignments stay in place. A full bar or a pickup that already has a
+shortcut leaves the bar unchanged. Reserve ammunition, ordinary supplies,
+snapshot loads and moves within storage never trigger automatic assignment.
+
+If a gripped weapon cannot fit any compartment, `Weapons` retains it in the
+hand slot. Its shortcut keeps only metadata and shows **HELD**. It can select
+that exact weapon after switching away. Dropping it associates the shortcut
+with its ground body, just as for a stored item.
+
 Dropping an assigned item preserves its shortcut and remembers metadata plus the
 specific ground-body ID separately from carried ownership. It contributes no
 carried mass or usable ammunition. Clearing its last shortcut discards this
-metadata; picking it up never recreates a cleared shortcut.
+metadata. A later pickup of an eligible item uses the usual first free slot.
 
 `InventoryDrag` borrows the model and is the placement transaction service; it
 contains no pointer coordinates or GUI code. The GUI uses it, and gameplay can
@@ -233,6 +258,31 @@ display their separate remaining quantities.
 Both its shot cooldown and retrieval must complete before the next throw.
 Multiplayer owns the quantities and reload timer on the server and publishes
 them to the client HUD.
+
+## Ready-access storage
+
+The Sleep drawer's **Replenish ready-access storage** checkbox starts checked.
+When the chosen duration ends, each opted-in sleeper draws supplies from the
+backpack's main grid and pockets. Guards and interrupted sleepers keep their
+current layout. This happens once on the final simulation tick, on the server
+in multiplayer. The operation readies empty HE grenades and Molotovs in body
+storage first, then replaces spent individual items and tops up eligible
+stacks. It leaves firearm magazines alone.
+
+Each body compartment (`body/`, including the vest and belt) remembers the
+specific supply in each occupied footprint. Counted stacks retain their type
+even at zero. Using an individual bottle or throwing a stone leaves a hidden
+reservation with its position, size, rotation and supply type. An automatic
+pickup may use that space only for a matching item that fits. A failed refill
+keeps the reservation. Moving or dropping an item deliberately frees its old
+space, and a manual placement can override a reservation. Cancelling a drag
+preserves the original layout.
+
+Ammo matches by `ammo_type`. Other equipment can opt in with the
+[`replenishable` tag](../storage/SCHEMA.md#equippable-item-quantities-and-models).
+Gathered stones share a type even when their meshes differ. Restocking moves
+real items or units, preserving bottle fill, stack limits and the geometry of
+the replacement stone. It never creates supplies or fills an unused slot.
 
 ## Crafting supplies and physical parts
 

@@ -12,6 +12,16 @@ struct ItemPlacement {
     int x = 0, y = 0; // Cells from top left.
     int rotation = 0; // Clockwise degrees: 0, 90, 180 or 270.
 };
+// An occupied footprint already identifies its supply. Only a position left
+// vacant by use (e.g. a thrown stone) needs separate, invisible state.
+struct ReadyAccessSlot {
+    ItemPlacement placement;
+    int width = 0, height = 0; // Occupied cells after rotation.
+    std::string affinity;
+    InventoryItemRectangle rectangle() const { return {"", placement.x, placement.y, width, height}; }
+};
+bool readyAccessStorage(std::string_view storage);
+std::string readyAccessAffinity(const Item& item);
 struct InventoryContents {
     std::map<std::string, Item> owned;
     std::map<std::string, ItemPlacement> placements;
@@ -19,8 +29,9 @@ struct InventoryContents {
     std::map<std::string, std::string> skills; // Registered action labels; no storage or combat state.
     std::map<std::string, int> quantities; // Stack ID -> item quanta (counts or millimetres); empty stacks remain placed.
     std::shared_ptr<const std::map<std::string, Item>> definitions{}; // Read-only native world-item prototypes.
-    std::map<std::string, Item> shortcutItems; // Assigned world items; metadata only, never carried ownership.
+    std::map<std::string, Item> shortcutItems; // Ground or hand-only items. Metadata only, never carried ownership.
     std::map<std::string, std::uint64_t> shortcutGround; // Remember the specific world body across native same-ID loadouts.
+    std::vector<ReadyAccessSlot> vacantSlots{};
 };
 struct HeldInventoryItem {
     std::string item;
@@ -59,6 +70,9 @@ public:
     bool synchronizePlacements(const std::map<std::string, ItemPlacement>& placements);
     bool synchronizeContents(InventoryContents contents);
     bool insert(const Item& item, int quantity, const ItemPlacement& placement);
+    const auto& vacantSlots() const { return contents_.vacantSlots; }
+    bool allowsPickup(const std::string& storage, const InventoryItemRectangle& rect, const Item& item) const;
+    void replenishReadyAccess();
     bool hasTag(std::string_view tag) const;
     bool hasType(std::string_view type) const;
     std::optional<InventoryLocation> locationOf(const std::string& id) const;
@@ -72,6 +86,9 @@ public:
     std::uint64_t shortcutGround(const std::string& id) const;
     void rememberGroundShortcut(const std::string& id, std::uint64_t ground);
     const Item* shortcutItem(const std::string& id) const;
+    // Called after acquisition. A gripped item can be held by Weapons alone
+    // when it doesn't fit storage. Its shortcut must still identify that copy.
+    void assignPickupShortcut(const Item& item);
     bool assignShortcut(int slot, const std::string& reference); // Empty clears; instant, idle inventory only.
     bool swapShortcuts(int source, int destination);
     const auto& skills() const { return contents_.skills; }
@@ -81,6 +98,9 @@ public:
 private:
     friend class InventoryDrag;
     void rebuild();
+    void rememberUse(const Item& item, const ItemPlacement& placement);
+    void validateVacancies() const;
+    void forgetOccupiedSlots();
     StorageLoadout storage_;
     InventoryContents contents_;
     InventoryLayout layout_;

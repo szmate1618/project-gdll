@@ -126,9 +126,10 @@ void InventoryDrag::cancel() {
     inventory_.held_.reset();
     inventory_.rebuild();
 }
-bool InventoryDrag::release() {
+bool InventoryDrag::release(bool thrown) {
     if (!inventory_.held_ || pending_) return false;
     const auto id = inventory_.held_->item;
+    if (thrown) inventory_.rememberUse(inventory_.contents_.owned.at(id), sourcePlacement_);
     if (std::find(inventory_.hotbar().begin(), inventory_.hotbar().end(), id) != inventory_.hotbar().end())
         inventory_.contents_.shortcutItems.insert_or_assign(id, inventory_.contents_.owned.at(id));
     inventory_.contents_.owned.erase(id);

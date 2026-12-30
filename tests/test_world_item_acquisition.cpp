@@ -14,6 +14,9 @@ const std::filesystem::path root(VIEWER_ITEM_ROOT);
 void require(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
 viewer::PlayerInventory starter(const viewer::PlayerInventory& catalog,int width,int height) {
     auto storage=catalog.storage(); storage.backpack->grid.width=width; storage.backpack->grid.height=height;
+    // Keep only the occupied holster and the test grid so a full grid really is full.
+    storage.equipment.resize(1);
+    storage.backpack->slots.clear();
     viewer::InventoryContents contents; contents.skills=catalog.skills();
     contents.owned.emplace("pistol",*catalog.find("pistol"));
     contents.placements.emplace("pistol",catalog.placements().at("pistol"));

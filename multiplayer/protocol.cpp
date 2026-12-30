@@ -396,7 +396,7 @@ void command(Wire& w, Command& c) {
         if (w.reading) c.sleepAction.emplace();
         auto& action = *c.sleepAction;
         auto kind = static_cast<std::uint8_t>(action.kind); w.integer(kind);
-        w.integer(action.revision); w.integer(action.minutes);
+        w.integer(action.revision); w.integer(action.minutes); w.flag(action.replenish);
         if (kind > static_cast<std::uint8_t>(viewer::SleepActionKind::Cancel) || !viewer::validSleepDuration(action.minutes))
             throw std::runtime_error("Invalid sleep action");
         action.kind = static_cast<viewer::SleepActionKind>(kind);
@@ -934,6 +934,7 @@ void sleepPlan(Wire& w, viewer::SleepPlanState& sleep) {
     w.list(sleep.participants, maxPlayers, [&](viewer::SleepParticipant& member) {
         w.integer(member.player);
         auto response = static_cast<std::uint8_t>(member.response); w.integer(response);
+        w.flag(member.replenish);
         if (!member.player || !sleepPlayers.insert(member.player).second ||
             response > static_cast<std::uint8_t>(viewer::SleepResponse::Guard) || (!sleep.proposer && response != 0))
             throw std::runtime_error("Invalid sleep participant");
@@ -1025,7 +1026,7 @@ void playerGrip(Wire& w, PlayerState& player) {
     throw std::runtime_error("Invalid player grip reference");
 }
 
-void inventoryRecords(Wire& w, InventoryState& inventory) {
+void inventoryRecords(Wire& w, InventoryState& inventory, bool withVacancies = true) {
     w.list(inventory.items, 1024, [&](InventoryEntryState& entry) {
         w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.quantity);
         inventoryPlacement(w, entry.placement);
@@ -1056,6 +1057,17 @@ void inventoryRecords(Wire& w, InventoryState& inventory) {
         w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.ground); craftedItem(w, entry.crafted);
         if (entry.crafted && (entry.crafted->id != entry.id || entry.crafted->prototype != entry.prototype))
             throw std::runtime_error("Shortcut definition disagrees with its instance");
+    });
+    if (withVacancies) w.list(inventory.vacantSlots, 1024, [&](viewer::ReadyAccessSlot& slot) {
+        inventoryPlacement(w, slot.placement);
+        w.text(slot.affinity, 160);
+        auto width = static_cast<std::uint32_t>(slot.width), height = static_cast<std::uint32_t>(slot.height);
+        w.integer(width); w.integer(height);
+        if (width > 16 || height > 16) throw std::runtime_error("Invalid ready-access dimensions");
+        slot.width = static_cast<int>(width); slot.height = static_cast<int>(height);
+        if (slot.affinity.empty() || !viewer::readyAccessStorage(slot.placement.storage) ||
+            slot.width < 1 || slot.height < 1 || slot.width > 16 - slot.placement.x || slot.height > 16 - slot.placement.y)
+            throw std::runtime_error("Invalid ready-access reservation");
     });
 }
 void groundItemsRecords(Wire& w, std::vector<GroundItemState>& values, std::size_t maximum) {
@@ -1629,9 +1641,9 @@ void payload(Wire& w, ZombieSetupAck& ack) {
 // record codecs are shared. Packet budgets never apply to a whole campaign.
 constexpr std::size_t checkpointLimit=15*1024*1024;
 void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
-    std::uint32_t version=2;
+    std::uint32_t version=3;
     w.integer(version);
-    if (version!=1 && version!=2) throw std::runtime_error("Unsupported campaign checkpoint");
+    if (version<1 || version>3) throw std::runtime_error("Unsupported campaign checkpoint");
     w.text(state.fingerprint,64);
     w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
     if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<16)
@@ -1683,7 +1695,7 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
         if (!medical) throw std::runtime_error("Missing operator health");
         if (w.reading) entry.health=std::move(*medical);
         w.integer(entry.damageEvents);
-        inventoryRecords(w,entry.inventory);
+        inventoryRecords(w,entry.inventory,version>=3);
         craftedItem(w,entry.inHand);
     });
     groundItemsRecords(w,state.ground,65536);

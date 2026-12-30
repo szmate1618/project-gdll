@@ -130,10 +130,12 @@ farm, leaving the street clearer behind it. Head north past the railway
 and look for the clearing at the western edge of the map. Reaching the
 circle together is enough.
 
-Survivors start with **Punch** on **0** and **Kick** on **7**. In Inventory,
-drag a gun or hunting knife to a free shortcut. In gameplay, press its number
-and left-click to equip it. After the draw finishes, click again to fire,
-or left-drag to swing the knife and right-click to thrust.
+Survivors start with **Punch** on **0** and **Kick** on **7**. Guns, gripped
+hunting knives and HE grenades take the first free shortcut when picked up.
+If the bar is full, the weapon stays in inventory until you assign a key.
+Drag it to a slot in Inventory to change the key. In gameplay, press its
+number and left-click to equip it. After the draw finishes, click again to
+fire or throw, or left-drag to swing the knife and right-click to thrust.
 
 ### 2. Supply run
 
@@ -146,8 +148,8 @@ group stays near the truck.
 Look north from the truck for three small wooden crates scattered along
 the shoulder. These are the racks in the briefing. Two loose lids rest
 askew on the boxes and the third lies on the ground. Move a lid aside
-with Object handling to see inside. Aim at an item and press **G** to put
-it in your backpack, or use the ground grid in **F1** to pick up items
+with Object handling to see inside. Aim at an item and press **G** to use
+the quickest compatible storage, or use the ground grid in **F1** to pick up items
 individually. Each map marker disappears when its supplies have been
 collected. The boxes and lids don't count toward the objective.
 

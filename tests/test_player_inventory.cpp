@@ -238,7 +238,7 @@ void editableShortcuts() {
     require(inventory.assignShortcut(2, "") && inventory.assignShortcut(9, "") && !inventory.shortcutItem("pistol") &&
         inventory.shortcutGround("pistol") == 0, "Clearing the last reference must discard remembered metadata");
     require(inventory.insert(item, 0, placement) && inventory.hotbar()[2].empty() && inventory.hotbar()[9].empty(),
-        "Picking an item up must not resurrect a shortcut the player cleared");
+        "Inserting an item directly must leave manually cleared shortcuts empty");
     auto crowded = inventory_fixture::crowdedBackpack(VIEWER_ITEM_ROOT);
     viewer::InventoryDrag swaps(crowded);
     require(swaps.pickUp("submachine_gun"), "Could not begin swap fixture");
