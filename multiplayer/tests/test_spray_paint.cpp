@@ -73,7 +73,7 @@ void gameplay(const char* map) {
     Options options; options.map=map; options.trees=options.forests=false; options.zombieCount=0;
     Scene scene(options);
     const auto& catalog=scene.initialInventory;
-    const auto can=*catalog.definition("spray_blue");
+    const auto can=*catalog.definition("spray_beige");
     const auto poses=scene.groundItems->poses();
     Camera start;
     start.setPosition(scene.spawnEye);
@@ -81,6 +81,10 @@ void gameplay(const char* map) {
         const auto found=std::find_if(poses.begin(),poses.end(),[&](const auto& pose) {
             return pose.entry.item.id()==color.id && pose.entry.item.liquidFillLitres()==.4f;
         });
+        if (can.id()==color.id) {
+            check(found==poses.end(),"Campaign paint leaked into free play");
+            continue;
+        }
         check(found!=poses.end(),"Missing starting spray can");
         auto pack=catalog;
         auto equipped=scene.initialWeapons;

@@ -5,7 +5,7 @@
 # Rectangles use [min_x, min_z, max_x, max_z]. Resolve Y on the server.
 # Mission IDs select compiled C++ handlers. Order here is story order.
 schema = "godollo.campaign"
-version = 6
+version = 7
 id = "mariabesnyo"
 title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
@@ -76,7 +76,7 @@ via = [
 [[mission]]
 id = "escape"
 title = "Escape the houses"
-briefing = "Colonel Barta, Hungarian Defence Forces. Four infected want your house. Let them have it. Take the hunting knife. When the column passes down the lane towards the farm, slip out behind it. Head north across the railway. I want everyone in the extraction circle in the western clearing. Indulás!"
+briefing = "Colonel Barta, Hungarian Defence Forces. Four infected want your house. Let them have it. You've got a hunting knife in hand. Take the axe by your feet if you prefer. When the column passes down the lane towards the farm, slip out behind it. Head north across the railway. I want everyone in the extraction circle in the western clearing. Indulás!"
 debriefing = "All present. Good. Budapest wants to know when our field HQ will be operational. Give me a hand unfolding this table. There. Tell them ten minutes ago."
 failure_debriefing = "Az istenit! There's no medal for liberating somebody's kitchen. Shut doors behind you. Watch the railway in both directions. When a gap opens, cross the tracks and keep moving north."
 finish = "checkpoint"
@@ -89,7 +89,10 @@ max_separation_m = 180
 interior_per_house = 4
 safe_room = true
 min_enemy_distance_m = 4
-starting_item = "hunting_knife"
+equipped_item = "hunting_knife"
+house_item = "reference_axe"
+# One can per house in deployment order. Later houses have only the axe.
+spray_cans = ["spray_white", "spray_beige", "spray_red"]
 # Only occupy houses with a checked escape route.
 # Reserve spare houses for late joins. Populate each at first deployment.
 

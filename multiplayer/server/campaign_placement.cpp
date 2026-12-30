@@ -4,6 +4,7 @@
 #include "doorway_guidance.hpp"
 #include "fps_controller.hpp"
 #include "house_navigation.hpp"
+#include "item_model_geometry.hpp"
 #include "vehicle_placement.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -261,17 +262,37 @@ std::optional<CampaignSession::House> CampaignSession::startingLayout(const std:
         const std::vector<std::size_t>& rooms, std::mt19937& rng) const {
     // The seed changes which valid layout wins, never whether a house qualifies.
     const auto* graph=scene_.floorplans->navigationGraph(name);
+    const auto* tool=scene_.initialInventory.definition(config_.houseItem);
+    if (!tool || tool->inventory().model.parts.empty())
+        throw std::runtime_error("Missing campaign house item model: "+config_.houseItem);
+    const auto bounds=viewer::itemModelBounds(tool->inventory().model);
+    const auto half=(bounds.maximum-bounds.minimum)*.5f;
+    constexpr glm::vec3 up{0,1,0};
+    const auto yaw=glm::radians(scene_.spawnOrientation.x);
+    const glm::vec3 forward{std::cos(yaw),0,std::sin(yaw)};
+    const auto right=glm::cross(forward,up);
     for (auto safe : rooms) for (auto feet : positions.at(safe)) {
-        House house{name,feet,{}, {}};
+        House house{name,feet,{}, {}, {}};
         for (auto room : rooms) if (room!=safe)
             for (auto p : positions.at(room))
                 if (glm::distance(p,feet)>=config_.enemyDistance) house.enemies.push_back(p);
         if (house.enemies.size()<config_.perHouse) continue;
-        constexpr float reach=.46f;
-        for (auto offset : {glm::vec3(reach,0,0),glm::vec3(-reach,0,0),glm::vec3(0,0,reach),glm::vec3(0,0,-reach)}) {
-            const auto p=feet+offset;
-            if (!scene_.collision->contacts(p,.09f,.55f).empty() || graph->roomAt(p)!=safe) continue;
-            house.knife=p;
+        const auto supported=[&](glm::vec3 p) {
+            return graph->roomAt(p)==safe &&
+                scene_.collision->staticGroundAt(p.x,p.z,feet.y-.06f,feet.y).has_value();
+        };
+        // Lay the shaft across the player's view, clear of their capsule.
+        // Any candidate can become one of the first houses after shuffling.
+        for (auto direction : {forward,right,-right,-forward}) {
+            const auto along=glm::cross(up,direction);
+            const auto center=feet+direction*.72f;
+            house.tool={center+up*half.z,half,glm::quat_cast(glm::mat3(direction,along,up))};
+            if (!supported(center) || !supported(center+along*half.y) || !supported(center-along*half.y) ||
+                !scene_.collision->contacts(house.tool).empty()) continue;
+            const auto can=feet+direction*.48f+along*.24f;
+            if (!config_.sprayCans.empty() &&
+                (!supported(can) || !scene_.collision->contacts(can,.05f,.22f).empty())) continue;
+            house.spray=can+up*.1f;
             std::shuffle(house.enemies.begin(),house.enemies.end(),rng);
             house.enemies.resize(config_.perHouse);
             return house;
@@ -312,12 +333,15 @@ std::map<std::string,viewer::CollisionBox> CampaignSession::spawnClearance() con
     std::map<std::string,viewer::CollisionBox> result;
     if (mission_!=0) return result;
     // Another player can trigger furnishing before the assigned survivor joins.
-    // Keep a standing player's width clear all the way to the knife drop.
+    // Keep a standing player's width clear to the full length of the tool.
+    // The spray can sits between the player and the handle.
     const viewer::FPSConfig player;
     const glm::vec3 half{player.radius,player.height*.5f,player.radius};
     for (const auto& house : houses_) {
-        const auto center=(house.feet+house.knife)*.5f+glm::vec3(0,half.y,0);
-        result.emplace(house.name,viewer::CollisionBox{center,half+glm::abs(house.knife-house.feet)*.5f});
+        const auto [low,high]=viewer::collisionBoxBounds(house.tool);
+        const auto a=glm::min(house.feet,low), b=glm::max(house.feet,high);
+        const auto center=(a+b)*.5f+glm::vec3(0,half.y,0);
+        result.emplace(house.name,viewer::CollisionBox{center,half+(b-a)*.5f});
     }
     return result;
 }

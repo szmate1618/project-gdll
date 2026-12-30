@@ -94,12 +94,19 @@ completion; a newly created run has no played time until launched. Older version
 Character selection is independent of the run.
 The server uses stable library and character IDs to keep operator records
 separate across players, campaigns and restarts. Clients never receive save
-paths. Version 2 saves include the current checkpoint and a rollback point for
+paths. Versions 2 and 3 include the current checkpoint and a rollback point for
 a held mission. A checkpoint records operator health and equipment, living
 enemies, fallen operators, issued kits, supply progress, doors, windows,
 furniture, ground items and vehicle state. Changes are saved on withdrawal,
 mission completion and orderly shutdown. A save failure displays **Retry
 saving**. Malformed files are retained and reported.
+
+Version 3 also stores `last_item_id` on the run. The server issues consecutive
+numbers across all campaign kits and supplies, including crates and lids.
+Each item keeps its prototype, so several hunting knives can share a model
+and still have separate shortcuts. Picking up, dropping or restoring an item
+preserves its ID. Resetting the mission restores the original items and leaves
+the counter at its highest value. New replacements get fresh IDs.
 
 The host saves a copy of each fallen operator's appearance with their body.
 Switching, editing or retiring a character leaves earlier bodies unchanged.
@@ -122,16 +129,24 @@ expires. Mission marks are protected from deletion.
 
 Each run draws from 50 houses in the southern village. Everyone starts in
 a different house, at most 180 m from any teammate, including late arrivals.
-You start empty-handed with a hunting knife within reach. Four infected
-occupy other rooms, at least 4 m from your starting position.
+Each new operator starts with a **hunting knife in hand** on shortcut **1**. An axe lies
+on the floor in your starting room. Aim at it and press **H** to equip it.
+Your knife stays in your inventory. Press **1** and left-click to draw it again.
+Four infected occupy other rooms, at least 4 m from your starting position.
+
+The first three players to deploy also find a full [spray can](VIEWER.md#spray-paint)
+beside the axe. The first gets white, the second beige and the third red.
+Solo players get white. Press **G** to store the can or **H** to equip it.
+Replacing an operator gives the newcomer a knife. The house keeps whatever
+gear the previous operator left there.
 
 Listen before stepping outside. A column moves down the lane towards the
 farm, leaving the street clearer behind it. Head north past the railway
 and look for the clearing at the western edge of the map. Reaching the
 circle together is enough.
 
-Survivors start with **Punch** on **0** and **Kick** on **7**. Guns, gripped
-hunting knives and HE grenades take the first free shortcut when picked up.
+Survivors keep **Punch** on **0** and **Kick** on **7**. Guns, gripped
+melee weapons, spray cans and HE grenades take the first free shortcut when picked up.
 If the bar is full, the weapon stays in inventory until you assign a key.
 Drag it to a slot in Inventory to change the key. In gameplay, press its
 number and left-click to equip it. After the draw finishes, click again to
@@ -185,7 +200,7 @@ home to finish the campaign.
 ## Authoring and runtime
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
-uses `godollo.campaign` version 6. Launch it through the Campaign menu.
+uses `godollo.campaign` version 7. Launch it through the Campaign menu.
 Standalone `--scenario` files keep their own versions 4 through 9. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
@@ -211,15 +226,20 @@ and 240 for each optional debriefing.
 | Agents' truck | −455, −471.5 | East-facing on the ridge track, 45 m inside the western boundary |
 | Basilica approach | −314.7, 95.7 | Main road south of the front door, serving the original Basilica building |
 
-Version 6 requires `mission.houses.pool_size` eligible houses inside the
+Versions 6 and 7 require `mission.houses.pool_size` eligible houses inside the
 bounds. The server checks supported rooms, clear capsules and street access,
 including side ramps to raised landings. Two of the mapped houses use
-low-rise interiors. The server tries alternative positions for the knife
-and infected before ruling out a house. It shuffles the pool and reserves
+low-rise interiors. The server checks floor support and clearance along
+the full axe and beside it for the can. It shuffles the pool and reserves
 eight clustered homes. Only those eight are pinned during the escape.
 When a player first approaches a house, [furniture and fallback crates](FURNITURE.md)
-leave a standing player's width clear from the starting point to the knife.
+leave a standing player's width clear from the starting point to the gear.
 This also protects a late arrival if a teammate visits their house first.
+
+In version 7, `mission.houses.equipped_item` is the hunting knife and
+`house_item` is the Reference Axe. The `spray_cans` array lists one paint
+prototype per starting house in deployment order, up to eight. Houses past
+the end of the list get no can. Earlier versions put `starting_item` on the floor.
 
 `mission.sanctuary.reverse_until` names a point on `route.home`. The Basilica
 route follows the return drive in reverse from HQ through that point.
@@ -234,7 +254,7 @@ level using reachable rooms, fixture clearance and physical support.
 
 Campaign version 4 uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
 for each `[mission.zombies.NAME]` table. Set the campaign's top-level
-`version` to 5 or 6 to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
+`version` to 5, 6 or 7 to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
 with the same `destinations` and `route_mode` settings as standalone version 9.
 To migrate a version 3 definition, move both fields from each
 `[mission.scaling.NAME]` into its zombie table, remove the scaling tables
@@ -269,7 +289,7 @@ stay inactive.
 
 ### Density maps
 
-Versions 4 through 6 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
+Versions 4 through 7 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
 as standalone scenarios. Give each group a spawn rectangle, a spawn image
 or both. Travel groups also need a destination rectangle, a destination
 image, or an ordered list of rectangles. A single goal can combine a rectangle

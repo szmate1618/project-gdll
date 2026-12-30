@@ -4956,7 +4956,9 @@ doors, ceilings, roofs, props, vehicles and characters never take paint.
 The HUD shows the amount left. A full **400 mL** can lasts about **45 seconds**
 of spraying, including time spent aiming into the air. Nearby zombies can hear
 the hiss. Marks stay in the current world until it resets or the session ends.
-The multiplayer starter cans appear in free play, outside the arena and campaign.
+In multiplayer, the five starter cans appear in free play. In the campaign's
+[Escape the houses](CAMPAIGN.md#1-escape-the-houses) mission, the first three
+players find white, beige and red cans respectively in their starting rooms.
 
 ### Discarding and picking up weapons
 

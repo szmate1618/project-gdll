@@ -37,7 +37,7 @@ def check_credits(package):
             raise RuntimeError(f"Missing packaged UI in {document}")
     if not (package / "scenarios/campaign/mariabesnyo/scenario.toml").is_file():
         raise RuntimeError("Missing packaged campaign configuration")
-    for color in ("red", "yellow", "blue", "white", "black"):
+    for color in ("red", "yellow", "blue", "white", "black", "beige"):
         for kind in ("inventory", "acoustics"):
             if not (package / "storage/items" / f"spray_{color}.{kind}.toml").is_file():
                 raise RuntimeError(f"Missing {color} spray paint {kind} definition")

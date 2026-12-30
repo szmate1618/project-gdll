@@ -2,6 +2,7 @@
 #include "campaign.hpp"
 #include "campaign_checkpoint.hpp"
 #include "collision_box.hpp"
+#include <functional>
 #include <map>
 #include <random>
 #include <set>
@@ -13,16 +14,21 @@ struct CampaignParticipant {
     const viewer::PlayerInventory* inventory;
     const viewer::Weapons* weapons;
 };
+struct CampaignSpawn {
+    glm::vec3 feet;
+    std::optional<viewer::Item> equipped; // Personal gear for a new operator.
+};
 
 // One authority per named run. Placement is stable across retries with
 // the same number of deployed survivors.
 class CampaignSession {
 public:
-    CampaignSession(Scene& scene, const std::string& run);
+    CampaignSession(Scene& scene, const CampaignRun& run);
     void prepare(std::uint32_t mission, std::size_t players,
                  const CampaignCheckpoint* prior = nullptr, bool live = false);
     void capture(CampaignCheckpoint& state) const;
-    glm::vec3 spawn(std::size_t slot);
+    std::uint64_t lastItemId() const { return lastItemId_; }
+    CampaignSpawn spawn(std::size_t slot, bool newOperator, const std::function<void()>& beforeIssue = {});
     bool update(const std::vector<CampaignParticipant>& players);
     void describe(MissionStatus& result, glm::vec3 feet, bool onFoot) const;
     const std::vector<std::string>& buildings() const { return buildings_; }
@@ -32,7 +38,9 @@ public:
 private:
     struct House {
         std::string name;
-        glm::vec3 feet, knife;
+        glm::vec3 feet;
+        viewer::CollisionBox tool;
+        glm::vec3 spray;
         std::vector<glm::vec3> enemies;
     };
     struct Supply {
@@ -53,7 +61,7 @@ private:
     void updateGarrison();
     void placeSupplies(const CampaignCheckpoint* saved);
     glm::vec3 rackPosition(std::size_t rack) const;
-    viewer::Item makeItem(const std::string& id);
+    viewer::Item makeItem(const std::string& prototype);
     bool atExtraction(glm::vec3 feet) const;
     std::optional<std::size_t> nearbyRack(glm::vec3 feet, bool onFoot) const;
     std::string missing(std::optional<std::size_t> rack = {}) const;
@@ -78,7 +86,7 @@ private:
         std::uint64_t crate;
     };
     std::array<Rack,3> racks_{};
-    std::map<std::string, std::size_t> itemCounts_;
+    std::uint64_t lastItemId_;
     std::set<std::string> collected_;
     bool truckHome_ = false;
     std::size_t first_ = 0, garrison_ = 0, remaining_ = 0;

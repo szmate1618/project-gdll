@@ -12,7 +12,7 @@ from vehicle_package import check_vehicle_package
 
 
 def check_contents(package):
-    for color in ("red", "yellow", "blue", "white", "black"):
+    for color in ("red", "yellow", "blue", "white", "black", "beige"):
         for kind in ("inventory", "acoustics"):
             if not (package / "storage/items" / f"spray_{color}.{kind}.toml").is_file():
                 raise RuntimeError(f"Missing {color} spray paint {kind} definition")

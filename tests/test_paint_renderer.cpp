@@ -63,6 +63,10 @@ void checkPaint(const std::filesystem::path& root,const std::filesystem::path& m
         renderer.render(camera);
         const auto blue=center();
         require(blue[2]>blue[0]*2,"New paint must cover older paint");
+        for (int i=0;i<20;++i) spray(0,0,sprayColorIndex("spray_beige"));
+        renderer.render(camera);
+        const auto beige=center();
+        require(beige[0]>beige[1] && beige[1]>beige[2] && beige[2]>red[2],"Beige paint lost its warm tint");
         layer.clear(); brush.lift();
         renderer.render(camera);
         require(center()==clean,"World reset retained paint");
@@ -114,17 +118,19 @@ void checkPaint(const std::filesystem::path& root,const std::filesystem::path& m
         for (int i=0;i<=18;++i) spray(.13f+.028f*i,.43f-.021f*i);
         for (int i=0;i<=18;++i) spray(.64f-.025f*i,.05f-.022f*i);
         brush.lift();
-        for (int i=0;i<=35;++i) spray(-.71f+.024f*i,-.37f+.05f*std::sin(i*.16f),2);
+        for (int i=0;i<=35;++i) spray(-.71f+.024f*i,-.37f+.05f*std::sin(i*.16f),sprayColorIndex("spray_white"));
+        brush.lift();
+        for (int i=0;i<=35;++i) spray(-.71f+.024f*i,-.55f+.05f*std::sin(i*.16f),sprayColorIndex("spray_beige"));
         WeaponOverlay overlay(root/"shaders",models);
         auto inventory=loadPlayerInventory(root);
-        const auto can=inventory.definition("spray_red")->withLiquidFill(.357f);
+        const auto can=inventory.definition("spray_beige")->withLiquidFill(.357f);
         require(inventory.insert(can,0,{"body/utility_belt/outer_left",0,0}),"Missing pocket for can preview");
         Hud hud(root/"ui",inventory,models);
         HudState state;
-        state.slot=firstSpraySlot; state.mode="ITEM"; state.equipment=sprayLabel(can);
+        state.slot=firstSpraySlot+can.sprayColor(); state.mode="ITEM"; state.equipment=sprayLabel(can);
         for (int i=0;i<20;++i) {
             renderer.render(camera);
-            overlay.draw(firstSpraySlot,800,600);
+            overlay.draw(state.slot,800,600);
             hud.draw(state,800,600);
         }
         renderer.writeScreenshot(capture+".ppm");

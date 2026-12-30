@@ -1,4 +1,5 @@
 #include "campaign_config.hpp"
+#include "inventory/spray_can.hpp"
 #include "protocol.hpp"
 #include "resources.hpp"
 #include "zombie_scenario_parse.hpp"
@@ -81,7 +82,8 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
     if (i == 0) {
         keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","finish","houses","zombies"});
         const auto& h = table(t,"houses");
-        keys(h,{"bounds","pool_size","max_separation_m","interior_per_house","safe_room","min_enemy_distance_m","starting_item"});
+        keys(h,{"bounds","pool_size","max_separation_m","interior_per_house","safe_room","min_enemy_distance_m",
+                "starting_item","equipped_item","house_item","spray_cans"});
         c.houses = bounds(h,"bounds");
         if (version >= 6) c.housePoolSize = count(h,"pool_size",maxPlayers);
         else require(!h.contains("pool_size"),"pool_size requires version 6");
@@ -89,7 +91,24 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
         c.perHouse = count(h,"interior_per_house");
         c.enemyDistance = positive(h,"min_enemy_distance_m");
         require(h["safe_room"].value_exact<bool>() == true, "safe_room");
-        expect(h,"starting_item","hunting_knife");
+        if (version >= 7) {
+            require(!h.contains("starting_item"),"use equipped_item and house_item in version 7");
+            c.equippedItem = text(h,"equipped_item");
+            c.houseItem = text(h,"house_item");
+            require(c.equippedItem=="hunting_knife" && c.houseItem=="reference_axe","escape melee items");
+            const auto* cans = h["spray_cans"].as_array();
+            require(cans && cans->size()<=maxPlayers,"spray_cans");
+            for (const auto& entry : *cans) {
+                auto id = entry.value_or(std::string{});
+                require(viewer::sprayColorIndex(id)!=viewer::noSprayColor,"spray can "+id);
+                c.sprayCans.push_back(std::move(id));
+            }
+        } else {
+            require(!h.contains("equipped_item") && !h.contains("house_item") && !h.contains("spray_cans"),
+                    "escape loadout requires version 7");
+            c.houseItem = text(h,"starting_item");
+            require(c.houseItem=="hunting_knife","starting_item");
+        }
         required = maxPlayers * c.perHouse;
     } else if (i == 1) {
         keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","start","target","finish","truck","zombies"});
@@ -162,7 +181,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
     const auto version = count(root,"version");
-    require(version >= 4 && version <= 6, "version");
+    require(version >= 4 && version <= 7, "version");
     expect(root,"id","mariabesnyo");
     c.title = text(root,"title",48);
     c.level = text(root,"level");

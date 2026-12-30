@@ -73,6 +73,16 @@ void campaignSessions(const std::filesystem::path& map) {
             },"Starting a campaign did not publish gameplay state");
             const auto& snapshot=*player.snapshotState;
             require(snapshot.missionAttempt && snapshot.mapMarks.size()==(mission==0?1u:2u),"Campaign targets were not transmitted");
+            if (mission==0) {
+                const auto& self=snapshot.players.at(0);
+                require(self.slot==viewer::craftedSlot && self.equippedCrafted &&
+                        self.equippedCrafted->prototype=="hunting_knife" && self.equippedCrafted->id==self.equippedItem,
+                        "First gameplay snapshot arrived without the drawn knife");
+                for (const auto* item:{"reference_axe","spray_white"})
+                    require(std::count_if(snapshot.groundItems.begin(),snapshot.groundItems.end(),[&](const auto& entry) {
+                        return entry.prototype==item;
+                    })==1,"Solo starting gear missing or duplicated in transit");
+            }
             require(!player.mission.locations.empty() && player.mission.locations.front().radius==15 &&
                 player.mission.locations.front().position==snapshot.mapMarks.front().position &&
                 !player.mission.hint.empty(),"Checkpoint ring or active encounter hint missing in transit");

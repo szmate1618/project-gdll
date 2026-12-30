@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace multiplayer {
 namespace {
@@ -12,13 +13,15 @@ std::string fraction(std::size_t n,std::size_t total) {
     return std::to_string(n)+"/"+std::to_string(total);
 }
 }
-viewer::Item CampaignSession::makeItem(const std::string& id) {
-    const auto* definition=scene_.initialInventory.definition(id);
-    if (!definition) throw std::runtime_error("Missing campaign item: "+id);
+viewer::Item CampaignSession::makeItem(const std::string& prototype) {
+    const auto* definition=scene_.initialInventory.definition(prototype);
+    if (!definition) throw std::runtime_error("Missing campaign item: "+prototype);
     auto item=*definition;
-    if (id=="hunting_knife") item=item.withCrafting(item.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})});
-    const auto copy=++itemCounts_[id];
-    return copy==1 ? item : item.renamed(id+"_"+std::to_string(copy));
+    if (prototype=="hunting_knife") item=item.withCrafting(item.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})});
+    if (prototype=="reference_axe") item=item.withCrafting(item.inventory().model,{viewer::modelYMeleeGrip()});
+    if (lastItemId_==std::numeric_limits<std::uint64_t>::max())
+        throw std::runtime_error("Campaign item IDs exhausted");
+    return item.renamed(std::to_string(++lastItemId_));
 }
 
 void CampaignSession::capture(CampaignCheckpoint& state) const {
@@ -46,7 +49,6 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     deployed_.clear();
     supplies_.clear();
     collected_.clear();
-    itemCounts_.clear();
     search_.clear();
     garrison_=remaining_=0;
     home_=mission ? players : 0;
@@ -92,23 +94,35 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
         if (mission==2) updateGarrison();
     }
 }
-glm::vec3 CampaignSession::spawn(std::size_t slot) {
+CampaignSpawn CampaignSession::spawn(std::size_t slot,bool newOperator,const std::function<void()>& beforeIssue) {
     const auto feet=mission_==0 ? houses_.at(slot).feet : spawns_.at(slot);
-    if (!deployed_.insert(slot).second) return feet;
-    const auto drop=[&](const char* id,glm::vec3 at,int quantity=0,std::optional<viewer::WeaponItem> weapon={}) {
-        scene_.groundItems->add(makeItem(id),quantity,weapon,at+glm::vec3(0,.3f,0));
-    };
+    CampaignSpawn result{feet,{}};
+    // A replacement operator can inherit a previously looted house.
+    if (mission_==0 && newOperator && !config_.equippedItem.empty())
+        result.equipped=makeItem(config_.equippedItem);
+    if (deployed_.count(slot)) {
+        if (result.equipped && beforeIssue) beforeIssue();
+        return result;
+    }
     if (mission_==0) {
         const auto& house=houses_.at(slot);
-        drop("hunting_knife",house.knife);
+        const auto tool=makeItem(config_.houseItem);
+        std::optional<viewer::Item> spray;
+        if (slot<config_.sprayCans.size()) spray=makeItem(config_.sprayCans[slot]);
+        if (beforeIssue) beforeIssue();
+        scene_.groundItems->add(tool,0,{},house.tool.center,{},house.tool.rotation);
+        if (spray) scene_.groundItems->add(*spray,0,{},house.spray);
         for (std::size_t i=0; i<house.enemies.size(); ++i)
             scene_.zombies.respawnZombie(slot*config_.perHouse+i,glm::translate(glm::mat4(1),house.enemies[i]));
     } else if (mission_==2) {
-        drop("submachine_gun",feet+glm::vec3(0,0,.7f),0,viewer::WeaponItem{1,30,0});
-        drop("smg_rounds",feet+glm::vec3(.4f,0,.7f),60);
-        drop("hunting_knife",feet+glm::vec3(-.4f,0,.7f));
+        const auto gun=makeItem("submachine_gun"), rounds=makeItem("smg_rounds"), knife=makeItem("hunting_knife");
+        if (beforeIssue) beforeIssue();
+        scene_.groundItems->add(gun,0,viewer::WeaponItem{1,30,0},feet+glm::vec3(0,.3f,.7f));
+        scene_.groundItems->add(rounds,60,{},feet+glm::vec3(.4f,.3f,.7f));
+        scene_.groundItems->add(knife,0,{},feet+glm::vec3(-.4f,.3f,.7f));
     }
-    return feet;
+    deployed_.insert(slot);
+    return result;
 }
 
 std::string CampaignSession::missing(std::optional<std::size_t> rack) const {
@@ -136,7 +150,8 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
         result.objective="Reach extraction   /   "+home;
         if (atExtraction(feet)) result.hint="Wait for the other survivors in the circle.";
         else if (std::any_of(houses_.begin(),houses_.end(),[&](const auto& h) { return glm::distance(feet,h.feet)<10; }))
-            result.hint="Take the knife and find a way outside. You can avoid the crowds.";
+            result.hint=config_.equippedItem.empty() ? "Take the knife and find a way outside. You can avoid the crowds." :
+                "Aim at the axe and press H to equip it, or head outside with your knife.";
         else result.hint=std::to_string(std::lround(glm::distance(feet,extraction_)))+" m to the western clearing. No kills required.";
     } else {
         const auto truck=scene_.vehicles->pose(*truck_).chassis.center;

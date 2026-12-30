@@ -12,12 +12,13 @@ struct SprayColor {
     glm::vec3 rgb;
 };
 // Stable palette order is shared by equipment slots and the network protocol.
-inline constexpr std::array<SprayColor,5> sprayColors{{
+inline constexpr std::array<SprayColor,6> sprayColors{{
     {"spray_red", "Red spray paint", {.96f,.055f,.035f}},
     {"spray_yellow", "Yellow spray paint", {1.f,.82f,.025f}},
     {"spray_blue", "Blue spray paint", {.035f,.35f,1.f}},
     {"spray_white", "White spray paint", {.98f,.98f,.95f}},
-    {"spray_black", "Black spray paint", {.024f,.025f,.03f}}
+    {"spray_black", "Black spray paint", {.024f,.025f,.03f}},
+    {"spray_beige", "Beige spray paint", {.87f,.78f,.62f}}
 }};
 inline constexpr float sprayCapacityLitres = .4f;
 inline constexpr float sprayDurationSeconds = 45.f;

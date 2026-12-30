@@ -376,7 +376,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
 
     def test_spray_paint_definitions_are_packaged(self):
         items = [f"storage/items/spray_{color}.{kind}.toml"
-                 for color in ("red", "yellow", "blue", "white", "black")
+                 for color in ("red", "yellow", "blue", "white", "black", "beige")
                  for kind in ("inventory", "acoustics")]
         for item in items:
             self.write(item, (Path(__file__).resolve().parents[1] / item).read_bytes())
@@ -828,7 +828,10 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.assertIn(name, manifest["scenarios"])
             installed = tomllib.loads(archive.read(name).decode())
             escape, supply, basilica = installed["mission"]
-            self.assertEqual(installed["version"], 6)
+            self.assertEqual(installed["version"], 7)
+            self.assertEqual(escape["houses"]["equipped_item"], "hunting_knife")
+            self.assertEqual(escape["houses"]["house_item"], "reference_axe")
+            self.assertEqual(escape["houses"]["spray_cans"], ["spray_white", "spray_beige", "spray_red"])
             for field in ("briefing", "debriefing", "failure_debriefing"):
                 passages = [mission[field].strip() for mission in installed["mission"]]
                 self.assertTrue(all(passages))

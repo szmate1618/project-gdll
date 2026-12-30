@@ -5,6 +5,7 @@
 #include "simulation_clock.hpp"
 #include "model_merge.hpp"
 #include "building_footprints.hpp"
+#include "house_navigation.hpp"
 #include "inventory_state.hpp"
 #include "action_selection.hpp"
 #include "client/prediction.hpp"
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 
 void campaignEncounters(multiplayer::Scene&,const std::filesystem::path&,bool actualMap);
@@ -51,6 +53,12 @@ void saveManagement(const std::filesystem::path& base) {
     rejects([&] { saves.checkpoint(updated,{},"ff",false); });
     require(saves.read(first.id).checkpoint.empty() && saves.read(first.id).baseline.empty(),
         "Invalid checkpoint replaced the original save");
+    const auto stale=updated;
+    saves.recordItems(updated,42);
+    rejects([&] { saves.checkpoint(stale,{},{},false); });
+    rejects([&] { saves.recordItems(updated,41); });
+    require(saves.read(first.id).lastItemId==42 && saves.read(other.id).lastItemId==0,
+            "An old save rewound item IDs or counters leaked between runs");
     updated=saves.complete(first.id,0);
     require(updated.completed==1 && updated.singlePlayer && updated.lastPlayed>=played && saves.read(other.id).completed==0,
         "Mission checkpoint lost launch metadata or changed another run");
@@ -187,18 +195,54 @@ void furnishedStarts(const Options& options,const std::filesystem::path& directo
     for (std::size_t i=0;i<scene.zombies.instances.size();++i) scene.zombies.setInteriorSleeping(i,true);
     std::map<std::uint32_t,glm::vec3> starts;
     for (const auto& [id,p]:world.players()) starts.emplace(id,p.controller.feet());
-    require(scene.groundItems->count()==maxPlayers,"Pinned houses should initially have only the knives");
+    constexpr std::array colors{"spray_white","spray_beige","spray_red"};
+    require(scene.groundItems->count()==maxPlayers+colors.size(),"Expected eight axes and three spray cans");
     for (int tick=0;tick<12;++tick) world.step();
-    require(scene.groundItems->count()>maxPlayers,"Starting houses were never furnished");
+    require(scene.groundItems->count()>maxPlayers+colors.size(),"Starting houses were never furnished");
+    std::set<std::string> issued;
     for (const auto& [id,p]:world.players()) {
         const auto feet=p.controller.feet();
         require(p.controller.grounded() && glm::distance(feet,starts.at(id))<.06f,
             "Furnishing displaced a campaign player from the starting floor");
+        const auto* knife=p.weapons.craftedItem();
+        require(p.weapons.slot()==viewer::craftedSlot && viewer::isKnife(knife) && p.inventory.items().size()==1 &&
+                p.inventory.owns(knife->id()) && p.inventory.hotbar()[1]==knife->id() && issued.insert(knife->id()).second,
+                "Each operator needs a distinct equipped knife on shortcut 1");
+        const auto slot=id-host;
+        const auto* graph=scene.floorplans->navigationGraph(world.missionStatus(id).buildings.at(slot));
         const auto nearby=scene.groundItems->nearby(feet);
-        require(std::any_of(nearby.begin(),nearby.end(),[](const auto& item) {
-            return item.item.prototype()=="hunting_knife";
-        }),"Furnishing put the starting knife out of reach");
+        auto inventory=p.inventory;
+        auto weapons=p.weapons;
+        bool axe=false,paint=false;
+        for (const auto& entry:nearby) {
+            const auto& item=entry.item;
+            if (item.hasTag("furniture")) continue;
+            const auto center=scene.groundItems->rootBody(entry.id)->pose.center;
+            require(graph && graph->roomAt(center)==graph->roomAt(feet) && issued.insert(item.id()).second,
+                    "House gear was outside the safe room or reused an ID");
+            const auto aim=p.camera.aimed(center-p.camera.position());
+            require(scene.groundItems->equip(weapons,inventory,aim,*scene.collision,{}) &&
+                    weapons.equipped().itemId==item.id() && inventory.owns(knife->id()),
+                    "Cannot equip house gear from the starting position or lost the knife");
+            if (item.prototype()=="reference_axe") {
+                require(!axe && weapons.slot()==viewer::craftedSlot && item.crafted(),"Expected one ready-to-use axe");
+                axe=true;
+            } else {
+                require(!paint && slot<colors.size() && item.prototype()==colors[slot] &&
+                        item.liquidFillLitres()==viewer::sprayCapacityLitres && viewer::spraySlot(weapons.slot()),
+                        "Unexpected spray can, wrong colour or missing paint");
+                paint=true;
+            }
+        }
+        require(axe && paint==(slot<colors.size()),"Furnishing made starting gear unreachable");
+        viewer::WeaponSwitch draw;
+        require(draw.begin(weapons,inventory,viewer::craftedSlot,0,knife->id()) && draw.update(weapons,inventory,30) &&
+                weapons.equipped().itemId==knife->id(),"Cannot switch back to the starting knife");
     }
+    const auto saved=CampaignSaves(directory).read(run);
+    require(saved.lastItemId==issued.size(),"Each physical item should advance the run counter once");
+    for (std::size_t n=1;n<=issued.size();++n)
+        require(issued.count(std::to_string(n)),"Campaign IDs did not share one sequence");
 }
 void roundtrip(const Message& message) {
     const auto bytes=encode(message); require(encode(decode(bytes.data(),bytes.size()))==bytes,"Mission wire roundtrip changed");
@@ -211,7 +255,7 @@ void checkLootedSnapshot(Snapshot source, std::uint32_t id) {
     const auto bytes=encode(source);
     auto received=std::get<Snapshot>(decode(bytes.data(),bytes.size()));
     const auto& inventory=survivorIn(received,id).inventoryState;
-    require(inventory && inventory->items.size()==6,"Missing individually collected firearms");
+    require(inventory && inventory->items.size()==7,"Missing carried knife or individually collected firearms");
     // Stepping through pickups animates the hands. The wire decomposes body
     // matrices into sizes and quaternions, so compare those before re-encoding.
     for (auto& player:received.players) if (player.melee.enabled) {
@@ -246,6 +290,10 @@ void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
     player.controller.teleport(world.missionStatus(id).extraction);
     for (int i = 0; i < 12; ++i) world.step();
     require(player.controller.grounded() && world.missionStatus(id).running, "Unarmed test needs clear footing");
+    // Stow the starting knife before exercising zero-delay skill switches.
+    send(viewer::punchSlot);
+    for (int i=0;i<180 && player.weaponSwitch.pending();++i) world.step();
+    require(player.weapons.slot()==viewer::punchSlot,"Could not stow the starting knife");
     auto shots = player.shots;
     const auto strike = [&](std::size_t slot) {
         send(slot);
@@ -279,11 +327,16 @@ glm::vec3 besideCrate(const Scene& scene,glm::vec3 position) {
     return position;
 }
 
-void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player, const Scene& scene,
-                           bool firearmsOnly=false) {
+using SupplyCopies=std::map<std::string,std::vector<std::string>>;
+SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player, const Scene& scene,
+                                    bool firearmsOnly=false) {
     using Kind = viewer::InventoryDragActionKind;
-    auto inventory = scene.initialInventory;
-    auto weapons = scene.initialWeapons;
+    auto inventory = player.inventory;
+    auto weapons = player.weapons;
+    const auto starter=inventory.hotbar()[1];
+    require(inventory.items().size()==1 && viewer::isKnife(inventory.find(starter)),
+            "The escape knife did not carry over to the supply run");
+    SupplyCopies copies;
     auto sequence = player.resolved;
     const auto send = [&](Command command) {
         command.sequence = ++sequence;
@@ -303,8 +356,8 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
     };
     for (int i = 0; i < 60; ++i) world.step(); // Let the supplies and lids fall.
     const auto cache=world.missionStatus(id);
-    auto expectedHotbar = scene.initialInventory.hotbar();
-    constexpr std::array freeKeys{1, 2, 3, 4, 5, 6, 8, 9}; // Punch and Kick stay assigned.
+    auto expectedHotbar = inventory.hotbar();
+    constexpr std::array freeKeys{2, 3, 4, 5, 6, 8, 9}; // Punch, knife and Kick stay assigned.
     std::size_t nextKey = 0;
     for (const auto& pose : scene.groundItems->poses()) {
         if (glm::distance(pose.body.center,cache.target)>16 || pose.entry.item.hasTag("furniture")) continue;
@@ -332,38 +385,43 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
         if (!inventory.owns(entry.item.id()) || scene.groundItems->prop(entry.id))
             throw std::runtime_error("Could not collect " + entry.item.id());
         const auto& type = entry.item.prototype();
+        copies[type].push_back(entry.item.id());
         const bool weapon = type == "pistol" || type == "submachine_gun" || type == "he_grenade" || type == "hunting_knife";
         if (weapon && nextKey < freeKeys.size()) expectedHotbar[freeKeys[nextKey++]] = entry.item.id();
         require(inventory.hotbar() == expectedHotbar && player.inventory.hotbar() == expectedHotbar,
-                "The server and snapshot must bind the first eight weapons in pickup order and leave the ninth unbound");
+                "The server and snapshot must bind weapons in pickup order until the hotbar fills");
     }
-    if (firearmsOnly) return;
+    if (firearmsOnly) return copies;
+    const auto& pistols=copies.at("pistol");
+    const auto& smgs=copies.at("submachine_gun");
+    const auto& knives=copies.at("hunting_knife");
+    require(pistols.size()==4 && smgs.size()==2 && knives.size()==2,"Missing supply weapons");
     Command shortcuts;
     shortcuts.slot = viewer::punchSlot;
     shortcuts.preserveEquippedSlot = true;
     int number = 1;
-    for (const auto* item : {"pistol", "submachine_gun", "hunting_knife", "pistol_2", "submachine_gun_2", "hunting_knife_2"})
+    for (const auto& item : {pistols[0],smgs[0],knives[0],pistols[1],smgs[1],knives[1]})
         shortcuts.inventoryActions.push_back({Kind::AssignShortcut, item, "", number++});
     // Keep the remaining pistols unbound for the rejected draw below.
     for (int key : {8, 9}) shortcuts.inventoryActions.push_back({Kind::AssignShortcut, "", "", key});
     const auto initial = send(shortcuts);
-    require(initial.slot == viewer::punchSlot && inventory.items().size() == 16 &&
-            inventory.findByType("weapon").size() == 7 && inventory.findByTag("crafted").size() == 2 &&
+    require(initial.slot == viewer::punchSlot && inventory.items().size() == 17 && inventory.owns(starter) &&
+            inventory.findByType("weapon").size() == 7 && inventory.findByTag("crafted").size() == 3 &&
             inventory.ammoCount("pistol_rounds") == 120 && inventory.ammoCount("smg_rounds") == 240 &&
-            weapons.state(4).loaded == 1 && inventory.quantity("he_grenades") == 5,
+            weapons.state(4).loaded == 1 && inventory.quantity(copies.at("he_grenades").at(0)) == 5,
             "One survivor must retain the entire supply cache without auto-equipping a gun");
 
     auto invalid = initial.inventoryState.value();
     invalid.hotbar[1].clear();
-    for (auto& entry : invalid.items) if (entry.id == "pistol_2") {
+    for (auto& entry : invalid.items) if (entry.id == pistols[1]) {
         entry.weapon.value().loaded = 13;
-        require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == "pistol",
+        require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == pistols[0],
                 "An overfilled stowed magazine partially replaced the current inventory");
         entry.weapon = viewer::WeaponItem{1, 3, 0};
-        require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == "pistol",
+        require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == pistols[0],
                 "A pistol accepted a magazine from a different weapon type");
     }
-    for (const auto* invalidItem : {"pistol_3", "submachine_gun", "missing"}) {
+    for (const auto& invalidItem : {pistols[2],smgs[0],std::string("missing")}) {
         Command request;
         request.slot = 0;
         request.switchItem = invalidItem;
@@ -414,8 +472,8 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
     select(5, 1); attack(30);
     select(4, 0); attack(12);
     select(1, 0); attack(11);
-    require(weapons.carriedWeapon("pistol_2").value().loaded == 11 && weapons.carriedWeapon("pistol_3").value().loaded == 12 &&
-            weapons.carriedWeapon("submachine_gun").value().loaded == 29 && weapons.carriedWeapon("submachine_gun_2").value().loaded == 29,
+    require(weapons.carriedWeapon(pistols[1]).value().loaded == 11 && weapons.carriedWeapon(pistols[2]).value().loaded == 12 &&
+            weapons.carriedWeapon(smgs[0]).value().loaded == 29 && weapons.carriedWeapon(smgs[1]).value().loaded == 29,
             "Inventory snapshots mixed up the magazines of stowed guns");
     select(3, viewer::craftedSlot);
     Command drop;
@@ -423,10 +481,11 @@ void collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player,
     drop.preserveEquippedSlot = true;
     drop.inventoryActions.push_back({Kind::DiscardEquipped, "", ""});
     const auto unarmed = send(drop);
-    require(unarmed.slot == viewer::punchSlot && unarmed.melee.enabled && !inventory.owns("hunting_knife") &&
-            inventory.owns("hunting_knife_2") && inventory.shortcutGround("hunting_knife"),
-            "Discarding a knife must leave campaign fists usable and preserve the other knife");
+    require(unarmed.slot == viewer::punchSlot && unarmed.melee.enabled && !inventory.owns(knives[0]) &&
+            inventory.owns(knives[1]) && inventory.owns(starter) && inventory.shortcutGround(knives[0]),
+            "Discarding a knife must leave campaign fists usable and preserve both other knives");
     select(2, 1); attack(29);
+    return copies;
 }
 void boardBasilicaTruck(Scene& scene,World& world,std::uint32_t id,std::size_t seat) {
     auto& player=const_cast<ServerPlayer&>(world.players().at(id));
@@ -758,25 +817,28 @@ int main(int argc,char** argv) {
                 roundtrip(world.snapshot(b));
             };
             start();
-            require(scene.groundItems->count()==2,"Mission one must place one knife per player");
+            require(scene.groundItems->count()==4,"First two houses must each contain an axe and paint");
             std::size_t living=0;
             for (const auto& actor:scene.zombies.instances) if (!actor.removed) ++living;
             const auto outdoors=campaignConfig().missions[0].zombies.count(2);
             require(living==outdoors+8,"Two players need eight house residents and the shared outdoor population");
             for (const auto& [id,player]:world.players()) {
-                (void)id;
-                require(player.inventory.items().empty() && player.weapons.slot()==viewer::punchSlot,"Mission one inventory is not empty");
-                require(player.inventory.hotbar()[7]=="skill:kick" && player.weapons.state(viewer::kickSlot).owned,
-                        "An unarmed campaign player must be able to kick");
-                require(!scene.groundItems->nearby(player.controller.feet()).empty(),
-                        "The starting knife must stay within reach after spawn clearance checks");
+                const auto state=observed(world,id);
+                require(state.slot==viewer::craftedSlot && state.equippedCrafted &&
+                        state.equippedCrafted->prototype=="hunting_knife" && state.equippedCrafted->id==state.equippedItem &&
+                        state.inventoryState && state.inventoryState->items.size()==1 &&
+                        state.inventoryState->hotbar[1]==state.equippedItem && !state.weaponSwitchRemaining,
+                        "The first gameplay snapshot must have the knife drawn and bound to 1");
+                require(player.inventory.hotbar()[0]=="skill:punch" && player.weapons.state(viewer::punchSlot).owned &&
+                        player.inventory.hotbar()[7]=="skill:kick" && player.weapons.state(viewer::kickSlot).owned,
+                        "A campaign player must still be able to punch and kick");
             }
             const auto houseA=scene.floorplans->footprints().find(world.players().at(a).controller.feet());
             const auto houseB=scene.floorplans->footprints().find(world.players().at(b).controller.feet());
             require(houseA && houseB && houseA!=houseB,"Players did not spawn in separate houses");
             const auto late=world.join("Late survivor");
             world.missionControl(late,{MissionAction::Ready,world.missionStatus(late).revision,true});
-            require(world.players().at(late).deployed && scene.groundItems->count()==3 &&
+            require(world.players().at(late).deployed && scene.groundItems->count()==6 &&
                 std::size_t(std::count_if(scene.zombies.instances.begin(),scene.zombies.instances.end(),
                     [](const auto& z){return !z.removed;}))==outdoors+12,
                 "Late join resized the shared groups or lost personal setup");
@@ -798,7 +860,9 @@ int main(int argc,char** argv) {
                 const auto held=world.missionStatus(a);
                 if (!held.onHold || held.savePending) throw std::runtime_error("Holding mission: "+held.notice);
             };
-            const auto priorKnives=scene.groundItems->count();
+            const auto priorGear=scene.groundItems->count();
+            const auto starter=players.at(a).inventory.hotbar()[1];
+            const auto initialSerial=saves.read(run.id).lastItemId;
             players.at(a).vitals.applyDamage(.12f,viewer::InjuryBodyPart::LeftForearm);
             const auto injury=players.at(a).vitals.health();
             retreat();
@@ -813,7 +877,8 @@ int main(int argc,char** argv) {
             require(players.at(a).vitals.health()==injury,"Standing down healed a wounded operator");
             start();
             require(players.at(a).vitals.health()==injury,"Retry healed wounds");
-            require(scene.groundItems->count()==priorKnives,"Retry reissued knives");
+            require(scene.groundItems->count()==priorGear && players.at(a).inventory.owns(starter) &&
+                    saves.read(run.id).lastItemId==initialSerial,"Retry reissued starting equipment");
             world.setAppearance(b,encodedLook);
             bleedOutAtExtraction(world,players.at(a),players.at(b),a);
             require(saves.read(run.id).completed==0,"A death at extraction advanced the saved checkpoint");
@@ -823,8 +888,12 @@ int main(int argc,char** argv) {
                 "Switching operators replaced a fallen operator's appearance");
             change(b,"two");
             require(world.missionStatus(b).operatorId=="three","A player could reselect a dead operator");
+            const auto priorDrops=scene.groundItems->count();
             start();
             const auto retry=observed(world,b);
+            require(retry.equippedCrafted && retry.equippedCrafted->prototype=="hunting_knife" &&
+                saves.read(run.id).lastItemId==initialSerial+1 && scene.groundItems->count()==priorDrops,
+                "A new operator needs a fresh knife without restocking an occupied house");
             require(retry.health==1 && !retry.damageEvents && retry.medical && retry.medical->injuries().empty() &&
                 retry.attributes.baseStats().healthRegeneration==viewer::PlayerAttributes::defaults.healthRegeneration,
                 "The next deployment inherited the previous attempt's injuries or regeneration");
@@ -886,21 +955,29 @@ int main(int argc,char** argv) {
             world.missionControl(a,{static_cast<MissionAction>(3),supply.revision,false});
             require(scene.groundItems->count()==prior+22,"The retired shortcut collected supplies");
             roundtrip(world.snapshot(a));
-            collectAndUseSupplies(world,a,players.at(a),scene,true);
+            const auto previousCache=collectAndUseSupplies(world,a,players.at(a),scene,true);
+            const auto cacheSerial=saves.read(run.id).lastItemId;
             require(scene.groundItems->count()==prior+16,"The server did not collect six individual firearms");
             checkLootedSnapshot(world.snapshot(a),a);
             retreat();
             start();
             require(scene.vehicles->count()==1 && scene.groundItems->count()==prior+16 &&
-                players.at(a).inventory.items().size()==6,"Retry duplicated supply equipment");
+                players.at(a).inventory.items().size()==7 && saves.read(run.id).lastItemId==cacheSerial,
+                "Retry duplicated supply equipment");
             retreat();
             send(a,MissionAction::Reset);
-            require(!world.missionStatus(a).onHold && players.at(a).inventory.items().empty() &&
+            require(!world.missionStatus(a).onHold && players.at(a).inventory.items().size()==1 &&
+                players.at(a).inventory.owns(starter) && saves.read(run.id).lastItemId==cacheSerial &&
                 players.at(a).vitals.health()<1 && saves.read(run.id).completed==1,
                 "Reset did not roll back to mission start");
             start();
             require(scene.groundItems->count()==prior+22,"Reset did not restore the looted crate");
-            collectAndUseSupplies(world, a, players.at(a), scene);
+            const auto supplies=collectAndUseSupplies(world, a, players.at(a), scene);
+            require(saves.read(run.id).lastItemId==cacheSerial+22,"Reset did not allocate a fresh cache");
+            for (const auto& [prototype,ids]:previousCache) for (const auto& id:ids)
+                require(!players.at(a).inventory.owns(id),"Reset reused an earlier supply ID");
+            const auto& sparePistol=supplies.at("pistol").at(2);
+            const auto& smg=supplies.at("submachine_gun").at(0);
             auto truck=scene.vehicles->pose(0);
             const auto displacement=extract+glm::vec3(0,1,0)-truck.chassis.center;
             truck.chassis.center+=displacement;
@@ -913,11 +990,11 @@ int main(int argc,char** argv) {
             send(a,MissionAction::KeepPlaying);
             const auto before=scene.groundItems->count();
             const auto carried=players.at(a).inventory.items().size();
-            require(carried==15 && players.at(a).weapons.slot()==1,"Death fixture needs an equipped SMG");
+            require(carried==16 && players.at(a).weapons.slot()==1,"Death fixture needs an equipped SMG");
             // Temporary hand mode can hold a physical preview while a gun is
             // equipped. The preview still reserves its original inventory slot.
             auto& survivor=players.at(a);
-            require(survivor.handInventory.begin("pistol_3"),"Could not retrieve the stowed pistol");
+            require(survivor.handInventory.begin(sparePistol),"Could not retrieve the stowed pistol");
             survivor.handInventory.update(10,survivor.camera,survivor.interaction,*scene.boxes,
                 *scene.groundItems,survivor.weapons,*scene.collision);
             const auto grip=survivor.interaction.heldProp();
@@ -929,12 +1006,12 @@ int main(int argc,char** argv) {
             world.step();
             const auto drops=scene.groundItems->poses();
             require(drops.size()==before+carried && players.at(a).inventory.items().empty() &&
-                std::count_if(drops.begin(),drops.end(),[](const auto& pose) {
-                    return pose.entry.item.id()=="submachine_gun" && pose.entry.weapon && pose.entry.weapon->loaded==28;
+                std::count_if(drops.begin(),drops.end(),[&](const auto& pose) {
+                    return pose.entry.item.id()==smg && pose.entry.weapon && pose.entry.weapon->loaded==28;
                 })==1,"Death duplicated or lost the equipped weapon, its ammo or a carried item");
             require(!survivor.handInventory.active() && !survivor.interaction.heldProp() &&
                 std::count_if(drops.begin(),drops.end(),[&](const auto& pose) {
-                    return pose.entry.id==pistolId && pose.entry.item.id()=="pistol_3" &&
+                    return pose.entry.id==pistolId && pose.entry.item.id()==sparePistol &&
                            pose.entry.weapon && pose.entry.weapon->loaded==12;
                 })==1,"Death must release the original held pistol and preserve its magazine");
             world.step();
@@ -948,12 +1025,14 @@ int main(int argc,char** argv) {
             Scene scene(options); if (argc<=3) fixture(scene);
             World world(scene,{true,"Campaign","",run.id,argv[2]});
             const auto owner=world.join("Leader","host","one",true);
+            const auto savedSerial=saves.read(run.id).lastItemId;
             auto status=world.missionStatus(owner);
             require(status.completed==2 && status.members.front().dead,"Reopening revived a fallen operator");
             world.missionControl(owner,{MissionAction::ChooseOperator,status.revision,true,"fresh","Fresh"});
             world.missionControl(owner,{MissionAction::Start,status.revision});
             status=world.missionStatus(owner);
             if (!status.running) throw std::runtime_error("Restart with additive scenario: "+status.notice);
+            require(saves.read(run.id).lastItemId==savedSerial+3,"Restart rewound campaign item IDs");
             const auto bodies=world.snapshot(owner).fallen;
             require(std::any_of(bodies.begin(),bodies.end(),[&](const auto& body){
                 return body.appearanceId>=firstBodyAppearance && body.appearance && *body.appearance==*encodedLook;

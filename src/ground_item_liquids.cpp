@@ -101,8 +101,9 @@ void GroundItems::addStartingLiquids(const PlayerInventory& catalog,const Collis
         add(*item,0,{},point);
     }
     // Keep even the outermost can inside the 2 m pickup ray from standing eye height.
-    for (std::size_t i=0; i<sprayColors.size(); ++i) {
-        const auto* can=catalog.definition(sprayColors[i].id);
+    constexpr std::array freePlayCans{"spray_red","spray_yellow","spray_blue","spray_white","spray_black"};
+    for (std::size_t i=0; i<freePlayCans.size(); ++i) {
+        const auto* can=catalog.definition(freePlayCans[i]);
         if (!can || catalog.owns(can->id())) continue;
         auto point=feet+forward*.92f-right*(.12f+.135f*i);
         const auto ground=collision.staticGroundAt(point.x,point.z,feet.y-.5f,feet.y+1);

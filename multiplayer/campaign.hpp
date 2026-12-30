@@ -11,6 +11,7 @@ struct CampaignRun {
     bool archived = false;
     bool singlePlayer = false; // Latest launch mode, used by the main-menu shortcut.
     std::string checkpoint{}, baseline{}; // Validated host-only state and pre-mission rollback point.
+    std::uint64_t lastItemId = 0; // Run-wide, never rewound by a mission reset.
 };
 // Host-owned saves. A run is independent of character selection and other runs.
 class CampaignSaves {
@@ -24,8 +25,10 @@ public:
     void remove(const std::string& id) const;
     CampaignRun played(const std::string& id, bool singlePlayer) const;
     CampaignRun complete(const std::string& id, std::uint32_t mission) const;
+    void recordItems(CampaignRun& previous, std::uint64_t lastItemId) const;
     CampaignRun checkpoint(const CampaignRun& previous, std::string state, std::string baseline, bool advance) const;
 private:
+    CampaignRun current(const CampaignRun& previous) const;
     void write(const CampaignRun& run) const;
     std::filesystem::path path(const std::string& id) const;
     std::filesystem::path directory_;

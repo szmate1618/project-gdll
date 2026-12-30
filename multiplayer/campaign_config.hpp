@@ -23,6 +23,8 @@ struct CampaignConfig {
     float radius, height, safeDistance;
     std::array<CampaignMission, campaignMissionCount> missions;
     CampaignBounds houses;
+    std::string equippedItem, houseItem;
+    std::vector<std::string> sprayCans; // One ground item per listed deployment slot.
     float separation, enemyDistance, searchDelay;
     std::size_t housePoolSize = 0; // Older definitions use every eligible house.
     std::size_t perHouse, searchThreshold;

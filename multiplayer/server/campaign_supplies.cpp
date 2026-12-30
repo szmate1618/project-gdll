@@ -48,18 +48,21 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
     // Catalog crates and earlier five-panel custom crates both have loose
     // lids. Never recreate a box or lid someone moved off the ground.
     const bool restored=saved && std::any_of(saved->ground.begin(),saved->ground.end(),[](const auto& entry) {
+        for (const std::string prototype:crateIds)
+            if (entry.prototype==prototype || entry.prototype==prototype+"_lid") return true;
         return entry.item.rfind("campaign_lid_",0)==0 ||
             (entry.item.rfind("campaign_crate_",0)==0 && (!entry.crafted || entry.crafted->model.parts.size()==5));
     });
     std::array<std::optional<SupplyDrop>,crateIds.size()> drops;
     for (std::size_t i=0; i<racks_.size(); ++i) {
-        const auto id="campaign_crate_"+std::to_string(i);
+        const std::string prototype=crateIds[i];
         auto& rack=racks_[i];
         const auto anchor=config_.cache+glm::vec2((float(i)-1)*3.25f,-3.6f);
         const auto p=anchor+glm::vec2(sample(.45f),sample(.70f));
         if (saved) {
+            const auto legacyId="campaign_crate_"+std::to_string(i);
             const auto existing=std::find_if(saved->ground.begin(),saved->ground.end(),
-                [&](const auto& entry) { return entry.item==id; });
+                [&](const auto& entry) { return entry.prototype==prototype || entry.item==legacyId; });
             if (restored) {
                 rack=existing!=saved->ground.end() ? Rack{existing->center,existing->id} : Rack{footing(p,0).base,0};
                 continue;
@@ -69,8 +72,7 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
         }
         // Scatter on the north shoulder, clear of the truck and its doors.
         const auto site=footing(p,sample(glm::pi<float>()));
-        const std::string prototype=crateIds[i];
-        const auto crate=makeItem(prototype).renamed(id);
+        const auto crate=makeItem(prototype);
         const auto size=modelSize(crate);
         drops[i]=SupplyDrop{site,size};
         const auto center=site.point(up*(size.y*.5f));
@@ -80,7 +82,7 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
         }
         rack={site.base,items.add(crate,0,{},center,{},site.rotation)};
 
-        const auto lid=makeItem(prototype+"_lid").renamed("campaign_lid_"+std::to_string(i));
+        const auto lid=makeItem(prototype+"_lid");
         const auto lidSize=modelSize(lid);
         if (i==2) {
             // Leave room for both footprints at any relative yaw.

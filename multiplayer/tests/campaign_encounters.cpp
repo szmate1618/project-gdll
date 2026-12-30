@@ -140,7 +140,13 @@ destination = [37, -437, 57, -412]
         catch (const std::runtime_error&) { return; }
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
-    reject("version = 6","version = 7");
+    reject("version = 7","version = 8");
+    reject("version = 7","version = 6");
+    reject("equipped_item = \"hunting_knife\"","equipped_item = \"pistol\"");
+    reject("house_item = \"reference_axe\"","house_item = \"knife\"");
+    reject("\"spray_beige\"","\"missing_paint\"");
+    reject("\"spray_white\"","4");
+    reject("\"spray_red\"","'spray_red','spray_red','spray_red','spray_red','spray_red','spray_red','spray_red'");
     reject("id = \"supply\"","id = \"supply\"\nrebuild_world = 1");
     auto rebuild=original;
     rebuild.insert(rebuild.find("id = \"supply\""),"rebuild_world = true\n");
@@ -172,6 +178,15 @@ destination = [37, -437, 57, -412]
         const auto pos=original.find(field);
         original.erase(pos,original.find('\n',pos)-pos+1);
     };
+    removeLine("house_item = ");
+    removeLine("spray_cans = ");
+    original.replace(original.find("equipped_item"),std::string("equipped_item").size(),"starting_item");
+    const std::string currentVersion="version = 7";
+    original.replace(original.find(currentVersion),currentVersion.size(),"version = 6");
+    { std::ofstream out(path); out<<original; }
+    const auto legacy=loadCampaignConfig(path);
+    check(legacy.equippedItem.empty() && legacy.houseItem=="hunting_knife" && legacy.sprayCans.empty(),
+        "Legacy starting houses must keep the knife on the floor");
     removeLine("pool_size = ");
     removeLine("reverse_until = ");
     removeLine("failure_debriefing = ");
@@ -179,8 +194,7 @@ destination = [37, -437, 57, -412]
     const auto supply=original.find("[mission.zombies.crossing]");
     original.replace(supply,original.find("[[mission]]",supply)-supply,
         "[mission.zombies.lookouts]\ncount = 4\nmovement = 'idle'\nspawn = [-450,-490,-425,-465]\n");
-    const std::string currentVersion="version = 6";
-    original.replace(original.find(currentVersion),currentVersion.size(),"version = 4");
+    original.replace(original.find("version = 6"),currentVersion.size(),"version = 4");
     reject("version = 4","version = 3");
     reject("movement = \"travel\"","movement = \"travel\"\nroute_mode = \"patrol\"");
     const auto slots="actor_slots = "+std::to_string(campaignConfig().slots);
@@ -376,7 +390,7 @@ bool takeItem(Scene& scene,const viewer::GroundItem& item,viewer::PlayerInventor
 void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& directory,bool actualMap) {
     using namespace multiplayer;
     definitionChecks(directory);
-    CampaignSession session(scene,"test-encounters");
+    CampaignSession session(scene,CampaignRun{"test-encounters","Encounters"});
     auto inventory=scene.initialInventory;
     auto weapons=scene.initialWeapons;
     std::vector<CampaignParticipant> team{{session.extraction(),true,&inventory,&weapons}};
@@ -391,7 +405,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         for (int i=0; i<ticks; ++i) check(!session.update(team),"Campaign completed with missing objectives");
     };
     session.prepare(0,1);
-    auto first=session.spawn(0);
+    const auto first=session.spawn(0,true).feet;
     const auto& config=campaignConfig();
     const auto hq=session.extraction();
     check(config.housePoolSize==50 && config.separation==180 && hq==location(status(),"Extraction") &&
@@ -406,8 +420,10 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         const auto feet=glm::vec3(scene.zombies.instances[i].restRoot[3]);
         check(glm::distance(feet,first)>=4 && graph->roomAt(feet)!=graph->roomAt(first),"Unsafe starting room");
     }
-    session.spawn(1); session.spawn(1);
-    check(living(scene)==outdoors+8 && traveling(scene)==walkers && scene.groundItems->count()==2,
+    session.spawn(1,true);
+    const auto issued=session.lastItemId();
+    check(!session.spawn(1,false).equipped && session.lastItemId()==issued &&
+        living(scene)==outdoors+8 && traveling(scene)==walkers && scene.groundItems->count()==4,
         "Joining a running attempt replayed an encounter");
     checkTeamExtraction(session,survivor);
     // On the published map these casualties leave a gap that fits only
@@ -431,12 +447,12 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     for (std::size_t id=supply+17;id<supply+23;++id)
         check(navigation->pathFor(id),"Missing trail patrol after live supply deployment");
     session.prepare(0,1);
-    check(session.spawn(0)==first && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
+    check(session.spawn(0,true).feet==first && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
         "Retry changed the starting house, weighted layout or moving columns");
     session.prepare(0,8);
     std::vector<glm::vec2> starts;
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
-        const auto start=session.spawn(slot);
+        const auto start=session.spawn(slot,true).feet;
         for (auto other:starts)
             check(glm::distance(xz(start),other)<=180,"A late arrival spawned outside the team cluster");
         for (const auto& [pose,goal]:layout) if (!goal)
@@ -444,7 +460,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         starts.push_back(xz(start));
         viewer::FPSController controller;
         check(controller.startFalling(start+glm::vec3(0,controller.eyeHeight(),0),*scene.collision) &&
-            !scene.groundItems->nearby(start).empty(),"Late arrival lacks a safe capsule or reachable knife");
+            !scene.groundItems->nearby(start).empty(),"Late arrival lacks a safe capsule or reachable axe");
     }
     check(living(scene)==outdoors+32 && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
         "House slots or team-independent outdoor population changed");
@@ -452,12 +468,12 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(location(status(),"Field HQ")==hq && config.road.front()==xz(session.target()) &&
         config.road.back()==xz(hq),"Supply route must lead from the missing truck to the original extraction");
     for (std::size_t slot=0; slot<maxPlayers; ++slot)
-        check(glm::distance(session.spawn(slot),hq)<config.radius,"Supply team did not start at field HQ");
+        check(glm::distance(session.spawn(slot,false).feet,hq)<config.radius,"Supply team did not start at field HQ");
     check(living(scene)==52 && traveling(scene)==44,"Supply encounter caps changed");
     session.prepare(1,1);
     check(living(scene)==23 && traveling(scene)==19,"All supply patrols must depart at deployment");
     truckSupport(scene);
-    survivor.feet=session.spawn(0);
+    survivor.feet=session.spawn(0,false).feet;
     check(scene.groundItems->count()==22 && scene.groundItems->nearby(survivor.feet).empty(),
         "Supplies should be at the truck, beyond reach from HQ");
     check(location(status(),"Kei truck")==scene.vehicles->pose(0).chassis.center &&
@@ -501,14 +517,14 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             check(glm::distance(location(status(),"Ammunition"),shifted)<.01f,"Marker ignored the saved crate position");
             // A player can remove every lid and still leave a resumable cache.
             held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
-                return entry.item.rfind("campaign_lid_",0)==0;
+                return entry.prototype.find("_crate_lid")!=std::string::npos;
             }),held.ground.end());
             session.prepare(1,1,&held);
             check(scene.groundItems->count()==13 && glm::distance(location(status(),"Ammunition"),shifted)<.01f,
                   "Restoring catalog crates replaced removed lids or moved the cache");
             // Pre-crate checkpoints stored the remaining ten items loose on the shoulder.
             held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
-                return entry.item.rfind("campaign_crate_",0)==0;
+                return entry.prototype.find("_crate")!=std::string::npos;
             }),held.ground.end());
             for (auto& entry:held.ground) entry.center.y-=.05f;
             session.prepare(1,1,&held);
@@ -543,10 +559,10 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         std::equal(approach.begin(),approach.end(),config.road.rbegin()) &&
         glm::distance(approach.back(),xz(session.target()))<110,"Basilica guidance must stop by the church");
     for (std::size_t slot=0; slot<maxPlayers; ++slot)
-        check(glm::distance(session.spawn(slot),hq)<config.radius,"Basilica team did not start at field HQ");
+        check(glm::distance(session.spawn(slot,false).feet,hq)<config.radius,"Basilica team did not start at field HQ");
     check(traveling(scene)==32 && scene.groundItems->count()==24,"Full team Basilica deployment changed");
     session.prepare(2,1);
-    survivor.feet=session.spawn(0);
+    survivor.feet=session.spawn(0,false).feet;
     constexpr auto soloGarrison=garrison.front();
     constexpr std::size_t soloPatrol=12;
     check(living(scene)==soloGarrison+soloPatrol && traveling(scene)==soloPatrol,"Solo garrison and reserve must be separate");
