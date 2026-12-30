@@ -11,8 +11,9 @@ def check_vehicle_package(package):
                 radio.getnframes() * 2 > 8 * 1024 * 1024 or
                 len(radio.readframes(radio.getnframes())) != 2 * radio.getnframes()):
             raise RuntimeError("Missing or incomplete car radio broadcast")
-    if 'id="radio-station"' not in (package / "ui/hud.rml").read_text(encoding="utf-8"):
-        raise RuntimeError("Missing car radio display")
+    hud = (package / "ui/hud.rml").read_text(encoding="utf-8")
+    if 'id="radio-station"' not in hud or 'id="radio-key">J<' not in hud:
+        raise RuntimeError("Missing car radio display or incorrect toggle key")
 
     root = Path(__file__).resolve().parents[2]
     for name in ("horn_car.wav", "horn_ural.wav", "horn_kei.wav", "window_break.wav", "rain.wav"):

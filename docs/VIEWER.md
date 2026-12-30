@@ -3387,7 +3387,7 @@ while the car drifts.
 
 **Driving.** In the front-left seat look forward and press **Enter** to start driving. Press
 it again to apply the brakes and stay seated. Stop driving before climbing
-out. Passengers have no control over the car.
+out. Only the driver can steer, accelerate or brake.
 See [vehicle definitions](../vehicles/README.md) for the per-type TOML fields.
 **W/S** accelerate forward or brake into reverse,
 **A/D** steer, and **Space** brakes the wheels. **Alt** toggles first/third person
@@ -3399,13 +3399,14 @@ Returning to first person restores the seat view. Exiting resets to first person
 Occupants can use firearms and switch camera views. Grabbing objects outside
 the car and switching to free flight are disabled while inside.
 
-**Horn.** Tap or hold **H** in the driver’s seat, including while parked.
+**Horn.** Tap or hold **K** in the driver’s seat, including while parked.
 The [horn](AUDIO.md#vehicle-horns-and-breaking-glass) can attract nearby enemies.
 
-**Radio.** The first occupant starts [101.0 FM — Human Music](AUDIO.md#car-radio).
-Press **M** from a driver or passenger seat to switch that car’s radio off or on.
+**Radio.** Each car’s radio starts off. The driver or any passenger can press
+**J** to turn on [101.0 FM — Human Music](AUDIO.md#car-radio) for everyone
+in the car. Press **J** again to turn it off.
 The HUD shows the station or **RADIO OFF** above the speedometer while seated.
-It keeps playing when you leave. Open a door or lower a window to hear it
+If left on, it keeps playing when you leave. Open a door or lower a window to hear it
 more clearly outside and lure idle zombies from up to 24 m away. A closed
 car reaches about 10 m. Stay out of sight as you leave.
 
@@ -3832,7 +3833,8 @@ fires. Seated lean ignores vehicle hull collision.
 | Enter while seated | Aim at your door to exit, or at the full side window to raise or lower the glass |
 | Enter in trunk | Climb out and close the lid |
 | Enter in driver seat | Look forward to start driving. While driving, stop and stay seated regardless of aim |
-| M in a cabin seat | Toggle the Human Music radio |
+| J in a driver or passenger seat | Toggle the car radio (starts off) |
+| K in the driver’s seat | Tap or hold to sound the horn |
 | Move toward your door or trunk lid | Push it open and keep moving to climb out |
 | Face your open door and hold S | Pull the door shut |
 | Move toward the other seat in your row | Change seats if the seat is free |

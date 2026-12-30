@@ -451,7 +451,6 @@ std::optional<FPSState> VehicleAccess::update(float dt, VehicleLayer& cars, Vehi
             const auto point = outside - vec3(0,player.config().eyeHeight,0);
             if (auto exit = vehicleLanding(world,player,point,input.yawDegrees,input.jump)) return exit;
         }
-        if (!leaving && inCabin(place.seat)) cars.startRadioOnEntry(car);
         return {};
     }
     if (use && use->kind == VehicleUse::exit) {

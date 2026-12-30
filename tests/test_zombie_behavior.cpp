@@ -341,7 +341,7 @@ void radioAttraction() {
     };
     tick(1);
     require(layer.takeReactionEvents().empty(), "A silent parked car attracted zombies");
-    cars.startRadioOnEntry(0);
+    cars.setRadioOn(0, true);
     tick(22);
     require(state(layer, 0) == ZombieState::investigating && state(layer, 1) == ZombieState::idle,
             "A closed radio should attract only the near listener");
@@ -386,8 +386,8 @@ void radioPriority() {
     CollisionWorld world(Model{});
     world.setVehicles(&cars);
     auto layer = crowd();
-    cars.startRadioOnEntry(0);
-    cars.startRadioOnEntry(1);
+    cars.setRadioOn(0, true);
+    cars.setRadioOn(1, true);
     layer.chase(.01f, {0,0,-30}, world);
     require(state(layer) == ZombieState::investigating && layer.behaviors.find(0)->target.x == -4,
             "The nearest car should win when two stations are audible");

@@ -42,7 +42,9 @@ void checkRadio(ALCdevice* device, const std::filesystem::path& path) {
     cars.add({3, 0, 0});
     const auto outside = [&] { return carRadioMix(cars, {}, {}); };
     require(!outside().speakers[0].gain, "Untouched parked cars must be silent");
-    cars.startRadioOnEntry(0);
+    const auto initial = carRadioMix(cars, {}, 0);
+    require(initial.cabinPower == false && !initial.speakers[0].gain, "A fresh cabin must show RADIO OFF and be silent");
+    cars.toggleRadio(0);
     const auto cabin = carRadioMix(cars, {0, 0, 90}, 0);
     const auto muted = carRadioMix(cars, {}, 0, false);
     require(cabin.cabinPower == true && cabin.speakers[0].interior && !cabin.speakers[1].gain &&
@@ -101,10 +103,10 @@ void checkRadio(ALCdevice* device, const std::filesystem::path& path) {
     pose.panels.broken = 1;
     cars.setPose(0, pose, {});
     require(outside().speakers[0].gain > closed.speakers[0].gain, "Broken glass kept the cabin sealed");
-    cars.setRadioOn(0, false);
+    cars.toggleRadio(0);
     require(carRadioMix(cars, {}, 0).cabinPower == false && !outside().speakers[0].gain,
             "Turning off the radio did not silence the car for everyone");
-    for (int i = 1; i < 7; ++i) cars.startRadioOnEntry(cars.add({-float(i), 0, 0}));
+    for (int i = 1; i < 7; ++i) cars.setRadioOn(cars.add({-float(i), 0, 0}), true);
     const auto crowd = carRadioMix(cars, {}, 6);
     station.update(crowd, 2, false);
     require(crowd.speakers.front().interior && station.playing() == CarRadioMix::capacity,

@@ -1356,12 +1356,13 @@ press **Enter** to get out and close the lid. Aim at a side window from inside
 and press **Enter** to lower or raise the glass. Aim at its fully raised position
 even when the glass is down.
 
-Tap or hold **H** in the driver’s seat to [sound the horn](../docs/AUDIO.md#vehicle-horns-and-breaking-glass).
+Tap or hold **K** in the driver’s seat to [sound the horn](../docs/AUDIO.md#vehicle-horns-and-breaking-glass).
 Nearby players hear it at the car, including while parked.
 
-Press **M** in a driver or passenger seat to toggle [101.0 FM — Human Music](../docs/AUDIO.md#car-radio).
-Everyone in the car shares one switch. The server clock keeps the broadcast
-in sync when someone joins mid-drive. The radio keeps playing when you get out.
+Each car’s radio starts off. The driver or any passenger can press **J** to
+turn on [101.0 FM — Human Music](../docs/AUDIO.md#car-radio) for everyone
+and press **J** again to turn it off. The server clock keeps the broadcast
+in sync when someone joins mid-drive. If left on, the radio keeps playing when you get out.
 Nearby players hear it more clearly through open windows, broken glass and open
 doors. Leave a window down to lure idle zombies from up to 24 m away, or
 close the car to limit the range to 10 m. The server checks once a second

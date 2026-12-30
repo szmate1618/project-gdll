@@ -52,7 +52,7 @@ struct VehiclePhysics {
     VehiclePowertrainState powertrain;
     VehicleDamage damage;
     VehiclePanels panels;
-    std::optional<bool> radioOn; // Unset until the first cabin occupant arrives.
+    bool radioOn = false;
     VehicleWaterState water;
     float intakeSeconds = 0, recoverySeconds = 0;
     float hotSeconds = 0; // Accumulated time under power with a crushed radiator.

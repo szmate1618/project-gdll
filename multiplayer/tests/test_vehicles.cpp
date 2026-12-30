@@ -881,7 +881,10 @@ void passengers(const Options& o) {
         const auto state=wire(world.snapshot(id));
         require(state.players.back().vehicle==0 && state.players.back().seat==seat,
                 "Each door must admit one player to its configured seat, with no fallback to another seat");
+        require(!state.vehicles.at(0).radioOn, "Boarding switched on the radio");
     }
+    pressRadio(world, occupants[1]);
+    require(scene.vehicles->radioOn(0), "Passenger could not start the radio");
     const auto enter=vehicle_fixture::approach(scene,0,4);
     const auto extra=world.join();
     const auto resolved=vehicle_fixture::walk(world,extra,enter);
@@ -1004,6 +1007,7 @@ void parkedRadioLure(const Options& o) {
     World world(scene);
     const auto driver = world.join();
     vehicle_fixture::walk(world, driver, enter);
+    pressRadio(world, driver);
     cars.movePanel(0, viewer::VehiclePart::LeftGlass, 255);
     vehicle_fixture::leave(world, driver, enter);
     require(world.snapshot(driver).players.front().vehicle == noVehicle && cars.radioOn(0),

@@ -58,7 +58,7 @@
     </div>
     <div id="prompt"></div>
     <div id="car-radio">
-        <div id="radio-key">M</div>
+        <div id="radio-key">J</div>
         <div id="radio-power">RADIO OFF</div>
         <div id="radio-station">101.0 FM <span>HUMAN MUSIC</span></div>
     </div>

@@ -345,11 +345,11 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
             in.contextAction = true;
         return;
     }
-    if (code == GLFW_KEY_M && in.hudScreen == viewer::HudScreen::Gameplay && !in.actionSelection.open()) {
-        if (in.capture && in.driver.cabinCar()) in.toggleRadio = true;
+    if (code == GLFW_KEY_J && in.hudScreen == viewer::HudScreen::Gameplay && !in.actionSelection.open()) {
+        if (in.capture && in.driver.cabinCar()) in.toggleRadio = !in.toggleRadio;
         return;
     }
-    if (code == GLFW_KEY_H && in.capture && in.driver.occupied() && in.driver.seat() == 0 &&
+    if (code == GLFW_KEY_K && in.capture && in.driver.occupied() && in.driver.seat() == 0 &&
         !in.driver.busy() && !in.actionSelection.open()) in.hornPressed = true;
     if (code == GLFW_KEY_F && in.driver.occupied() && in.capture && !in.driver.thirdPerson() &&
         !in.driver.driving() && !in.driver.busy() && !in.actionSelection.open() && !in.weaponSwitching && !in.weaponReloading)
@@ -837,7 +837,7 @@ multiplayer::Command command(Input& in, GLFWwindow* window, bool bot, double sec
     c.contextAction = std::exchange(in.contextAction,false) && !in.wheelOpen && !in.actionSelection.open();
     c.punchWindow = std::exchange(in.punchWindow,false) && !c.cancelInteraction && in.driver.occupied();
     c.toggleRadio = std::exchange(in.toggleRadio,false) && !c.cancelInteraction && in.driver.cabinCar();
-    c.horn = (std::exchange(in.hornPressed, false) || glfwGetKey(window, GLFW_KEY_H) == GLFW_PRESS) &&
+    c.horn = (std::exchange(in.hornPressed, false) || glfwGetKey(window, GLFW_KEY_K) == GLFW_PRESS) &&
         !c.cancelInteraction && !in.actionSelection.open() && in.hudScreen == viewer::HudScreen::Gameplay &&
         in.driver.occupied() && in.driver.seat() == 0 && !in.driver.busy();
     c.reload = in.reload; in.reload = false; c.drag = in.drag; in.drag = {};

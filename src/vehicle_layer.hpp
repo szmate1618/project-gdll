@@ -56,9 +56,9 @@ public:
     bool simulating(std::size_t car) const;
     const std::vector<std::size_t>& simulatedCars() const;
     VehiclePose pose(std::size_t car) const;
-    // The first occupant switches on the station. The switch stays put on exit.
-    void startRadioOnEntry(std::size_t car);
+    // Each car starts silent. Entering and leaving preserve the shared switch.
     bool radioOn(std::size_t car) const;
+    void toggleRadio(std::size_t car);
     void setRadioOn(std::size_t car, bool on);
     // Authority refreshes the horn while held. Only the onset emits AI noise.
     std::optional<NoiseEvent> pressHorn(std::size_t car);

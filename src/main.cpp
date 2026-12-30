@@ -604,7 +604,7 @@ void printHelp() {
               << "Hotbar: 0 Object handling, 1 Punch, 2 pistol, 3 SMG, 4 shotgun, 5 sniper, 6 HE grenade, 7 Kick, 8 Stake, 9 Axe; R reload; hold left mouse for automatic fire\n"
               << "Combat: scoped weapons use right mouse to cycle normal, 10-degree, and 1-degree views\n"
               << "Assign the Laser Sword from F2 Skills. For melee weapons, left click + drag swings and right click thrusts forward\n"
-              << "Alt handling / vehicle camera, M car radio, H driver horn, Tab Sleep/Inventory cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
+              << "Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab Sleep/Inventory cursor, wheel preview action, F throw, G pick up into backpack, H pick up and equip, L toggle flashlight, End frame model, Escape mission menu\n\n"
               << "F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 FPS walking, F10 collision overlay; Space jump, C prone in FPS\n\n"
               << "  --fps               Start in walking mode\n"
               << "  --renderer MODE     opengl (default) or vulkan (experimental map viewer, build with -DGD_VULKAN=ON)\n"
@@ -1004,14 +1004,14 @@ void keyCallback(GLFWwindow* window, int key, int, int action, int modifiers) {
         if (app.capture && !app.driver.busy() && !app.actionSelection.open()) app.enterQueued = true;
         return;
     }
-    if (key == GLFW_KEY_H && app.driver.occupied()) {
+    if (key == GLFW_KEY_K && app.driver.occupied()) {
         soundHorn(app); // Keep taps shorter than one physics tick.
         return;
     }
-    if (key == GLFW_KEY_M && app.hudScreen == viewer::HudScreen::Gameplay && !app.actionSelection.open()) {
+    if (key == GLFW_KEY_J && app.hudScreen == viewer::HudScreen::Gameplay && !app.actionSelection.open()) {
         if (const auto car = app.driver.cabinCar(); car && app.capture && app.cars && app.vitals.health() > 0 &&
             !(app.sleepPlan && app.sleepPlan->state().asleep(1)))
-            app.cars->setRadioOn(*car, !app.cars->radioOn(*car));
+            app.cars->toggleRadio(*car);
         return;
     }
     if (key == GLFW_KEY_F && app.driver.occupied() && app.capture && app.cars && app.vitals.health() > 0 &&
@@ -1397,7 +1397,7 @@ void moveCamera(AppState& app, float dt) {
         return;
     }
     app.rig.setMovementHealth(app.vitals.healthState());
-    if (app.keys[GLFW_KEY_H]) soundHorn(app);
+    if (app.keys[GLFW_KEY_K]) soundHorn(app);
     const auto held = [&](int key) { return app.keys[static_cast<std::size_t>(key)] ? 1.0f : 0.0f; };
     const float lean = app.capture && viewer::hudShowsGameplay(app.hudScreen) ? held(GLFW_KEY_E) - held(GLFW_KEY_Q) : 0;
     viewer::FPSInput vehicleInput;
@@ -2583,7 +2583,7 @@ int run(const Options& options) {
     std::cout << "Camera mode: " << app.rig.modeName() << "; speed: " << app.rig.speed()
               << " m/s; F1 Inventory, F2 Skills, F3 Health, F4 Map, F5 Crafting, F12 Settings, F8 free-fly, F9 walk, F10 collisions, WASD move, Space jump, Ctrl hold crouch/airborne tuck, "
               << (proneKeyName ? proneKeyName : "C")
-              << " toggle prone, mouse look, F throw, G pick up into backpack, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, M car radio, H driver horn, Tab cursor, Escape mission menu\n";
+              << " toggle prone, mouse look, F throw, G pick up into backpack, H pick up and equip, L flashlight, End frame scene, Alt handling / vehicle camera, J toggle car radio, K driver horn, Tab cursor, Escape mission menu\n";
     std::array<viewer::Model,viewer::weaponIds.size()> droppedModels;
     for (std::size_t i=0; i<droppedModels.size(); ++i)
         droppedModels[i] = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));

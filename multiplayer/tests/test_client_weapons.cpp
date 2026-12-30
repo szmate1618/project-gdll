@@ -559,9 +559,19 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             (void)command(in,window,false,0);
             key(window,GLFW_KEY_H,0,GLFW_PRESS,0);
             key(window,GLFW_KEY_H,0,GLFW_RELEASE,0);
+            key(window,GLFW_KEY_M,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_M,0,GLFW_RELEASE,0);
+            const auto oldKeys = command(in,window,false,0);
+            require(!oldKeys.horn && !oldKeys.toggleRadio && oldKeys.inventoryActions.empty(),
+                    "H and M should have no effect in the driver's seat");
+            key(window,GLFW_KEY_J,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_J,0,GLFW_RELEASE,0);
+            require(command(in,window,false,0).toggleRadio, "Driver J must toggle the radio");
+            key(window,GLFW_KEY_K,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_K,0,GLFW_RELEASE,0);
             const auto tap = command(in,window,false,0);
-            require(tap.horn && tap.inventoryActions.empty() && !command(in,window,false,0).horn,
-                    "Driver H tap must honk once without equipping an item");
+            require(tap.horn && !tap.toggleRadio && tap.inventoryActions.empty() && !command(in,window,false,0).horn,
+                    "Driver K tap must honk once without toggling the radio or equipping an item");
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_PRESS,0);
             require(command(in,window,false,0).left, "Driver left click must request firearm shooting");
             button(window,GLFW_MOUSE_BUTTON_LEFT,GLFW_RELEASE,0);
@@ -679,12 +689,18 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
                     "Confirmed passenger seat enabled driver controls or scope");
             const auto oldSlot = in.slot;
             (void)command(in,window,false,0);
-            key(window,GLFW_KEY_M,0,GLFW_PRESS,0);
-            key(window,GLFW_KEY_M,0,GLFW_REPEAT,0);
-            key(window,GLFW_KEY_M,0,GLFW_RELEASE,0);
+            key(window,GLFW_KEY_J,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_J,0,GLFW_REPEAT,0);
+            key(window,GLFW_KEY_J,0,GLFW_RELEASE,0);
             require(command(in,window,false,0).toggleRadio && !command(in,window,false,0).toggleRadio,
-                    "Passenger M must send one radio request");
-            key(window,GLFW_KEY_H,0,GLFW_PRESS,0);
+                    "Passenger J must send one radio request");
+            for (int i = 0; i < 2; ++i) {
+                key(window,GLFW_KEY_J,0,GLFW_PRESS,0);
+                key(window,GLFW_KEY_J,0,GLFW_RELEASE,0);
+            }
+            require(!command(in,window,false,0).toggleRadio, "Two taps before the next command must cancel out");
+            key(window,GLFW_KEY_K,0,GLFW_PRESS,0);
+            key(window,GLFW_KEY_K,0,GLFW_RELEASE,0);
             require(!command(in,window,false,0).horn, "A passenger operated the horn");
             key(window,GLFW_KEY_F,0,GLFW_PRESS,0);
             key(window,GLFW_KEY_F,0,GLFW_REPEAT,0);

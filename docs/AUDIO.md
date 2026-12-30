@@ -32,9 +32,9 @@ Muting this slider does not alter AI hearing; `--no-audio` still skips opening a
 
 ## Vehicle horns and breaking glass
 
-Tap **H** in the driver’s seat for a short honk or hold it for a longer blast.
-You can use the horn while parked and in either camera view. On foot **H**
-still picks up and equips an item. Passenger seats have no horn control.
+Tap **K** in the driver’s seat for a short honk or hold it for a longer blast.
+You can use the horn while parked and in either camera view. Passenger seats
+have no horn control.
 
 Passenger cars share a two-tone horn. Vehicle length and weight set the pitch
 and volume, so a small Fiat sounds higher than a large Mercedes. The Ural-4320
@@ -71,11 +71,10 @@ light alone cannot distinguish a smooth stop from a skid.
 
 ## Car radio
 
-The first driver or passenger to settle into a car starts **101.0 FM — Human Music**.
-Press **M** from any cabin seat to change that car’s switch for everyone. The
-radio stays on when you step out. If you switch it off, it stays off when
-someone else gets in. Untouched cars are silent. A fresh race or mission
-reset restores the starting state.
+Each car’s radio starts off. From the driver’s seat or any passenger seat,
+press **J** to turn on **101.0 FM — Human Music** and press **J** again to
+turn it off. Everyone in the car shares the switch. Getting in or out leaves
+it as you set it. Starting a fresh race or resetting a mission turns it off.
 
 The cabin mix follows your seat in either camera view. From outside, listen
 for the sound coming from the dashboard. With the car shut, the station is
