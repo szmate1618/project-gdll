@@ -36,6 +36,10 @@ hardware Media Foundation on Windows. The driver determines which hardware
 encoders are available. The included OpenH264 encoder handles CPU fallback
 and exports with the HUD baked in. No graphics driver is included.
 
+On Linux, FFmpeg may report that the driver does not support some requested
+packed headers. It uses the supported subset. If the next line says
+`Replay encoder: h264_vaapi`, hardware encoding started successfully.
+
 ## Working with layers
 
 Import both files at the same start time, with the MOV on the track above
