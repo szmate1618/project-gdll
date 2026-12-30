@@ -522,8 +522,9 @@ if(BUILD_TESTING)
             add_test(NAME multiplayer_game_menu COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_menu.py" "$<TARGET_FILE:godollo_client>"
                 "$<TARGET_FILE:godollo_server>" "${VIEWER_TEST_ASSET}" "${CMAKE_CURRENT_BINARY_DIR}/menu-fixture")
-            # Scene loads, a client timeout and the full reconnect window run in sequence.
-            set_tests_properties(multiplayer_game_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT "$<IF:$<CONFIG:Debug>,300,210>"
+            # The script drives the X11 pointer and keyboard through scene loads and a full reconnect.
+            set_tests_properties(multiplayer_game_menu PROPERTIES RUN_SERIAL TRUE
+                SKIP_RETURN_CODE 77 TIMEOUT "$<IF:$<CONFIG:Debug>,300,210>"
                 ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
         endif()
         add_executable(test_remote_locomotion tests/test_remote_locomotion.cpp)
@@ -567,8 +568,9 @@ if(BUILD_TESTING)
         add_test(NAME multiplayer_client_display COMMAND test_client_weapons "${VIEWER_TEST_ASSET}"
             "${CMAKE_CURRENT_BINARY_DIR}/client-display-fixture" --scaled)
         # A cold software renderer can spend much of the run compiling shaders.
+        # These checks capture the pointer and change display modes on the shared desktop.
         set_tests_properties(multiplayer_client_weapons multiplayer_client_display PROPERTIES
-            SKIP_RETURN_CODE 77 TIMEOUT 60
+            RUN_SERIAL TRUE SKIP_RETURN_CODE 77 TIMEOUT 60
             ENVIRONMENT "ALSOFT_DRIVERS=null;ALSOFT_LOGLEVEL=0")
     endif()
     add_executable(test_multiplayer_floorplans tests/test_floorplans.cpp)
@@ -642,6 +644,9 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/loopback.py"
         "$<TARGET_FILE:godollo_server>" "$<TARGET_FILE:godollo_client>" "${VIEWER_TEST_ASSET}")
     set_tests_properties(multiplayer_loopback PROPERTIES TIMEOUT 45)
+    # Some subprocesses in these fixtures use the same default client userdata directory.
+    set_tests_properties(multiplayer_loopback multiplayer_zombie_loopback multiplayer_game_modes
+        PROPERTIES RESOURCE_LOCK client_userdata)
 endif()
 
 if(BUILD_TESTING)

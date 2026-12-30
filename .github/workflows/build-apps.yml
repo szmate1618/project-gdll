@@ -26,22 +26,18 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libgl1-mesa-dev \
+          sudo apt-get install -y build-essential cmake ninja-build ccache pkg-config libgl1-mesa-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libssl-dev libcurl4-openssl-dev zlib1g-dev libprotobuf-dev protobuf-compiler xvfb xauth libgl1-mesa-dri fonts-dejavu-core nasm libva-dev ffmpeg
-      - name: Configure release build
-        run: >-
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          -DGD_CLIENT_SYMBOLS=ON -DGD_BUILD_ID=${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON -DBUILD_TESTING=OFF
       - name: Prepare downloaded HUD icons
         run: |
           python -m pip install Pillow==11.2.1
           python tools/prepare_hud_icons.py
       - name: Build all three apps
-        run: >-
-          cmake --build build --parallel 2
-          --target godollo_viewer godollo_server godollo_client
+        uses: ./.github/actions/build-linux
+        with:
+          build-type: Release
+          package: 'true'
       - name: Separate matching Linux crash symbols
         run: |
           mkdir -p build/crash-symbols
@@ -153,11 +149,29 @@ jobs:
           python tools/prepare_hud_icons.py
       - name: Bootstrap Windows dependencies
         run: ./build/vcpkg/bootstrap-vcpkg.bat -disableMetrics
+      - name: Prepare vcpkg binary cache for the Visual Studio toolset
+        id: toolset
+        run: |
+          New-Item -ItemType Directory -Force build/vcpkg-binaries
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $version = Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt"
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Restore vcpkg binary packages
+        id: vcpkg
+        uses: actions/cache/restore@v6
+        with:
+          path: build/vcpkg-binaries
+          key: vcpkg-x64-windows-static-md-${{ steps.toolset.outputs.version }}-${{ hashFiles('multiplayer/windows/vcpkg.json') }}
+          restore-keys: |
+            vcpkg-x64-windows-static-md-${{ steps.toolset.outputs.version }}-
       - uses: actions/download-artifact@v8
         with:
           name: windows-replay-sdk
           path: build/replay-libs
       - name: Configure Windows game
+        env:
+          VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}\build\vcpkg-binaries,readwrite'
         run: >-
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64
           -DGD_CLIENT_SYMBOLS=ON -DGD_BUILD_ID=${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -167,9 +181,15 @@ jobs:
           -DVCPKG_HOST_TRIPLET=x64-windows-static-md
           -DOPENSSL_USE_STATIC_LIBS=ON -DProtobuf_USE_STATIC_LIBS=ON
           -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON -DBUILD_TESTING=ON
+      - name: Save vcpkg binary packages
+        if: steps.vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: build/vcpkg-binaries
+          key: ${{ steps.vcpkg.outputs.cache-primary-key }}
       - name: Build Windows game and session checks
         run: >-
-          cmake --build build --config Release --parallel 2
+          cmake --build build --config Release --parallel $env:NUMBER_OF_PROCESSORS
           --target godollo_client godollo_server test_diagnostics viewer_test_asset prepare_vegetation test_replay test_menu_movie test_multiplayer_assets test_scene_fingerprint test_snapshot_compression test_snapshot_recovery test_game_sessions test_scaled_scenario test_boid_simulation test_multiplayer_birds test_procedural_race test_procedural_race_terrain test_procedural_race_codec test_multiplayer_procedural_racing
       - name: Bake and verify every mip of a Windows shrub texture
         run: ./build/Release/prepare_vegetation.exe forest_shrub assets/forests/shrub.png build/baked-shrub

@@ -2195,7 +2195,8 @@ if(BUILD_TESTING AND GD_VIEWER)
         VIEWER_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
     viewer_warnings(test_terrain_grass_renderer)
     add_test(NAME viewer_terrain_grass_renderer COMMAND test_terrain_grass_renderer)
-    set_tests_properties(viewer_terrain_grass_renderer PROPERTIES SKIP_RETURN_CODE 77)
+    # Leave CPU time for Mesa's worker threads during the repeated terrain draws.
+    set_tests_properties(viewer_terrain_grass_renderer PROPERTIES SKIP_RETURN_CODE 77 PROCESSORS 2)
 
     add_executable(test_presentation_renderer tests/test_presentation_renderer.cpp)
     target_link_libraries(test_presentation_renderer PRIVATE viewer_renderer glfw)

@@ -35,25 +35,23 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config libgl1-mesa-dev \
+          sudo apt-get install -y build-essential cmake ninja-build ccache lld pkg-config libgl1-mesa-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
             libssl-dev libcurl4-openssl-dev libprotobuf-dev protobuf-compiler xvfb xauth libgl1-mesa-dri nasm libva-dev ffmpeg
           python -m pip install -r requirements.txt
       - name: Prepare HUD icons
         run: python tools/prepare_hud_icons.py
-      - name: Configure
-        run: >-
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON -DBUILD_TESTING=ON
       - name: Build apps and tests
-        run: cmake --build build --parallel 2
+        uses: ./.github/actions/build-linux
+        with:
+          build-type: ${{ matrix.build_type }}
       # Build first so the Python zombie LoD test can use zombie_mesh_simplify.
       - name: Python tests
         run: python -m unittest discover -s tests -v
       - name: C++ and multiplayer tests
         run: >-
           xvfb-run -a -s '-screen 0 1280x720x24'
-          ctest --test-dir build --output-on-failure --no-tests=error
+          ctest --test-dir build --parallel 3 --output-on-failure --no-tests=error
           --timeout 120 --output-junit test-results.xml
       - name: Single-player input regression
         run: >-

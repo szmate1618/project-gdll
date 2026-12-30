@@ -1,0 +1,78 @@
+name: Build Linux targets
+description: Configure and build the full test suite or the three apps with crash symbols.
+inputs:
+  build-type:
+    description: CMake build type
+    required: true
+  package:
+    description: Build just the distribution targets with the workflow's build ID
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Linux replay libraries and matching sources
+      id: replay
+      uses: actions/cache@v6
+      with:
+        path: |
+          build/replay-libs
+          build/replay-sources.zip
+        key: linux-replay-x64-ubuntu-24.04-${{ hashFiles('tools/build_replay_libraries.py') }}
+
+    - name: Configure
+      shell: bash
+      env:
+        BUILD_TYPE: ${{ inputs.build-type }}
+        PACKAGE: ${{ inputs.package }}
+        BUILD_ID: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        REPLAY_HIT: ${{ steps.replay.outputs.cache-hit }}
+      run: |
+        if [[ "$PACKAGE" == true ]]; then
+          options=(-DBUILD_TESTING=OFF -DGD_CLIENT_SYMBOLS=ON -DGD_BUILD_ID="$BUILD_ID")
+        else
+          # Ninja links many small test executables concurrently. Use one thread per link.
+          options=(-DBUILD_TESTING=ON "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--threads=1")
+        fi
+        # A fresh checkout gives the builder a newer mtime than the cached SDK.
+        # On a miss, let CMake build the SDK alongside the other targets.
+        if [[ "$REPLAY_HIT" == true ]]; then
+          options+=(-DGD_REPLAY_LIBRARIES="$PWD/build/replay-libs")
+        fi
+        time cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+          -DGD_VIEWER=ON -DGD_MULTIPLAYER=ON "${options[@]}" \
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          -DCMAKE_C_FLAGS_DEBUG=-g1 -DCMAKE_CXX_FLAGS_DEBUG=-g1
+
+    - name: Restore compiler cache
+      id: objects
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: ccache-ubuntu-24.04-${{ inputs.package == 'true' && 'apps' || inputs.build-type }}-${{ github.sha }}
+        restore-keys: |
+          ccache-ubuntu-24.04-${{ inputs.package == 'true' && 'apps' || inputs.build-type }}-
+
+    - name: Build
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        CCACHE_DIR: ${{ runner.temp }}/ccache
+        CCACHE_COMPILERCHECK: content
+        CCACHE_MAXSIZE: 512M
+      run: |
+        targets=()
+        if [[ "$PACKAGE" == true ]]; then
+          targets=(--target godollo_viewer godollo_server godollo_client)
+        fi
+        ccache --zero-stats
+        time cmake --build build --parallel "$(nproc)" "${targets[@]}"
+        ccache --show-stats
+
+    # Save after compilation so later test failures still leave a warm cache.
+    - name: Save compiler cache
+      if: steps.objects.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: ${{ steps.objects.outputs.cache-primary-key }}

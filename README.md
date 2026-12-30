@@ -223,10 +223,12 @@ runs can use `--offline` again.
 ```
 
 The [Tests workflow](.github/workflows/tests.yml) runs on every push and pull
-request, and can also be started manually from GitHub Actions. It builds with
-multiplayer enabled, then runs the Python suite, CTest (including the two-client
-loopback check), and the single-player input self-test. Graphics checks use Xvfb
-and Mesa software rendering; they do not validate hardware GPU performance.
+request, and can also be started manually from GitHub Actions. Both Debug and
+Release build with multiplayer enabled, then run the Python suite, CTest
+(including the two-client loopback check), and the single-player input self-test.
+CTest runs up to three tests at once. The interactive display checks run alone,
+and clients sharing the default profile take turns. Graphics checks use Xvfb
+and Mesa software rendering. Hardware GPU performance needs separate validation.
 CI uses synthetic fixtures without generating the town or downloading map data.
 The two actual-town integration tests require a generated map and run locally
 when that map exists. CTest diagnostics are retained as artifacts for seven days.
@@ -238,6 +240,14 @@ push, pull-request, and manual triggers. Download `godollo-apps-linux-x86_64`
 from a successful run's **Artifacts** list; the enclosed tarball preserves
 executable permissions and is retained for fourteen days. These are compilation
 outputs; runtime resources and libraries are not bundled in this three-binary archive.
+
+Both workflows use the [Linux build action](.github/actions/build-linux/action.yml).
+Ninja uses the runner's available CPUs, and the test jobs link executables with
+LLD. Debug keeps assertions and line numbers with `-g1`. Each build prints its
+ccache hit counts and saves compiled objects before testing. Debug, Release and
+the symbol-enabled package build have separate caches. All three reuse the Linux
+replay libraries and matching source ZIP until the pinned builder changes.
+On Windows, vcpkg checks each cached package's ABI during configuration.
 
 For the packaged Linux game, download `godollo-client-linux-x86_64`
 from the same run. It includes an embedded server, launcher, game resources, sample scene, and
