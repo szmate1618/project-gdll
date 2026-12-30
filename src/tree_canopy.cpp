@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace viewer {
 namespace {
@@ -59,6 +60,57 @@ std::vector<TreeCanopyShade> estimateTreeCanopyShade(const std::vector<TreeInsta
             upperCover += cover(trees[neighbor], radii[neighbor], feet + glm::vec3(0, 0.95f * tree.dimensions.y, 0));
         }
         result.push_back({feet.y, 1.0f / tree.dimensions.y, light(lowerCover), light(upperCover)});
+    }
+    return result;
+}
+
+CanopyMap buildCanopyMap(const std::vector<TreeInstance>& trees, int maxSide) {
+    CanopyMap result;
+    glm::vec3 lo(std::numeric_limits<float>::max()), hi(-lo);
+    for (const auto& tree : trees) {
+        if (!tree.collidable) continue; // Low shrubs do not form an overhead canopy.
+        const auto top = glm::vec3(tree.transform[3]) + glm::vec3(0, tree.dimensions.y, 0);
+        const float reach = 2.f * canopyRadius(tree);
+        lo = glm::min(lo, top - glm::vec3(reach, 0, reach));
+        hi = glm::max(hi, top + glm::vec3(reach, 0, reach));
+    }
+    if (lo.x > hi.x || maxSide < 4) return result;
+
+    // Two metres per sample on ordinary maps. Bound memory on large levels
+    // and leave a clear texel on all sides for clamped lookups outside the map.
+    const glm::vec2 span(hi.x - lo.x, hi.z - lo.z);
+    const int limit = std::min(maxSide, 4096);
+    const float step = std::max(2.f, std::max(span.x, span.y) / float(limit - 2));
+    result.size = glm::min(glm::ivec2(glm::ceil(span / step)) + 2, glm::ivec2(limit));
+    result.origin = glm::vec2(lo.x, lo.z) - step;
+    result.scale = 1.f / (glm::vec2(result.size) * step);
+    result.height = {lo.y, std::max(hi.y - lo.y, 1.f)};
+    result.texels.resize(result.size.x * result.size.y, glm::u8vec2(0));
+
+    // Stamp only the soft footprint of each crown. Saturating addition keeps
+    // overlapping crowns independent of instance order. A lone tree obstructs
+    // about a third of the hemisphere even directly below its centre.
+    for (const auto& tree : trees) {
+        if (!tree.collidable) continue;
+        const auto root = tree.transform[3];
+        const auto center = (glm::vec2(root.x, root.z) - result.origin) / step - .5f;
+        const float radius = std::max(1.f, 2.f * canopyRadius(tree) / step);
+        const auto begin = glm::max(glm::ivec2(1), glm::ivec2(glm::ceil(center - radius)));
+        const auto end = glm::min(result.size - 2, glm::ivec2(glm::floor(center + radius)));
+        const float top = (root.y + tree.dimensions.y - lo.y) / result.height.y;
+        const auto height = static_cast<unsigned char>(glm::clamp(top, 0.f, 1.f) * 255.f + .5f);
+        for (int z = begin.y; z <= end.y; ++z) {
+            for (int x = begin.x; x <= end.x; ++x) {
+                const auto d = (glm::vec2(x, z) - center) / radius;
+                const float weight = 1.f - glm::dot(d, d);
+                if (weight <= 0.f) continue;
+                const int amount = int(90.f * weight * weight + .5f);
+                if (!amount) continue;
+                auto& texel = result.texels[z * result.size.x + x];
+                texel.r = static_cast<unsigned char>(std::min(255, texel.r + amount));
+                texel.g = std::max(texel.g, height);
+            }
+        }
     }
     return result;
 }

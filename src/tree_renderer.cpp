@@ -15,6 +15,14 @@
 #include <utility>
 
 namespace viewer {
+void Renderer::setTreeCanopyShading(bool enabled) {
+    if (treeCanopyShading_ == enabled) return;
+    treeCanopyShading_ = enabled;
+    invalidateVegetationCache();
+    if (distantCache_) distantCache_->invalidate();
+    if (atlas_) atlas_->invalidate();
+}
+
 std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, const ForestLayer* forests) {
     vegetationBlastMotion_ = VegetationBlastMotion(trees.instances);
     std::optional<glm::vec3> canopyColor;
@@ -42,7 +50,23 @@ std::vector<VisibilityBounds> Renderer::uploadTrees(const TreeLayer& trees, cons
         treeAuthoredBounds_.push_back(vegetationBlastBounds(instance));
         ++counts[instance.asset];
     }
-    // Allocate ownership slots before making any GL objects, so constructor
+    GLint maxSide;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSide);
+    const auto map = buildCanopyMap(trees.instances, maxSide);
+    if (!map.texels.empty()) {
+        canopyUV_ = glm::vec4(map.origin, map.scale);
+        canopyHeight_ = map.height;
+        glGenTextures(1, &canopyMap_);
+        glBindTexture(GL_TEXTURE_2D, canopyMap_);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, map.size.x, map.size.y, 0, GL_RG,
+                     GL_UNSIGNED_BYTE, map.texels.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    // Allocate ownership slots before making any per-asset GL objects, so constructor
     // cleanup covers partially uploaded models and instance buffers on failure.
     treeBatches_.resize(trees.assets.size());
     for (std::size_t index = 0; index < trees.assets.size(); ++index) {

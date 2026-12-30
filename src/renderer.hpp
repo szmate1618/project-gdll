@@ -332,10 +332,7 @@ public:
     void splash(glm::vec3 point, double seconds, float scale = 1) { splashes_.emit(point,seconds,scale); }
     void setLocalBloodMist(const std::vector<BloodMistBurst>& bursts) { localBloodMist_ = bursts; }
     void setTreeShadows(bool enabled) { treeShadows_ = enabled; }
-    void setTreeCanopyShading(bool enabled) {
-        if (treeCanopyShading_ != enabled) invalidateVegetationCache();
-        treeCanopyShading_ = enabled;
-    }
+    void setTreeCanopyShading(bool enabled);
     // Three-dimensional root distance in meters; zero keeps authored cards.
     void setTreeBillboardDistance(float meters);
     void setTreeDepthOrdering(bool enabled) { treeDepthOrdering_ = enabled; }
@@ -1184,6 +1181,10 @@ private:
     bool treeCulling_ = true;
     bool treeShadows_ = true;
     bool treeCanopyShading_ = true;
+    static constexpr GLint canopyUnit = 17; // Building normals use unit 16.
+    GLuint canopyMap_ = 0;
+    glm::vec4 canopyUV_{0};
+    glm::vec2 canopyHeight_{0};
     float treeBillboardDistance_ = 100;
     TreeRenderStats treeStats_;
     std::unique_ptr<CropRenderer> crops_;

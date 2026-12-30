@@ -19,4 +19,14 @@ static_assert(sizeof(TreeCanopyShade) == 4 * sizeof(float), "Canopy attribute mu
 // Builds a temporary spatial index once, with no per-frame neighbor queries.
 std::vector<TreeCanopyShade> estimateTreeCanopyShade(const std::vector<TreeInstance>& trees);
 
+// World X/Z -> (position - origin) * scale. R is the share of obstructed
+// skylight, G is the highest crown (world Y = height.x + G * height.y).
+// The second channel lets hills and elevated surfaces rise out of the shade.
+struct CanopyMap {
+    glm::ivec2 size{0};
+    glm::vec2 origin{0}, scale{0}, height{0};
+    std::vector<glm::u8vec2> texels;
+};
+CanopyMap buildCanopyMap(const std::vector<TreeInstance>& trees, int maxSide);
+
 } // namespace viewer

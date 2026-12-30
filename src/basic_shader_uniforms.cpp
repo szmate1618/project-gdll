@@ -69,6 +69,12 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     sunColorLocation_ = glGetUniformLocation(program, "uSunColor");
     skyAmbientLocation_ = glGetUniformLocation(program, "uSkyAmbient");
     groundAmbientLocation_ = glGetUniformLocation(program, "uGroundAmbient");
+    canopyMapLocation_ = glGetUniformLocation(program, "uCanopyMap");
+    canopyUVLocation_ = glGetUniformLocation(program, "uCanopyUV");
+    canopyHeightLocation_ = glGetUniformLocation(program, "uCanopyHeight");
+    canopySkyLocation_ = glGetUniformLocation(program, "uCanopySky");
+    canopyGroundLocation_ = glGetUniformLocation(program, "uCanopyGround");
+    moonFoliageLocation_ = glGetUniformLocation(program, "uMoonFoliage");
     shadowDistanceLocation_ = glGetUniformLocation(program, "uShadowDistance");
     interiorShellULocation_ = glGetUniformLocation(program, "uInteriorShellU");
     interiorShellVLocation_ = glGetUniformLocation(program, "uInteriorShellV");

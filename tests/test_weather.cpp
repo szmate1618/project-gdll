@@ -66,12 +66,12 @@ void checkLightAndFog() {
     auto dim = noon;
     const auto storm = viewer::WeatherOptions{}.at(115);
     storm.applyLighting(dim, 8, false);
-    require(dim.sun.color.r < noon.sun.color.r && dim.sun.direction == noon.sun.direction &&
+    require(dim.sun.color == glm::vec3(0) && dim.sun.skyAmbient.g > 0 && dim.sun.direction == noon.sun.direction &&
             dim.nightBlend == noon.nightBlend && !dim.lightning.brightness,
             "Overcast skies must dim daylight without triggering night or disabled flashes");
     auto flash = noon;
     storm.applyLighting(flash, 8, true);
-    require(flash.lightning.brightness > 0 && flash.fogColor.b > dim.fogColor.b,
+    require(flash.lightning.brightness > 0 && flash.fogColor.b > dim.fogColor.b && flash.sun.color == glm::vec3(0),
             "The storm must use the existing lightning pulse");
     auto shower = storm;
     shower.rain = .4f;
@@ -85,12 +85,55 @@ void checkLightAndFog() {
     require(fog.groundFog.baseHeight == 87 && fog.density > clear.density &&
             fog.groundFog.density > clear.groundFog.density, "Weather must preserve the map's fog height");
 }
+
+void checkMovingClouds() {
+    const auto noon = viewer::dayNightLighting(12);
+    const auto midnight = viewer::dayNightLighting(0);
+    viewer::WeatherState scattered;
+    scattered.clouds = 1.f;
+    const auto sunlight = [&](double seconds) {
+        auto frame = noon;
+        scattered.applyLighting(frame, seconds, false);
+        require(frame.sun.skyAmbient == noon.sun.skyAmbient && frame.nightBlend == 0,
+                "A cloud crossing the disc should leave scattered daylight");
+        return frame.sun.color.r / noon.sun.color.r;
+    };
+    const auto moonlight = [&](double seconds) {
+        auto frame = midnight;
+        viewer::applyMoonlight(frame, scattered, seconds);
+        require(frame.sun.color == glm::vec3(0), "Moonlight cast a directional shadow");
+        return frame.sun.skyAmbient.b - midnight.sun.skyAmbient.b;
+    };
+    // At midnight the full moon follows the same direction as the noon sun.
+    // Look for both an opaque bank and an open gap without fixing a noise seed.
+    double hidden = -1, open = -1;
+    float previous = sunlight(0);
+    bool partial = false;
+    for (int step = 1; step <= 60 * 240; ++step) {
+        const double seconds = step / 60.;
+        const float value = sunlight(seconds);
+        require(value >= 0 && value <= 1 && std::abs(value - previous) < .08f,
+                "Drifting clouds caused a discontinuity in direct sunlight");
+        previous = value;
+        if (value == 0) hidden = seconds;
+        if (value > .99f) open = seconds;
+        partial |= value > .25f && value < .75f;
+    }
+    require(hidden >= 0 && open >= 0 && partial && sunlight(hidden) == 0 && sunlight(open) > .99f,
+            "The same forecast must reproduce full, partial and absent sunlight when seeking");
+    require(moonlight(hidden) > 0 && moonlight(hidden) < .65f * moonlight(open),
+            "Clouds over the full moon must dim its diffuse light without extinguishing it");
+    scattered.clouds = .5f;
+    require(sunlight(hidden) > .45f && sunlight(hidden) < .55f,
+            "A translucent cloud bank must let partial sunlight through");
+}
 }
 
 int main() {
     try {
         checkForecast();
         checkLightAndFog();
+        checkMovingClouds();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

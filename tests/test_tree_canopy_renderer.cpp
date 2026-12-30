@@ -378,6 +378,67 @@ void checkWind(const viewer::TreeLayer& source, const viewer::Camera& camera) {
     viewer::Renderer::checkErrors("tree wind");
 }
 
+void checkGroundAndRoof() {
+    // Sample the same X/Z at two heights, with a clump of trees behind it.
+    // Both planes face the sky. Only the lower one is under the crowns.
+    viewer::Model model;
+    model.materials.emplace_back();
+    viewer::Primitive plane;
+    plane.material = 0;
+    plane.vertices = {{{-4,0,4},{0,1,0}}, {{4,0,4},{0,1,0}}, {{4,0,-4},{0,1,0}}, {{-4,0,-4},{0,1,0}}};
+    plane.indices = {0,1,2,0,2,3};
+    model.primitives.push_back(plane);
+    model.draws = {{0,glm::mat4(1),"terrain"}, {0,glm::translate(glm::mat4(1),{0,15,0}),"roof"}};
+    viewer::TreeLayer trees;
+    trees.assets.push_back({"card",{},card()});
+    for (float x : {-2.f,0.f,2.f}) for (float z : {-2.f,-3.f}) {
+        viewer::TreeInstance tree;
+        tree.transform = glm::translate(glm::mat4(1), {x,0,z});
+        tree.boundsMin = {x-2,0,z-.01f};
+        tree.boundsMax = {x+4,12,z+.01f};
+        tree.dimensions = {10,12,10};
+        trees.instances.push_back(tree);
+    }
+    viewer::Renderer renderer(model, VIEWER_SHADER_DIR, &trees);
+    renderer.resize(width,height);
+    renderer.setSky(true);
+    renderer.setHaze(false);
+    renderer.setGroundFog(false);
+    renderer.setShadows(false);
+    renderer.setFlashlight(false);
+    renderer.setCosmeticDetail(viewer::CosmeticDetail::Off, model);
+    const auto draw = [&](float y, bool canopy) {
+        viewer::Camera camera;
+        camera.setPosition({0,6+y,5});
+        camera = camera.aimed({0,-6,-5});
+        renderer.setTreeCanopyShading(canopy);
+        renderer.render(camera);
+        return brightness(camera, {0,y,0});
+    };
+    auto overcast = viewer::dayNightLighting(12);
+    viewer::WeatherOptions{}.at(115).applyLighting(overcast, 115, false);
+    renderer.setDayNightLighting(overcast);
+    for (bool deferred : {false,true}) {
+        renderer.setSurfaceBuffer(deferred);
+        require(draw(0,true) + 18 < draw(0,false), "Overcast forest floor lost canopy shade");
+        require(draw(15,true) == draw(15,false), "Canopy darkened a rooftop above the trees");
+    }
+    auto night = viewer::dayNightLighting(0);
+    viewer::DarkAdaptation eyes;
+    eyes.apply(night, 25, false, {}, {});
+    renderer.setDayNightLighting(night);
+    const float base = draw(0,false);
+    require(draw(0,true) == base, "Canopy attenuated base night or dark adaptation");
+    viewer::applyMoonlight(night, {});
+    renderer.setDayNightLighting(night);
+    const float moon = draw(0,true);
+    require(moon > base && moon + 12 < draw(0,false), "Full moon should leave a dim, readable forest floor");
+    require(draw(15,true) == draw(15,false), "Canopy darkened a moonlit roof");
+    renderer.setFlashlight(true);
+    require(draw(0,true) > moon + 70, "Canopy blocked the flashlight in a moonlit forest");
+    viewer::Renderer::checkErrors("canopy heights and moonlight");
+}
+
 void checkRendering(const std::string& capture) {
     viewer::TreeLayer trees;
     trees.assets.push_back({"card",{},card()});
@@ -458,6 +519,15 @@ void checkRendering(const std::string& capture) {
     renderer.setExplosionLights({});
     renderer.render(camera);
     require(std::abs(brightness(camera, lower) - ambient) < 2, "Trees retained a removed light");
+    auto fullMoon = viewer::dayNightLighting(0);
+    viewer::applyMoonlight(fullMoon, {});
+    renderer.setDayNightLighting(fullMoon);
+    renderer.render(camera);
+    const float moon = brightness(camera, lower);
+    renderer.setTreeCanopyShading(true);
+    renderer.render(camera);
+    require(brightness(camera,lower) + 3 < moon && brightness(camera,upper) > brightness(camera,lower) + 3,
+            "Moonlit crowns must remain exposed above shaded lower foliage");
     renderer.setFlashlight(true);
 
     // At twilight, compare flashlight increments in linear RGB, before sRGB
@@ -493,6 +563,7 @@ void checkRendering(const std::string& capture) {
     checkDaylightTrees(trees, camera);
     checkTreeMaterialFallback(trees, camera);
     checkWind(trees, camera);
+    checkGroundAndRoof();
 }
 } // namespace
 

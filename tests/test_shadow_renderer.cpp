@@ -170,6 +170,22 @@ void checkMovingSun() {
             "Afternoon shadow must leave the western receiver lit");
     require(sample(12, false, middle) - sample(12, true, middle) > 35,
             "Noon must retain the nearby sun shadow pass");
+    const auto storm = viewer::WeatherOptions{}.at(115);
+    auto overcast = viewer::dayNightLighting(12);
+    storm.applyLighting(overcast, 115, false);
+    renderer.setWeather(storm);
+    renderer.setDayNightLighting(overcast);
+    int passes = 0;
+    const auto countPass = [&](const glm::mat4&) { ++passes; };
+    renderer.setShadows(true);
+    renderer.render(camera, 115, {}, {}, countPass);
+    require(passes == 0 && std::abs(brightness(camera, middle) - brightness(camera, west)) < 2,
+            "Overcast noon must skip the sun pass and remove the wall shadow");
+    renderer.setWeather({});
+    renderer.setDayNightLighting(viewer::dayNightLighting(12));
+    renderer.render(camera, 230, {}, {}, countPass);
+    require(passes == 1 && brightness(camera, middle) + 35 < brightness(camera, west),
+            "Direct sun and caster selection must resume when the storm clears");
     for (const auto hour : {0.0, 6.0, 18.0}) {
         require(std::abs(sample(hour, false, middle) - sample(hour, true, middle)) < 2,
                 "Night and the horizon must not sample stale daylight shadows");

@@ -3155,15 +3155,14 @@ int run(const Options& options) {
         if (!options.night && lighting.sun.direction.y < 0)
             lighting.moonPhase = options.dayNight.moonPhaseAt(simulationClock.seconds());
         const auto weather = options.weather.at(app.displayedAnimationSeconds);
+        weather.applyLighting(lighting, app.displayedAnimationSeconds, options.lightning);
         if (options.weather.changing) {
-            weather.applyLighting(lighting, app.displayedAnimationSeconds, options.lightning);
             renderer.setWeather(weather);
             renderer.setAtmosphere(weather.atmosphere(atmosphere));
             audio.setWeather(weather);
-        } else if (options.weather.rain && options.lightning)
-            viewer::applyRainLightning(lighting, app.displayedAnimationSeconds);
+        }
         if (lighting.lightning.brightness > 0) audio.lightning(lighting.lightning);
-        viewer::applyMoonlight(lighting, weather);
+        viewer::applyMoonlight(lighting, weather, app.displayedAnimationSeconds);
         // Mouse orientation remains immediate; interpolate only solved position
         // and body snapshots so render rate never changes movement or punch work.
         const float presentationAlpha = physics->interpolationAlpha();

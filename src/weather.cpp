@@ -1,4 +1,5 @@
 #include "weather.hpp"
+#include "cloud_field.hpp"
 #include "day_night.hpp"
 #include <cmath>
 #include <cstdint>
@@ -72,7 +73,12 @@ Atmosphere WeatherState::atmosphere(Atmosphere base) const {
 
 void WeatherState::applyLighting(DayNightLighting& lighting, double seconds, bool lightning) const {
     const float cover = overcast * (1.f - lighting.nightBlend);
-    lighting.sun.color *= 1.f - .74f * cover;
+    if (lighting.sun.direction.y > 0.f) {
+        const auto disc = CloudField(*this, seconds).transmission(lighting.sun.direction, CloudField::sunRadius);
+        // Let the last sliver fade to exact zero so the renderer can skip
+        // both caster selection and the entire sun pass behind a thick bank.
+        lighting.sun.color *= disc * glm::smoothstep(.015f, .10f, disc);
+    }
     lighting.sun.skyAmbient *= 1.f - .20f * cover;
     lighting.sun.groundAmbient *= 1.f - .15f * cover;
     lighting.unlitColor *= 1.f - .30f * cover;

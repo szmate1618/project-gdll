@@ -208,6 +208,36 @@ void checkRainbow(viewer::Renderer& renderer, viewer::Camera camera) {
     renderer.setSky(true);
 }
 
+void checkCloudTransmission(viewer::Renderer& renderer, viewer::Camera camera) {
+    // At midnight the moon follows the noon sun. Check the visible disc
+    // independently of the CPU sampler, against the dark sky behind it.
+    viewer::WeatherState weather;
+    weather.clouds = 1.f;
+    const auto night = viewer::dayNightLighting(0);
+    camera = camera.aimed(-night.sun.direction);
+    camera.cycleViewMode();
+    renderer.setSky(true, true);
+    renderer.setWeather(weather);
+    int open = 0, hidden = 0;
+    for (int seconds = 0; seconds < 240 && (open < 3 || hidden < 3); ++seconds) {
+        auto noon = viewer::dayNightLighting(12);
+        weather.applyLighting(noon, seconds, false);
+        const bool covered = noon.sun.color.r == 0.f;
+        if (covered ? hidden >= 3 : (open >= 3 || noon.sun.color.r < 1.f)) continue;
+        auto frame = night;
+        viewer::applyMoonlight(frame, weather, seconds);
+        renderer.setDayNightLighting(frame);
+        renderer.render(camera, seconds);
+        const auto disc = sample(pixels());
+        require(covered ? disc.r < 80 : disc.r > 175, "Clouds on the sky and the light source disagree");
+        if (covered) ++hidden;
+        else ++open;
+    }
+    require(open == 3 && hidden == 3, "Missing clear or fully covered disc samples");
+    renderer.setWeather({});
+    renderer.setSky(true);
+}
+
 void checkMoonPhases(viewer::Renderer& renderer, viewer::Camera camera) {
     const auto midnight = viewer::dayNightLighting(0);
     camera = camera.aimed(-midnight.sun.direction);
@@ -393,6 +423,7 @@ void checkSky(viewer::SceneDepthMode mode) {
     checkClouds(renderer, camera, day);
     checkSkyFog(renderer, camera, day);
     checkRainbow(renderer, camera);
+    checkCloudTransmission(renderer, camera);
     checkMoonPhases(renderer, camera);
 
     for (const double hour : {6.7, 17.3, 0.0}) {

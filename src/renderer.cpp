@@ -382,6 +382,7 @@ void Renderer::release() noexcept {
         glDeleteBuffers(1, &batch.instanceBuffer);
     }
     glDeleteTextures(1, &treeRecordTexture_);
+    glDeleteTextures(1, &canopyMap_);
     glDeleteBuffers(1, &treeRecordBuffer_);
     glDeleteProgram(indexedTreeDepth_.program);
     glDeleteProgram(indexedTreeClippedDepth_.program);
@@ -740,6 +741,7 @@ void Renderer::applyBasicSamplersAndVisibility() {
     glUniform1i(skinningBonesLocation_, 2);
     glUniform1i(shadowMapLocation_, 3);
     glUniform1i(flashlightShadowMapLocation_, 4);
+    if (canopyMapLocation_ >= 0) glUniform1i(canopyMapLocation_, canopyUnit);
     glUniform1i(zombieWoundsLocation_, 5);
     if (vehicleNoiseLocation_ >= 0) glUniform1i(vehicleNoiseLocation_, vehicleNoiseUnit);
     if (vehicleFinishMap_ >= 0) glUniform1i(vehicleFinishMap_, vehicleFinishUnit);
@@ -829,6 +831,11 @@ void Renderer::renderFrame(const Camera& camera, double animationSeconds, const 
         glActiveTexture(GL_TEXTURE0);
     }
     if (firstVehicleUpload && !vehicleAssets_.empty()) warmVehicleDraws();
+    if (canopyMap_ && treeCanopyShading_) {
+        glActiveTexture(GL_TEXTURE0 + canopyUnit);
+        glBindTexture(GL_TEXTURE_2D, canopyMap_);
+        glActiveTexture(GL_TEXTURE0);
+    }
     const bool sunlight = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0)));
     if (sunlight) shadowView = sunShadowView(camera.position(), lighting.sun.direction,shadowMap_->resolution());
     const bool castShadows = sunlight && shadows_ && shadowPassLocation_ >= 0;

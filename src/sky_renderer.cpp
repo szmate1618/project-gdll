@@ -1,4 +1,5 @@
 #include "sky_renderer.hpp"
+#include "cloud_field.hpp"
 #include "cloud_renderer.hpp"
 #include "shader_program.hpp"
 #include "weather.hpp"
@@ -141,7 +142,8 @@ void SkyRenderer::draw(const glm::mat4& view, const glm::mat4& projection, const
         discFog.horizon = glm::mix(horizon, color, thin);
         discFog_.set(discFog);
         glUniformMatrix4fv(discProjection_, 1, GL_FALSE, glm::value_ptr(rotation));
-        glUniform4f(discLight_, light.x, light.y, light.z, moon ? .016f : .012f);
+        glUniform4f(discLight_, light.x, light.y, light.z,
+                    moon ? CloudField::moonRadius : CloudField::sunRadius);
         glUniform4f(discColor_, color.r, color.g, color.b, visibility * (1.f - overcast));
         glUniform2f(discPhase_, 2.f * litFraction - 1.f, lighting.moonPhase < 4 ? 1.f : -1.f);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

@@ -19,8 +19,11 @@ def check_contents(package):
     for shader in ("basic.vert", "basic.frag"):
         if "SPRAY_PAINT" not in (package / "shaders" / shader).read_text(encoding="utf-8"):
             raise RuntimeError(f"Missing spray paint support in {shader}")
-    if "vBrush.x < 0." not in (package / "shaders/basic.frag").read_text(encoding="utf-8"):
+    basic = (package / "shaders/basic.frag").read_text(encoding="utf-8")
+    if "vBrush.x < 0." not in basic:
         raise RuntimeError("Missing building bullet decal shader")
+    if any(name not in basic for name in ("uCanopyMap", "uCanopyHeight", "uMoonFoliage")):
+        raise RuntimeError("Missing height-aware canopy or moonlight shading")
     map_ui = (package / "ui/map.rml").read_text(encoding="utf-8")
     for layer in ("satellite", "forest", "vegetation", "water", "fences"):
         if f'id="layer-{layer}"' not in map_ui:

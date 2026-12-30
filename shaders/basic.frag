@@ -119,6 +119,9 @@ uniform int uRearLampGroupCount;
 #if defined(TREE_CARDS) && !TOWN_GEOMETRY && !defined(CROP_SURFACE) && !defined(TREE_DEPTH)
 #define CANOPY_COLOR
 uniform bool uTreeCanopyShading;
+#ifndef DAYLIGHT_TREES
+uniform vec3 uMoonFoliage;
+#endif
 #endif
 // CosmeticDetail in graphics_settings.hpp. Cached and Full share close-up
 // surface finishes. Full also varies the crown light in world space.
@@ -218,6 +221,12 @@ uniform vec3 uSunDirection;
 uniform vec3 uSunColor;
 uniform vec3 uSkyAmbient;
 uniform vec3 uGroundAmbient;
+#ifndef TREE_CARDS
+uniform sampler2D uCanopyMap;
+uniform vec4 uCanopyUV; // World X/Z origin and inverse extent. Zero scale disables sampling.
+uniform vec2 uCanopyHeight;
+uniform vec3 uCanopySky, uCanopyGround;
+#endif
 uniform float uShadowDistance;
 uniform float uShadowFadeStart;
 // Closed sun-shadow shell of the camera's resident house; zero width disables.
@@ -1495,12 +1504,25 @@ void main() {
 #else
     const float canopyLight = 1.0;
 #endif
-    // Static canopy cover affects daylight only. Keep the night palette and
-    // add the flashlight afterwards so the beam can illuminate forest interiors.
+    // Cover attenuates only the diffuse sky and its bounce. Leave direct
+    // sunlight to the shadow map and add all local lights afterwards.
+#ifndef TREE_CARDS
+    if (uCanopyUV.z > 0.) {
+        vec2 uv = (vWorldPosition.xz - uCanopyUV.xy) * uCanopyUV.zw;
+        vec2 canopy = textureLod(uCanopyMap, uv, 0.).rg;
+        float top = uCanopyHeight.x + canopy.g * uCanopyHeight.y;
+        float shade = canopy.r * smoothstep(0., 4., top - vWorldPosition.y);
+        ambient -= shade * mix(uCanopyGround, uCanopySky, normal.y * .5 + .5);
+    }
+#endif
     float sunVisibility = uUnlit ? 1.0 : sunlightVisibility(sunFacing, distanceFromEye);
     vec3 light = uUnlit ? uUnlitLight * mix(canopyLight, 1.0, uNightBlend)
                         : ambient + uSunColor * sunFacing * sunVisibility;
 #ifdef CANOPY_COLOR
+#ifndef DAYLIGHT_TREES
+    // Existing lower/crown light spans [0.30, 1]. Keep exposed tops bright.
+    light -= uMoonFoliage * ((1. - canopyLight) * (.88 / .70));
+#endif
     lightCanopy(color.rgb, light, crown, distanceFromEye, coarse);
 #endif
 #ifdef CLEAR_DAY_TREE_DETAIL

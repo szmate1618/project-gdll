@@ -24,6 +24,11 @@ struct DayNightLighting {
     float nightBlend = 0.0f;
     LightningStrike lightning;
     unsigned moonPhase = 0; // DayNightCycle phase, full for fixed night scenes.
+    // Included in the ambient totals. Only this part of night lighting is
+    // blocked by crowns, leaving dark adaptation and the base night intact.
+    struct {
+        glm::vec3 sky{0}, ground{0}, foliage{0};
+    } moonlight;
 
     // Keep beams visible in shade. Three stops less exposure in full daylight
     // leaves room for sunlight on the same surface.

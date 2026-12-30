@@ -202,15 +202,16 @@ alpha silhouettes. GLBs, placement fingerprints and source images are unchanged;
 `--no-forests` retains the original tree colors. Matching the average reduces
 the color jump at LoD switches; the geometry and silhouettes still switch.
 
-Individual trees also receive approximate daytime canopy shade. At renderer
+Individual trees also receive approximate canopy shade. At renderer
 load, a temporary BVH finds neighboring crowns using visible width/depth rather
 than padded card bounds. Soft circular canopy proxies estimate obstructed sky
 at 20% and 95% of each tree's visible height, accounting for terrain elevation
 and taller neighbors. Each tree excludes itself. Nearby crowns darken lower
-foliage; isolated trees and exposed tops stay brighter, with a 30% minimum
+foliage. Isolated trees and exposed tops stay brighter, with a 30% minimum
 daytime brightness to retain texture detail. Proxy radii are capped at 20 m,
-with influence fading to zero at three radii. This is a static approximation,
-not directional sunlight visibility or a leaf-level shadow calculation.
+with influence fading to zero at three radii. At night the same cover reduces
+the [moonlight](VIEWER.md#moonlight-and-dark-adaptation) on foliage by up to
+88%, preserving the base night palette and dark adaptation.
 
 Four floats per instance record foot height, inverse visible height and the two
 brightness values. The shader blends smoothly by world height at every
@@ -227,10 +228,27 @@ mask affects depth. Shadow and depth passes use just the mask. Materials,
 matrices and asset batching remain shared. The 80-byte instance records
 need no extra textures or per-frame neighbour queries. In large daylight
 views the [tree depth pass](VIEWER.md#trees) can hide overlapping cards
-before shading. Terrain keeps its existing tree shadows.
-Distant forest volumes retain their existing shading, so the LoD
-transition can still show a brightness difference. Use
-`--no-tree-canopy-shading` to compare individual trees with the effect disabled;
+before shading. Distant forest volumes retain separate shading, so the LoD
+transition can still show a brightness difference.
+
+For terrain and other lit surfaces the renderer also builds one static
+two-channel texture at level load. Each tree adds a soft footprint in world
+X/Z. Overlaps increase cover up to full density. The second channel records
+the highest contributing crown in world metres, including the tree's ground
+elevation. Low shrubs do not contribute. The grid normally samples every 2 m
+and coarsens to fit 4096 texels per side or the GPU limit, whichever is smaller.
+RG8 storage uses two bytes per texel, up to 32 MiB. The
+[map and walk measurements](benchmarks/canopy-weather-2026-12-30.md)
+include the memory footprint and frame times in daylight, rain and moonlight.
+
+One filtered lookup reduces diffuse daylight by up to 55% and moonlight by
+up to 88%. Shade fades through the last 4 m below the canopy and disappears
+above it, so a roof can stay exposed over a shaded path. Mixed-height stands
+share one top height per texel. The map ignores wind and gaps between leaves.
+Direct sunlight still uses the tree shadow map. Local lights such as the
+flashlight are added separately.
+
+`--no-tree-canopy-shading` disables the ground and foliage effects together.
 `--no-shadows` and `--no-tree-shadows` control shadow maps independently.
 
 Normal view uses individual trees when the eye is within `detail_distance_m`

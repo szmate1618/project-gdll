@@ -29,7 +29,7 @@ struct NightLighting {
 // The disc and the diffuse sky share the clock's eight phases. Apply once
 // after the weather, before deriving display tints for the player and scene.
 float moonLitFraction(unsigned phase);
-void applyMoonlight(DayNightLighting& lighting, const WeatherState& weather);
+void applyMoonlight(DayNightLighting& lighting, const WeatherState& weather, double seconds = 0.);
 
 // One instance per local observer. Advance once per presented scene using
 // elapsed seconds, independent of the world clock and accelerated sleep.

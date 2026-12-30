@@ -252,6 +252,24 @@ void Renderer::applyLighting(const Camera& camera, const SunShadowView& shadowVi
     glUniform3fv(sunColorLocation_, 1, glm::value_ptr(lighting.sun.color));
     glUniform3fv(skyAmbientLocation_, 1, glm::value_ptr(lighting.sun.skyAmbient));
     glUniform3fv(groundAmbientLocation_, 1, glm::value_ptr(lighting.sun.groundAmbient));
+    if (canopyMapLocation_ >= 0) {
+        const float day = 1.f - lighting.nightBlend;
+        if (canopyMap_ && treeCanopyShading_ && (day > 0.f || lighting.moonlight.sky.b > 0.f)) {
+            // Dense crowns block up to 55% of diffuse daylight and 88% of
+            // moonlight. Keep the baseline night and visual adaptation intact.
+            const auto blocked = [day](glm::vec3 ambient, glm::vec3 moon) {
+                return (ambient - moon) * (.55f * day) + moon * .88f;
+            };
+            const auto sky = blocked(lighting.sun.skyAmbient, lighting.moonlight.sky);
+            const auto ground = blocked(lighting.sun.groundAmbient, lighting.moonlight.ground);
+            glUniform4fv(canopyUVLocation_, 1, glm::value_ptr(canopyUV_));
+            glUniform2fv(canopyHeightLocation_, 1, glm::value_ptr(canopyHeight_));
+            glUniform3fv(canopySkyLocation_, 1, glm::value_ptr(sky));
+            glUniform3fv(canopyGroundLocation_, 1, glm::value_ptr(ground));
+        } else glUniform4f(canopyUVLocation_, 0, 0, 0, 0);
+    }
+    if (moonFoliageLocation_ >= 0)
+        glUniform3fv(moonFoliageLocation_, 1, glm::value_ptr(lighting.moonlight.foliage));
     glUniform1f(nightBlendLocation_, lighting.nightBlend);
     glUniform3fv(unlitLightLocation_, 1, glm::value_ptr(lighting.unlitColor));
     glUniform1f(beamExposureLocation_, lighting.beamExposure());

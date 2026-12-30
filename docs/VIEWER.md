@@ -1223,8 +1223,11 @@ or higher warms the crown and cools lower branches, including on isolated
 trees. Cached and Full sample a coarser mip level to group leaves while
 the original sample controls transparency. Nearby branches retain more
 fine detail. Full varies the height of the sunlit patches. These effects
-fade at dusk and preserve instancing. See
-[forest canopy shading](FORESTS.md) for the cover approximation and costs.
+fade at dusk and preserve instancing. At night the same cover mutes moonlight
+on the lower branches. On terrain and other lit surfaces, a separate cover
+and height map dims diffuse light below the trees. The effect fades out
+over the last 4 metres below the crowns, leaving higher surfaces exposed.
+See [forest canopy shading](FORESTS.md) for the approximation and costs.
 `--no-tree-canopy-shading` disables canopy shade and crown lighting for comparison.
 
 [Changing weather](#changing-weather) drives nearby trees and shrubs by
@@ -5657,8 +5660,8 @@ pass each frame. Direct sunlight fades smoothly from full strength at 12 degrees
 to zero at 4 degrees above the horizon; twilight ambient light remains. This
 reduces visible artifacts from long shadows without expanding the fixed caster
 volume. Very tall or distant casters can still exceed that volume. At zero
-sunlight the pass is skipped and shadow sampling is disabled, then both resume
-at dawn. The cycle reuses the same shadow map.
+sunlight the renderer skips the pass and disables shadow sampling. Both resume
+when the sun rises or a cloud moves away. The cycle reuses the same shadow map.
 The simulation clock and midnight scheduling are in `src/day_night_clock.hpp/.cpp`;
 the solar cycle is in `src/day_night.hpp/.cpp`. The same session clock
 wakes [upstairs interior zombies](FLOORPLANS.md#interior-zombie-encounters) at midnight.
@@ -5668,8 +5671,11 @@ wakes [upstairs interior zombies](FLOORPLANS.md#interior-zombie-encounters) at m
 The viewer and multiplayer client use the visible moon phase to light the
 landscape. As twilight fades, a clear full moon adds cool ambient light to
 surfaces, foliage and the distant haze. The new moon leaves the base night
-palette intact. Overcast skies and mist reduce the moonlight. The moon casts
-no directional light or shadows.
+palette intact. Clouds crossing the moon reduce its contribution. Full overcast
+retains 10% of the clear-sky moonlight before mist. Dense canopy can block up
+to 88% of the remaining moonlight on foliage and lit surfaces. Base night light,
+dark adaptation and local lights stay independent of canopy cover. The moon
+casts no directional light or shadows.
 
 Each local player gradually sees more in the dark. With the flashlight off,
 the eyes recover about 95% of the available sensitivity in 25 seconds. A
@@ -5740,8 +5746,14 @@ also disables clouds. To freeze the cloud pattern for a comparison, use
 
 With `--no-weather` and no explicit `--clouds`, the renderer skips the cloud
 program and seamless 512 × 512 texture. Both layers share one extra draw
-in the sky pass when visible. They have no simulation or ground shadows. Cost grows with the
-number of exposed sky pixels.
+in the sky pass when visible. Cost grows with the number of exposed sky pixels.
+
+The lighting code samples the same drifting layers at 13 points across the
+sun or moon disc, even when it is off screen. This needs no GPU readback.
+Partial cover reduces direct sunlight and shadow contrast across the scene.
+An opaque bank or full overcast removes direct sunlight, leaving diffuse
+light and [canopy shade](FORESTS.md). The cloud factor is shared across the
+map, so a passing cloud changes the whole scene together.
 
 ### Local sun shadows
 
@@ -6488,7 +6500,7 @@ tools/build_weapon_assets.py Offline GLB builder for firearms and the HE grenade
 tools/prepare_weapon_models.py Blender extraction and sniper modification
 src/renderer.{hpp,cpp}      OpenGL resources, shaders, drawing
 src/renderer_shadows.cpp   Sun caster pass and lighting uniforms
-src/tree_canopy.{hpp,cpp}  Static neighbor canopy cover and tree brightness
+src/tree_canopy.{hpp,cpp}  Neighbor shading, canopy cover and crown height map
 src/tree_renderer.cpp      Shared impostor upload and instanced rendering
 src/forest_layer.{hpp,cpp}  Runtime forest config loading and layer assembly
 src/forest_geometry.{hpp,cpp} Polygon walls/canopies with concavities and holes
@@ -6503,6 +6515,7 @@ src/day_night.{hpp,cpp}    Smooth day/night lighting evaluation
 src/atmosphere.hpp         Distance haze, ground fog, and matching sky color
 src/night_lighting.{hpp,cpp} Moonlight, dark adaptation and camera flashlight settings
 src/sky_renderer.{hpp,cpp}  Horizon gradient, sun, moon, stars and rainbows
+src/cloud_field.{hpp,cpp}   Shared cloud tile, drift and disc transmission
 src/cloud_renderer.{hpp,cpp}  Optional drifting clouds and storm cover
 src/streetlight_renderer.{hpp,cpp}  Optional night lamp halos and ground pools
 src/lightning_renderer.{hpp,cpp}  Procedural lightning channels, forks and glow

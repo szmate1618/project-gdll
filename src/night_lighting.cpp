@@ -1,4 +1,5 @@
 #include "night_lighting.hpp"
+#include "cloud_field.hpp"
 #include "day_night.hpp"
 #include "muzzle_flash.hpp"
 #include "weather.hpp"
@@ -18,17 +19,25 @@ float moonLitFraction(unsigned phase) {
     return .5f * (1.f + glm::cos(glm::radians(45.f * phase)));
 }
 
-void applyMoonlight(DayNightLighting& lighting, const WeatherState& weather) {
+void applyMoonlight(DayNightLighting& lighting, const WeatherState& weather, double seconds) {
     const float night = nightWeight(lighting);
     if (night == 0.f) return;
-    const float strength = moonLitFraction(lighting.moonPhase) * night *
-        (1.f - .90f * weather.overcast) * (1.f - .45f * weather.mist);
+    const float phase = moonLitFraction(lighting.moonPhase);
+    if (phase <= 0.f) return;
+    // A passing cloud hides the disc but the rest of the sky still scatters
+    // moonlight. At full overcast keep the original ten percent diffuse fill.
+    const auto disc = CloudField(weather, seconds).transmission(-lighting.sun.direction, CloudField::moonRadius);
+    const float sky = .10f + .90f * glm::mix(1.f - weather.overcast, disc, .6f);
+    const float strength = phase * night * sky * (1.f - .45f * weather.mist);
 
     // The outdoor grade cools the bounce again. Leave some warmth in the
     // materials and keep the tree cards darker than the air behind them.
-    lighting.sun.skyAmbient += glm::vec3(.035f, .057f, .095f) * strength;
-    lighting.sun.groundAmbient += glm::vec3(.016f, .023f, .026f) * strength;
-    lighting.unlitColor += glm::vec3(.023f, .039f, .066f) * strength;
+    lighting.moonlight.sky = glm::vec3(.035f, .057f, .095f) * strength;
+    lighting.moonlight.ground = glm::vec3(.016f, .023f, .026f) * strength;
+    lighting.moonlight.foliage = glm::vec3(.023f, .039f, .066f) * strength;
+    lighting.sun.skyAmbient += lighting.moonlight.sky;
+    lighting.sun.groundAmbient += lighting.moonlight.ground;
+    lighting.unlitColor += lighting.moonlight.foliage;
     lighting.fogColor += glm::vec3(.014f, .026f, .049f) * strength;
 }
 

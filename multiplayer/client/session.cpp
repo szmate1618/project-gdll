@@ -1856,14 +1856,14 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(seconds));
             if (lighting.sun.direction.y < 0) lighting.moonPhase = scene.dayNight.moonPhaseAt(seconds);
             const auto weather = graphics.weather.at(seconds);
+            weather.applyLighting(lighting, seconds, options.lightning);
             if (graphics.weather.changing) {
-                weather.applyLighting(lighting, seconds, options.lightning);
                 graphics.renderer->setWeather(weather);
                 graphics.renderer->setAtmosphere(weather.atmosphere(graphics.atmosphere));
                 graphics.audio->setWeather(weather);
             }
             if (lighting.lightning.brightness > 0) graphics.audio->lightning(lighting.lightning);
-            viewer::applyMoonlight(lighting, weather);
+            viewer::applyMoonlight(lighting, weather, seconds);
             const auto listener = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : prediction.eye();
             graphics.audio->setUnderwater(viewer::waterExposure(*scene.collision,listener,in.driver.car()).submerged());
             const auto radio = ownState.health > 0 && !in.inSleepSession
