@@ -3915,7 +3915,8 @@ it into the room (up to 90°) and push up to close it. From outside, you
 can grip only an already open leaf. Push up to open it further or pull
 down to close it. Closing it releases the outside grip and latches it.
 Grab the remaining frame to move a broken leaf. Each half of a double
-window has its own hinge, latch and glass.
+window has its own hinge, latch and glass. The frame splits at the
+center seam and swings inward with the two leaves.
 
 A bullet shatters the entire pane it hits and stops there. Fast rigid bodies,
 axe and sword swings, and crafted tools can also break glass at a normal
@@ -5150,12 +5151,13 @@ There’s no need to press Space again. The controller checks overhead
 clearance and the landing before committing. You can look around during
 the move. Weapons lower while your hands are busy.
 
-For a double window, **open one half fully** and face the middle of that
-half. The player can shift up to 12 cm sideways to line up with a 55 cm
-opening. The center post stays solid, and breaking the glass alone leaves
-too little room in a standard double window. If something blocks the way
-mid-climb, wait for it to clear or hold **S** to back out, regardless of
-which way you're looking.
+For a double window, **open both halves fully** to climb straight through
+the middle from either side. A standard pair leaves about 1.10 m clear.
+If you open only one half, face the middle of that half. Breaking the glass
+alone leaves the closed frames too narrow to climb through. The player can
+shift up to 12 cm sideways to find a clear route and a safe landing.
+If something blocks the way mid-climb, wait for it to clear or hold **S**
+to back out, regardless of which way you're looking.
 
 | Obstacle | Movement at default strength with light equipment |
 | --- | --- |

@@ -110,7 +110,7 @@ void WindowShards::prepare(const CollisionWorld& world,const FloorplanLayer* flo
     for (int i=0;i<8;++i) {
         const glm::vec2 points[]={hit,rim[i],rim[(i+1)%8]};
         const auto center=(points[0]+points[1]+points[2])/3.f;
-        const auto start=pane.point(center.x,center.y);
+        const auto start=pane.glassPoint(center.x,center.y);
         const float side=(state.outward?1.f:-1.f)*(i%3==0?-1.f:1.f);
         const auto target=start+pane.outward*side*(.4f+random.next()*.9f)+pane.right*(random.next()-.5f)*.7f;
         const float spin=6.28f*random.next(), kick=.4f+random.next()*1.1f, tint=.13f*random.next();

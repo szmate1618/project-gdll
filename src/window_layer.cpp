@@ -118,14 +118,24 @@ WindowLeaf WindowLayer::leaf(std::uint32_t id,std::uint16_t angle) const {
     const auto& w=opening(id);
     const bool paired=building(id).paired;
     const float sign=(id&1)?-1.f:1.f;
-    const float border=.03f*std::min(w.height,w.width);
-    const float width=paired?w.width*.5f-border*1.35f:w.width-2*border;
-    const auto hinge=w.center-sign*(w.width*.5f-border)*w.right();
+    const auto half=w.halfAperture();
+    const float width=paired ? half.x : 2*half.x;
+    const auto hinge=w.center-sign*half.x*w.right();
     const float a=glm::radians(.01f*angle);
     // Both free edges swing into the room from opposite jambs.
     const auto right=std::cos(a)*w.right()-sign*std::sin(a)*w.outward();
+    // The two meeting stiles each carry half of the center strip. Keep the
+    // glass in its painted bounds by widening only the free edge of each leaf.
+    const float extra=paired ? .35f*w.border() : 0.f;
     return {hinge+sign*.5f*width*right,right,glm::cross(right,glm::vec3(0,1,0)),
-            width,w.height-2*border,1.2f*border};
+            width,2*half.y,1.2f*w.border(),-sign*.5f*extra};
+}
+std::array<WindowRail,4> WindowLeaf::rails() const {
+    const auto glass=halfGlass();
+    const float x=.5f*width, y=.5f*height;
+    const float left=glassOffset-glass.x, rightEdge=glassOffset+glass.x;
+    return {{{-x,left,-y,y},{rightEdge,x,-y,y},
+             {left,rightEdge,-y,-glass.y},{left,rightEdge,glass.y,y}}};
 }
 bool WindowLayer::detailed(const WindowBuilding& b,WindowView view) const {
     glm::mat4 projection(1);
@@ -167,8 +177,8 @@ void WindowLayer::apply(WindowState next) {
     b.revision=++revision_;
     // Keep a close record for peers that saw the open sash. Locally an
     // intact closed sash can return to the original wall and glass batch.
-    const bool wasCut=previous.broken() || previous.angle;
-    const bool cut=next.broken() || next.angle;
+    const bool wasCut=previous.cutsWall();
+    const bool cut=next.cutsWall();
     const auto erase=[&](auto& ids) { ids.erase(std::find(ids.begin(),ids.end(),next.id)); };
     const auto updateCell=[&](Cells& grid,bool add) {
         const auto keyId=key(w.center);

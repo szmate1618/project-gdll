@@ -21,6 +21,7 @@ struct WindowState {
     bool outward = false; // Initial direction of fragment travel.
     std::uint32_t breakTick = 0;
     bool broken() const { return u != 0; }
+    bool cutsWall() const { return angle || broken(); }
     bool valid() const {
         return angle <= 9000 && breakAngle <= 9000 && ((u && v) ||
             (!u && !v && !outward && !breakAngle && !breakTick));

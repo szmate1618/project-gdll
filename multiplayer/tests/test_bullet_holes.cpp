@@ -36,8 +36,8 @@ void surfaces() {
     world.enableWindows(house);
     auto& windows=*world.windows();
     windows.setObservers({{{2,1.5f,7}}});
-    const auto post=windows.opening(4).center;
-    check(!world.tracePellet(post-forward,forward,1.73f).building,"Window post received a masonry mark");
+    const auto seam=windows.opening(4).center;
+    check(!world.tracePellet(seam-forward,forward,1.73f).building,"Closed window frame received a masonry mark");
     const auto pane=windows.leaf(4).center;
     const auto preview=world.tracePellet(pane-forward,forward,1.73f);
     check(!preview.building && !windows.state(4).broken(),"Preview damaged or marked glass");
@@ -54,6 +54,10 @@ void surfaces() {
     world.setRuntimeGeometry(room);
     const auto through=world.tracePellet(pane-forward,forward,1.73f);
     check(through.building && std::abs(through.building->point.z-2)<.001f,"Missed nearer interior through broken glass");
+    windows.setAngle(4,90);
+    windows.setAngle(5,90);
+    const auto middle=world.tracePellet(seam-forward,forward,1.73f);
+    check(middle.building && std::abs(middle.building->point.z-2)<.001f,"Shot stopped between two open leaves");
     world.setRuntimeGeometry({});
     mesh.clear();
     appendBulletGeometry(world,*through.building,2,mesh);

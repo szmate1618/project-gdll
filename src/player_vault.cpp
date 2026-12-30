@@ -248,25 +248,58 @@ bool supported(const CollisionWorld& world, const PlayerVault& path, vec3 forwar
     return true;
 }
 
-std::optional<vec3> windowSill(const WindowLayer& windows, vec3 feet, vec3& forward, float range) {
+struct WindowSill {
+    vec3 point, right;
+    float minShift, maxShift; // Reachable lateral interval from the player's current line.
+};
+
+std::optional<WindowSill> windowSill(const WindowLayer& windows, vec3 feet, vec3& forward,
+                                     float range, float climbLimit) {
     const vec3 area{range,2.4f,range};
     for (auto id : windows.nearby(feet-area,feet+area)) {
-        const auto state = windows.state(id);
-        if ((!state.broken() && state.angle < 7500) || !windows.active(windows.building(id))) continue;
-        const auto leaf = windows.leaf(id,0);
-        const auto axis = glm::dot(leaf.outward,forward) < 0 ? -leaf.outward : leaf.outward;
-        const float distance = glm::dot(leaf.center-feet,axis);
+        const auto& building = windows.building(id);
+        if (!windows.active(building)) continue;
+        const auto& opening = windows.opening(id);
+        const auto normal = opening.outward();
+        const auto axis = glm::dot(normal,forward) < 0 ? -normal : normal;
+        const float distance = glm::dot(opening.center-feet,axis);
         if (distance < .28f || distance > range || glm::dot(axis,forward) < facingLimit) continue;
-        const auto half = state.angle < 7500 ? leaf.halfGlass() : .5f * glm::vec2(leaf.width,leaf.height);
+
+        const auto state = windows.state(id);
+        const auto right = opening.right();
+        auto center = opening.center;
+        auto half = opening.halfAperture();
+        if (building.paired && state.angle && windows.state(id^1u).angle) {
+            if (id&1) continue;
+            // Project the two free edges onto the sill. Unequal swings leave
+            // one continuous passage whose center can be off to either side.
+            const auto leftLeaf = windows.leaf(id);
+            const auto rightLeaf = windows.leaf(id+1);
+            const float left = glm::dot(leftLeaf.point(.5f*leftLeaf.width,0)-center,right);
+            const float end = glm::dot(rightLeaf.point(-.5f*rightLeaf.width,0)-center,right);
+            center += .5f*(left+end)*right;
+            half.x = .5f*(end-left);
+        } else {
+            const auto leaf = windows.leaf(id,0);
+            if (state.angle >= 7500) {
+                center = leaf.center;
+                half = .5f*glm::vec2(leaf.width,leaf.height);
+            } else if (state.broken()) {
+                center = leaf.glassPoint(0,0);
+                half = leaf.halfGlass();
+            } else continue;
+        }
         if (2 * half.x + .0001f < minWindowWidth) continue;
+        auto sill = feet + distance * axis;
+        sill.y = center.y - half.y;
+        if (sill.y-feet.y < .25f || sill.y-feet.y > climbLimit) continue;
         const float room = std::max(0.f,half.x - .5f * minWindowWidth);
-        const float offset = leaf.local(feet).x;
-        const float shift = std::clamp(offset,-room,room) - offset;
-        if (std::abs(shift) > maxWindowShift) continue;
+        const float offset = glm::dot(center-feet,right);
+        const float low = std::max(-maxWindowShift,offset-room);
+        const float high = std::min(maxWindowShift,offset+room);
+        if (low > high) continue;
         forward = axis;
-        auto sill = feet + distance * axis + shift * leaf.right;
-        sill.y = leaf.center.y - half.y;
-        return sill;
+        return WindowSill{sill,right,low,high};
     }
     return {};
 }
@@ -335,11 +368,24 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
     }
     if ((posture_ != 0 && !water_.swimming) || input.crouch) return {};
     if (allowClimb && !airborne && !water_.swimming && world.windows() && world.windows()->hasCutouts()) {
-        if (const auto sill = windowSill(*world.windows(),feet_,forward,range)) {
-            if (sill->y - feet_.y > climbLimit || !land(*sill+gateInset*forward,sill->y-maxClimb,sill->y-.25f)) return {};
+        if (const auto sill = windowSill(*world.windows(),feet_,forward,range,climbLimit)) {
             path.surface = Surface::window;
-            path.ledge = *sill;
-            return finish();
+            const auto cross = [&](float shift) -> std::optional<PlayerVault> {
+                path.ledge = sill->point + shift*sill->right;
+                if (!land(path.ledge+gateInset*forward,path.ledge.y-maxClimb,path.ledge.y-.25f)) return {};
+                return finish();
+            };
+            // Prefer a straight crossing. If the route or landing is blocked,
+            // probe nearby lines on the same sill, still checking every pose.
+            const float nearest = std::clamp(0.f,sill->minShift,sill->maxShift);
+            if (auto plan = cross(nearest)) return plan;
+            for (int i=1; i<=3; ++i) {
+                for (float end : {sill->minShift,sill->maxShift}) {
+                    if (end == nearest) continue;
+                    if (auto plan = cross(glm::mix(nearest,end,i/3.f))) return plan;
+                }
+            }
+            return {};
         }
     }
 

@@ -41,7 +41,7 @@ MeleeWindows::MeleeWindows(const CollisionWorld& world,glm::vec3 eye) : world_(w
     for (auto id:layer->intactLeaves(eye,2.5f)) {
         const auto leaf=layer->leaf(id);
         const auto half=leaf.halfGlass();
-        targets_.push_back({id,panel(leaf.center,leaf.right*half.x,{0,half.y,0}),leaf.outward});
+        targets_.push_back({id,panel(leaf.glassPoint(0,0),leaf.right*half.x,{0,half.y,0}),leaf.outward});
     }
 }
 void MeleeWindows::strike(const MeleeSweep& sweep,const MeleeSwingSample& motion,glm::vec3 velocity,

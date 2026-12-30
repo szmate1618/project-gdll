@@ -331,6 +331,62 @@ void blockedWindow(CollisionWorld& world) {
     require(player.feet().z<center.z-.9f,"Did not resume after the obstruction moved");
 }
 
+void pairedWindows() {
+    auto model = window_fixture::house();
+    CollisionWorld world(model);
+    world.enableWindows(model);
+    auto& glass = *world.windows();
+    const auto middle = glass.opening(4).center;
+    glass.setObservers({{middle+vec3(0,0,1)}});
+    const auto approach = [&](float distance, float offset) {
+        auto player = start(world,{middle.x+offset,.002f,middle.z+distance});
+        auto input = jump;
+        input.yawDegrees = distance>0 ? -90.f : 90.f;
+        player.update(tick,input,world);
+        return player;
+    };
+    glass.setAngle(5,90);
+    require(!approach(.9f,0).movementState().vault,"Crossed a closed half at the seam");
+    glass.setAngle(4,90);
+    for (float distance : {.31f,-.31f,.9f,-.9f}) {
+        for (float offset : {0.f,-.14f,.14f}) {
+            auto player = approach(distance,offset);
+            const auto path = player.movementState().vault;
+            require(path && path->style()==PlayerVault::Style::window &&
+                    std::abs(path->ledge.x-middle.x-offset)<.001f,"Did not use the clear line through the pair");
+            finish(player,world);
+            require((player.feet().z-middle.z)*distance<0 && player.stance()==PlayerStance::Standing,
+                    "Failed to cross the double window");
+        }
+    }
+    blockedWindow(world);
+    glass.setAngle(4,40);
+    glass.setAngle(5,40);
+    require(!approach(.9f,0).movementState().vault,"Crossed a narrow gap between partly open leaves");
+    glass.setAngle(4,65);
+    glass.setAngle(5,90);
+    auto through = approach(.9f,-.14f);
+    require(through.movementState().vault && through.movementState().vault->ledge.x>middle.x-.1f,
+            "Did not line up between unequally opened leaves");
+    finish(through,world);
+
+    glass.setAngle(4,90);
+    BoxLayer boxes(std::make_shared<PhysicsWorld>());
+    world.setBoxes(&boxes);
+    boxes.add({middle.x+.24f,1.2f,middle.z-.5f},{.1f,.4f,.1f});
+    auto around = approach(.9f,0);
+    const auto path = around.movementState().vault;
+    require(path && path->ledge.x<middle.x-.05f && path->ledge.x>=middle.x-.121f,
+            "Did not find a nearby clear route around the box");
+    finish(around,world);
+    boxes.add({middle.x,.9f,middle.z-1.15f},{1.2f,1.8f,.2f});
+    require(!approach(.9f,0).movementState().vault,"Accepted a blocked landing");
+    world.setBoxes(nullptr);
+    glass.apply({4,0,0,128,128});
+    glass.apply({5,0,0,128,128});
+    require(!approach(.9f,0).movementState().vault,"Crossed two closed broken frames");
+}
+
 void narrowWindows() {
     auto model = window_fixture::house();
     CollisionWorld world(model);
@@ -339,7 +395,7 @@ void narrowWindows() {
     glass.setObservers({{{2.6f,1.5f,7}}});
     for (auto id : {4u,5u}) {
         const auto leaf = glass.leaf(id,0);
-        require(leaf.width >= .55f && leaf.width < .56f,"Expected a standard double window");
+        require(std::abs(leaf.width-.564f)<.0001f,"Expected a full half of the standard opening");
         const auto approach = [&](float distance,float offset) {
             auto feet = leaf.center + distance * leaf.outward + offset * leaf.right;
             feet.y = .002f;
@@ -357,7 +413,7 @@ void narrowWindows() {
         for (float distance : {.9f,-.9f,-.6f}) {
             auto player = approach(distance,distance == -.6f ? 0.f : .08f);
             const auto path = player.movementState().vault;
-            require(path && path->style()==PlayerVault::Style::window,"Could not enter a 55 cm window");
+            require(path && path->style()==PlayerVault::Style::window,"Could not enter one open half");
             require(glm::distance(player.feet(),path->start)<.001f,"Snapped sideways at takeoff");
             finish(player,world);
             const float beyond = glm::dot(player.feet()-leaf.center,leaf.outward);
@@ -366,14 +422,6 @@ void narrowWindows() {
         }
         glass.setAngle(id,0);
     }
-    glass.setAngle(4,90);
-    glass.setAngle(5,90);
-    const auto middle = glass.opening(4).center;
-    auto player = start(world,{middle.x,.002f,middle.z+.9f});
-    player.update(tick,jump,world);
-    require(!player.movementState().vault,"Crossed the center post between two open leaves");
-    blockedWindow(world);
-
     // Test the cutoff itself on a rotated wall, with the player centered.
     for (float width : {.54f,.55f}) {
         const auto rotation = glm::rotate(glm::mat4(1),glm::radians(30.f),vec3(0,1,0));
@@ -391,6 +439,13 @@ void narrowWindows() {
         crossing.update(tick,{1,0,-120,false,true},scene);
         if (width < .55f) {
             require(!crossing.movementState().vault,"Climbed through a 54 cm opening");
+            windows.setAngle(5,90);
+            const auto center = windows.opening(4).center;
+            auto paired = start(scene,{center.x+.3f,.002f,center.z+.52f});
+            paired.update(tick,{1,0,-120,false,true},scene);
+            require(paired.movementState().vault && paired.movementState().vault->style()==PlayerVault::Style::window,
+                    "Rejected the combined width of two narrow leaves on a rotated wall");
+            finish(paired,scene);
             continue;
         }
         crossing.update(1.1f,{},scene);
@@ -410,6 +465,7 @@ int main() try {
     passages();
     doors();
     windows();
+    pairedWindows();
     narrowWindows();
     std::cout << "Traversal timing, panels, grabs, prop stability, passages and windows passed\n";
 } catch (const std::exception& e) {

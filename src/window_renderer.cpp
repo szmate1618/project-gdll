@@ -26,30 +26,24 @@ Primitive windowMesh(const WindowLayer& layer,const WindowBuilding& building) {
         const auto fixed=[&](float a,float b,float c,float d) {
             quad(w.center,w.right(),w.outward(),a,b,c,d,0);
         };
-        const auto changed=[&](std::uint32_t id){ const auto s=layer.state(id); return s.angle || s.broken(); };
-        if (!changed(first) && (!building.paired || !changed(first+1))) {
+        if (!layer.state(first).cutsWall() && (!building.paired || !layer.state(first+1).cutsWall())) {
             fixed(-x,x,-y,y);
             continue;
         }
-        const auto closed=layer.leaf(first,0);
-        const float top=closed.height*.5f,border=y-top;
+        const auto half=w.halfAperture();
+        const float top=half.y;
         fixed(-x,x,-y,-top); fixed(-x,x,top,y);
-        fixed(-x,-x+border,-top,top); fixed(x-border,x,-top,top);
-        if (building.paired) fixed(-border*.35f,border*.35f,-top,top);
+        fixed(-x,-half.x,-top,top); fixed(half.x,x,-top,top);
         for (auto id=first;id<=first+unsigned(building.paired);++id) {
             const auto sash=layer.leaf(id);
             const float edge=sash.width*.5f;
-            const float offset=building.paired?((id&1)?1.f:-1.f)*(x-border-edge):0;
+            const float offset=building.paired?((id&1)?edge:-edge):0;
             const auto panel=[&](float a,float b,float c,float d) {
                 quad(sash.center,sash.right,sash.outward,a,b,c,d,offset);
             };
-            const auto glass=sash.halfGlass();
             const auto state=layer.state(id);
             if (!state.broken()) panel(-edge,edge,-top,top);
-            else {
-                panel(-edge,edge,-top,-glass.y); panel(-edge,edge,glass.y,top);
-                panel(-edge,-glass.x,-glass.y,glass.y); panel(glass.x,edge,-glass.y,glass.y);
-            }
+            else for (const auto& rail:sash.rails()) panel(rail.left,rail.right,rail.bottom,rail.top);
             // Give the exposed stiles the collision panel's thickness so
             // an open sash remains visible even when viewed edge-on.
             const auto side=[&](float x,float height,float sign) {
@@ -63,7 +57,10 @@ Primitive windowMesh(const WindowLayer& layer,const WindowBuilding& building) {
             };
             for (float sign:{-1.f,1.f}) {
                 if (state.angle) side(sign*edge,top,sign);
-                if (state.broken()) side(sign*glass.x,glass.y,-sign);
+                if (state.broken()) {
+                    const auto glass=sash.halfGlass();
+                    side(sash.glassOffset+sign*glass.x,glass.y,-sign);
+                }
             }
         }
     }

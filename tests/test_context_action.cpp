@@ -122,6 +122,18 @@ void windows() {
     h.aim(center+V(0,0,.65f),w.leaf(4).center);
     h.press();
     require(!w.state(4).angle,"Exterior could not close a wide-open sash");
+    const auto middle = w.opening(4).center;
+    for (float offset : {-.006f,.006f}) {
+        h.aim(middle-V(0,0,1),middle+V(offset,0,0));
+        h.press();
+    }
+    require(w.state(4).angle==9000 && w.state(5).angle==9000,
+            "Enter did not open both leaves by their meeting edges");
+    for (auto id : {4u,5u}) {
+        h.aim(middle-V(0,0,1),w.leaf(id).center);
+        h.press();
+    }
+    require(!w.state(4).angle && !w.state(5).angle,"Meeting edges prevented either leaf from latching");
     h.boxes.add({2.27f,1.5f,5.72f},{.16f,.2f,.15f});
     h.aim(center+V(.38f,0,-1),center);
     h.press(1);

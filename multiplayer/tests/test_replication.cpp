@@ -467,6 +467,39 @@ void windowCommands(Options options) {
     for (int i=0;i<45;++i) world.step();
     require(layer.state(5).angle==9000 && !layer.state(4).angle,"Enter failed to finish opening a released sash");
 }
+void windowCrossing(Options options) {
+    options.cars=false;
+    Scene server(options),client(options);
+    installHouse(server);
+    installHouse(client);
+    auto& glass=*server.collision->windows();
+    const auto middle=glass.opening(4).center;
+    server.spawnEye=middle+glm::vec3(0,.2f,.8f);
+    World world(server);
+    const auto id=world.join();
+    glass.setAngle(4,90);
+    glass.setAngle(5,90);
+    for (int i=0;i<5;++i) world.step();
+    Command jump;
+    jump.sequence=1;
+    jump.movement={1,0,-90,false,true};
+    world.submit(id,Commands{{jump}});
+    world.step();
+    const auto bytes=encode(world.snapshot(id));
+    const auto state=std::get<Snapshot>(decode(bytes.data(),bytes.size()));
+    const auto& vault=state.players.front().movement.vault;
+    require(vault && vault->style()==viewer::PlayerVault::Style::window && std::abs(vault->ledge.x-middle.x)<.001f,
+            "Server did not start a climb through the middle");
+    Snapshots playback;
+    playback.push(state,1);
+    playback.apply(client,1);
+    client.collision->windows()->setObservers({{server.spawnEye}});
+    require(client.collision->lineOfSight(server.spawnEye,middle-glm::vec3(0,0,.8f)),
+            "Client retained a solid center after receiving both open leaves");
+    for (int i=0;i<180;++i) world.step();
+    const auto& player=world.players().at(id).controller;
+    require(player.grounded() && player.feet().z<middle.z-.9f,"Server failed to finish the window crossing");
+}
 void windows(const Options& options) {
     Scene host(options), client(options);
     auto model=window_fixture::house();
@@ -583,7 +616,7 @@ int main(int argc, char** argv) {
         if (argc != 2) throw std::runtime_error("Test asset argument missing");
         staggeredSnapshots(); pacedSnapshots(); poseProtocol();
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
-        doorCommands(options); windowCommands(options); windows(options);
+        doorCommands(options); windowCommands(options); windowCrossing(options); windows(options);
         retryWithPendingCorpse(options);
         dogsAcrossAttempts(options);
         Scene scene(options); retiredBoxes(scene, options);

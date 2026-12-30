@@ -4,6 +4,8 @@
 #include "collision_box.hpp"
 #include "door_collision.hpp"
 #include "model_visibility.hpp"
+#include <array>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -17,6 +19,8 @@ struct WindowOpening {
     std::uint32_t building;
     glm::vec3 outward() const { return {normal.x,0,normal.y}; }
     glm::vec3 right() const { return {normal.y,0,-normal.x}; }
+    float border() const { return .03f * glm::min(width,height); }
+    glm::vec2 halfAperture() const { return .5f * glm::vec2(width,height) - border(); }
 };
 struct WindowBuilding {
     std::string name;
@@ -29,12 +33,19 @@ struct WindowBuilding {
     std::vector<std::uint32_t> modified;
     std::uint64_t cutRevision = 0;
 };
+struct WindowRail {
+    float left, right, bottom, top; // Metres in the leaf's local plane.
+};
 struct WindowLeaf {
     glm::vec3 center, right, outward;
     float width, height, rail;
+    float glassOffset; // Along right, towards the hinge on a paired sash.
     glm::vec3 point(float x, float y) const { return center + x*right + glm::vec3(0,y,0); }
     glm::vec2 local(glm::vec3 p) const { return {glm::dot(p-center,right),p.y-center.y}; }
-    glm::vec2 halfGlass() const { return glm::vec2(width,height)*.5f-rail; }
+    glm::vec3 glassPoint(float x, float y) const { return point(x+glassOffset,y); }
+    glm::vec2 glassLocal(glm::vec3 p) const { return local(p)-glm::vec2(glassOffset,0); }
+    glm::vec2 halfGlass() const { return {.5f*width-rail-std::abs(glassOffset),.5f*height-rail}; }
+    std::array<WindowRail,4> rails() const;
     CollisionBox box() const;
 };
 struct WindowHit {
@@ -67,7 +78,7 @@ public:
     void setObservers(std::vector<WindowView> observers);
     bool active(const WindowBuilding& building) const;
     float projectionAt(glm::vec3 eye) const;
-    // The closed cutout excludes the fixed outer frame and center post.
+    // The wall cut excludes the fixed outer frame. Moving leaves are tested separately.
     bool aperture(std::size_t wall, glm::vec3 point, WindowView view) const;
     std::optional<WindowHit> pick(glm::vec3 eye, glm::vec3 direction, float reach, bool grab) const;
     std::optional<WindowHit> movedHit(WindowView view, glm::vec3 direction, float reach) const;
@@ -103,6 +114,7 @@ private:
         std::vector<DoorOpening> openings;
         std::unordered_map<std::size_t,std::vector<MasonryFace>> faces;
     };
+    WallCuts& wallCuts(const WindowBuilding& building) const;
     mutable std::unordered_map<std::size_t,WallCuts> cuts_;
     std::vector<WindowOpening> openings_;
     std::vector<WindowBuilding> buildings_;

@@ -1020,7 +1020,10 @@ void checkWindowLeaves(const std::filesystem::path& capture) {
     };
     draw(0);
     const auto a=pixel(camera,left), b=pixel(camera,right);
-    require(glm::length(pixel(camera,glass.opening(4).center)-a)>10,"double window center post");
+    const auto middle=glass.opening(4).center;
+    const auto seam=pixel(camera,middle);
+    require(glm::length(seam-a)>10,"Missing meeting edges on closed double window");
+    if (!capture.empty()) renderer.writeScreenshot(capture.string()+".closed.ppm");
     require(world.shootWindow(camera.position(),left-camera.position(),1.732f,60),"shoot rendered pane");
     draw(1.15);
     if (!capture.empty()) renderer.writeScreenshot(capture.string()+".breaking.ppm");
@@ -1049,6 +1052,19 @@ void checkWindowLeaves(const std::filesystem::path& capture) {
     glass.reset();
     draw(7);
     require(pixel(camera,left)==a && pixel(camera,right)==b,"reset must discard dynamic window mesh");
+    glass.setAngle(4,90);
+    glass.setAngle(5,90);
+    draw(8);
+    const auto clear=pixel(camera,middle);
+    require(glm::length(clear-seam)>10 && glm::length(clear-pixel(camera,middle+glm::vec3(.08f,0,0)))<4,
+            "Open leaves left a visible strip in the middle");
+    if (!capture.empty()) {
+        renderer.writeScreenshot(capture.string()+".open-pair.ppm");
+        camera.setPosition({2.6f,1.56f,4.1f});
+        camera.setOrientation(90,-5);
+        draw(8);
+        renderer.writeScreenshot(capture.string()+".open-inside.ppm");
+    }
 }
 void checkHingedDoor(const std::filesystem::path& capture = {}) {
     viewer::Model model;

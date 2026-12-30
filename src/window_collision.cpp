@@ -9,19 +9,27 @@ bool inside(glm::vec2 p,glm::vec2 half) { return glm::all(glm::lessThanEqual(glm
 
 std::optional<WindowHit> intersect(const WindowLayer& layer,std::uint32_t id,glm::vec3 origin,
                                    glm::vec3 direction,float reach,bool grab) {
-    const auto leaf=layer.leaf(id);
+    const auto state=layer.state(id);
+    const auto& w=layer.opening(id);
+    const auto leaf=layer.leaf(id,state.angle);
     const float dot=glm::dot(direction,leaf.outward);
     if (std::abs(dot)<1e-6f) return {};
-    const float distance=glm::dot(leaf.center-origin,leaf.outward)/dot;
+    const auto plane=state.angle ? leaf.center : w.center;
+    const float distance=glm::dot(plane-origin,leaf.outward)/dot;
     if (distance<0 || distance>reach) return {};
     const auto point=origin+distance*direction;
-    const auto local=leaf.local(point);
-    if (!inside(local,glm::vec2(leaf.width,leaf.height)*.5f)) return {};
-    const auto state=layer.state(id);
-    const bool glass=inside(local,leaf.halfGlass());
+    if (state.angle) {
+        if (!inside(leaf.local(point),glm::vec2(leaf.width,leaf.height)*.5f)) return {};
+    } else {
+        // Use the same origin for both closed leaves so roundoff cannot
+        // send a ray between their edges on a diagonal wall.
+        const float x=glm::dot(point-w.center,w.right());
+        if (layer.building(id).paired && ((id&1) ? x<0 : x>0)) return {};
+        if (!inside({x,point.y-w.center.y},w.halfAperture())) return {};
+    }
+    const bool glass=inside(leaf.glassLocal(point),leaf.halfGlass());
     if (glass && state.broken()) return {};
     // Only the indoor handle can unlatch a fully closed leaf.
-    const auto& w=layer.opening(id);
     if (grab && !state.angle && glm::dot(origin-w.center,w.outward())>=0) return {};
     return WindowHit{id,point,distance,glass};
 }
@@ -36,28 +44,35 @@ std::vector<CollisionBox> WindowLayer::colliders(std::uint32_t id,std::uint16_t 
     if (!state(id).broken()) return {box};
     std::vector<CollisionBox> out;
     out.reserve(4);
-    const float r=panel.rail*.5f;
-    const auto half=box.halfExtents;
-    for (float sign:{-1.f,1.f}) {
-        out.push_back({panel.point(sign*(half.x-r),0),{r,half.y,half.z},box.rotation});
-        out.push_back({panel.point(0,sign*(half.y-r)),{half.x-2*r,r,half.z},box.rotation});
+    for (const auto& rail:panel.rails()) {
+        const auto center=panel.point(.5f*(rail.left+rail.right),.5f*(rail.bottom+rail.top));
+        out.push_back({center,{.5f*(rail.right-rail.left),.5f*(rail.top-rail.bottom),box.halfExtents.z},box.rotation});
     }
     return out;
+}
+WindowLayer::WallCuts& WindowLayer::wallCuts(const WindowBuilding& b) const {
+    auto& wall=cuts_[b.wall];
+    if (!wall.openings.empty()) return wall;
+    wall.openings.reserve(b.modified.size());
+    for (const auto id:b.modified) {
+        // Cut the pair once. Two independently rounded edges can leave a
+        // sliver of wall across the middle, especially on rotated facades.
+        const bool both=b.paired && state(id^1u).cutsWall();
+        if (both && (id&1)) continue;
+        const auto& w=opening(id);
+        const auto half=w.halfAperture();
+        const auto left=(id&1) ? w.center : w.center-half.x*w.right();
+        const float width=b.paired && !both ? half.x : 2*half.x;
+        wall.openings.push_back({left,w.right(),w.outward(),width,w.center.y-half.y,w.center.y+half.y});
+    }
+    return wall;
 }
 const std::vector<MasonryFace>* WindowLayer::masonry(const StaticCollisionFace& face) const {
     const auto* b=forDraw(face.windowWall);
     if (!b || b->modified.empty() || !active(*b)) return nullptr;
     // The static BVH, melee sweeps and rigid-body cells all use the same
     // original triangle IDs. Clip each triangle lazily once per aperture edit.
-    auto& wall=cuts_[b->wall];
-    if (wall.openings.empty()) {
-        wall.openings.reserve(b->modified.size());
-        for (const auto id:b->modified) {
-            const auto closed=leaf(id,0);
-            wall.openings.push_back({closed.point(-closed.width*.5f,0),closed.right,closed.outward,closed.width,
-                                     closed.center.y-closed.height*.5f,closed.center.y+closed.height*.5f});
-        }
-    }
+    auto& wall=wallCuts(*b);
     auto [it,inserted]=wall.faces.try_emplace(face.index);
     if (inserted) {
         const auto parts=cutCollisionDoorways(face.vertices,wall.openings);
@@ -70,10 +85,11 @@ const std::vector<MasonryFace>* WindowLayer::masonry(const StaticCollisionFace& 
 bool WindowLayer::aperture(std::size_t wall,glm::vec3 point,WindowView view) const {
     const auto* b=forDraw(wall);
     if (!b || b->modified.empty() || !detailed(*b,view)) return false;
-    for (const auto id:b->modified) {
-        const auto panel=leaf(id,0);
-        if (std::abs(glm::dot(panel.outward,point-panel.center))<.025f &&
-            inside(panel.local(point),glm::vec2(panel.width,panel.height)*.5f)) return true;
+    for (const auto& cut:wallCuts(*b).openings) {
+        const auto delta=point-cut.hinge;
+        const float x=glm::dot(delta,cut.right);
+        if (x>0 && x<cut.width && point.y>cut.bottom && point.y<cut.top &&
+            std::abs(glm::dot(cut.outward,delta))<.025f) return true;
     }
     return false;
 }
@@ -116,15 +132,15 @@ std::optional<WindowHit> WindowLayer::wallHit(std::size_t wall,glm::vec3 p,Windo
         const bool facing=glm::dot(w.outward(),view.eye-p)>0;
         if (!same && (!facing || !detailed(candidate,view))) continue;
         if (std::abs(glm::dot(w.outward(),p-w.center))>(same?.025f:.0005f)) continue;
-        // The collision wall also spans the fixed frame and center post.
+        // The collision wall also spans the fixed frame and closed stiles.
         // They block a pellet but cannot support a masonry mark.
         if (same && inside({glm::dot(w.right(),p-w.center),p.y-w.center.y},glm::vec2(w.width,w.height)*.5f))
             frame=WindowHit{first,p,glm::length(p-view.eye),false};
         for (auto id=first;id<=first+unsigned(candidate.paired);++id) {
             const auto s=state(id);
-            if (s.angle || s.broken()) continue;
+            if (s.cutsWall()) continue;
             const auto panel=leaf(id,0);
-            if (!inside(panel.local(p),panel.halfGlass())) continue;
+            if (!inside(panel.glassLocal(p),panel.halfGlass())) continue;
             WindowHit hit{id,p,glm::length(p-view.eye),true};
             if (facing) return hit;
             back=hit;
@@ -137,7 +153,7 @@ bool WindowLayer::shatter(const WindowHit& hit,glm::vec3 direction,std::uint32_t
     auto s=state(hit.id);
     if (s.broken()) return false;
     const auto panel=leaf(hit.id,s.angle);
-    const auto uv=panel.local(hit.point)/panel.halfGlass();
+    const auto uv=panel.glassLocal(hit.point)/panel.halfGlass();
     if (!inside(uv,{1.001f,1.001f})) return false;
     s.u=std::uint8_t(std::lround(128+127*uv.x)); s.v=std::uint8_t(std::lround(128+127*uv.y));
     s.breakAngle=s.angle; s.outward=glm::dot(direction,panel.outward)>0;

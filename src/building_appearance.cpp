@@ -32,6 +32,8 @@ glm::u8vec4 window(float u, float v, bool dark, bool paired) {
     const auto paint = dark ? glm::vec3(92, 82, 72) : glm::vec3(227, 222, 207);
     if (edge < .017f) return {65, 59, 52, 255};
     if (v < .071f) return v < .04f ? glm::u8vec4(139,133,122,255) : glm::u8vec4(232,227,212,255);
+    // A recessed seam separates the two painted edges when the leaves meet.
+    if (paired && std::abs(u - .5f) < .008f && v < .97f) return glm::u8vec4(paint * .48f, 255);
     const float bar = paired ? std::abs(u - .5f) - .0465f : 1.f;
     const float pane = std::min(edge - .066f, bar);
     if (pane < 0.f) {

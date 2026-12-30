@@ -86,7 +86,7 @@ void shots() {
     require(!clear(left) && contacts(left),"intact wall");
     const auto far=left-200.f*inward;
     require(!h.world.shootWindow(far,inward,1.732f,60),"other observer cannot extend shooter range");
-    require(!h.world.shootWindow(w.opening(4).center-inward,inward,1.732f,60),"center post");
+    require(!h.world.shootWindow(w.opening(4).center-inward,inward,1.732f,60),"closed meeting stiles");
     require(h.world.shootWindow(far,inward,11.43f,60),"scoped detail range");
     require(w.state(4).broken() && !w.state(5).broken(),"independent glass");
     const auto breaks = w.takeBreaks();
@@ -155,15 +155,54 @@ void cachedMasonry() {
     w.setObservers({{{0,0,400}},{left-inward}});
     require(w.masonry(*source)==cuts && !blocked(left),"moving a sash or a second observer recut the opening");
     w.setAngle(5,90);
-    require(!blocked(right) && !blocked(left),"second aperture was not added to cached wall");
+    const auto middle=w.opening(4).center;
+    require(!blocked(right) && !blocked(left) && !blocked(middle),"second leaf left masonry in the opening");
     w.setAngle(4,0);
-    require(blocked(left) && !blocked(right),"closed aperture was retained");
+    require(blocked(left) && blocked(middle) && !blocked(right),"closed aperture was retained");
     w.setObservers({});
     require(!w.masonry(*source) && blocked(right),"no observers should use solid wall");
     w.setObservers({{left-inward}});
     require(!blocked(right),"failed to reconstruct visible opening");
     w.reset();
     require(blocked(right) && !w.masonry(*source),"reset retained cached wall");
+}
+void meetingStiles() {
+    House h(true,glm::rotate(glm::mat4(1),.7f,{0,1,0}));
+    auto& w=*h.world.windows();
+    const auto& opening=w.opening(4);
+    const auto middle=opening.center, normal=opening.outward();
+    for (auto id : {4u,5u}) {
+        const auto side=id==4 ? -1.f : 1.f;
+        const auto closed=w.leaf(id,0);
+        require(glm::distance(closed.point(-side*.5f*closed.width,0),middle)<.0001f,
+                "Closed leaf does not meet its partner");
+        const auto pick=[&](float offset) {
+            const auto eye=middle-normal+side*offset*opening.right();
+            return w.pick(eye,normal,1.5f,true);
+        };
+        const auto edge=pick(.006f), rail=pick(.052f), glass=pick(.07f);
+        require(edge && edge->id==id && !edge->glass && rail && !rail->glass && glass && glass->glass,
+                "The moving frame must own its half of the center strip without moving the glass");
+    }
+    w.setAngle(5,90);
+    w.setAngle(4,90);
+    require(h.world.lineOfSight(middle+normal,middle-normal) &&
+            !h.world.staticSurface(middle-normal,middle+normal),"Ray hit the seam of a rotated pair");
+    require(h.world.contacts(CollisionBox{middle,glm::vec3(.36f),glm::quat(1,0,0,0)}).empty(),
+            "Solid geometry remained between the swung leaves");
+    for (auto id : {4u,5u}) {
+        const auto leaf=w.leaf(id);
+        const auto sign=id==4 ? 1.f : -1.f;
+        const auto edge=leaf.point(sign*(.5f*leaf.width-.006f),0);
+        w.apply({id,9000,9000,128,128});
+        require(!h.world.lineOfSight(edge+.1f*leaf.outward,edge-.1f*leaf.outward) &&
+                !h.world.contacts(CollisionBox{edge,glm::vec3(.004f),glm::quat(1,0,0,0)}).empty(),
+                "Broken leaf lost the solid edge that moved with it");
+    }
+    require(h.world.lineOfSight(middle-normal,middle+normal),"Broken swung frames filled the center");
+    w.setAngle(4,0);
+    w.setAngle(5,0);
+    require(!h.world.lineOfSight(middle-normal,middle+normal),"Closing broken leaves lost the meeting rails");
 }
 void sharedWall() {
     // At a party wall the rear pane of the second house and the front
@@ -436,25 +475,29 @@ void physics() {
     scene.ensureNear({1,0,4},{4,3,8});
     BoxSpawnMotion throwBox;
     throwBox.mass=2; throwBox.velocity=inward*9.f; throwBox.continuous=true;
-    const auto launch=[&] {
-        auto id=h.boxes.add(point-inward,glm::vec3(.16f),throwBox);
+    const auto launch=[&](glm::vec3 target) {
+        auto id=h.boxes.add(target-inward,glm::vec3(.16f),throwBox);
         for (int i=0;i<16;++i) h.physics->step(1.f/60);
         return h.boxes.pose(id).center.z;
     };
-    launch();
+    launch(point);
     require(w.state(4).broken() && !w.state(5).broken(),"Box3D impact breaks struck glass only");
     h.boxes.remove(0);
-    require(launch()<5.5f,"second box passes through broken opening");
+    require(launch(point)<5.5f,"second box passes through broken opening");
     h.boxes.remove(0);
     w.setObservers({{{2,1.5f,210}}});
-    require(launch()>6.f,"solid Box3D wall restored outside detail range");
+    require(launch(point)>6.f,"solid Box3D wall restored outside detail range");
     h.boxes.remove(0);
     w.setObservers({{point-inward}});
-    require(launch()<5.5f,"Box3D opening restored on return");
+    require(launch(point)<5.5f,"Box3D opening restored on return");
+    h.boxes.remove(0);
+    w.setAngle(4,90);
+    w.setAngle(5,90);
+    require(launch(w.opening(4).center)<5.5f,"Box3D blocked the middle of an open pair");
 }
 }
 int main() try {
-    shots(); zombieWalls(); splitDraws(); cachedMasonry(); sharedWall(); inwardHinges(); handling(); debris(); independentFloors(); cachedDebris(); physics(); saves();
+    shots(); zombieWalls(); splitDraws(); cachedMasonry(); meetingStiles(); sharedWall(); inwardHinges(); handling(); debris(); independentFloors(); cachedDebris(); physics(); saves();
     heavySwing<AxeCombat>(); heavySwing<SwordCombat>();
     return 0;
 } catch (const std::exception& e) {
