@@ -46,8 +46,38 @@ void storageAndValidation() {
     rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Count, .1f); });
     rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {true,false,false,Dressing::Advanced}); });
     rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {false,false,false,static_cast<Dressing>(99)}); });
-    rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {false,false,false,Dressing::None,false,true}); });
+    rejected([] { PlayerInjury i(InjuryBodyPart::Head, InjuryType::Cut, .1f, 0, 0, {false,false,false,Dressing::None,true}); });
     rejected([&] { player.addInjury(player.injuries()[0]); });
+}
+void globalPainRelief() {
+    using namespace viewer;
+    PlayerHealth health;
+    health.attributes().setHealthRegeneration(0);
+    health.attributes().setPainTolerance(.5f);
+    require(!health.takePainkiller(), "A healthy player cannot waste a dose");
+    health.addInjury({InjuryBodyPart::RightHand, InjuryType::Cut, .05, .9, .1});
+    health.addInjury({InjuryBodyPart::LeftFoot, InjuryType::Bruise, .02, .2, .15});
+    require(health.takePainkiller() && !health.takePainkiller(), "One active dose per player");
+    near(health.painRelief(), .5f, "Relief starts at full strength");
+    near(health.feltPain(health.injuries()[0]), .4f, "A dose must affect the hand");
+    near(health.feltPain(health.injuries()[1]), 0, "A dose must affect the foot and floor pain at zero");
+    near(health.limbPenalty(health.injuries()[1]), .15f, "Relief must leave weakness alone");
+    near(health.limbPenalty(health.injuries()[0]), .3f, "Tolerance and relief must combine once");
+    near(health.attributes().baseStats().painTolerance, .5f, "The underlying tolerance changed");
+    health.addInjury({InjuryBodyPart::Head, InjuryType::Fracture, .1, .6});
+    near(health.feltPain(health.injuries().back()), .1f, "New wounds must also receive relief");
+    health.advance(100, {12,0}, false);
+    near(health.painRelief(), .5f, "Paused time must preserve relief");
+    health.advance(100, {12,1200}, true);
+    near(health.painRelief(), .25f, "Relief must fade linearly in game time while sleeping");
+    near(health.feltPain(health.injuries()[0]), .65f, "Pain must return as the dose wears off");
+    health.advance(100, {12,1200}, false);
+    near(health.painRelief(), 0, "Expired doses must clear");
+    near(health.feltPain(health.injuries()[0]), .9f, "Relief must never overwrite underlying pain");
+    require(health.takePainkiller(), "A later dose should be possible after expiry");
+    rejected([&] { health.restorePainRelief(-1); });
+    rejected([&] { health.restorePainRelief(std::numeric_limits<double>::quiet_NaN()); });
+    rejected([&] { health.restorePainRelief(PlayerHealth::painReliefDurationHours + 1); });
 }
 void injuryProfiles() {
     using namespace viewer;
@@ -57,17 +87,17 @@ void injuryProfiles() {
     struct Case {
         Cause cause;
         InjuryType type;
-        float pain, weakness, bleeding, hours, painTreated, weaknessTreated;
+        float pain, weakness, bleeding, hours, weaknessTreated;
         bool swelling;
     };
     const Case cases[] = {
-        {Cause::ZombieStrike, InjuryType::Cut, .3f, .15f, .01f, 48, .15f, .075f, false},
-        {Cause::DogBite, InjuryType::Puncture, .4f, .25f, .015f, 64, .2f, .125f, false},
-        {Cause::ZombieGraze, InjuryType::Abrasion, .1f, 0, 0, 16, .05f, 0, false},
-        {Cause::BirdPass, InjuryType::Abrasion, .1f, 0, 0, 16, .05f, 0, false},
-        {Cause::Block, InjuryType::Bruise, .3f, 0, 0, 24, .075f, 0, false},
-        {Cause::HardLanding, InjuryType::Sprain, .4f, .6f, 0, 60, .2f, .15f, true},
-        {Cause::SevereFall, InjuryType::Fracture, .3f, .5f, 0, 96, .18f, .2f, true}
+        {Cause::ZombieStrike, InjuryType::Cut, .3f, .15f, .01f, 48, .075f, false},
+        {Cause::DogBite, InjuryType::Puncture, .4f, .25f, .015f, 64, .125f, false},
+        {Cause::ZombieGraze, InjuryType::Abrasion, .1f, 0, 0, 16, 0, false},
+        {Cause::BirdPass, InjuryType::Abrasion, .1f, 0, 0, 16, 0, false},
+        {Cause::Block, InjuryType::Bruise, .3f, 0, 0, 24, 0, false},
+        {Cause::HardLanding, InjuryType::Sprain, .4f, .6f, 0, 60, .15f, true},
+        {Cause::SevereFall, InjuryType::Fracture, .3f, .5f, 0, 96, .2f, true}
     };
     for (const auto& test : cases) {
         PlayerHealth health;
@@ -79,14 +109,15 @@ void injuryProfiles() {
         near(wound.weakness(), test.weakness, "Weakness must follow the injury profile");
         near(health.bloodLossPerHour(), test.bleeding, "Bleeding must follow the injury profile");
         require(health.bandage(id) == (test.bleeding > 0) && !health.bleeding(), "Only bleeding wounds accept dressings");
-        require(health.treat(id, Treatment::Painkiller) && health.treat(id, Treatment::Splint) == (test.weakness > 0) &&
-                !health.treat(id, Treatment::Painkiller) && !health.treat(id, Treatment::Splint), "No repeated relief");
-        near(wound.pain(), test.painTreated, "Painkiller effectiveness must depend on the injury");
+        require(health.takePainkiller() && health.treat(id, Treatment::Splint) == (test.weakness > 0) &&
+                !health.takePainkiller() && !health.treat(id, Treatment::Splint), "No repeated relief");
+        near(wound.pain(), test.pain, "A dose must preserve raw wound scores");
+        near(health.feltPain(wound), 0, "All these wounds fall below the initial pain relief");
         near(wound.weakness(), test.weaknessTreated, "Splint effectiveness must depend on the injury");
         near(health.recoveryHours(wound, {}, false).value(), test.hours, "Expected awake recovery time");
         health.advance(test.hours * 25, {}, false);
         near(wound.damage(), .05f, "Half the estimated time must heal half of the injury");
-        near(wound.pain(), test.painTreated / 2, "Healing must preserve treatment effects");
+        near(health.feltPain(wound), test.pain / 2, "Only healing remains after a dose expires");
         near(health.recoveryHours(wound, {}, true).value(), test.hours / 4, "Expected remaining sleep time");
         health.advance(test.hours * 12.5, {}, true);
         require(health.injuries().empty(), "Sleeping must complete recovery on schedule");
@@ -265,6 +296,7 @@ void attributeRegeneration() {
 int main() {
     try {
         storageAndValidation();
+        globalPainRelief();
         injuryProfiles();
         regenerationAndBleeding();
         bleedOutBetweenUpdates();

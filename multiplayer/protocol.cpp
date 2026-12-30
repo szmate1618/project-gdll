@@ -396,7 +396,7 @@ void command(Wire& w, Command& c) {
         if (w.reading) c.sleepAction.emplace();
         auto& action = *c.sleepAction;
         auto kind = static_cast<std::uint8_t>(action.kind); w.integer(kind);
-        w.integer(action.revision); w.integer(action.minutes); w.flag(action.replenish);
+        w.integer(action.revision); w.integer(action.minutes); w.flag(action.replenish); w.flag(action.treatInjuries);
         if (kind > static_cast<std::uint8_t>(viewer::SleepActionKind::Cancel) || !viewer::validSleepDuration(action.minutes))
             throw std::runtime_error("Invalid sleep action");
         action.kind = static_cast<viewer::SleepActionKind>(kind);
@@ -421,7 +421,8 @@ void command(Wire& w, Command& c) {
         }
         case viewer::InventoryDragActionKind::TreatInjury:
             w.text(action.item, 128); w.integer(action.injury);
-            if (!action.injury || action.item.empty()) throw std::runtime_error("Invalid treatment request");
+            // Zero targets the player. The authority verifies the actual item type.
+            if (action.item.empty()) throw std::runtime_error("Invalid treatment request");
             break;
         case viewer::InventoryDragActionKind::HandPickUp:
         case viewer::InventoryDragActionKind::PickUp: w.text(action.item, 128); break;
@@ -934,7 +935,7 @@ void sleepPlan(Wire& w, viewer::SleepPlanState& sleep) {
     w.list(sleep.participants, maxPlayers, [&](viewer::SleepParticipant& member) {
         w.integer(member.player);
         auto response = static_cast<std::uint8_t>(member.response); w.integer(response);
-        w.flag(member.replenish);
+        w.flag(member.replenish); w.flag(member.treatInjuries);
         if (!member.player || !sleepPlayers.insert(member.player).second ||
             response > static_cast<std::uint8_t>(viewer::SleepResponse::Guard) || (!sleep.proposer && response != 0))
             throw std::runtime_error("Invalid sleep participant");
@@ -955,11 +956,19 @@ void sleepPlan(Wire& w, viewer::SleepPlanState& sleep) {
             throw std::runtime_error("Invalid guard alert");
     } else if (w.reading) sleep.guardAlert = {};
 }
-void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const viewer::PlayerAttributes& attributes) {
+void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const viewer::PlayerAttributes& attributes,
+                    bool legacyPain = false) {
     bool present = medical.has_value(); w.flag(present);
     if (!present) { medical.reset(); return; }
     viewer::PlayerHealth restored;
     restored.attributes() = attributes;
+    if (!legacyPain) {
+        float hours = w.reading ? 0.f : static_cast<float>(medical->painReliefHours());
+        w.number(hours);
+        if (hours < 0 || hours > viewer::PlayerHealth::painReliefDurationHours)
+            throw std::runtime_error("Invalid pain relief duration");
+        if (w.reading) restored.restorePainRelief(hours);
+    }
     const auto count = w.recordCount(w.reading ? 0 : medical->injuries().size(), 1024, "Too many player injuries");
     for (std::uint32_t i = 0; i < count; ++i) {
         std::uint64_t id = 0;
@@ -985,7 +994,10 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
         auto dressing = static_cast<std::uint8_t>(modifiers.dressing);
         w.integer(dressing);
         modifiers.dressing = static_cast<viewer::Dressing>(dressing);
-        w.flag(modifiers.painRelief); w.flag(modifiers.splinted);
+        // Versions 1–3 already baked relief into the saved wound score.
+        // Keep that score without starting a new dose at load time.
+        if (legacyPain) { bool treated = false; w.flag(treated); }
+        w.flag(modifiers.splinted);
         if (!id || damage <= 0) throw std::runtime_error("Invalid player injury");
         restored.addInjury({static_cast<viewer::InjuryBodyPart>(part), static_cast<viewer::InjuryType>(type & 15),
                            damage, pain, weakness, modifiers, id, original, static_cast<viewer::InjuryCause>(type >> 4)});
@@ -1641,9 +1653,9 @@ void payload(Wire& w, ZombieSetupAck& ack) {
 // record codecs are shared. Packet budgets never apply to a whole campaign.
 constexpr std::size_t checkpointLimit=15*1024*1024;
 void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
-    std::uint32_t version=3;
+    std::uint32_t version=4;
     w.integer(version);
-    if (version<1 || version>3) throw std::runtime_error("Unsupported campaign checkpoint");
+    if (version<1 || version>4) throw std::runtime_error("Unsupported campaign checkpoint");
     w.text(state.fingerprint,64);
     w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
     if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<16)
@@ -1691,7 +1703,7 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
     table(state.operators,[&](CampaignOperator& entry){
         playerAttributes(w,entry.health.attributes());
         std::optional<viewer::PlayerHealth> medical=entry.health;
-        medicalRecords(w,medical,entry.health.attributes());
+        medicalRecords(w,medical,entry.health.attributes(),version<4);
         if (!medical) throw std::runtime_error("Missing operator health");
         if (w.reading) entry.health=std::move(*medical);
         w.integer(entry.damageEvents);

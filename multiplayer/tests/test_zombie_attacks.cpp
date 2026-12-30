@@ -151,6 +151,7 @@ void landingInjuries(const Options& options) {
         treatment.inventoryActions.clear();
         for (const auto* item : {"painkillers", "bandages", "splints"}) {
             action.item = item;
+            action.injury = action.item == "painkillers" ? 0 : wound.id();
             treatment.inventoryActions.push_back(action);
         }
         world.submit(id, Commands{{treatment}});
@@ -164,7 +165,8 @@ void landingInjuries(const Options& options) {
         const auto& treated = after.medical->injuries().front();
         require(treated.id() == wound.id() && treated.cause() == wound.cause() &&
                 std::abs(treated.weakness() - wound.weakness() * (fracture ? .4f : .25f)) < .0001f &&
-                std::abs(treated.pain() - wound.pain() * (fracture ? .6f : .5f)) < .0001f,
+                treated.pain() == wound.pain() &&
+                std::abs(after.medical->feltPain(treated) - std::max(0.f, wound.pain() - .5f)) < .0001f,
                 "Treatment should reach the owner with the correct relief exactly once");
     }
 }

@@ -3,7 +3,7 @@
     width: 364dp; height: 92dp; z-index: 35;
 }
 #sleep-drawer.available { display: block; }
-#sleep-drawer.expanded { right: 0dp; top: 22%; height: 338dp; }
+#sleep-drawer.expanded { right: 0dp; top: 22%; height: 396dp; }
 #sleep-tab {
     position: absolute; left: 0dp; top: 0dp; width: 32dp; height: 92dp;
     background-color: #2b2d2ff2; border: 1dp #f5f6f24d;
@@ -32,21 +32,28 @@
 #sleep-more { right: 0dp; }
 #sleep-wake { position: absolute; top: 124dp; left: 16dp; right: 16dp; font-size: 11dp; text-align: center; color: #f5f6f2bf; }
 #sleep-suggest { position: absolute; top: 82dp; left: 176dp; right: 16dp; height: 34dp; line-height: 32dp; font-size: 11dp; }
-#sleep-replenish {
+#sleep-replenish, #sleep-treat {
     display: block; position: absolute; top: 144dp; left: 16dp; right: 16dp; height: 26dp;
     padding-left: 24dp; font-size: 12dp; line-height: 26dp; cursor: pointer;
 }
-#sleep-replenish.hovered { background-color: #4b4d4f; }
-#sleep-replenish-box {
+#sleep-treat { top: 170dp; }
+#sleep-replenish.hovered, #sleep-treat.hovered { background-color: #4b4d4f; }
+#sleep-replenish-box, #sleep-treat-box {
     position: absolute; left: 0dp; top: 6dp; width: 12dp; height: 12dp;
     border: 1dp #f5f6f299; background-color: #2b2d2f;
 }
-#sleep-replenish-box:checked { background-color: #ec6962; border-color: #ec6962; }
+#sleep-replenish-box:checked, #sleep-treat-box:checked { background-color: #ec6962; border-color: #ec6962; }
 .sleep-tick { display: none; position: absolute; left: 5dp; top: 8dp; width: 3dp; height: 7dp;
     border-right: 2dp #2b2d2f; border-bottom: 2dp #2b2d2f; transform: rotate(45deg); }
-#sleep-replenish-box:checked + .sleep-tick { display: block; }
-#sleep-proposal { position: absolute; top: 180dp; left: 16dp; right: 16dp; font-size: 12dp; }
-#sleep-roster { position: absolute; top: 204dp; left: 16dp; right: 16dp; height: 54dp; overflow-y: auto; font-size: 10dp; }
+#sleep-replenish-box:checked + .sleep-tick, #sleep-treat-box:checked + .sleep-tick { display: block; }
+#sleep-care-before, #sleep-care-after {
+    position: absolute; left: 40dp; right: 12dp; font-size: 11dp; line-height: 15dp; color: #f5f6f2bf;
+}
+#sleep-care-before { top: 196dp; }
+#sleep-care-before.warning { color: #e7cd65; }
+#sleep-care-after { top: 211dp; }
+#sleep-proposal { position: absolute; top: 238dp; left: 16dp; right: 16dp; font-size: 12dp; }
+#sleep-roster { position: absolute; top: 262dp; left: 16dp; right: 16dp; height: 54dp; overflow-y: auto; font-size: 10dp; }
 .sleep-member { height: 17dp; color: #f5f6f299; }
 .sleep-member span { float: right; }
 .sleep-member.accept, .sleep-member.guard { color: #f5f6f2; }
@@ -55,10 +62,10 @@
 #sleep-roster scrollbarvertical sliderbar { min-height: 16dp; background-color: #f5f6f280; }
 #sleep-roster scrollbarvertical sliderbar:hover { background-color: #f5f6f2bf; }
 #sleep-roster scrollbarvertical sliderarrowdec, #sleep-roster scrollbarvertical sliderarrowinc { height: 0dp; }
-.sleep-responses { position: absolute; top: 268dp; left: 16dp; right: 16dp; height: 30dp; }
+.sleep-responses { position: absolute; top: 326dp; left: 16dp; right: 16dp; height: 30dp; }
 #sleep-accept { position: absolute; left: 0dp; width: 142dp; height: 30dp; }
 #sleep-guard { position: absolute; right: 0dp; width: 142dp; height: 30dp; }
-#sleep-cancel { position: absolute; top: 304dp; left: 16dp; right: 16dp; height: 22dp; line-height: 20dp; font-size: 10dp; }
+#sleep-cancel { position: absolute; top: 362dp; left: 16dp; right: 16dp; height: 22dp; line-height: 20dp; font-size: 10dp; }
 .sleep-button {
     box-sizing: border-box; display: block; text-align: center; line-height: 28dp;
     background-color: #2b2d2f; border: 1dp #f5f6f24d;
@@ -84,7 +91,7 @@
 #sleep-notice-guard { right: 16dp; }
 #sleep-notice-another { position: absolute; left: 16dp; right: 16dp; top: 128dp; height: 28dp; line-height: 26dp; }
 .sleep-notice-hint { position: absolute; left: 16dp; bottom: 6dp; font-size: 9dp; color: #f5f6f299; }
-.sleep-expanded #equipment-drawer { top: 22%; margin-top: 350dp; height: 136dp; transition: none; }
+.sleep-expanded #equipment-drawer { top: 22%; margin-top: 408dp; height: 136dp; transition: none; }
 #sleep-blackout { display: none; position: absolute; left: 0dp; top: 0dp; width: 100%; height: 100%; background-color: #000; z-index: 200; }
 .sleeping > div { display: none; }
 .sleeping #sleep-blackout { display: block; }

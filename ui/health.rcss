@@ -4,7 +4,7 @@
 #health-panel { left: 248dp; width: 606dp; }
 #health-medical { left: 874dp; width: 336dp; }
 #health-stats { position: absolute; top: 49dp; left: 20dp; right: 20dp; }
-.health-stat { position: relative; height: 41dp; }
+.health-stat { position: relative; height: 34dp; }
 .health-stat-label { font-size: 10dp; line-height: 18dp; letter-spacing: 1dp; color: #c3c8c6; }
 .health-stat-value { position: absolute; right: 0dp; top: 0dp; line-height: 18dp; font-size: 16dp; }
 .health-stat-track { margin-top: 5dp; height: 3dp; background-color: #2b2d2f; }

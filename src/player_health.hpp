@@ -38,6 +38,29 @@ public:
         return static_cast<float>(std::clamp(damage, 0.0, 1.0));
     }
     const std::vector<PlayerInjury>& injuries() const { return injuries_; }
+    static constexpr double painReliefDurationHours = 4;
+    static constexpr float fullPainRelief = .5f;
+    double painReliefHours() const { return painReliefHours_; }
+    float painRelief() const { return static_cast<float>(fullPainRelief * painReliefHours_ / painReliefDurationHours); }
+    void restorePainRelief(double hours) {
+        if (!std::isfinite(hours) || hours < 0 || hours > painReliefDurationHours)
+            throw std::invalid_argument("Invalid pain relief duration");
+        painReliefHours_ = hours;
+    }
+    float feltPain(const PlayerInjury& wound) const { return std::max(0.f, wound.pain() - painRelief()); }
+    float effectivePain(const PlayerInjury& wound) const {
+        return std::max(0.f, feltPain(wound) - attributes_.baseStats().painTolerance / 5);
+    }
+    float limbPenalty(const PlayerInjury& wound) const { return std::max(wound.weakness(), effectivePain(wound)); }
+    bool canTakePainkiller() const {
+        return painReliefHours_ == 0 && health() > 0 && std::any_of(injuries_.begin(), injuries_.end(),
+            [](const auto& wound) { return wound.bodyPart() != InjuryBodyPart::None && wound.pain() > 0; });
+    }
+    bool takePainkiller() {
+        if (!canTakePainkiller()) return false;
+        painReliefHours_ = painReliefDurationHours;
+        return true;
+    }
     bool bleeding() const {
         return health() > 0 && std::any_of(injuries_.begin(), injuries_.end(),
             [](const auto& injury) { return injury.modifiers_.bleeding; });
@@ -67,20 +90,19 @@ public:
         addInjury({InjuryBodyPart::None, InjuryType::Hypoxia, fraction});
     }
     // Consecutive contacts in one fly-through share the first abrasion.
-    // Preserve healing already earned and any treatment applied mid-pass.
+    // Keep the underlying pain independent of temporary relief applied mid-pass.
     std::uint64_t addBirdAbrasion(InjuryBodyPart part, double fraction, std::uint64_t previous) {
         if (!(fraction > 0 && fraction <= 1)) throw std::invalid_argument("Invalid abrasion damage");
         for (auto& injury : injuries_) if (injury.id_ == previous && injury.cause_ == InjuryCause::BirdPass) {
             injury.damage_ = std::min(1., injury.damage_ + fraction);
             injury.originalDamage_ = std::min(1., injury.originalDamage_ + fraction);
-            const auto profile = injury.profile();
-            const auto relief = injury.modifiers_.painRelief ? profile.painRelief : 0.f;
-            injury.pain_ = std::min(1., injury.pain_ + fraction * profile.pain * (1. - relief));
+            injury.pain_ = std::min(1., injury.pain_ + fraction * injury.profile().pain);
             return previous;
         }
         return addInjury(PlayerInjury::impact(part, InjuryCause::BirdPass, fraction));
     }
     bool treat(std::uint64_t id, Treatment treatment) {
+        if (treatment == Treatment::Painkiller) return id == 0 && takePainkiller();
         if (health() <= 0) return false;
         for (auto& injury : injuries_) if (injury.id_ == id && injury.canTreat(treatment)) {
             auto& status = injury.modifiers_;
@@ -90,10 +112,7 @@ public:
                 status.bleeding = false;
                 status.dressing = treatment == Treatment::Bandage ? Dressing::Standard : Dressing::Advanced;
                 break;
-            case Treatment::Painkiller:
-                injury.pain_ *= 1. - injury.profile().painRelief;
-                status.painRelief = true;
-                break;
+            case Treatment::Painkiller: return false;
             case Treatment::Splint:
                 injury.weakness_ *= 1. - injury.profile().splintRelief;
                 status.splinted = true;
@@ -119,6 +138,9 @@ public:
     void advance(double seconds, const DayNightCycle& cycle, bool sleeping) {
         if (!std::isfinite(seconds) || seconds <= 0 || !std::isfinite(cycle.dayLengthSeconds) || cycle.dayLengthSeconds <= 0 || health() <= 0) return;
         double days = seconds / cycle.dayLengthSeconds;
+        // Sleep increases healing, but only elapsed game time wears off a dose.
+        painReliefHours_ = std::max(0., painReliefHours_ - days * 24);
+        if (painReliefHours_ < 1e-10) painReliefHours_ = 0;
         const double regeneration = regenerationRate(sleeping);
         while (days > 1e-12 && health() > 0) {
             double step = days, bleedingRate = 0, healingRate = 0;
@@ -182,6 +204,7 @@ private:
         return attributes_.baseStats().healthRegeneration * (sleeping ? 2. : 1.);
     }
     PlayerAttributes attributes_;
+    double painReliefHours_ = 0;
     std::uint64_t nextId_ = 1;
     std::vector<PlayerInjury> injuries_;
 };

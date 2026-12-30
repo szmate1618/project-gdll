@@ -392,11 +392,7 @@ void World::step(Clock::time_point wallTime) {
     if (scene_.interiorZombies)
         scene_.interiorZombies->update(*scene_.floorplans, scene_.zombies, *scene_.collision, interiorObservers, scene_.dayNight);
     const double now = clock.seconds();
-    for (const auto id : sleepPlan_.update(now)) {
-        auto& player = players_.at(id);
-        player.weapons.replenishReadyAccess(player.inventory);
-        player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
-    }
+    finishSleep(now);
     scene_.zombies.setSleepTravel(sleepPlan_.state().rate() > 1, *scene_.collision);
     std::vector<viewer::ZombiePlayer> targets;
     std::vector<viewer::ScentEmitter> scentEmitters;
@@ -521,9 +517,7 @@ void World::step(Clock::time_point wallTime) {
             }
             if (arena_) constrainArenaCommand(command,player.vitals.health()>0 && !arena_->progress().finished);
             player.camera.setOrientation(command.movement.yawDegrees, command.pitch);
-            const bool wasAsleep = sleepPlan_.state().asleep(id);
-            if (command.sleepAction) sleepPlan_.apply(id, *command.sleepAction, now);
-            if (!wasAsleep && sleepPlan_.state().asleep(id)) player.sleepDamageEvents = player.vitals.damageEvents();
+            if (command.sleepAction) applySleepAction(id, *command.sleepAction, now);
             if (sleepPlan_.state().inSleepSession(id)) {
                 player.context = {};
                 player.kick.cancel();
@@ -1014,10 +1008,7 @@ void World::step(Clock::time_point wallTime) {
                 player.controller.setMovementHealth(player.vitals.healthState());
         }
     }
-    if (sleepPlan_.begin(now, scene_.dayNight))
-        for (auto& [id, player] : players_) {
-            (void)id; player.sleepDamageEvents = player.vitals.damageEvents(); player.sleepWatch.reset();
-        }
+    beginSleep(now);
     for (auto& [id, player] : players_) {
         if (!sleepPlan_.state().guarding(id)) { player.sleepWatch.reset(); continue; }
         if (player.vitals.health() <= 0 || player.vitals.damageEvents() != player.sleepDamageEvents) continue;

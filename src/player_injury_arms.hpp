@@ -28,9 +28,8 @@ struct PlayerInjuryArms {
 inline PlayerInjuryArms playerInjuryArms(const PlayerHealth& health) {
     using Part = InjuryBodyPart;
     PlayerInjuryArms arms;
-    const float tolerance = health.attributes().baseStats().painTolerance;
     for (const auto& injury : health.injuries()) {
-        const float penalty = injury.limbPenalty(tolerance);
+        const float penalty = health.limbPenalty(injury);
         // Use the worst wound per function, as for legs. Repeated blocks
         // accumulate on the absorbing forearm up to twice the base cost.
         switch (injury.bodyPart()) {

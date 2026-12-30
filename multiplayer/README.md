@@ -985,7 +985,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 137. Rebuild both client and server together.
+The current wire protocol is version 140. Rebuild both client and server together.
 The authority and replica derive the same [invisible map walls](../docs/VIEWER.md#first-person-walking)
 from the loaded terrain, including on generated courses. Player prediction
 and vehicle, dog and zombie extrapolation respect those limits between snapshots.
@@ -1059,9 +1059,10 @@ systemic blood loss per game hour. The injury type and treatment determine
 healing speed, with a further 2× multiplier for sleepers. Guards recover at
 the awake rate. Healed injuries disappear.
 A [Health page](../docs/VIEWER.md#hud) action sends the owned stack ID and
-stable wound ID. The server validates the wound and supply,
+stable wound ID, or zero to take a painkiller for the whole player.
+The server validates the target and supply,
 consumes one unit, and refreshes movement in the same tick. The owner's medical
-records include the dressing type, pain relief, splint status and current scores.
+records include the remaining pain relief time, dressing type, splint status and raw scores.
 The HUD uses these records for penalties and recovery estimates. Repeat requests
 for an applied effect consume nothing. Clients use a replicated direct-hit
 counter for damage pulses on hits and hard landings. Blood loss never restarts
@@ -1213,9 +1214,15 @@ changes. Plans can be cancelled or responses withdrawn.
 independently. When the agreed duration ends, the server refills opted-in
 sleepers' [ready-access slots](../docs/INVENTORY.md#ready-access-storage)
 from their own backpacks. Standing guard and interrupted sleep skip this step.
-Protocol 139 carries this preference and the reserved slots left by used
-supplies. Campaign checkpoint version 3 saves these slots and the reader
-also accepts versions 1 and 2.
+
+**Treat injuries before sleep** is off by default. The server checks every
+sleeper's current pain and supplies before spending anything. It applies
+available dressings and any dose needed to fall asleep when the group starts
+resting. On natural completion it checks remaining injuries for splints and
+pain relief. Guards joining sleep later get their own check at that point.
+Protocol 140 carries both sleep choices, reserved storage slots and the
+owner's pain relief timer. Checkpoint version 4 saves the timer. Versions
+1–3 keep their existing wound scores and start with no active dose.
 
 Once everyone agrees, sleepers see a black screen with the remaining time
 and a Wake up control.

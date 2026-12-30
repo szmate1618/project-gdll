@@ -448,10 +448,10 @@ After building `test_hud`, capture the screens without loading town data:
 # Writes build/loadout-{inventory,skills,health,map}.ppm, plus small captures.
 ```
 
-[health.rml](../ui/health.rml) shows health, stamina, strain, weariness and pain
-tolerance alongside a front-facing diagram of all 29 medical body locations.
+[health.rml](../ui/health.rml) shows health, stamina, strain, weariness, pain
+tolerance and temporary pain relief alongside all 29 medical body locations.
 Hover over a region of the silhouette to see its name. The player's right
-appears on the left. Each region is tinted green through yellow to red using the highest raw pain
+appears on the left. Each region is tinted green through yellow to red using the highest felt pain
 or weakness on that part. Recorded injuries have a minimum display score of 15%;
 bleeding or swelling raises that minimum to 50%, and infection to 75%. These
 presentation scores introduce no medical effects. Injury notes beside the
@@ -480,20 +480,27 @@ bleeding stops. A frozen calendar, disabled regeneration or death also prevents
 a countdown.
 
 **Carried supplies** lists nonempty items tagged `medical`, with quantities and
-locations. Choose **Apply** beside an eligible supply. In standalone and
-multiplayer, each successful treatment consumes one unit immediately.
+locations. Choose **Apply** for a dressing or splint, or **Take** for a
+painkiller. In standalone and multiplayer, each successful treatment
+consumes one unit immediately.
 
-| Supply | Starting count | Effect on the selected wound |
+| Supply | Starting count | Effect |
 | --- | ---: | --- |
 | Bandage | 4 | Stops bleeding |
 | Advanced bandage | 2 | Stops bleeding and speeds healing by 100% for punctures or 50% for cuts |
-| Painkiller | 3 | Reduces current pain by 75% for bruises, 40% for fractures and 50% otherwise |
+| Painkiller | 3 | Reduces pain across all injuries by 50 percentage points initially, fading linearly over four game hours |
 | Splint | 2 | Reduces current limb weakness by 75% for sprains, 60% for fractures and 50% otherwise |
 
-Both kinds of dressing require active bleeding. A wound can receive one dressing,
-one dose of pain relief and one splint. Each effect lasts until the wound heals.
-Pain relief and splinting require a positive score and leave bleeding unchanged.
-Systemic records recover through regeneration alone.
+Both kinds of dressing require active bleeding. A wound can receive one dressing
+and one splint. Splints require positive limb weakness. Both effects last until
+the wound heals. Systemic records recover through regeneration alone.
+
+**Pain relief** applies to all present and new injuries. A wound with 70% pain
+feels like 20% immediately after a dose and 45% two game hours later, assuming
+no healing. The Health page shows the current relief and time remaining.
+Only one dose can be active at a time. Take another after it expires if pain
+persists. Relief leaves weakness, bleeding, regeneration and pain tolerance
+unchanged. A paused game clock also pauses the dose.
 
 ### Injury types and recovery
 
@@ -2827,8 +2834,8 @@ tolerance remains on **0–1**. Each injury has a required
 weakness scores (**1 = 100%**). Systemic injuries use the `None` location.
 Several injuries can affect the same part. Invalid ranges and non-finite values
 are rejected. New state starts at 1.0 health, zero pain tolerance and no injuries.
-For arm and leg penalties, the game subtracts one fifth of pain tolerance
-from each wound's pain score and clamps the result at zero.
+For arm and leg penalties and sleep eligibility, the game subtracts temporary
+relief and one fifth of pain tolerance from each wound's raw pain, down to zero.
 
 Health locations have left/right hand, forearm, upper arm, wrist, elbow, shoulder,
 foot, lower leg, upper leg, ankle, knee and hip, plus pelvis, lower torso, upper
@@ -3965,7 +3972,7 @@ open while choosing a duration; use its close button or click outside to dismiss
 it. Inventory moves lower while this panel is open. The clock shows the current
 game day and 24-hour time. Since maps do not define a calendar date, sessions
 start on Day 1 at their configured time, and the day changes at midnight.
-The compact 330 × 338 dp panel pairs the duration selector with the proposal
+The 330 × 396 dp panel pairs the duration selector with the proposal
 button and combines the title, day and current clock in its header. It retains
 the wake-time preview, proposal status, three visible roster rows and all
 response controls; larger groups scroll within the roster.
@@ -3986,6 +3993,22 @@ sleep refills your [ready-access slots](INVENTORY.md#ready-access-storage)
 with matching backpack supplies, including ammunition, grenades, Molotovs
 and stones. Uncheck it to keep your current layout. Standing guard or waking
 early skips replenishment.
+
+**Treat injuries before sleep** starts unchecked. The two lines below it
+preview supply use at the start and estimate what will still be needed at
+wake-up. Enabling treatment spends nothing until sleep starts.
+
+- If any injury causes more than 50% pain after relief and tolerance, the
+  player needs relief to fall asleep. With treatment enabled, a single
+  painkiller covers all injuries. If sleep is still impossible, nobody spends
+  supplies. A player can stand guard while in pain.
+- At sleep onset, dress the fastest bleeds first, using standard bandages
+  before advanced ones. Use a painkiller only if pain would prevent sleep.
+  Relief wearing off does not itself wake the player.
+- On completing sleep, splint the weakest remaining limbs first and take
+  one painkiller if pain remains and no dose is active. Older wounds win
+  ties. An interruption leaves initial treatment in place and skips this step.
+  A guard receives care only upon joining sleep.
 
 Agreement starts sleep for players who accepted. Their screen goes black, with
 the current clock, remaining duration and a **Wake up** button. **Escape** also
@@ -4310,7 +4333,7 @@ An existing bruise on that wrist prevents another until it heals.
 ### Arm injuries
 
 The [arm rules](../src/player_injury_arms.hpp) use the higher of each
-wound's current weakness and its pain after subtracting one fifth of pain
+wound's current weakness and its felt pain after subtracting one fifth of pain
 tolerance. Each side is independent. A score of zero gives normal function.
 
 | Location | Effect at a score of 1 | How wounds combine |
@@ -5067,9 +5090,9 @@ stays in world space when the camera turns.
 
 Leg injuries limit target speed and acceleration through
 [`player_injury_movement.hpp`](../src/player_injury_movement.hpp). Each relevant
-set uses its **largest pain score** and **largest weakness score**, independently;
-multiple injuries do not add together. Adjusted pain is
-`max(0, pain - painTolerance / 5)`. Speed penalties are adjusted pain divided by
+set uses its **largest pain score** and **largest weakness score** independently.
+Multiple injuries do not add together. Adjusted pain is
+`max(0, pain - painRelief - painTolerance / 5)`. Speed penalties are adjusted pain divided by
 **4** and weakness divided by **4**. Acceleration penalties use **2** instead.
 The largest of pain, weakness and the existing stamina penalty wins; penalties
 do not multiply. Injury speed penalties apply to walking, running, crouching and

@@ -119,11 +119,12 @@ int main() {
         birds.birdContact(7, Part::LeftWrist);
         const auto& scrape = birds.healthState().injuries().front();
         require(scrape.type() == viewer::InjuryType::Abrasion && !birds.bleeding() &&
-                birds.healthState().treat(scrape.id(), viewer::Treatment::Painkiller),
+                birds.healthState().takePainkiller(),
                 "A fresh bird abrasion can receive pain relief without needing a dressing");
         birds.birdContact(7, Part::Head);
         require(birds.healthState().injuries().size() == 1 && scrape.bodyPart() == Part::LeftWrist &&
-                std::abs(birds.health() - 1.96f) < 1e-6f && std::abs(scrape.pain() - .01f) < 1e-6f &&
+                std::abs(birds.health() - 1.96f) < 1e-6f && std::abs(scrape.pain() - .02f) < 1e-6f &&
+                birds.healthState().feltPain(scrape) == 0 &&
                 std::abs(scrape.originalDamage() - .02f) < 1e-6f && scrape.weakness() == 0,
                 "Each hit costs one percent of base health and preserves treatment on the first wound");
         viewer::PlayerVitals bleeding;

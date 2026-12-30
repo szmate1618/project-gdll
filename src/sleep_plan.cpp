@@ -53,14 +53,14 @@ bool SleepPlan::begin(double now, const DayNightCycle& cycle) {
     state_.guardAlert = {};
     return true;
 }
-std::vector<std::uint32_t> SleepPlan::update(double now) {
-    std::vector<std::uint32_t> replenish;
+std::vector<SleepParticipant> SleepPlan::update(double now) {
+    std::vector<SleepParticipant> completed;
     if (state_.sleeping && now >= state_.endsAt) {
         for (const auto& member : state_.participants)
-            if (member.response == SleepResponse::Accept && member.replenish) replenish.push_back(member.player);
+            if (member.response == SleepResponse::Accept) completed.push_back(member);
         wake(SleepWakeReason::Rested, now);
     }
-    return replenish;
+    return completed;
 }
 void SleepPlan::wake(SleepWakeReason reason, double now) {
     if (!state_.sleeping) return;
@@ -107,10 +107,11 @@ bool SleepPlan::apply(std::uint32_t player, const SleepAction& action, double no
     const auto accept = [&] {
         found->response = SleepResponse::Accept;
         found->replenish = action.replenish;
+        found->treatInjuries = action.treatInjuries;
         return true;
     };
     if (state_.sleeping) {
-        if (action.kind == SleepActionKind::Accept) return accept();
+        if (action.kind == SleepActionKind::Accept && found->response == SleepResponse::Guard) return accept();
         if (action.kind == SleepActionKind::Guard) {
             found->response = SleepResponse::Guard;
             if (!state_.ready()) wake(SleepWakeReason::Cancelled, now);

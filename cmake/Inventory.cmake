@@ -14,7 +14,7 @@ target_include_directories(viewer_storage PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(viewer_storage PRIVATE tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_storage)
 add_library(viewer_inventory STATIC src/inventory/player_inventory.cpp src/inventory/inventory_config.cpp
-    src/inventory/pickup_placement.cpp src/inventory/ready_access.cpp
+    src/inventory/pickup_placement.cpp src/inventory/ready_access.cpp src/sleep_treatment.cpp
     src/inventory/inventory_placement.cpp src/inventory/inventory_drag.cpp src/inventory/inventory_access.cpp)
 target_link_libraries(viewer_inventory PUBLIC viewer_items viewer_storage viewer_skills PRIVATE tomlplusplus::tomlplusplus)
 viewer_warnings(viewer_inventory)

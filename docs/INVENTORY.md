@@ -426,12 +426,12 @@ Medical consumables live in `storage/medical/` and use `type = "medical"`,
 stack limits and inventory footprints. The starter tactical backpack carries
 four bandages in the main grid. Its 4×2 front utility pocket holds three
 painkillers, two splints and two advanced bandages beside the two bottles.
-On [F3](VIEWER.md#hud), select a wound and apply one eligible item at a time.
+On [F3](VIEWER.md#hud), select a wound to apply a dressing or splint. Use
+**Take** for a painkiller. One dose temporarily reduces pain across all injuries.
 [Treatment](../src/player_medical.hpp) resolves the effect from the owned
-item's tags, so transferred stacks keep their function when renamed. The
-[selected injury](VIEWER.md#injury-types-and-recovery) determines eligibility
-and the amount of relief. Stale requests, empty stacks and interrupted
-treatments consume nothing.
+item's tags, so transferred stacks keep their function when renamed.
+[Sleep treatment](../src/sleep_treatment.cpp) uses the same checks. Stale
+wound requests, empty stacks and attempts to take overlapping doses consume nothing.
 
 ## General equipment
 

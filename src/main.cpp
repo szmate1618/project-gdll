@@ -74,6 +74,7 @@
 #include "player_presentation.hpp"
 #include "player_vitals.hpp"
 #include "player_medical.hpp"
+#include "sleep_treatment.hpp"
 #include "melee_combat.hpp"
 #include "player_fighting.hpp"
 #include "player_kick.hpp"
@@ -2887,8 +2888,14 @@ int run(const Options& options) {
             simulated = true;
             app.vitals.advance(step, options.dayNight, sleepPlan.state().asleep(1));
             simulationClock.advance(step);
-            for (const auto player : sleepPlan.update(simulationClock.seconds()))
-                if (player == 1) app.weapons.replenishReadyAccess(app.inventory);
+            for (const auto& member : sleepPlan.update(simulationClock.seconds())) {
+                if (member.treatInjuries) {
+                    viewer::finishSleepTreatment(app.vitals.healthState(), app.inventory);
+                    app.rig.setMovementHealth(app.vitals.healthState());
+                }
+                if (member.replenish) app.weapons.replenishReadyAccess(app.inventory);
+                app.rig.setEquipmentMassKg(app.inventory.carriedMassKg());
+            }
             if (zombies) zombies->setSleepTravel(sleepPlan.state().rate() > 1, collision);
             if (sleepPlan.state().asleep(1)) {
                 app.kick.cancel(); app.weapons.cancelTrigger(); app.interaction.cancel();
@@ -3289,7 +3296,6 @@ int run(const Options& options) {
         hudState.stamina = app.rig.player().exertion().stamina;
         hudState.strain = app.rig.player().exertion().strain;
         hudState.weariness = app.vitals.weariness();
-        if (app.hudScreen == viewer::HudScreen::Health) hudState.medical = app.vitals.healthState();
         hudState.lastDamageSeconds = app.lastDamageSeconds;
         hudState.screen = app.hudScreen;
         hudState.feet = app.driver.occupied() || app.rig.walking() ? app.rig.player().feet() : app.rig.camera().position() - glm::vec3(0, 1.65f, 0);
@@ -3317,6 +3323,9 @@ int run(const Options& options) {
         }
         if (app.showHandIcon()) hudState.freehandPointer = app.cursorFraction;
         hudState.mouseCaptured = app.active() && app.capture && !app.freehandCursor();
+        if (app.hudScreen == viewer::HudScreen::Health ||
+            (app.hudScreen == viewer::HudScreen::Gameplay && !hudState.mouseCaptured))
+            hudState.medical = app.vitals.healthState();
         hudState.objectHandling = app.handling() && !app.driver.occupied();
         hudState.handInventoryActive = app.handInventory.active();
         hudState.handAccessRemaining = app.handInventory.remaining();
@@ -3354,13 +3363,23 @@ int run(const Options& options) {
             else showHudScreen(window.get(), viewer::HudScreen::Gameplay);
         }
         const auto requestedScreen = hud.takeScreenRequest();
-        if (const auto action = hud.takeSleepAction()) sleepPlan.apply(1, *action, simulationClock.seconds());
-        if (sleepPlan.state().ready() && !sleepPlan.state().sleeping && !app.rig.walking() && !app.driver.occupied())
-            app.rig.enterWalking(app.rig.camera().position());
-        if ((app.rig.walking() || app.driver.occupied()) && sleepPlan.begin(simulationClock.seconds(), options.dayNight)) {
-            sleepDamageEvents = app.vitals.damageEvents(); app.keys.fill(false); app.proneToggleQueued = false;
-            app.handInventory.release(app.interaction, groundItems, app.weapons);
-            app.interaction.cancel(); app.weapons.cancelTrigger();
+        if (const auto action = hud.takeSleepAction()) {
+            const bool wantsSleep = action->kind == viewer::SleepActionKind::Suggest ||
+                                    action->kind == viewer::SleepActionKind::Accept;
+            const auto care = wantsSleep ? viewer::planSleepTreatment(app.vitals.healthState(), app.inventory, action->treatInjuries)
+                                         : viewer::SleepTreatmentPlan{};
+            if (care.blocked == viewer::SleepBlock::None && sleepPlan.apply(1, *action, simulationClock.seconds()) &&
+                sleepPlan.state().ready() && !sleepPlan.state().sleeping) {
+                if (!app.rig.walking() && !app.driver.occupied()) app.rig.enterWalking(app.rig.camera().position());
+                if ((app.rig.walking() || app.driver.occupied()) && sleepPlan.begin(simulationClock.seconds(), options.dayNight)) {
+                    sleepDamageEvents = app.vitals.damageEvents(); app.keys.fill(false); app.proneToggleQueued = false;
+                    app.handInventory.release(app.interaction, groundItems, app.weapons);
+                    app.interaction.cancel(); app.weapons.cancelTrigger();
+                    viewer::beginSleepTreatment(app.vitals.healthState(), app.inventory, care);
+                    app.rig.setMovementHealth(app.vitals.healthState());
+                    app.rig.setEquipmentMassKg(app.inventory.carriedMassKg());
+                }
+            }
         }
         for (const auto& action : hud.takeInventoryActions()) {
             switch (action.kind) {

@@ -1,4 +1,5 @@
 #include "sleep_drawer.hpp"
+#include "sleep_treatment.hpp"
 #include "hud.hpp"
 #include "presentation_viewport.hpp"
 #include <RmlUi/Core.h>
@@ -12,10 +13,34 @@
 
 namespace viewer {
 namespace {
-constexpr std::array<const char*, 13> controls{{"sleep-tab", "sleep-close", "sleep-less", "sleep-more", "sleep-replenish",
+constexpr std::array<const char*, 14> controls{{"sleep-tab", "sleep-close", "sleep-less", "sleep-more", "sleep-replenish", "sleep-treat",
     "sleep-suggest", "sleep-accept", "sleep-guard", "sleep-cancel", "sleep-notice-accept",
     "sleep-notice-guard", "sleep-notice-another", "sleep-roster"}};
 std::string dayLabel(std::uint64_t day) { return "DAY " + std::to_string(day); }
+std::string suppliesLabel(const std::vector<SleepTreatment>& doses) {
+    std::string result;
+    const auto add = [&](Treatment type, const char* name) {
+        const auto count = std::count_if(doses.begin(), doses.end(), [type](const auto& dose) { return dose.treatment == type; });
+        if (!count) return;
+        if (!result.empty()) result += ", ";
+        result += std::to_string(count) + " " + name + (count > 1 ? "s" : "");
+    };
+    add(Treatment::Bandage, "bandage");
+    add(Treatment::AdvancedBandage, "adv. bandage");
+    add(Treatment::Splint, "splint");
+    add(Treatment::Painkiller, "painkiller");
+    return result.empty() ? "none" : result;
+}
+const char* blockedMessage(SleepBlock block) {
+    switch (block) {
+    case SleepBlock::Pain: return "Too much pain to sleep";
+    case SleepBlock::MissingPainkillers: return "You need a painkiller to sleep";
+    case SleepBlock::PersistentPain: return "Pain is still too high to sleep";
+    case SleepBlock::InventoryBusy: return "Finish moving your item before treatment";
+    case SleepBlock::None: return "";
+    }
+    return "";
+}
 const char* chooseArrivalMessage() {
     constexpr std::array<const char*, 2> messages{{
         "Radio: Attention, all survivors. Another pair of boots has hit the ground in the area of operations.",
@@ -24,13 +49,15 @@ const char* chooseArrivalMessage() {
     return messages[std::uniform_int_distribution<std::size_t>{0, messages.size() - 1}(random)];
 }
 }
-SleepDrawer::SleepDrawer(Rml::ElementDocument& document) : document_(document) {
+SleepDrawer::SleepDrawer(Rml::ElementDocument& document, const PlayerInventory& inventory)
+    : document_(document), inventory_(inventory) {
     for (const char* id : {"sleep-drawer", "sleep-panel", "sleep-tab", "sleep-close", "sleep-day", "sleep-clock",
         "sleep-duration", "sleep-less", "sleep-more", "sleep-wake", "sleep-suggest", "sleep-proposal", "sleep-roster",
         "sleep-accept", "sleep-guard", "sleep-cancel", "sleep-notice", "sleep-notice-text", "sleep-notice-wake",
         "sleep-notice-accept", "sleep-notice-guard", "sleep-notice-another", "sleep-rest-clock", "sleep-rest-day",
         "sleep-rest-title", "sleep-rest-sleep", "sleep-rest-remaining", "sleep-rest-rate", "sleep-rest-wake",
-        "sleep-wake-reason", "sleep-wake-status", "sleep-replenish", "sleep-replenish-box"}) {
+        "sleep-wake-reason", "sleep-wake-status", "sleep-replenish", "sleep-replenish-box",
+        "sleep-treat", "sleep-treat-box", "sleep-care-before", "sleep-care-after"}) {
         auto* element = document.GetElementById(id);
         if (!element) throw std::runtime_error(std::string("Missing sleep control: ") + id);
         elements_.emplace(id, element);
@@ -74,12 +101,32 @@ void SleepDrawer::update(const HudState& state) {
     elements_.at("sleep-drawer")->SetClass("expanded", open_);
     elements_.at("sleep-tab")->SetClass("pending", notice_);
     elements_.at("sleep-notice")->SetClass("visible", notice_);
+    SleepTreatmentPlan care;
+    if (state.medical && (open_ || notice_ || guarding))
+        care = planSleepTreatment(*state.medical, inventory_, treatInjuries_, open_ ? minutes_ : 0);
+    blocked_ = care.blocked != SleepBlock::None;
+    if (open_) {
+        elements_.at("sleep-care-before")->SetClass("warning", blocked_);
+        if (blocked_) {
+            text("sleep-care-before", blockedMessage(care.blocked));
+            text("sleep-care-after", care.blocked == SleepBlock::Pain ?
+                "Enable treatment or use the Health page (F3)." : "No supplies will be used.");
+        } else if (treatInjuries_) {
+            text("sleep-care-before", "Before sleep · " + suppliesLabel(care.before));
+            text("sleep-care-after", "At wake-up (est.) · " + suppliesLabel(care.estimatedAfter));
+        } else {
+            text("sleep-care-before", "Treat bleeding and severe pain first.");
+            text("sleep-care-after", "Use splints and other pain relief on waking.");
+        }
+    }
     const auto now = gameCalendarTime(state.dayNight, state.gameSeconds);
     text("sleep-rest-title", guarding ? "STANDING GUARD" : "RESTING");
     text("sleep-rest-clock", now.clock); text("sleep-rest-day", dayLabel(now.day));
     const double remaining = state.dayNight.dayLengthSeconds > 0 ? std::max(0., plan.endsAt - state.gameSeconds) * 1440 / state.dayNight.dayLengthSeconds : 0;
     text("sleep-rest-remaining", sleepDurationLabel(static_cast<std::uint16_t>(std::ceil(remaining))) + " remaining");
-    text("sleep-rest-rate", guarding ? "Automatic watch · time passing at 30×" : "Time passing · 30×");
+    text("sleep-rest-rate", guarding && blocked_ ? blockedMessage(care.blocked) :
+         guarding ? "Automatic watch · time passing at 30×" : "Time passing · 30×");
+    elements_.at("sleep-rest-sleep")->SetClass("disabled", blocked_);
     std::string wakeMessage;
     if (!resting && plan.endedAt >= 0 && state.gameSeconds >= plan.endedAt && state.gameSeconds < plan.endedAt + 8) {
         switch (plan.wakeReason) {
@@ -111,11 +158,13 @@ void SleepDrawer::update(const HudState& state) {
     text("sleep-duration", sleepDurationLabel(minutes_));
     text("sleep-wake", "Until " + wake.clock + (wake.day != now.day ? " · " + dayLabel(wake.day) : "") + " · 24-hour time");
     text("sleep-suggest", plan.proposer ? "Suggest another duration" : "Suggest sleep");
-    elements_.at("sleep-suggest")->SetClass("disabled", plan.sleeping || state.dayNight.dayLengthSeconds == 0 || (plan.proposer && minutes_ == plan.minutes));
+    elements_.at("sleep-suggest")->SetClass("disabled", blocked_ || plan.sleeping || state.dayNight.dayLengthSeconds == 0 || (plan.proposer && minutes_ == plan.minutes));
     elements_.at("sleep-less")->SetClass("disabled", plan.sleeping || minutes_ == minimumSleepMinutes);
     elements_.at("sleep-more")->SetClass("disabled", plan.sleeping || minutes_ == maximumSleepMinutes);
     const auto ownResponse = plan.response(state.localPlayer);
-    for (const auto* id : {"sleep-accept", "sleep-guard", "sleep-cancel"})
+    elements_.at("sleep-accept")->SetClass("disabled", blocked_ || !plan.proposer);
+    text("sleep-notice-accept", blocked_ ? "Review" : "Accept");
+    for (const auto* id : {"sleep-guard", "sleep-cancel"})
         elements_.at(id)->SetClass("disabled", !plan.proposer);
     elements_.at("sleep-accept")->SetClass("selected", plan.proposer && ownResponse == SleepResponse::Accept);
     elements_.at("sleep-guard")->SetClass("selected", plan.proposer && ownResponse == SleepResponse::Guard);
@@ -146,20 +195,25 @@ void SleepDrawer::update(const HudState& state) {
 bool SleepDrawer::activate(const std::string& id, const HudState& state) {
     if (id == "sleep-tab") { open_ = !open_; return true; }
     if (id == "sleep-close") { open_ = false; return true; }
-    if (id == "sleep-replenish") {
-        replenish_ = !replenish_;
-        auto* box = elements_.at("sleep-replenish-box");
-        if (replenish_) box->SetAttribute("checked", "checked");
+    if (id == "sleep-replenish" || id == "sleep-treat") {
+        auto& checked = id == "sleep-replenish" ? replenish_ : treatInjuries_;
+        checked = !checked;
+        auto* box = elements_.at(id + "-box");
+        if (checked) box->SetAttribute("checked", "checked");
         else box->RemoveAttribute("checked");
         // A proposer or early accepter can still change this personal
         // preference while waiting for the rest of the group.
         if (state.sleepPlan.response(state.localPlayer) == SleepResponse::Accept)
-            action_ = SleepAction{SleepActionKind::Accept, state.sleepPlan.revision, minutes_, replenish_};
+            action_ = SleepAction{SleepActionKind::Accept, state.sleepPlan.revision, minutes_, replenish_, treatInjuries_};
         return true;
     }
     if (id == "sleep-less") { if (!state.sleepPlan.sleeping) minutes_ = std::max<int>(minimumSleepMinutes, minutes_ - 30); return true; }
     if (id == "sleep-more") { if (!state.sleepPlan.sleeping) minutes_ = std::min<int>(maximumSleepMinutes, minutes_ + 30); return true; }
     if (id == "sleep-notice-another") { open_ = true; return true; }
+    if (blocked_ && (id == "sleep-suggest" || id == "sleep-accept" || id == "sleep-notice-accept")) {
+        open_ = true;
+        return true;
+    }
     SleepActionKind kind;
     if (id == "sleep-suggest") {
         if (state.sleepPlan.sleeping || state.dayNight.dayLengthSeconds == 0) return true;
@@ -171,7 +225,7 @@ bool SleepDrawer::activate(const std::string& id, const HudState& state) {
     else if (id == "sleep-cancel") kind = SleepActionKind::Cancel;
     else return false;
     if (kind != SleepActionKind::Suggest && !state.sleepPlan.proposer) return true;
-    action_ = SleepAction{kind, state.sleepPlan.revision, minutes_, replenish_};
+    action_ = SleepAction{kind, state.sleepPlan.revision, minutes_, replenish_, treatInjuries_};
     return true;
 }
 std::vector<HudPointerEvent> SleepDrawer::process(const HudState& state, const std::vector<HudPointerEvent>& events,
@@ -192,8 +246,8 @@ std::vector<HudPointerEvent> SleepDrawer::process(const HudState& state, const s
                 const auto pressed = std::exchange(pressed_, {});
                 if (pressed == "wake" && contains("sleep-rest-wake"))
                     action_ = SleepAction{SleepActionKind::Cancel, state.sleepPlan.revision, minutes_};
-                else if (pressed == "join-sleep" && state.sleepPlan.guarding(state.localPlayer) && contains("sleep-rest-sleep"))
-                    action_ = SleepAction{SleepActionKind::Accept, state.sleepPlan.revision, minutes_, replenish_};
+                else if (pressed == "join-sleep" && !blocked_ && state.sleepPlan.guarding(state.localPlayer) && contains("sleep-rest-sleep"))
+                    action_ = SleepAction{SleepActionKind::Accept, state.sleepPlan.revision, minutes_, replenish_, treatInjuries_};
             }
             continue;
         }

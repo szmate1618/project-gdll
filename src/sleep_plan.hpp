@@ -38,11 +38,13 @@ struct SleepAction {
     std::uint64_t revision = 0; // Respond only to the proposal actually seen.
     std::uint16_t minutes = minimumSleepMinutes;
     bool replenish = true; // Personal choice, independent of the proposed duration.
+    bool treatInjuries = false;
 };
 struct SleepParticipant {
     std::uint32_t player = 0;
     SleepResponse response = SleepResponse::Pending;
     bool replenish = true;
+    bool treatInjuries = false;
 };
 struct SleepPlanState {
     std::uint64_t revision = 0;
@@ -71,8 +73,8 @@ public:
     void leave(std::uint32_t player, double now = 0);
     bool apply(std::uint32_t player, const SleepAction& action, double now = 0);
     bool begin(double now, const DayNightCycle& cycle);
-    // Returns the opted-in sleepers once, only on natural completion.
-    std::vector<std::uint32_t> update(double now);
+    // Capture each sleeper's choices once, before a natural wake resets the votes.
+    std::vector<SleepParticipant> update(double now);
     void wake(SleepWakeReason reason, double now);
     void guardSpotted(SleepGuardAlert alert, double now);
     bool hearNoise(const NoiseEvent& noise, glm::vec3 ears, double now);

@@ -10,10 +10,11 @@
 namespace Rml { class Element; class ElementDocument; }
 namespace viewer {
 struct HudState;
+class PlayerInventory;
 struct PresentationViewport;
 class SleepDrawer {
 public:
-    explicit SleepDrawer(Rml::ElementDocument& document);
+    SleepDrawer(Rml::ElementDocument& document, const PlayerInventory& inventory);
     // Returns events not claimed by sleep controls, preserving held world items.
     std::vector<HudPointerEvent> process(const HudState& state, const std::vector<HudPointerEvent>& events,
         int width, int height, const PresentationViewport& presentation);
@@ -25,6 +26,7 @@ private:
     void update(const HudState& state);
     bool activate(const std::string& id, const HudState& state);
     Rml::ElementDocument& document_;
+    const PlayerInventory& inventory_;
     std::unordered_map<std::string, Rml::Element*> elements_;
     std::unordered_map<std::string, std::string> text_;
     glm::vec2 pointer_{-1};
@@ -34,6 +36,7 @@ private:
     const char* arrivalMessage_ = nullptr; // String literal, chosen once per arrival wake notice.
     bool open_ = false, notice_ = false, available_ = false;
     bool replenish_ = true;
+    bool treatInjuries_ = false, blocked_ = false;
     std::string pressed_;
     std::optional<SleepAction> action_;
 };

@@ -31,19 +31,18 @@ struct PlayerInjuryMovement {
 };
 
 inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
-    const float tolerance = health.attributes().baseStats().painTolerance;
     float leftPenalty = 0, rightPenalty = 0, leftArm = 0, rightArm = 0;
     for (const auto& injury : health.injuries()) {
         switch (injury.bodyPart()) {
         case InjuryBodyPart::LeftHand: case InjuryBodyPart::LeftWrist:
         case InjuryBodyPart::LeftForearm: case InjuryBodyPart::LeftElbow:
         case InjuryBodyPart::LeftUpperArm: case InjuryBodyPart::LeftShoulder:
-            leftArm = std::max(leftArm, injury.limbPenalty(tolerance));
+            leftArm = std::max(leftArm, health.limbPenalty(injury));
             break;
         case InjuryBodyPart::RightHand: case InjuryBodyPart::RightWrist:
         case InjuryBodyPart::RightForearm: case InjuryBodyPart::RightElbow:
         case InjuryBodyPart::RightUpperArm: case InjuryBodyPart::RightShoulder:
-            rightArm = std::max(rightArm, injury.limbPenalty(tolerance));
+            rightArm = std::max(rightArm, health.limbPenalty(injury));
             break;
         case InjuryBodyPart::LeftFoot:
         case InjuryBodyPart::LeftLowerLeg:
@@ -51,7 +50,7 @@ inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
         case InjuryBodyPart::LeftAnkle:
         case InjuryBodyPart::LeftKnee:
         case InjuryBodyPart::LeftHip:
-            leftPenalty = std::max(leftPenalty, injury.limbPenalty(tolerance));
+            leftPenalty = std::max(leftPenalty, health.limbPenalty(injury));
             break;
         case InjuryBodyPart::RightFoot:
         case InjuryBodyPart::RightLowerLeg:
@@ -59,7 +58,7 @@ inline PlayerInjuryMovement playerInjuryMovement(const PlayerHealth& health) {
         case InjuryBodyPart::RightAnkle:
         case InjuryBodyPart::RightKnee:
         case InjuryBodyPart::RightHip:
-            rightPenalty = std::max(rightPenalty, injury.limbPenalty(tolerance));
+            rightPenalty = std::max(rightPenalty, health.limbPenalty(injury));
             break;
         default: break;
         }

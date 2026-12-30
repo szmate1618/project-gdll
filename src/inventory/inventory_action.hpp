@@ -15,7 +15,7 @@ struct InventoryDragAction {
     std::string item, storage;
     int x = 0, y = 0, turns = 0;
     std::uint64_t ground = 0;
-    std::uint64_t injury = 0; // Stable wound ID for TreatInjury.
+    std::uint64_t injury = 0; // Stable wound ID, or zero for player-wide pain relief.
     // Local HUD input in window fractions. Multiplayer sends the resulting command ray.
     std::optional<glm::vec2> releasePointer{};
 };

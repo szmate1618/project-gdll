@@ -238,7 +238,15 @@ void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
             "Overlapping reservations must be rejected atomically");
     multiplayer::CampaignCheckpoint checkpoint;
     checkpoint.operators["operator"].inventory=received;
+    auto& health = checkpoint.operators["operator"].health;
+    health.addInjury({viewer::InjuryBodyPart::LeftHand, viewer::InjuryType::Bruise, .1, .6});
+    require(health.takePainkiller(), "Could not prepare an active dose");
+    health.advance(50, {}, false);
     const auto saved=multiplayer::decodeCheckpoint(multiplayer::encodeCheckpoint(checkpoint));
+    const auto& restored = saved.operators.at("operator").health;
+    require(restored.painReliefHours() == health.painReliefHours() &&
+            restored.feltPain(restored.injuries().front()) == health.feltPain(health.injuries().front()),
+            "A campaign save must keep the remaining dose without applying it twice");
     require(multiplayer::applyInventory(replica,catalog,saved.operators.at("operator").inventory) &&
             replica.vacantSlots().size()==1 && !replica.allowsPickup(vest,{"",0,1,1,1},*catalog.find("pistol_rounds_1")) &&
             replica.allowsPickup(vest,{"",0,0,1,2},bottle),

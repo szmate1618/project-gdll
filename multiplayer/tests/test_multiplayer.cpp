@@ -2120,9 +2120,10 @@ void serverMedical(const std::filesystem::path& asset) {
     require(player.inventory.quantity("bandages") == 3, "A stale treatment must consume no further bandage");
     treatment.sequence = 3;
     treatment.inventoryActions.clear();
-    action.injury = own.medical->injuries()[1].id();
+    const auto kneeId = own.medical->injuries()[1].id();
     for (const auto* item : {"splints", "painkillers", "advanced_bandages", "splints", "painkillers", "bandages"}) {
         action.item = item;
+        action.injury = action.item == "painkillers" ? 0 : kneeId;
         treatment.inventoryActions.push_back(action);
     }
     const auto supplies = encode(Commands{{treatment}});
@@ -2130,16 +2131,18 @@ void serverMedical(const std::filesystem::path& asset) {
     world.step();
     require(player.inventory.quantity("splints") == 1 && player.inventory.quantity("painkillers") == 2 &&
             player.inventory.quantity("advanced_bandages") == 1 && player.inventory.quantity("bandages") == 3,
-            "The server must charge each applicable supply once per wound");
+            "The server must charge one dressing and splint on the knee, and one dose for the player");
     const auto updated = encode(world.snapshot(id));
     const auto response = std::get<Snapshot>(decode(updated.data(), updated.size()));
     const auto& treated = *std::find_if(response.players.begin(), response.players.end(), [&](const auto& p) { return p.id == id; });
     require(treated.medical && !treated.medical->bleeding() &&
-            std::abs(treated.movement.injuryMovement.speed - .925f) < .0001f,
+            std::abs(treated.movement.injuryMovement.speed - .9625f) < .0001f,
             "The first treated snapshot must already include improved movement");
     const auto& knee = treated.medical->injuries().at(1);
-    require(knee.id() == action.injury && knee.modifiers().dressing == viewer::Dressing::Advanced &&
-            knee.modifiers().splinted && knee.modifiers().painRelief && std::abs(knee.pain() - .3f) < .0001f &&
+    require(knee.id() == kneeId && knee.modifiers().dressing == viewer::Dressing::Advanced &&
+            knee.modifiers().splinted && std::abs(knee.pain() - .6f) < .0001f &&
+            std::abs(treated.medical->feltPain(knee) - .1f) < .0001f &&
+            treated.medical->feltPain(treated.medical->injuries()[0]) == 0 &&
             std::abs(knee.weakness() - .15f) < .0001f, "Treatment status and scores must survive a snapshot round trip");
     auto inventory = scene.initialInventory;
     require(treated.inventoryState && applyInventory(inventory, scene.initialInventory, *treated.inventoryState) &&

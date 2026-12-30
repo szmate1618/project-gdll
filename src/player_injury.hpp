@@ -38,7 +38,6 @@ struct InjuryModifiers {
     bool swelling = false;
     bool infected = false;
     Dressing dressing = Dressing::None;
-    bool painRelief = false;
     bool splinted = false;
 };
 
@@ -77,7 +76,7 @@ public:
             throw std::invalid_argument("Invalid original damage or bleeding for injury type");
         if (modifiers.dressing > Dressing::Advanced ||
             (modifiers.dressing != Dressing::None && (modifiers.bleeding || profile().bleeding == 0)) ||
-            (modifiers.splinted && !limb()) || (modifiers.painRelief && systemic))
+            (modifiers.splinted && !limb()))
             throw std::invalid_argument("Invalid injury treatment");
     }
 
@@ -94,13 +93,8 @@ public:
     }
     float damage() const { return static_cast<float>(damage_); }
     float originalDamage() const { return static_cast<float>(originalDamage_); }
-    float pain() const { return static_cast<float>(pain_); }
+    float pain() const { return static_cast<float>(pain_); } // Raw wound score, before player-wide relief.
     float weakness() const { return static_cast<float>(weakness_); }
-    // Both limbs use current scores. Tolerance offsets pain only, so even
-    // complete pain relief leaves the wound's weakness in effect.
-    float limbPenalty(float painTolerance) const {
-        return std::max(weakness(), pain() - painTolerance / 5);
-    }
     std::uint64_t id() const { return id_; }
     const InjuryModifiers& modifiers() const { return modifiers_; }
     bool canTreat(Treatment treatment) const {
@@ -108,7 +102,7 @@ public:
         switch (treatment) {
         case Treatment::Bandage:
         case Treatment::AdvancedBandage: return modifiers_.bleeding;
-        case Treatment::Painkiller: return pain_ > 0 && !modifiers_.painRelief;
+        case Treatment::Painkiller: return false; // Taken by the player, never applied to a wound.
         case Treatment::Splint: return limb() && weakness_ > 0 && !modifiers_.splinted;
         }
         return false;

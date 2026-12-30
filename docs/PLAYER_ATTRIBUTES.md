@@ -44,7 +44,10 @@ fractions of this player's base health, so increased base health improves damage
 endurance. Bird contacts and landing injuries use fractions of base health.
 [Injury profiles](VIEWER.md#injury-types-and-recovery) scale pain and weakness
 by the fraction lost, and adjust base healing by type and treatment. Movement
-uses the player's base pain tolerance.
+uses the player's base pain tolerance. [Pain relief](VIEWER.md#hud) is
+temporary and tracked separately. Each injury's felt pain is its current
+raw pain minus active relief, floored at zero. For sleep and limb penalties,
+subtract another fifth of the base pain tolerance, again floored at zero.
 `PlayerExertion` retains current stamina, strain, and movement load, using base
 stamina and stamina regeneration from the movement checkpoint. Medical snapshots
 and movement replay receive the same authoritative attributes.
@@ -132,7 +135,7 @@ A block still needs enough stamina to pay the whole cost.
 
 The [front kick](VIEWER.md#front-kick) takes a snapshot of both legs when
 the player starts the move. Each leg uses the same impairment score as walking.
-For each injury from hip to foot, take the larger of weakness and pain minus
+For each injury from hip to foot, take the larger of weakness and felt pain minus
 one fifth of pain tolerance. Use the worst score on that leg. The healthier
 leg strikes, with the right foot preferred on a tie.
 

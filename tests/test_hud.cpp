@@ -1436,12 +1436,13 @@ int main(int argc, char** argv) {
                 clickHealth(*apply,640,360);
                 const auto actions = hud.takeInventoryActions();
                 require(actions.size() == 1 && actions[0].kind == viewer::InventoryDragActionKind::TreatInjury &&
-                        actions[0].item == id && actions[0].injury == knee &&
+                        actions[0].item == id && actions[0].injury == (actions[0].item == "painkillers" ? 0 : knee) &&
                         viewer::applyMedicalItem(*state.medical, hudInventory, actions[0].item, actions[0].injury),
-                        "A compact treatment click must apply exactly the selected stack and wound");
+                        "A compact treatment click must target the player or the selected wound");
                 drawHealth(640,360);
             }
-            require(contains("health-detail","Pain relief") && contains("health-detail","Splinted") &&
+            require(contains("health-stats","PAIN RELIEF · 4h") && contains("health-detail","Pain 0%") &&
+                    contains("health-detail","Splinted") && contains("health-medical-items","Pain relief active on all injuries") &&
                     contains("health-detail","Advanced bandage") && contains("health-detail","Weakness 7.5%") &&
                     !contains("health-medical-items","data-supply") &&
                     contains("health-recovery","32h") && contains("health-recovery","16h") && !contains("health-effects","-15%"),
@@ -1479,7 +1480,7 @@ int main(int argc, char** argv) {
             state.medical->addInjury(viewer::PlayerInjury::impact(Part::RightLowerLeg, viewer::InjuryCause::SevereFall, .18f));
             drawHealth(640,360); drawHealth(640,360);
             require(contains("health-detail","Severe fall") && contains("health-detail","Fracture") &&
-                    contains("health-medical-items","40%") && contains("health-medical-items","60%") &&
+                    contains("health-medical-items","All injuries") && contains("health-medical-items","60%") &&
                     contains("health-recovery","96h") && !contains("health-bleeding","Blood loss") &&
                     !contains("health-medical-items","data-supply=\"bandages\""),
                     "A fracture must show its own treatment benefits without stale bleeding or dressing controls");
@@ -2181,6 +2182,7 @@ int main(int argc, char** argv) {
             auto rest = state;
             rest.screen = viewer::HudScreen::Gameplay; rest.mouseCaptured = false;
             rest.objectHandling = true;
+            rest.medical.emplace();
             rest.localPlayer = 1; rest.dayNight = {23.5, 1200};
             viewer::SleepPlan plan; plan.join(1); plan.join(2);
             rest.sleepPlan = plan.state();
@@ -2194,15 +2196,28 @@ int main(int argc, char** argv) {
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-panel.ppm").c_str(), pixels(1280,720),1280,720);
             click(1195, 257);
             auto action = hud.takeSleepAction();
-            require(action && action->kind == viewer::SleepActionKind::Suggest && action->minutes == 30 && action->replenish,
-                "Sleep drawer must start at half an hour with replenishment checked");
+            require(action && action->kind == viewer::SleepActionKind::Suggest && action->minutes == 30 &&
+                    action->replenish && !action->treatInjuries,
+                "Sleep must start with replenishment checked and medical spending unchecked");
+            rest.medical->addInjury({viewer::InjuryBodyPart::LeftFoot, viewer::InjuryType::Cut, .1, .7, .4, {true}});
+            draw(); click(1195, 257);
+            require(!hud.takeSleepAction(), "A painful injury must block an untreated sleep request");
+            if (argc > 1) capture((std::string(argv[1]) + "-sleep-pain.ppm").c_str(), pixels(1280,720),1280,720);
+            click(1015, 341);
+            require(!hud.takeSleepAction() && inventory.quantity("bandages") == 4 && inventory.quantity("painkillers") == 3,
+                    "Previewing treatment must neither consume supplies nor start a proposal");
+            if (argc > 1) capture((std::string(argv[1]) + "-sleep-care.ppm").c_str(), pixels(1280,720),1280,720);
+            click(1195, 257); action = hud.takeSleepAction();
+            require(action && action->treatInjuries && action->replenish,
+                    "The treatment checkbox must allow sleep after the required dose");
             click(1015, 315);
             require(!hud.takeSleepAction(), "Toggling replenishment alone must not suggest sleep");
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-unchecked.ppm").c_str(), pixels(1280,720),1280,720);
             require(hud.takeInventoryActions().empty(), "Sleep buttons leaked physical inventory actions");
             for (int step = 0; step < 26; ++step) click(1098, 257);
             click(1195, 257); action = hud.takeSleepAction();
-            require(action && action->minutes == 720 && !action->replenish, "Changing duration lost the unchecked preference");
+            require(action && action->minutes == 720 && !action->replenish && action->treatInjuries,
+                    "Changing duration lost the personal preferences");
             for (int step = 0; step < 26; ++step) click(982, 257);
             click(1195, 257); action = hud.takeSleepAction();
             require(action && action->minutes == 30, "Sleep duration must clamp at 30 minutes");
@@ -2219,7 +2234,7 @@ int main(int argc, char** argv) {
                 "Counterproposal must edit the suggested duration in half-hour steps");
             plan.apply(1, *action); rest.sleepPlan = plan.state(); draw();
             click(973,315); action = hud.takeSleepAction();
-            require(action && action->kind == viewer::SleepActionKind::Accept && action->replenish &&
+            require(action && action->kind == viewer::SleepActionKind::Accept && action->replenish && action->treatInjuries &&
                     action->revision == plan.state().revision && plan.apply(1, *action),
                 "Changing the checkbox while waiting must update this player's response");
             plan.apply(2, {viewer::SleepActionKind::Guard, plan.state().revision, 30}); rest.sleepPlan = plan.state(); draw();
@@ -2278,7 +2293,7 @@ int main(int argc, char** argv) {
                 draw();
             }
             click(560,450); action = hud.takeSleepAction();
-            require(action && action->kind == viewer::SleepActionKind::Accept,
+            require(action && action->kind == viewer::SleepActionKind::Accept && action->treatInjuries,
                 "Guard blackout must let the player join sleep");
             watch.guardSpotted({1,"Bandi",1,{28,1.7f,-70}},100); rest.sleepPlan = watch.state(); draw();
             if (argc > 1) {

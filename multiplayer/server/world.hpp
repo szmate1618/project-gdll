@@ -124,6 +124,9 @@ public:
     MissionStatus missionStatus(std::uint32_t observer) const;
     void missionControl(std::uint32_t player, const MissionControl& control);
 private:
+    void applySleepAction(std::uint32_t id, const viewer::SleepAction& action, double now);
+    void beginSleep(double now);
+    void finishSleep(double now);
     void prepareMission();
     void loadOperator(ServerPlayer& player);
     void storeOperator(ServerPlayer& player);

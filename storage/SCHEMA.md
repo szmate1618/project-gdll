@@ -340,9 +340,10 @@ Medical descriptors and tags live in `medical/`, using `type = "medical"`,
 They have no gameplay TOML or ammo type. Root `[medical.<instance-id>]` entries
 specify `item` and `quantity`, and use ordinary placements. Each supply carries
 `medical` and one effect tag from `bandage`, `advanced_bandage`, `painkiller`
-or `splint`. The [Health page](../docs/VIEWER.md#hud) applies one unit to a
-selected eligible wound. The shared definitions and acoustic profiles are
-fingerprinted, packaged and kept in LF form.
+or `splint`. On the [Health page](../docs/VIEWER.md#hud), dressings and
+splints target one selected wound. A painkiller temporarily reduces pain
+across all injuries. Each treatment consumes one unit. The shared definitions
+and acoustic profiles are fingerprinted, packaged and kept in LF form.
 
 ## Liquid container definitions and fill
 

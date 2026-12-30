@@ -44,6 +44,11 @@ std::string duration(double hours) {
 }
 } // namespace
 
+std::string painReliefLabel(const PlayerHealth* health) {
+    if (!health || !health->painReliefHours()) return "PAIN RELIEF";
+    return "PAIN RELIEF · " + duration(health->painReliefHours());
+}
+
 std::string healthEffects(const PlayerHealth& health) {
     const auto movement = playerInjuryMovement(health);
     const auto legs = playerLegInjury(movement);
@@ -76,7 +81,6 @@ std::string healthTreatmentStatus(const PlayerInjury& injury) {
     std::string result;
     if (status.dressing == Dressing::Standard) result = "Bandaged";
     if (status.dressing == Dressing::Advanced) result = "Advanced bandage";
-    if (status.painRelief) result += result.empty() ? "Pain relief" : " · Pain relief";
     if (status.splinted) result += result.empty() ? "Splinted" : " · Splinted";
     return result.empty() ? "Untreated" : result;
 }

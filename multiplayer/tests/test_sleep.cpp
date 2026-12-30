@@ -96,7 +96,9 @@ void lifecycle() {
     plan.apply(2, {SleepActionKind::Accept,1,30},20);
     require(plan.state().rate() == 30, "The last guard joining sleep must permit acceleration");
     require(plan.update(409.9).empty() && plan.state().sleeping, "Sleep ended before the deadline");
-    require(plan.update(410) == std::vector<std::uint32_t>{1,2} && plan.update(411).empty(),
+    const auto completed = plan.update(410);
+    require(completed.size() == 2 && completed[0].player == 1 && completed[1].player == 2 &&
+            completed[0].replenish && !completed[0].treatInjuries && plan.update(411).empty(),
         "Each opted-in sleeper, including a former guard, should replenish exactly once");
     require(!plan.state().sleeping && plan.state().rate() == 1 && plan.state().wakeReason == SleepWakeReason::Rested,
         "Completed sleep did not restore normal time");
@@ -143,19 +145,22 @@ void wire() {
     rejects([&] { encode(Hello{hello.fingerprint,std::string(33,'a')}); });
     rejects([&] { encode(Hello{hello.fingerprint,"Bandi\nspoof"}); });
     Command command; command.sequence = 1;
-    command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 42, 720, false};
+    command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 42, 720, false, true};
     auto bytes = encode(Commands{{command}});
     const auto copy = std::get<Commands>(decode(bytes.data(), bytes.size())).commands.front().sleepAction;
-    require(copy && !copy->replenish && copy->revision == 42 && copy->minutes == 720 && copy->kind == viewer::SleepActionKind::Suggest,
+    require(copy && !copy->replenish && copy->treatInjuries && copy->revision == 42 &&
+            copy->minutes == 720 && copy->kind == viewer::SleepActionKind::Suggest,
         "Sleep action roundtrip");
     command.sleepAction->minutes = 15; rejects([&] { encode(Commands{{command}}); });
     command.sleepAction->minutes = 30; command.sleepAction->kind = static_cast<viewer::SleepActionKind>(9);
     rejects([&] { encode(Commands{{command}}); });
     Snapshot snapshot; snapshot.tick = 100;
-    snapshot.sleepPlan = {43, 1, 480, {{1, viewer::SleepResponse::Accept}, {2, viewer::SleepResponse::Guard}}};
+    snapshot.sleepPlan = {43, 1, 480, {{1, viewer::SleepResponse::Accept, false, true}, {2, viewer::SleepResponse::Guard}}};
     bytes = encode(snapshot);
     const auto restored = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
-    require(restored.sleepPlan.ready() && restored.sleepPlan.response(2) == viewer::SleepResponse::Guard,
+    require(restored.sleepPlan.ready() && restored.sleepPlan.response(2) == viewer::SleepResponse::Guard &&
+            restored.sleepPlan.participants[0].treatInjuries && !restored.sleepPlan.participants[0].replenish &&
+            !restored.sleepPlan.participants[1].treatInjuries,
         "Sleep snapshot roundtrip");
     for (const auto reason : {viewer::SleepWakeReason::PlayerJoined, viewer::SleepWakeReason::PlayerLeft}) {
         snapshot.sleepPlan.wakeReason = reason;
@@ -227,6 +232,64 @@ void sleepSupplies(const char* map) {
                 replica.quantity("pistol_rounds_1") == (id == sleeper ? 60 : 0) && replica.ammoCount("pistol_rounds") == 60,
                 "Only the opted-in sleeper should receive existing backpack supplies in the vest");
     }
+}
+void sleepTreatment(const char* map) {
+    using namespace multiplayer;
+    using Kind = viewer::SleepActionKind;
+    Options options; options.map = map; options.trees = options.forests = options.cars = false; options.zombieCount = 0;
+    Scene scene(options); scene.dayNight = {12, 120};
+    World world(scene);
+    const auto first = world.join(), second = world.join(), third = world.join();
+    auto& sleeper = const_cast<ServerPlayer&>(world.players().at(first));
+    auto& guard = const_cast<ServerPlayer&>(world.players().at(second));
+    auto& optedOut = const_cast<ServerPlayer&>(world.players().at(third));
+    sleeper.vitals.applyDamage(.2f, viewer::InjuryBodyPart::LeftHand);
+    sleeper.vitals.applyDamage(.2f, viewer::InjuryBodyPart::RightKnee);
+    guard.vitals.applyDamage(.2f, viewer::InjuryBodyPart::RightHand);
+    guard.inventory.setQuantity("painkillers", 0);
+    optedOut.vitals.applyDamage(.04f, viewer::InjuryBodyPart::LeftFoot);
+    const auto send = [&](std::uint32_t id, unsigned seq, Kind kind, bool treat = true) {
+        Command command; command.sequence = seq;
+        command.sleepAction = viewer::SleepAction{kind, world.snapshot(id).sleepPlan.revision, 30, false, treat};
+        world.submit(id, Commands{{command}});
+        for (int i = 0; i < 10; ++i) world.step();
+    };
+    send(first, 1, Kind::Suggest);
+    send(third, 1, Kind::Accept, false);
+    require(sleeper.inventory.quantity("bandages") == 4 && sleeper.inventory.quantity("painkillers") == 3,
+            "Proposing and waiting for another player consumed supplies");
+    send(second, 1, Kind::Accept);
+    require(world.simulationRate() == 1 && sleeper.inventory.quantity("bandages") == 4 &&
+            guard.inventory.quantity("bandages") == 4 && sleeper.inventory.quantity("painkillers") == 3,
+            "One blocked player should prevent all spending and sleep");
+    send(second, 2, Kind::Guard);
+    require(world.snapshot(first).sleepPlan.asleep(first) && sleeper.inventory.quantity("bandages") == 2 &&
+            sleeper.inventory.quantity("painkillers") == 2 && sleeper.inventory.quantity("splints") == 2 &&
+            !sleeper.vitals.bleeding() && guard.vitals.bleeding() && optedOut.vitals.bleeding(),
+            "Only the opted-in sleeper should receive dressings and one dose at sleep onset");
+    send(second, 3, Kind::Accept);
+    require(world.snapshot(first).sleepPlan.guarding(second) && guard.inventory.quantity("bandages") == 4,
+            "An untreated guard slipped past the pain check");
+    guard.inventory.setQuantity("painkillers", 1);
+    send(second, 4, Kind::Accept);
+    require(world.snapshot(first).sleepPlan.asleep(second) && guard.inventory.quantity("painkillers") == 0 &&
+            !guard.vitals.bleeding() && guard.inventory.quantity("splints") == 2,
+            "A guard joining late should use only the necessary early supplies");
+    send(first, 2, Kind::Cancel);
+    require(world.simulationRate() == 1 && sleeper.inventory.quantity("splints") == 2 &&
+            guard.inventory.quantity("splints") == 2 && sleeper.inventory.quantity("painkillers") == 2,
+            "An interrupted sleep must keep initial care and skip wake-up care");
+
+    send(first, 3, Kind::Suggest);
+    send(second, 5, Kind::Guard);
+    send(third, 2, Kind::Accept, false);
+    require(world.simulationRate() > 1, "A still-active dose must allow sleep without a second dose");
+    for (int i = 0; i < 200 && world.simulationRate() > 1; ++i) world.step();
+    require(world.snapshot(first).sleepPlan.wakeReason == viewer::SleepWakeReason::Rested &&
+            sleeper.inventory.quantity("splints") == 0 && sleeper.inventory.quantity("painkillers") == 2 &&
+            guard.inventory.quantity("splints") == 2 && optedOut.inventory.quantity("splints") == 2 &&
+            optedOut.inventory.quantity("painkillers") == 3,
+            "Only actual opted-in sleepers should be treated on waking");
 }
 void server(const char* map) {
     using namespace multiplayer;
@@ -444,7 +507,8 @@ int main(int argc, char** argv) {
     try {
         calendar(); planning(); changingPlans(); lifecycle(); wire(); noiseThreshold();
         require(argc == 2, "Expected test map");
-        sleepSupplies(argv[1]); server(argv[1]); briefingDisconnect(argv[1]); bleedingDoesNotWake(argv[1]); guardedWake(argv[1]); brokenDoorWakesGroup(argv[1]);
+        sleepSupplies(argv[1]); sleepTreatment(argv[1]); server(argv[1]); briefingDisconnect(argv[1]);
+        bleedingDoesNotWake(argv[1]); guardedWake(argv[1]); brokenDoorWakesGroup(argv[1]);
         std::cout << "Sleep planning, calendar, protocol and server checks passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
