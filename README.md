@@ -1,5 +1,8 @@
 # Gödöllő scene generator and desktop viewer
 
+The chosen release title for the [game](multiplayer/README.md) is
+**Undead Kommando: East of the Danube**. The K in *Kommando* is intentional.
+
 A functioning Python prototype that downloads public geospatial data and builds
 a geographically recognizable, meter-scale approximation of central Gödöllő,
 Hungary. It exports terrain, roads, railway paths, fences, buildings, materials,
