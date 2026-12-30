@@ -717,12 +717,13 @@ struct Graphics {
         in.distantSceneCache = renderer->distantSceneCacheEnabled();
         settings = std::make_unique<viewer::RuntimeGraphicsSettings>(window, *renderer, scene.model, options.graphics);
         renderer->setGripModel(viewer::loadModel(multiplayer::gripModelPath()));
-        gpuTimer = std::make_unique<viewer::GpuTimer>();
         reticle = std::make_unique<viewer::ReticleOverlay>(shaders);
         reticle->setClipping(true);
         hud = std::make_unique<viewer::Hud>(multiplayer::resourceRoot() / "ui", inventory, multiplayer::weaponModelDirectory());
         in.hud = hud.get();
         replay = std::make_unique<viewer::replay::Recorder>(*hud,*reticle,shaders,options.replay,!options.hidden);
+        gpuTimer = std::make_unique<viewer::GpuTimer>(
+            [this](auto frame, double ms) { replay->gpuTime(frame,ms); });
         in.replay = replay.get();
         briefing=std::make_unique<multiplayer::BriefingView>(multiplayer::resourceRoot()/"ui");
         in.briefingView=briefing.get();
@@ -1019,9 +1020,19 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     bool showingBriefingTitle = false;
     bool waitForTick = false;
     double lastDamageSeconds = -1;
-    auto titleTime = start;
-    std::size_t intervalFrames = 0;
-    double intervalRenderSeconds = 0, intervalSimulationSeconds = 0;
+    viewer::FrameInterval interval;
+    std::optional<Clock::time_point> previousPresentation;
+    const auto reportInterval = [&] {
+        const auto gpu = graphics.gpuTimer->takeInterval();
+        const auto server = serverSimulationMilliseconds ? serverSimulationMilliseconds() : std::nullopt;
+        if (log) log->performance(interval,gpu,server);
+        return std::make_pair(gpu.average(),server);
+    };
+    const auto pauseTimings = [&] {
+        if (interval.frames) reportInterval();
+        interval = {};
+        previousPresentation.reset();
+    };
 #endif
     std::uint64_t lastInventoryCommand = 0;
     auto weaponDefinitions = scene.initialWeapons;
@@ -1071,7 +1082,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         const bool inputPaused = prediction.outstanding() >= Prediction::commandLimit;
         const bool waiting = !prediction.ready() || link.recovering() || inputPaused;
 #ifdef MP_GRAPHICS
-        if (waiting && graphics.replay) graphics.replay->pause(clockNow);
+        if (waiting && graphics.replay) {
+            graphics.replay->pause(clockNow);
+            pauseTimings();
+        }
         if (waiting && graphics.audio) {
             graphics.audio->setCarRadios({}, now);
             graphics.audio->setHorns({}); graphics.audio->setSprayers({});
@@ -1558,10 +1572,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         waitForTick = graphics.window && !drawFrame;
         if (waitForTick) {
             graphics.replay->pause();
-            intervalFrames = 0;
-            intervalRenderSeconds = intervalSimulationSeconds = 0;
+            pauseTimings();
         }
         if (graphics.window && in.briefing && prediction.ready()) {
+            pauseTimings();
             accumulator=0;
             if (now-lastBriefingHeartbeat>.1) {
                 Commands heartbeat; heartbeat.snapshotTick=snapshots.latest().tick; heartbeat.missionAttempt=missionAttempt;
@@ -1886,9 +1900,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 const auto renderSize = graphics.settings->renderSize();
                 const int renderWidth = renderSize.x, renderHeight = renderSize.y;
                 const float renderAspect = float(renderWidth) / renderHeight;
-                intervalSimulationSeconds += std::chrono::duration<double>(Clock::now() - simulationStart).count();
                 auto& renderer = *graphics.renderer;
+                const auto queueStart = Clock::now();
                 renderer.frameQueue().waitForSlot();
+                const auto preparationStart = Clock::now();
                 renderer.setPlayerAttributes(ownState.attributes);
                 graphics.birds->setPlayerAttributes(ownState.attributes);
                 renderer.setFlashlight(in.flashlight);
@@ -1961,7 +1976,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     !prediction.controller().movementState().vault && in.slot == viewer::punchSlot && ownState.slot == viewer::punchSlot)
                     ownBody = localPunch.sample(now, in.camera.position());
                 graphics.body->capturePose(ownBody,static_cast<float>(dt));
-                graphics.gpuTimer->begin();
+                const auto timingFrame = graphics.gpuTimer->begin();
                 const auto renderStart = Clock::now();
                 renderer.updateFloorplans(*scene.floorplans);
                 renderer.updateWindows(*scene.collision,snapshots.animationSeconds());
@@ -2168,30 +2183,33 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     }
                 }
                 if (const auto requested = graphics.hud->takeScreenRequest()) showHudScreen(graphics.window, in, *requested);
-                intervalRenderSeconds += std::chrono::duration<double>(Clock::now() - renderStart).count();
+                const auto renderEnd = Clock::now();
                 graphics.gpuTimer->end();
                 // Presentation and VSync waits stay outside the render timers.
+                const auto presentationStart = Clock::now();
                 renderer.present(width, height);
                 if (in.reporting()) reports->draw(width, height);
                 renderer.frameQueue().markSubmitted();
                 glfwSwapBuffers(graphics.window);
+                const auto completed = Clock::now();
                 viewer::Renderer::checkErrors("multiplayer frame");
-                if (!intervalFrames) titleTime = clockNow;
-                ++intervalFrames;
-                const double intervalSeconds = std::chrono::duration<double>(Clock::now() - titleTime).count();
-                if (intervalSeconds >= 1.0) {
-                    const auto fps = static_cast<int>(static_cast<double>(intervalFrames) / intervalSeconds);
+                const auto ms = [](Clock::duration d) { return std::chrono::duration<double,std::milli>(d).count(); };
+                const viewer::FrameTiming timing{timingFrame, ms(completed - previousPresentation.value_or(clockNow)),
+                    ms(queueStart - simulationStart), ms(renderStart - preparationStart), ms(renderEnd - renderStart),
+                    ms(preparationStart - queueStart), ms(completed - presentationStart)};
+                previousPresentation = completed;
+                graphics.replay->endFrame(timing);
+                interval.add(timing);
+                if (interval.elapsed >= 1000.) {
+                    const auto fps = static_cast<int>(interval.fps());
                     const auto milliseconds = [](double value) {
                         std::ostringstream text;
                         text << std::fixed << std::setprecision(2) << value << " ms";
                         return text.str();
                     };
-                    const auto gpuMilliseconds = graphics.gpuTimer->takeAverageMilliseconds();
+                    const auto [gpuMilliseconds,serverMilliseconds] = reportInterval();
                     const auto gpuTime = gpuMilliseconds ? milliseconds(*gpuMilliseconds) :
                         graphics.gpuTimer->supported() ? std::string("pending") : std::string("unavailable");
-                    const double frameScale = 1000.0 / static_cast<double>(intervalFrames);
-                    const auto serverMilliseconds = serverSimulationMilliseconds ?
-                        serverSimulationMilliseconds() : std::nullopt;
                     const auto entry = !in.driver.occupied() && prediction.ready() ?
                         viewer::vehicleApproach(*scene.vehicles, in.camera.position(), in.camera.yawDegrees(), false,
                             [&](std::size_t car, std::size_t seat) {
@@ -2206,19 +2224,21 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             " | Ammo " + std::to_string(ownState.loaded) + "/" + std::to_string(ownState.reserve))
                         + (entry ? " | " + viewer::vehicleEntryLabel(*scene.vehicles, *entry) : "")
                         + " | " + std::to_string(fps) + " FPS | GPU " + gpuTime
-                        + " | CPU render " + milliseconds(intervalRenderSeconds * frameScale)
-                        + " | CPU sim " + milliseconds(intervalSimulationSeconds * frameScale)
+                        + " | CPU render " + milliseconds(interval.render / interval.frames)
+                        + " | CPU sim " + milliseconds(interval.simulation / interval.frames)
                         + (serverSimulationMilliseconds ? " | Server sim " +
                             (serverMilliseconds ? milliseconds(*serverMilliseconds) + "/tick" : "pending") : "");
                     glfwSetWindowTitle(graphics.window, title.c_str());
-                    intervalFrames = 0;
-                    intervalRenderSeconds = intervalSimulationSeconds = 0;
+                    interval = {};
                 }
             }
         } else
 #endif
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+#ifdef MP_GRAPHICS
+    pauseTimings();
+#endif
     if (!options.screenshot.empty()) {
 #ifdef MP_GRAPHICS
         if (!graphics.renderer) throw std::runtime_error("Screenshot needs a graphical client");
@@ -2258,7 +2278,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 #ifdef MP_GRAPHICS
-    if (graphics.replay) graphics.replay->finish();
+    if (graphics.replay) graphics.replay->finish(graphics.gpuTimer.get());
 #endif
     return 0;
 }

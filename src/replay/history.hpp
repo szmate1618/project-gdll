@@ -1,6 +1,7 @@
 #pragma once
 #include "video.hpp"
 #include "recorder.hpp"
+#include "timings.hpp"
 #include "gui/hud_recording.hpp"
 #include <optional>
 #include <stdexcept>
@@ -21,6 +22,7 @@ struct Frame {
 struct Clip {
     std::vector<Packet> video; // Includes decoding lead-in.
     std::vector<std::shared_ptr<const Overlay>> overlays;
+    std::vector<TimedFrame> timings;
     std::size_t skip = 0;
     std::size_t frames() const { return video.size() - skip; }
 };

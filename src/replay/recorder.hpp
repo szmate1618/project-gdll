@@ -1,12 +1,14 @@
 #pragma once
 #include "options.hpp"
 #include "camera.hpp"
+#include "frame_timing.hpp"
 #include "presentation_viewport.hpp"
 #include <chrono>
 #include <filesystem>
 #include <memory>
 
 namespace viewer {
+class GpuTimer;
 class Hud;
 class ReticleOverlay;
 struct HudState;
@@ -34,10 +36,14 @@ public:
     void begin(unsigned int scene, const PresentationViewport& viewport, std::optional<Reticle> reticle,
                std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
     void drawHud(HudState& state, int width, int height);
+    // Complete each render after presentation. GPU samples can arrive later,
+    // out of order, or never. Use the frame number returned by GpuTimer::begin.
+    void endFrame(FrameTiming timing);
+    void gpuTime(std::uint64_t frame, double milliseconds);
     bool busy() const;
     // Finish on normal session exit. Propagate a failed --save-replay to
     // the CLI while keeping interactive failures local to the recorder.
-    void finish();
+    void finish(GpuTimer* timer = nullptr);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

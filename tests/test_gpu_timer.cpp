@@ -59,11 +59,12 @@ void testUnavailable() {
 void testDelayedResultsAndAverages() {
     fake = {};
     {
-        viewer::GpuTimer timer;
+        std::vector<std::pair<std::uint64_t,double>> results;
+        viewer::GpuTimer timer([&](auto frame, double ms) { results.emplace_back(frame,ms); });
         require(timer.supported(), "Supported timing reported unavailable");
         require(!timer.takeAverageMilliseconds(), "Empty timer returned a measurement");
         for (int index = 0; index < 3; ++index) {
-            timer.begin();
+            require(timer.begin() == std::uint64_t(index+1), "Incorrect render frame ID");
             timer.end();
         }
         timer.collect();
@@ -76,7 +77,11 @@ void testDelayedResultsAndAverages() {
         require(!timer.takeAverageMilliseconds(), "A consumed result was counted twice");
         finish(fake.started[0], 1000000);
         finish(fake.started[1], 2000000);
-        requireAverage(timer.takeAverageMilliseconds(), 1.5);
+        const auto batch = timer.takeInterval();
+        requireAverage(batch.average(), 1.5);
+        require(batch.peak == 2 && batch.samples == 2, "GPU peak or count leaked across intervals");
+        require(results == decltype(results){{3,3.0},{1,1.0},{2,2.0}},
+                "A late GPU result changed frame number or was reported twice");
 
         timer.begin();
         timer.end();
@@ -98,11 +103,12 @@ void testDelayedResultsAndAverages() {
 void testSaturationAndReuse() {
     fake = {};
     {
-        viewer::GpuTimer timer;
+        std::uint64_t last = 0;
+        viewer::GpuTimer timer([&](auto frame, double) { last = frame; });
         const auto capacity = fake.queries.size();
         require(capacity > 1, "Timer needs multiple query slots");
         for (std::size_t index = 0; index < capacity; ++index) {
-            timer.begin();
+            require(timer.begin() == index+1, "Query frame count drifted");
             timer.end();
         }
         for (int index = 0; index < 20; ++index) {
@@ -114,7 +120,8 @@ void testSaturationAndReuse() {
 
         const GLuint released = fake.started.front();
         finish(released, 4000000);
-        timer.begin();
+        const auto resumed = timer.begin();
+        require(last == 1 && resumed == capacity+21, "Skipped frames renumbered GPU results");
         timer.end();
         require(fake.started.size() == capacity + 1 && fake.started.back() == released,
                 "A completed query slot was not reused");

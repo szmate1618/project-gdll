@@ -82,12 +82,38 @@ void rollingClip(int fps) {
     require(!clean.skip && clean.frames()==std::size_t(limit) && clean.overlays.empty(),
             "Clean clip retained unnecessary frames or overlays");
 }
+
+void timingWindow() {
+    Timings t;
+    t.append({40,17},9,true,0,.4);
+    t.append({41,15},9,false,0,0);
+    t.append({42,90},12,true,10,75);
+    t.append({43,16},12,false,10,.1);
+    const auto saved = t.lastFrame();
+    t.append({44,12},12,false,10,0); // Same video tick but after the save key.
+    t.append({45,35},13,true,10,1);
+    t.gpuTime(43,0);
+    t.gpuTime(42,8.5);
+    t.gpuTime(12,100); // Prior recording.
+    const auto rows = t.snapshot(10,13,saved);
+    require(rows.size()==3 && rows[0].cpu.frame==40 && rows[0].tick==0 && rows[0].pictures==2,
+            "Lost the first visible repeats after trimming the source picture");
+    require(rows[1].cpu.frame==42 && rows[1].cpu.duration==90 && rows[1].capture==75 &&
+            rows[1].tick==2 && rows[1].pictures==1 &&
+            rows[2].cpu.frame==43 && rows[2].tick==2 && !rows[2].pictures,
+            "Extra renders changed the clip duration or leaked past the save");
+    require(!rows[0].gpu && rows[1].gpu==8.5 && rows[2].gpu==0.,
+            "Missing and delayed GPU results were not kept distinct");
+    t.gpuTime(40,12.);
+    require(!rows[0].gpu, "Snapshot changed after export began");
+}
 } // namespace
 
 int main() try {
     libraryExport();
     rollingClip(30);
     rollingClip(60);
+    timingWindow();
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

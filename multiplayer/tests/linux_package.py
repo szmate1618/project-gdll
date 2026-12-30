@@ -1,5 +1,6 @@
 """Check a relocated Linux client package using real networking and optional graphics."""
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -297,6 +298,14 @@ def main():
                     clips = list((package / "userdata/replays").glob("Replay-*"))
                     if len(clips) != 1 or clips[0].suffix == ".partial":
                         raise RuntimeError("Packaged replay failed:\n" + rendered.stdout + rendered.stderr)
+                    with (clips[0] / "performance.csv").open(newline="") as stream:
+                        timings = list(csv.DictReader(stream))
+                    if not timings or int(timings[0]["video_frame"]) != 0 or not all(
+                            float(row["frame_ms"]) > 0 and float(row["fps"]) > 0 and
+                            float(row["cpu_render_ms"]) >= 0 and "gpu_ms" in row for row in timings):
+                        raise RuntimeError("Missing or invalid packaged replay timings")
+                    if " perf frames=" not in logs[0].read_text():
+                        raise RuntimeError("Missing frame timing diagnostics")
                     for track in ("gameplay.mp4", "hud.mov"):
                         if not (clips[0] / track).stat().st_size:
                             raise RuntimeError("Empty replay file " + track)

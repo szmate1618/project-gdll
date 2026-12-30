@@ -3,7 +3,7 @@
 #include <fstream>
 #include <optional>
 
-namespace viewer { struct Settings; }
+namespace viewer { struct Settings; struct FrameInterval; struct GpuInterval; }
 namespace multiplayer::diagnostics {
 struct Selection {
     std::array<bool, Count> include{true, true, false, false, false};
@@ -23,6 +23,9 @@ public:
     const std::optional<Launch>& previous() const { return previous_; }
     // Callers supply fixed event names and numbers only. Never copy console output.
     void record(const std::string& event);
+    // Included with diagnostic logs. Keep automatic network reports event-only.
+    void performance(const viewer::FrameInterval& cpu, const viewer::GpuInterval& gpu,
+                     std::optional<double> serverMs);
     void welcome(const std::string& address);
     void failure(const std::string& event, double seconds, const Outbox::Send& send);
     Report snapshot(const Selection& selection, const viewer::Settings& settings) const;

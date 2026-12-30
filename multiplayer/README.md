@@ -385,7 +385,7 @@ Only a dump matching that launch's random ID can be included.
 
 | Attachment | Default | Contents |
 |---|---|---|
-| Diagnostic logs | On | UTC launch, scene, connection, mission, recovery and error events from the selected launch |
+| Diagnostic logs | On | UTC launch, scene, connection, mission, frame timings, recovery and error events from the selected launch |
 | Game settings | On | Current graphics and audio choices from an explicit list |
 | System information | Off | Current OS, kernel or version, OpenGL driver and available OpenAL version |
 | Hardware information | Off | CPU, logical processors, GPU, memory and available dedicated VRAM |
@@ -398,6 +398,17 @@ long logs in 4 KiB pages starting at the end. Binary dumps show a size and priva
 warning. **Back** lets you change the selection. **Send** queues that report for
 the server address shown. The last three checkboxes reset on every opening.
 
+During gameplay the client flushes a `perf` line about once a second, even
+when replay and crash dumps are off. Each line includes FPS, average CPU
+simulation, render and presentation times, the available GPU sample count,
+mean and peak, and local server time per tick when available. `gpu_ms=na`
+means no GPU result arrived during the interval. The slowest frame includes
+its render number, total time and a breakdown in milliseconds. Match
+`worst_frame` to `frame` in the [saved clip's CSV](../docs/REPLAY.md#finding-a-slow-frame).
+GPU results can arrive in a later interval. A crash can lose the current
+partial interval. Timing summaries stop at 4 MiB to leave room for events.
+Video and per-frame CSV files stay on the player’s machine.
+
 **Future network errors** in the form is a separate, immediate preference,
 off by default. It remembers one numeric server address and port locally.
 Enabling it permits only recent diagnostic events from the current connection
@@ -405,8 +416,8 @@ Enabling it permits only recent diagnostic events from the current connection
 snapshot timeout, malformed packet or invalid authoritative state. Turning it
 off cancels pending automatic reports for that address. Clean quits, ordinary
 resyncs and crash capture never initiate uploads. Events are constructed from
-fixed messages and counters. Raw console output and peer-supplied error text
-are excluded.
+fixed messages and counters. Timing summaries, raw console output and
+peer-supplied error text are excluded.
 
 The client uses a low-priority reliable GameNetworkingSockets lane on the
 existing connection. Only joined peers can submit reports. A failure report

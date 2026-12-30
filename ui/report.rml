@@ -9,7 +9,7 @@
         <div id="source"></div>
         <button id="switch">CHANGE SESSION</button>
         <div id="attachments">
-            <label for="logs"><input type="checkbox" id="logs"/>Diagnostic logs<span>Game events and network errors</span></label>
+            <label for="logs"><input type="checkbox" id="logs"/>Diagnostic logs<span>Events, network errors and frame timings</span></label>
             <label for="settings"><input type="checkbox" id="settings"/>Game settings<span>Current graphics and audio preferences</span></label>
             <label for="system"><input type="checkbox" id="system"/>System information<span>Current OS and driver versions</span></label>
             <label for="hardware"><input type="checkbox" id="hardware"/>Hardware information<span>Current CPU, graphics card and memory</span></label>

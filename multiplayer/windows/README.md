@@ -4,12 +4,15 @@
 Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
 clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
 videos. **F6** toggles recording. Clips are silent and stored in
-`userdata/replays/` beside the executable.
+`userdata/replays/` beside the executable. Each clip includes a local
+`performance.csv` with frame times matched to the video.
 
 During the private beta, **GodolloCrashReporter.exe** starts with the game to
 save local crash dumps. Change this in **Settings → Privacy** and restart.
 If the helper fails to start you can keep playing. The game keeps the last
 five logs and up to three recent dumps in `userdata/diagnostics/`.
+Diagnostic logs include FPS and CPU/GPU timing summaries even with replay off.
+Reports never attach replay files.
 
 On the beta server, choose **Send report** in briefing or the **Esc** menu.
 After a crash, rejoin and select the interrupted session. Logs and current

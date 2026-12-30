@@ -22,6 +22,7 @@ void run(Hud& hud, ReticleOverlay& reticle, GLuint texture, const std::filesyste
     if (recorder.busy()) throw std::runtime_error("Saved before recording started");
     press(GLFW_KEY_F6);
     auto start = std::chrono::steady_clock::now();
+    std::uint64_t number = 0;
     const auto at = [&](int tick) { return start + tick * 33333334ns; };
     const auto frame = [&](int tick) {
         // Red lead-in, green first displayed frame, blue final scene with a scope.
@@ -35,6 +36,8 @@ void run(Hud& hud, ReticleOverlay& reticle, GLuint texture, const std::filesyste
         recorder.begin(texture,presentationViewport(width,height,width,height),sight,at(tick));
         recorder.drawHud(state,width,height);
         glFinish();
+        recorder.endFrame({++number,20,2,1,6,0,10});
+        if (number>1) recorder.gpuTime(number-1,4.5);
         if (glGetError()!=GL_NO_ERROR) throw std::runtime_error("GL error during replay");
     };
     if (mods == GLFW_MOD_CONTROL) {

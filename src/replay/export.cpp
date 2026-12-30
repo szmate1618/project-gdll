@@ -81,6 +81,7 @@ void Export::run() {
             }
         }
         writeMovie(staging,mode_,format_,clip_.video,clip_.skip,[this]{ return nextOverlay(); });
+        writeTimings(staging/"performance.csv",clip_.timings,format_.fps);
         fs::rename(staging,final);
         std::cout << "Saved replay (" << clip_.frames() << " frames): " << final << std::endl;
         message = "Saved " + final.filename().string();

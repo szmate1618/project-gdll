@@ -1,8 +1,10 @@
 #include "gpu_timer.hpp"
+#include <algorithm>
+#include <utility>
 
 namespace viewer {
 
-GpuTimer::GpuTimer() {
+GpuTimer::GpuTimer(Sample sample) : sample_(std::move(sample)) {
     GLint counterBits = 0;
     glGetQueryiv(GL_TIME_ELAPSED, GL_QUERY_COUNTER_BITS, &counterBits);
     supported_ = counterBits > 0;
@@ -15,17 +17,21 @@ GpuTimer::~GpuTimer() {
     if (supported_) glDeleteQueries(static_cast<GLsizei>(queries_.size()), queries_.data());
 }
 
-void GpuTimer::begin() {
-    if (!supported_ || active_ != queryCount) return;
+std::uint64_t GpuTimer::begin() {
+    if (active_ != queryCount) return frame_;
+    ++frame_;
+    if (!supported_) return frame_;
     collect();
     for (std::size_t offset = 0; offset < queryCount; ++offset) {
         const std::size_t index = (next_ + offset) % queryCount;
         if (pending_[index]) continue;
         glBeginQuery(GL_TIME_ELAPSED, queries_[index]);
+        frames_[index] = frame_;
         active_ = index;
         next_ = (index + 1) % queryCount;
-        return;
+        break;
     }
+    return frame_;
 }
 
 void GpuTimer::end() {
@@ -45,19 +51,18 @@ void GpuTimer::collect() {
         GLuint64 nanoseconds = 0;
         // GL_QUERY_RESULT can block unless availability has already been checked.
         glGetQueryObjectui64v(queries_[index], GL_QUERY_RESULT, &nanoseconds);
-        totalNanoseconds_ += static_cast<double>(nanoseconds);
-        ++samples_;
+        const auto ms = static_cast<double>(nanoseconds) / 1.0e6;
+        interval_.total += ms;
+        interval_.peak = std::max(interval_.peak,ms);
+        ++interval_.samples;
         pending_[index] = false;
+        if (sample_) sample_(frames_[index], ms);
     }
 }
 
-std::optional<double> GpuTimer::takeAverageMilliseconds() {
+GpuInterval GpuTimer::takeInterval() {
     collect();
-    if (samples_ == 0) return std::nullopt;
-    const double milliseconds = totalNanoseconds_ / static_cast<double>(samples_) / 1.0e6;
-    totalNanoseconds_ = 0.0;
-    samples_ = 0;
-    return milliseconds;
+    return std::exchange(interval_,GpuInterval{});
 }
 
 } // namespace viewer

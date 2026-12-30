@@ -1,6 +1,7 @@
 #include "recorder.hpp"
 #include "export.hpp"
 #include "application_paths.hpp"
+#include "gpu_timer.hpp"
 #include "gui/hud.hpp"
 #include "reticle_overlay.hpp"
 #include <GLFW/glfw3.h>
@@ -23,6 +24,7 @@ struct Recording {
     Capture capture;
     Encoder encoder;
     History history;
+    Timings timings;
     std::optional<Sample> waiting;
     std::deque<std::shared_ptr<const Overlay>> pending;
     std::shared_ptr<const Overlay> previous;
@@ -31,6 +33,9 @@ struct Recording {
     std::optional<Clock::time_point> pausedAt;
     std::int64_t cuts = 0;
     std::int64_t sampled = -1, submitted = -1;
+    std::int64_t tick = -1;
+    bool captured = false;
+    double captureMs = 0;
 
     Recording(Format size, const std::filesystem::path& shaders)
         : format(size), capture(shaders,size,false), encoder(size), history(size.fps) {}
@@ -52,8 +57,9 @@ struct Recording {
                          Clock::time_point now) {
         // Track every rendered frame, even when readback is full. A backed-up
         // encoder must still be subject to the queue limits in submit().
-        const auto tick = advance(now);
-        if (tick <= sampled || capture.full()) return nullptr;
+        tick = advance(now);
+        captured = tick > sampled && !capture.full();
+        if (!captured) return nullptr;
         sampled = tick;
         return capture.scene(scene,v,reticle,tick);
     }
@@ -88,7 +94,7 @@ struct Recorder::Impl {
     bool captureFailed = false, saved = false, finished = false;
     std::unique_ptr<Recording> recording;
     HudRecording* current = nullptr;
-    struct Request { Mode mode; std::size_t end; };
+    struct Request { Mode mode; std::size_t end; std::uint64_t lastFrame; };
     std::optional<Request> request;
     std::unique_ptr<Export> job;
     std::string notice;
@@ -119,13 +125,15 @@ struct Recorder::Impl {
         saved = false;
         if (!recording || recording->sampled < 0) { message("No gameplay recorded yet"); return; }
         // Pin the end at the key press even if the encoder is several frames behind.
-        request = Request{mode,std::size_t(recording->sampled+1)};
+        request = Request{mode,std::size_t(recording->sampled+1),recording->timings.lastFrame()};
     }
     void startExport() {
-        const auto mode = request->mode;
+        const auto [mode,end,lastFrame] = *request;
         request.reset();
         try {
-            job = std::make_unique<Export>(recording->history.snapshot(mode),mode,recording->format,shaders,directory);
+            auto clip = recording->history.snapshot(mode);
+            clip.timings = recording->timings.snapshot(end-clip.frames(),end,lastFrame);
+            job = std::make_unique<Export>(std::move(clip),mode,recording->format,shaders,directory);
         } catch (const std::exception& e) { message(e.what()); }
     }
     void collect() {
@@ -148,11 +156,12 @@ struct Recorder::Impl {
         } catch (const std::exception& e) { message(e.what()); }
         job.reset();
     }
-    void finish() {
+    void finish(GpuTimer* timer = nullptr) {
         if (finished) return;
         finished = true;
         if (request && recording) {
             glFinish();
+            if (timer) timer->collect();
             recording->submit(true);
             recording->encoder.close();
             collect();
@@ -177,11 +186,11 @@ Recorder::~Recorder() {
     catch (const std::exception& e) { std::cerr << "Replay shutdown: " << e.what() << '\n'; }
 }
 
-void Recorder::finish() {
+void Recorder::finish(GpuTimer* timer) {
     auto& p = *impl_;
     if (p.finished) return;
     if (p.options.onExit && p.enabled && !busy()) p.save(*p.options.onExit);
-    p.finish();
+    p.finish(timer);
     if (p.options.onExit && (p.captureFailed || (p.enabled && !p.saved)))
         throw std::runtime_error("Could not save replay: " + p.notice);
 }
@@ -213,6 +222,9 @@ void Recorder::begin(unsigned int scene, const PresentationViewport& v, std::opt
                      Clock::time_point now) {
     auto& p = *impl_;
     p.current = nullptr;
+    // The sample clock can be supplied by tests. Time the actual foreground
+    // replay work separately, including any wait for earlier graphics commands.
+    const auto captureStart = Clock::now();
     p.updateExport();
     if (p.enabled && v.width > 0 && v.height > 0) {
         try {
@@ -220,6 +232,7 @@ void Recorder::begin(unsigned int scene, const PresentationViewport& v, std::opt
             p.collect();
             p.recording->submit();
             p.current = p.recording->sample(scene,v,reticle,now);
+            p.recording->captureMs = std::chrono::duration<double,std::milli>(Clock::now()-captureStart).count();
         } catch (const std::exception& e) { p.stop(e.what(),true); }
     }
     if (reticle) p.reticle.draw(reticle->mode,v.width,v.height,reticle->spread,reticle->center);
@@ -232,5 +245,18 @@ void Recorder::drawHud(HudState& state, int width, int height) {
     else if (Clock::now() < p.until) state.replayNotice = p.notice;
     p.hud.draw(state,width,height,0,0,p.current);
     p.current = nullptr;
+}
+
+void Recorder::endFrame(FrameTiming timing) {
+    if (auto& stream = impl_->recording) {
+        // Use the encoded end, not the live clock. An F11 request may still
+        // be waiting for readback of its last picture.
+        const auto oldest = std::int64_t(stream->history.total()) - 60 * stream->format.fps;
+        stream->timings.append(timing,stream->tick,stream->captured,oldest,stream->captureMs);
+    }
+}
+
+void Recorder::gpuTime(std::uint64_t frame, double milliseconds) {
+    if (auto& stream = impl_->recording) stream->timings.gpuTime(frame,milliseconds);
 }
 } // namespace viewer::replay

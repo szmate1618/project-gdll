@@ -1,5 +1,6 @@
 #include "diagnostics/client.hpp"
 #include "diagnostics/receiver.hpp"
+#include "frame_timing.hpp"
 #include "network.hpp"
 #include "settings.hpp"
 #include <chrono>
@@ -19,6 +20,13 @@ template <typename F> void rejects(F operation) {
     catch (const std::exception&) { return; }
     throw std::runtime_error("Invalid report accepted");
 }
+void performance(Client& client) {
+    viewer::FrameInterval period;
+    period.add({17,10,1,1,4,0,3});
+    period.add({18,70,3,2,42,1,21});
+    client.performance(period,{2,15,12},4.75);
+    client.performance(period,{},std::nullopt);
+}
 void privacy(const fs::path& root) {
     require(rejectedMessage(4, "peer token /home/secret").find("secret") == std::string::npos &&
         rejectedMessage(2, "Invalid authoritative inventory").find("inventory") != std::string::npos,
@@ -30,8 +38,17 @@ void privacy(const fs::path& root) {
     std::string sent;
     auto send = [&](std::string_view packet) { sent = packet; return true; };
     client.failure("snapshot timeout", 1, send);
+    performance(client);
     require(sent.empty() && !fs::exists(root / "pending"), "Default automatic reporting must be off");
     auto manual = client.snapshot({}, {});
+    const auto& text = manual.files[Log];
+    require(text.find("perf frames=2 fps=25.00 cpu_sim_ms=2.00 cpu_render_ms=23.00")!=std::string::npos &&
+            text.find("gpu_samples=2 gpu_ms=7.50 gpu_max_ms=12.00 server_ms_per_tick=4.75")!=std::string::npos &&
+            text.find("worst_frame=18 worst_ms=70.00")!=std::string::npos &&
+            text.find("gpu_samples=0 gpu_ms=na")!=std::string::npos, "Missing or inaccurate frame diagnostics");
+    Selection hidden;
+    hidden.include[Log]=false;
+    require(client.snapshot(hidden,{}).files[Log].empty(), "Deselected log still included timing data");
     require(!manual.automatic && !manual.files[Log].empty() && !manual.files[Settings].empty() &&
         manual.files[System].empty() && manual.files[Hardware].empty() && manual.files[Dump].empty(), "Unsafe defaults");
     const auto frozen = manual.manifest();
@@ -56,11 +73,13 @@ void privacy(const fs::path& root) {
     rejects([&] { Assembly{}.append(chunk(manual.id, encoded, 1)); });
     client.outbox.setAutomatic(true);
     client.welcome("127.0.0.1:8000");
+    performance(client);
     client.failure("command acknowledgement timeout", 7, send);
     Assembly assembly;
     require(assembly.append(sent), "Automatic failure must fit a single chunk");
     const auto report = Report::decode(assembly.bytes);
     require(report.automatic && report.files[Log].find("command acknowledgement timeout") != std::string::npos &&
+        report.files[Log].find("perf frames=") == std::string::npos &&
         report.files[Log].find("before welcome") == std::string::npos, "Wrong automatic scope");
     for (int i = 1; i < Count; ++i) require(report.files[i].empty(), "Automatic attachment leak");
     sent.clear();
@@ -185,6 +204,7 @@ int main(int argc, char** argv) try {
         Client client(argv[2], argv[3], true);
         if (!client.capturing()) return 77;
         client.record("synthetic crash");
+        performance(client);
         std::raise(SIGSEGV);
         return 2;
     }
@@ -194,7 +214,8 @@ int main(int argc, char** argv) try {
         Selection selection;
         selection.previous = true;
         const auto plain = client.snapshot(selection, {});
-        require(plain.files[Log].find("synthetic crash") != std::string::npos && plain.files[Dump].empty(),
+        require(plain.files[Log].find("synthetic crash") != std::string::npos &&
+            plain.files[Log].find("worst_frame=18 worst_ms=70.00") != std::string::npos && plain.files[Dump].empty(),
             "Restart attached the wrong log or silently attached a dump");
         selection.include[Dump] = true;
         const auto report = client.snapshot(selection, {});

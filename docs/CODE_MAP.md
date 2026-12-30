@@ -142,7 +142,7 @@ working agreements and verification steps.
 
 | Work area | Start here |
 | --- | --- |
-| Instant replay and HUD export | [Controls and setup](REPLAY.md), `cmake/Replay.cmake`, `tools/build_replay_libraries.py` (shared FFmpeg runtime), `src/replay/`, `src/gui/hud_recording.hpp`, `src/gui/hud_render_interface.cpp`, `shaders/replay_*.frag`, `tests/test_replay.cpp`, `tests/test_replay_renderer.cpp`, `tests/replay_export.py` |
+| Instant replay and HUD export | [Controls and setup](REPLAY.md), `cmake/Replay.cmake`, `tools/build_replay_libraries.py` (shared FFmpeg runtime), `src/replay/`, `src/frame_timing.hpp` (replay and diagnostic measurements), `src/replay/timings.hpp/.cpp` (video-aligned CSV), `src/gui/hud_recording.hpp`, `src/gui/hud_render_interface.cpp`, `shaders/replay_*.frag`, `tests/test_replay.cpp`, `tests/test_replay_renderer.cpp`, `tests/replay_export.py` |
 | App wiring and checks | `src/main.cpp`, `src/presentation_viewport.hpp` (fitted scene and pointer mapping), `src/vegetation_selection.hpp/.cpp`, `CMakeLists.txt`, corresponding `tests/test_*` files |
 | GitHub Actions builds and caches | [Tests](../.github/workflows/tests.yml), [Build apps](../.github/workflows/build-apps.yml), [shared Linux build](../.github/actions/build-linux/action.yml), `CMakeLists.txt` and `multiplayer/CMakeLists.txt` (CTest scheduling) |
 | Local asset checks | [Test runner](../tools/check_local_assets.py), [zombie pack](../assets/zombies/README.md), [vehicle LoDs](../assets/vehicles/README.md#vehicle-lods) |

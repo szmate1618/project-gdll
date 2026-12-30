@@ -736,7 +736,7 @@ viewer_warnings(viewer_renderer)
 include(cmake/Hud.cmake)
 include(cmake/Replay.cmake)
 add_library(viewer_replay STATIC src/replay/recorder.cpp src/replay/capture.cpp src/replay/export.cpp
-    src/replay/ffmpeg.cpp src/replay/movie.cpp src/replay/video.cpp src/reticle_overlay.cpp)
+    src/replay/ffmpeg.cpp src/replay/movie.cpp src/replay/timings.cpp src/replay/video.cpp src/reticle_overlay.cpp)
 target_link_libraries(viewer_replay PUBLIC viewer_hud viewer_renderer PRIVATE replay_av viewer_application_paths glfw Threads::Threads)
 target_compile_definitions(viewer_replay PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES)
 viewer_warnings(viewer_replay)

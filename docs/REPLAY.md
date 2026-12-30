@@ -24,6 +24,37 @@ is sent to the server. Clips are silent, including game sound and voice chat.
 Visible player names, menus and other on-screen information can appear in
 the HUD. Review clips before sharing.
 
+## Finding a slow frame
+
+Every saved clip includes **`performance.csv`**. Open it beside the video
+and sort by `frame_ms` to find long frames. Seek to `video_ms` in the
+clip and check the surrounding rows. Times are in milliseconds. There is
+one row per real render, including renders between video samples.
+
+| Columns | Meaning |
+| --- | --- |
+| `video_frame`, `video_ms` | Zero-based sample and time in the exported video, after pauses, cuts and trimming |
+| `video_frames` | How many video frames show this image, including repeats. Zero means this render did not replace the displayed image. |
+| `frame` | Render number within this game session, also used for the worst frame in diagnostic logs |
+| `frame_ms`, `fps` | Elapsed time between completed presentations and its reciprocal in frames per second. The first frame after a break measures that iteration alone. |
+| `cpu_simulation_ms`, `cpu_preparation_ms`, `cpu_render_ms` | Time on the main thread for simulation and updates, drawing preparation, then rendering including replay capture and HUD |
+| `cpu_replay_ms` | Portion of render time spent on foreground replay work, including capture and export updates. Background encoding runs separately. |
+| `gpu_ms` | Asynchronous GPU render time for the same frame. Blank if unsupported, skipped or still pending at export. |
+| `queue_ms`, `presentation_ms` | Frame queue wait and final presentation including any VSync wait |
+
+Use the mean of `frame_ms` to calculate sustained FPS as 1,000 divided by
+that mean. The video's 30 or 60 fps rate is independent of gameplay speed.
+CPU and GPU work can overlap. A wait during capture or presentation can
+reflect earlier graphics work. If the clip starts on a repeated picture,
+the first row describes the render that supplied that picture.
+
+The recorder keeps at most 60,000 recent render measurements. At extremely
+high frame rates the earliest measurements can fall outside this limit.
+**F6** clears unsaved measurements with the video. The multiplayer client's
+diagnostic log separately records a short timing summary about once per
+second, even with replay off. Reports can include those summaries under
+**Diagnostic logs**. The CSV and footage stay local.
+
 ## What comes with the game
 
 The Linux and Windows packages include the three shared [FFmpeg](https://ffmpeg.org/)

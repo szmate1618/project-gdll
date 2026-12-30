@@ -1,9 +1,13 @@
 #include "client.hpp"
 #include "crash_capture.hpp"
+#include "frame_timing.hpp"
 #include "protocol.hpp"
 #include <algorithm>
 #include <chrono>
+#include <iomanip>
 #include <iostream>
+#include <locale>
+#include <sstream>
 #include <vector>
 
 namespace multiplayer::diagnostics {
@@ -97,6 +101,30 @@ void Client::record(const std::string& event) {
     recent_ += line;
     if (recent_.size() > 7168) recent_.erase(0, recent_.find('\n', recent_.size() - 7168) + 1);
     if (!log_ || written_ + line.size() + (event == "exit clean" ? 0 : 64) > maxLog) return;
+    log_ << line << std::flush;
+    written_ += line.size();
+}
+void Client::performance(const viewer::FrameInterval& cpu, const viewer::GpuInterval& gpu,
+                         std::optional<double> serverMs) {
+    // Once per title interval. Flush for a later interrupted-launch report,
+    // reserving the last MiB for events and the clean exit marker.
+    constexpr auto limit = maxLog - 1024 * 1024;
+    if (!log_ || !cpu.frames || written_ >= limit) return;
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << utc(std::time(nullptr)) << " perf" << std::fixed << std::setprecision(2)
+        << " frames=" << cpu.frames << " fps=" << cpu.fps()
+        << " cpu_sim_ms=" << cpu.simulation/cpu.frames << " cpu_render_ms=" << cpu.render/cpu.frames
+        << " present_ms=" << cpu.presentation/cpu.frames << " gpu_samples=" << gpu.samples;
+    if (const auto mean = gpu.average()) out << " gpu_ms=" << *mean << " gpu_max_ms=" << gpu.peak;
+    else out << " gpu_ms=na";
+    if (serverMs) out << " server_ms_per_tick=" << *serverMs;
+    const auto& worst = cpu.worst;
+    out << " worst_frame=" << worst.frame << " worst_ms=" << worst.duration
+        << " sim=" << worst.simulation << " prep=" << worst.preparation << " render=" << worst.render
+        << " queue=" << worst.queue << " present=" << worst.presentation << '\n';
+    const auto line = out.str();
+    if (written_ + line.size() > limit) return;
     log_ << line << std::flush;
     written_ += line.size();
 }

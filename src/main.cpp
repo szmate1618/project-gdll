@@ -2832,11 +2832,12 @@ int run(const Options& options) {
     renderer.resize(graphics.renderSize().x, graphics.renderSize().y);
     viewer::releaseSceneUploadMemory(model, trees ? &*trees : nullptr, zombies ? &*zombies : nullptr,
                                      forests ? &*forests : nullptr, &dogs);
-    viewer::GpuTimer gpuTimer;
+    viewer::GpuTimer gpuTimer([&replay](auto frame, double ms) { replay.gpuTime(frame,ms); });
     std::unique_ptr<viewer::FrameProfile> frameProfile;
     if (!options.frameProfile.empty()) frameProfile=std::make_unique<viewer::FrameProfile>(options.frameProfile);
     if (options.fixedStep) std::cout << "Fixed simulation step: 1/60 s per frame\n";
     double previous = glfwGetTime(), titleTime = previous;
+    double previousPresentation = previous;
     auto& simulationClock = viewer::SimulationClock::instance();
     simulationClock.reset();
     double intervalRenderSeconds = 0.0;
@@ -3194,6 +3195,7 @@ int run(const Options& options) {
             const double remaining = now + 1.0 / 60 - glfwGetTime();
             if (remaining > 0) glfwWaitEventsTimeout(remaining);
             titleTime = glfwGetTime();
+            previousPresentation = titleTime;
             intervalFrames = 0;
             intervalRenderSeconds = 0.0;
             intervalSimulationSeconds = intervalBehaviorSeconds = intervalPreparationSeconds = 0.0;
@@ -3277,7 +3279,7 @@ int run(const Options& options) {
         }
         intervalPreparationSeconds += glfwGetTime() - preparationStart;
         if (frameProfile) frameProfile->beginGpu();
-        gpuTimer.begin();
+        const auto timingFrame = gpuTimer.begin();
         const double renderStart = glfwGetTime();
         renderer.updateFloorplans(floorplans);
         if (sleepPlan.state().asleep(1)) renderer.renderBlack();
@@ -3490,7 +3492,8 @@ int run(const Options& options) {
             }
         }
         if (requestedScreen) showHudScreen(window.get(),*requestedScreen);
-        intervalRenderSeconds += glfwGetTime() - renderStart;
+        const auto renderSeconds = glfwGetTime() - renderStart;
+        intervalRenderSeconds += renderSeconds;
         gpuTimer.end();
         if (frameProfile) frameProfile->endGpu();
         const double renderEnd=glfwGetTime();
@@ -3507,6 +3510,9 @@ int run(const Options& options) {
         ++frameCount;
         ++intervalFrames;
         const double completed = glfwGetTime();
+        replay.endFrame({timingFrame,(completed-previousPresentation)*1000,(preparationStart-simulationStart)*1000,
+                         (renderStart-preparationStart)*1000,renderSeconds*1000,queueWait*1000,(completed-renderEnd)*1000});
+        previousPresentation = completed;
         if (frameProfile) frameProfile->record({static_cast<std::uint64_t>(frameCount),
             (renderEnd-renderStart)*1000,(preparationStart-simulationStart)*1000,
             (renderStart-preparationStart)*1000,(simulationStart-now+queueWait)*1000,(completed-renderEnd)*1000});
@@ -3677,7 +3683,7 @@ int run(const Options& options) {
                   << " distance culled after frustum; " << renderer.zombieVisibilityStats().cameraRegionRejectedGroups
                   << " groups rejected by camera distance\n";
     }
-    replay.finish();
+    replay.finish(&gpuTimer);
     viewer::Renderer::checkErrors("shutdown");
     std::cout << "Rendered " << frameCount << " frames successfully\n";
     return 0;

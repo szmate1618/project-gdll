@@ -1,4 +1,5 @@
 """Decode actual hotkey exports and check the visible timeline, including MP4 edit lists."""
+import csv
 import json
 import os
 from pathlib import Path
@@ -25,10 +26,31 @@ def endpoints(path, frames, codec):
     return output[:size], output[size:]
 
 
-def clip(root, name, files):
+def clip(root, name, files, count):
     directory, = (root / name).iterdir()
     assert directory.name.startswith("Replay-") and not directory.name.endswith(".partial")
-    assert {p.name for p in directory.iterdir()} == set(files)
+    assert {p.name for p in directory.iterdir()} == {*files, "performance.csv"}
+    with (directory / "performance.csv").open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    video = 0
+    for row in rows:
+        tick = int(row["video_frame"])
+        assert 0 <= tick < count and abs(float(row["video_ms"]) - tick * 1000 / 30) < .001
+        assert float(row["frame_ms"]) == 20 and float(row["fps"]) == 50
+        assert float(row["cpu_simulation_ms"]) == 2 and float(row["cpu_render_ms"]) == 6
+        assert float(row["cpu_replay_ms"]) >= 0
+        if int(row["video_frames"]):
+            assert tick == video
+            video += int(row["video_frames"])
+    assert video == count
+    if name == "combined":
+        assert [int(r["video_frames"]) for r in rows] == [3, 1]
+        assert float(rows[0]["gpu_ms"]) == 4.5
+    if name == "clean":
+        assert [int(r["video_frame"]) for r in rows] == [0, 30, 33, 33, 34, 35]
+        assert int(rows[3]["video_frames"]) == 0
+    if name == "layers":
+        assert int(rows[0]["frame"]) == 3  # Tick 17 is the first visible frame.
     return directory
 
 
@@ -42,9 +64,9 @@ def main():
                                 env=dict(os.environ, PATH=directory)).returncode
         if status:
             return status
-        clean = clip(root, "clean", ["gameplay.mp4"])
-        combined = clip(root, "combined", ["replay.mp4"])
-        layers = clip(root, "layers", ["gameplay.mp4", "hud.mov"])
+        clean = clip(root, "clean", ["gameplay.mp4"], 36)
+        combined = clip(root, "combined", ["replay.mp4"], 4)
+        layers = clip(root, "layers", ["gameplay.mp4", "hud.mov"], 1800)
         # Initial frame, 1.1 seconds at 30 fps and one new frame per cut.
         opening, plain = endpoints(clean / "gameplay.mp4", 36, "h264")
         assert opening[1] > 220, "Interruption discarded the pre-freeze scene"
