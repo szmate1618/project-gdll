@@ -93,6 +93,9 @@ public:
     }
     float damage() const { return static_cast<float>(damage_); }
     float originalDamage() const { return static_cast<float>(originalDamage_); }
+    // Checkpoints must preserve the same sum and healing rates as the simulation.
+    double preciseDamage() const { return damage_; }
+    double preciseOriginalDamage() const { return originalDamage_; }
     float pain() const { return static_cast<float>(pain_); } // Raw wound score, before player-wide relief.
     float weakness() const { return static_cast<float>(weakness_); }
     std::uint64_t id() const { return id_; }

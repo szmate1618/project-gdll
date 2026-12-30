@@ -853,7 +853,9 @@ int main(int argc, char** argv) {
             };
             briefing.draw(status,2,960,600);
             require(!doc->GetElementById("briefing-reset")->IsVisible(true),"Guest can see the host reset control");
+            require(doc->GetElementById("briefing-leave")->GetInnerRML()=="LEAVE SESSION","Guest exit is personal");
             render("retry");
+            require(doc->GetElementById("briefing-start")->GetInnerRML()=="RETRY MISSION","Missing retry option");
             auto* debrief=doc->GetElementById("failure-debriefing");
             require(debrief && debrief->IsVisible(true) && !status.hint.empty() &&
                     debrief->GetInnerRML()==Rml::StringUtilities::EncodeRml(status.hint) &&
@@ -915,6 +917,35 @@ int main(int argc, char** argv) {
             press("briefing-recall");
             const auto cancel=briefing.takeControl();
             require(cancel && cancel->action==multiplayer::MissionAction::CancelRecall,"Could not cancel recall");
+            status.recallSeconds=0;
+            status.victory=status.canReturn=false;
+            status.hint.clear(); status.notice.clear();
+            render("host-briefing");
+            press("briefing-leave");
+            render("save-and-exit");
+            require(!briefing.takeLeave() && !briefing.takeControl() &&
+                    doc->GetElementById("confirm-detail")->GetInnerRML()=="All players will be disconnected." &&
+                    doc->GetElementById("briefing-cancel")==Rml::GetContext("mission-briefing")->GetFocusElement(),
+                "The host must confirm exit for everyone from briefing");
+            press("briefing-cancel");
+            require(!briefing.takeLeave() && !briefing.takeControl(),"Cancel disconnected the host");
+            press("briefing-leave"); press("briefing-confirm");
+            const auto exit=briefing.takeControl();
+            require(!briefing.takeLeave() && exit && exit->action==multiplayer::MissionAction::SaveAndExit &&
+                exit->revision==status.revision,"The host must wait for the server to save before disconnecting");
+            status.running=false; status.onHold=status.paused=true;
+            status.progress="Saved field positions, equipment and injuries";
+            for (auto& member:status.members) { member.ready=true; member.deployed=false; }
+            render("paused");
+            require(doc->GetElementById("briefing-start")->GetInnerRML()=="RESUME MISSION","Missing resume option");
+            press("briefing-start");
+            const auto resume=briefing.takeControl();
+            require(resume && resume->action==multiplayer::MissionAction::Start && resume->revision==status.revision,
+                "Resume did not start the saved mission for the ready team");
+            status.savePending=true;
+            render();
+            require(!doc->GetElementById("briefing-leave")->IsVisible(true) &&
+                doc->GetElementById("briefing-save")->IsVisible(true),"A failed checkpoint needs to be saved before exit");
             require(!doc->GetElementById("briefing-report")->IsVisible(true), "Reports offered to a local host");
             briefing.enableReports(true);
             render();

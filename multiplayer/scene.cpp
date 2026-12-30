@@ -23,7 +23,6 @@
 #include "model_merge.hpp"
 #include "pole_layer.hpp"
 #include "zombie_navigation.hpp"
-#include <openssl/evp.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -190,21 +189,20 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
 std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spawnEye,
                              const std::vector<std::filesystem::path>& content,
                              const std::string& generatedGeometryFingerprint,
-                             const viewer::MapSource* map) {
+                             const viewer::MapSource* map, std::vector<std::string>* legacyCampaignFingerprints) {
     // Fixed-width little-endian settings avoid platform/locale-dependent float formatting.
     static_assert(sizeof(float) == sizeof(std::uint32_t) && std::numeric_limits<float>::is_iec559);
     std::string identity;
-    const auto integer = [&](std::uint32_t value) {
-        for (unsigned int shift = 0; shift < 32; shift += 8)
-            identity.push_back(static_cast<char>((value >> shift) & 255));
+    const auto bytes = [](std::uint32_t value) {
+        return std::string{char(value), char(value >> 8), char(value >> 16), char(value >> 24)};
     };
+    const auto integer = [&](std::uint32_t value) { identity += bytes(value); };
     const auto number = [&](float value) {
         if (value == 0) value = 0; // Canonicalize signed zero too.
         std::uint32_t bits;
         std::memcpy(&bits, &value, sizeof(bits));
         integer(bits);
     };
-    integer(protocolVersion);
     identity += "native-furniture";
     integer(viewer::furnitureCatalogVersion);
     identity += "prefab-interiors";
@@ -243,16 +241,14 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     // File hashes are fixed-width hex strings; paths are deliberately excluded.
     if (map && !map->path().empty()) identity += map->sha256();
     for (const auto& file : content) identity += viewer::fileSha256(file);
-    unsigned char digest[EVP_MAX_MD_SIZE]; unsigned int bytes = 0;
-    if (EVP_Digest(identity.data(), identity.size(), digest, &bytes, EVP_sha256(), nullptr) != 1)
-        throw std::runtime_error("Cannot hash multiplayer content");
-    constexpr char hex[] = "0123456789abcdef";
-    std::string result;
-    for (unsigned int i = 0; i < bytes; ++i) {
-        result.push_back(hex[digest[i] >> 4]);
-        result.push_back(hex[digest[i] & 15]);
+    // The physical player and pause protocol changes retained the same world.
+    // Recompute each compatible prefix over exactly the same settings and files.
+    if (legacyCampaignFingerprints) {
+        legacyCampaignFingerprints->clear();
+        if (o.campaignMode) for (auto version : {141u,142u})
+            legacyCampaignFingerprints->push_back(viewer::dataSha256(bytes(version) + identity));
     }
-    return result;
+    return viewer::dataSha256(bytes(protocolVersion) + identity);
 }
 
 Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
@@ -496,7 +492,8 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
         if (extension == ".glb" || extension == ".gltf") validateSessionGlb(path);
     }
     if (o.birds) content.push_back(resourceRoot() / "assets/pigeon/flock.json");
-    fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content, generatedGeometryFingerprint, &mapSource);
+    fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content, generatedGeometryFingerprint,
+                                   &mapSource, role == SceneRole::Authority ? &legacyCampaignFingerprints : nullptr);
     zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(zombies, role == SceneRole::Replica);
     collision->setCharacterContacts(zombieCollisions->source());
     std::cout << "Scene ready: " << zombies.instances.size() << " zombies, " << dogs.instances.size() << " dogs, fingerprint " << fingerprint << '\n';

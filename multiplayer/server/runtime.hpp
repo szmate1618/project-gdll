@@ -13,9 +13,10 @@ struct ServerSettings {
     ScenePreload* preload = nullptr; // Borrowed until the server startup thread has joined.
     ResumeToken ownerKey{};
 };
+enum class ServerExit { Stopped, CampaignSaved };
 // Blocking authoritative server loop, shared by dedicated and integrated hosts.
 // ready is called only after scene validation and successful socket binding.
-void runServer(ServerOptions options, const ServerSettings& settings,
+ServerExit runServer(ServerOptions options, const ServerSettings& settings,
                const std::function<bool()>& shouldStop,
                const std::function<void(std::uint16_t)>& ready = {},
                const std::function<void(double)>& simulationMilliseconds = {});
@@ -25,6 +26,7 @@ public:
     struct State {
         std::uint16_t port = 0;
         bool finished = false;
+        ServerExit exit = ServerExit::Stopped;
         std::string error;
         std::optional<double> simulationMilliseconds; // Mean world.step wall time per tick; excludes networking/sleep.
     };

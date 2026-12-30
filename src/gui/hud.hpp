@@ -69,6 +69,7 @@ struct HudState {
     std::vector<glm::dvec2> mapRoute;
     std::string missionObjective, missionHint;
     MissionMenuMode missionMode = MissionMenuMode::Standard;
+    bool canSaveAndExit = false;
     std::string missionName, missionNotice, missionDebriefing;
     bool reportsEnabled = false;
     std::vector<glm::dvec2> raceCheckpoints; // Gate centers in runtime X/Z metres.

@@ -9,7 +9,7 @@ namespace multiplayer {
 // 3–5 are retired wire values. Abandon remains exclusive to non-campaign games.
 enum class MissionAction : std::uint8_t {
     Ready, Start, Abandon, Retreat = 6, AcceptVictory, KeepPlaying,
-    Recall, CancelRecall, Reset, ChooseOperator, RetrySave, ReturnToField
+    Recall, CancelRecall, Reset, ChooseOperator, RetrySave, ReturnToField, SaveAndExit
 };
 struct MissionControl {
     MissionAction action = MissionAction::Ready;
@@ -38,6 +38,7 @@ struct MissionStatus {
     std::uint32_t completed = 0;
     std::uint32_t owner = 0; // Embedded host, independent of briefing leadership.
     bool onHold = false, victory = false, choosingVictory = false, canReturn = false, savePending = false;
+    bool paused = false; // Held with survivor positions. Otherwise retry at mission starts.
     bool race = false, rejoining = false;
     std::uint32_t recallSeconds = 0, operatorRevision = 0;
     std::string operatorId, missionName, progress;

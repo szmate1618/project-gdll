@@ -17,6 +17,12 @@ struct CampaignActor {
     float health = 1;
     std::optional<glm::vec3> destination;
 };
+struct CampaignPosition {
+    glm::vec3 feet{0}; // Kept even for a seat in case another survivor takes the truck.
+    std::uint32_t vehicle = noVehicle;
+    std::uint8_t seat = noVehicleSeat;
+    bool driving = false;
+};
 struct CampaignCheckpoint {
     std::map<std::string,CampaignOperator> operators;
     std::vector<GroundItemState> ground;
@@ -30,7 +36,8 @@ struct CampaignCheckpoint {
     std::uint32_t deployedCount = 0, firstActor = 0, issued = 0, collected = 0;
     std::vector<CampaignActor> actors;
     std::vector<OperatorBody> fallen;
-    std::map<std::string,glm::vec3> positions;
+    std::map<std::string,CampaignPosition> positions;
+    bool inferLegacySeats = false; // Resolved once the saved vehicle poses are available.
     std::string fingerprint;
 };
 std::string encodeCheckpoint(const CampaignCheckpoint& checkpoint);

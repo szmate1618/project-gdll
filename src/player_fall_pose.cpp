@@ -33,6 +33,23 @@ RagdollPose playerSkeleton(const PlayerParts& parts) {
     return result;
 }
 
+PlayerParts physicalParts(const PlayerPalette& palette) {
+    // Keep the live world-space skin transforms for the eleven simulated
+    // segments. Fingers, collars and feet follow their parent after release.
+    PlayerParts parts;
+    parts[0]=palette[playerRig::pelvis];
+    parts[1]=palette[playerRig::chest];
+    parts[2]=palette[playerRig::head];
+    for (int i=0;i<2;++i) {
+        const playerRig::Side side(i);
+        parts[3+2*i]=palette[side.arm];
+        parts[4+2*i]=palette[side.forearm];
+        parts[7+2*i]=palette[side.thigh];
+        parts[8+2*i]=palette[side.shin];
+    }
+    return parts;
+}
+
 PlayerPalette physicalPalette(const PlayerParts& parts) {
     PlayerPalette palette;
     palette.fill(parts[0]);

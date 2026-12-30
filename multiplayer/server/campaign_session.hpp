@@ -29,6 +29,7 @@ public:
     void capture(CampaignCheckpoint& state) const;
     std::uint64_t lastItemId() const { return lastItemId_; }
     CampaignSpawn spawn(std::size_t slot, bool newOperator, const std::function<void()>& beforeIssue = {});
+    bool restorePosition(viewer::FPSController& controller, glm::vec3 savedFeet) const;
     bool update(const std::vector<CampaignParticipant>& players);
     void describe(MissionStatus& result, glm::vec3 feet, bool onFoot) const;
     const std::vector<std::string>& buildings() const { return buildings_; }

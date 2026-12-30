@@ -1,16 +1,18 @@
 #include "operator_bodies.hpp"
 #include "player_fall_pose.hpp"
-#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 
 namespace multiplayer {
-void OperatorBodies::create(const std::shared_ptr<viewer::PhysicsWorld>& world,const OperatorBody& initial,glm::vec3 velocity) {
+void OperatorBodies::add(const std::shared_ptr<viewer::PhysicsWorld>& world,const OperatorBody& initial,glm::vec3 velocity) {
     if (!rigs_) rigs_=std::make_unique<viewer::ZombieRagdollWorld>(world);
+    if (glm::length(velocity)>20) velocity=glm::normalize(velocity)*20.f;
     OperatorBody reference;
     reference.parts.fill(glm::mat4(1));
     const auto current=viewer::playerSkeleton(initial.parts);
     const auto feet=glm::vec3(current.bones[0][3])-glm::vec3(0,.89f,0);
-    const auto id=rigs_->create(feet,0,{},viewer::playerSkeleton(reference.parts),current);
+    // The player rig permits seated hip flexion and uses the real scene
+    // floor, even when the pelvis is close to the ground or upside down.
+    const auto id=rigs_->create(feet,0,{},viewer::playerSkeleton(reference.parts),current,true);
     auto& bind=bodies_.emplace_back(Body{id,initial}).bind;
     bind.appearanceId=bind.appearance ? nextAppearance_++ : 0;
     const auto inverse=rigs_->inverseRestBodyTransforms(id);
@@ -19,15 +21,6 @@ void OperatorBodies::create(const std::shared_ptr<viewer::PhysicsWorld>& world,c
         rigs_->addLinearVelocity(id,static_cast<viewer::RagdollPart>(i),velocity);
     }
 }
-void OperatorBodies::add(const std::shared_ptr<viewer::PhysicsWorld>& world,glm::vec3 feet,float yaw,glm::vec3 velocity,
-                         AppearanceBytes appearance) {
-    OperatorBody initial;
-    initial.appearance=std::move(appearance);
-    initial.parts.fill(glm::rotate(glm::translate(glm::mat4(1),feet),yaw,glm::vec3(0,1,0)));
-    if (glm::length(velocity)>20) velocity=glm::normalize(velocity)*20.f;
-    create(world,initial,velocity);
-    rigs_->applyImpulse(bodies_.back().handle,viewer::RagdollPart::torso,glm::vec3(.3f,0,1.f));
-}
 void OperatorBodies::clear() {
     // Never recycle a bulk transfer ID while clients may have older snapshots.
     bodies_.clear();
@@ -35,7 +28,7 @@ void OperatorBodies::clear() {
 }
 void OperatorBodies::restore(const std::shared_ptr<viewer::PhysicsWorld>& world,const std::vector<OperatorBody>& bodies) {
     clear();
-    for (const auto& saved:bodies) create(world,saved,{});
+    for (const auto& saved:bodies) add(world,saved,{});
 }
 void OperatorBodies::prepare(viewer::PhysicsScene& scene) {
     for (const auto& body:bodies_) rigs_->prepareScenePhysics(body.handle,scene);

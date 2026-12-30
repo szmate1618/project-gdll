@@ -30,12 +30,25 @@ cooldown or quota. Random generation uses the standard starting stats.
 ## Campaign decisions
 
 - **Escape → Retreat to briefing** withdraws only you. **Rejoin mission**
-  returns you to the field while teammates are deployed. When the last player
-  withdraws, the mission goes on hold.
-- **Retry mission** continues that mission after the team readies up. Operators
-  retain wounds and equipment. Loot, spent ammunition, cleared enemies, vehicle
-  damage, objective progress and previously issued equipment stay as they were.
-  A blocked return position falls back to safe ground.
+  returns you to your position while teammates are deployed. Retreat releases
+  your seat for teammates who stay in the field.
+- **Save & Exit for Everyone** is available to the campaign host in the Escape
+  menu and in briefing while the team is in the field. Confirmation warns that
+  all players will be disconnected. The server saves before ending the session.
+  If saving fails, the team stays connected in briefing. Choose **Retry saving**,
+  then **Exit for Everyone**. Closing a session after victory preserves the win.
+- **Resume mission** continues an unfinished mission after the host saves and
+  exits, the server shuts down normally or the last deployed player disconnects.
+  A temporary connection loss still allows the usual reconnect window.
+  Survivors return to their own saved positions, including vehicle seats.
+  If a seat is occupied or a position is blocked, the server looks for clear
+  ground up to 4 m away on the same level before using the mission start.
+  New operators deploy at the mission start.
+- **Retry mission** follows a death before victory or the last deployed player
+  choosing **Retreat to briefing**. The team readies up and deploys together
+  at the mission starts. As with Resume, the world keeps loot, spent ammunition,
+  cleared enemies, vehicles and objective progress. Operators keep their wounds
+  and equipment. Fallen operators stay dead.
 - **Reset mission** is available to the player hosting the campaign while
   the mission is on hold. It sits above the roster, away from **Retry**.
   The confirmation opens on **Cancel**. Hold the reset control for two seconds
@@ -46,7 +59,10 @@ cooldown or quota. Random generation uses the standard starting stats.
   most serious recorded injury, where the gear went and how to continue.
   Death before victory puts the mission on hold. The fallen operator stays
   out of this run and remains in the local library. Their body becomes a
-  ragdoll wearing their saved outfit, prints and dyes. The X-eyed expression
+  ragdoll wearing their saved outfit, prints and dyes. The server captures
+  the pose before releasing the operator's seat, grip or active fall. The
+  ragdoll then moves freely. A seated operator starts in the cab and the
+  solid cab collider can push the body out. The X-eyed expression
   uses their face colors and also marks the operator in the roster. It leaves
   the original character save intact. Equipment, including the item in hand, stays at the scene for
   recovery. Choose another operator or generate one for the retry.
@@ -62,7 +78,7 @@ cooldown or quota. Random generation uses the standard starting stats.
   requires everyone back and ready. Recall preserves readiness and never
   launches the next mission automatically.
 
-The embedded host retains reset and recall authority even if another player
+The embedded host retains reset, recall and session exit authority even if another player
 leads the briefing. Outside campaigns, **Abandon mission** still requires a
 confirmation and returns the team to briefing. Scripted and headless clients
 retain unattended startup.
@@ -100,6 +116,23 @@ enemies, fallen operators, issued kits, supply progress, doors, windows,
 furniture, ground items and vehicle state. Changes are saved on withdrawal,
 mission completion and orderly shutdown. A save failure displays **Retry
 saving**. Malformed files are retained and reported.
+
+The checkpoint inside a run has its own format version. Version 6 keeps
+current and original wound damage at simulation precision so a reload preserves
+the boundary between life and death. For older checkpoints the host corrects
+a rounding residual only when the operator has no field position or equipment
+and there are enough bodies to account for every suspected death. The loss
+screen uses the server's health value alongside the compact injury list.
+
+Version 6 also records each seated survivor's vehicle, seat and driving
+state. In a held mission, saved positions indicate a pause. A retry clears
+all positions before writing the checkpoint. Older saves with positions
+offer Resume. They store only foot positions, so an exact match to a seat
+restores that seat with driving off.
+
+Hosts can load protocol 141 and 142 campaigns on protocol 143 when the map, assets
+and world settings match. Joining a live session still requires the current
+protocol and its full fingerprint.
 
 Version 3 also stores `last_item_id` on the run. The server issues consecutive
 numbers across all campaign kits and supplies, including crates and lids.
@@ -280,7 +313,7 @@ rebuild_world = true
 With the default, each new encounter adds to the surviving world, including
 changes made after victory. With `true`, the incoming scenario generates a
 clean world. Both modes carry the operator roster and earlier wins forward.
-Retry always resumes the held field, so it never applies this directive twice.
+Retry and Resume keep the existing world, so neither applies this directive twice.
 
 `defaults.actor_slots` reserves up to 100,000 actors. Budget for the sum of
 group caps and reserved house or garrison slots across consecutive additive
@@ -406,8 +439,9 @@ replacing a dead passenger. They check a death on the extraction tick,
 standing down with injuries, post-victory casualties and gear recovery,
 recall cancellation and expiry, host-only reset and restoration after restart.
 
-The loopback test starts, retreats from and retries each mission, checking
-the connection and saved progress. The campaign fixtures simulate lost and
+The loopback test starts, retreats from and retries each mission. It also checks
+host-only exit, both clients' disconnects and reopening a paused campaign.
+The campaign fixtures simulate lost and
 delayed commands across two retries, including a full queue of unacknowledged
 inputs. They verify that movement resumes after deployment, a delayed signal
 from the previous attempt never appears and a retransmitted prone toggle takes

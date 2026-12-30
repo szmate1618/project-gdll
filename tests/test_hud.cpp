@@ -2679,11 +2679,35 @@ int main(int argc, char** argv) {
                 "Confirmed abandonment must be emitted once");
             menuState.missionMode=viewer::MissionMenuMode::Campaign;
             menuState.missionName="Supply run";
-            menuState.missionNotice="Only you return to briefing. Your team can keep going and you can rejoin while the mission is active.";
+            menuState.missionNotice="Retreat sends you to briefing. If everyone retreats, the team retries from the mission start.";
             draw();
             require(page->GetElementById("mission-abandon")->GetInnerRML()=="RETREAT TO BRIEFING","Missing personal retreat");
             click("mission-abandon");
             require(hud.takeMissionMenuAction()==viewer::MissionMenuAction::Abandon,"Retreat did not return to briefing");
+            require(!page->GetElementById("mission-save-exit")->IsVisible(true),"Guest can end the campaign session");
+            menuState.canSaveAndExit=true;
+            draw();
+            if (argc>1) capture((std::string(argv[1])+"-host-menu.ppm").c_str(),pixels(1280,720),1280,720);
+            click("mission-save-exit"); draw();
+            require(!hud.takeMissionMenuAction() && page->GetElementById("mission-confirm")->IsVisible(true) &&
+                    page->GetElementById("mission-description")->GetInnerRML().find("All players will be disconnected")!=std::string::npos,
+                "The host must be warned before disconnecting everyone");
+            if (argc>1) capture((std::string(argv[1])+"-host-confirm.ppm").c_str(),pixels(1280,720),1280,720);
+            hud.pointerButton(0,true); hud.pointerButton(0,false); draw();
+            require(!hud.takeMissionMenuAction(),"A double-click on the exit button disconnected the team");
+            hud.missionMenuKey(viewer::MissionMenuKey::Activate);
+            draw();
+            require(!hud.takeMissionMenuAction() && !page->GetElementById("mission-confirm")->IsVisible(true),
+                "Keep playing must be the default");
+            hud.missionMenuKey(viewer::MissionMenuKey::Next);
+            hud.missionMenuKey(viewer::MissionMenuKey::Next);
+            hud.missionMenuKey(viewer::MissionMenuKey::Activate);
+            hud.missionMenuKey(viewer::MissionMenuKey::Next);
+            hud.missionMenuKey(viewer::MissionMenuKey::Activate);
+            draw();
+            require(hud.takeMissionMenuAction()==viewer::MissionMenuAction::SaveAndExit && !hud.takeMissionMenuAction(),
+                "Confirmed save and exit must be emitted once");
+            menuState.canSaveAndExit=false;
             menuState.missionMode=viewer::MissionMenuMode::Victory;
             menuState.missionDebriefing="All sixteen accounted for. Good work.";
             menuState.missionNotice="Accept victory to return to briefing. Stay in the field and all loot, injuries and deaths still count.";
@@ -2713,6 +2737,17 @@ int main(int argc, char** argv) {
             draw();
             require(debrief->IsVisible(true) && debrief->GetInnerRML().find("Zombie strike · Upper torso")!=std::string::npos,
                 "The loss screen should explain the largest injury in the final medical record");
+            menuState.health=.9f;
+            auto& rounded=menuState.medical.emplace();
+            rounded.addInjury({viewer::InjuryBodyPart::LeftHand,viewer::InjuryType::Cut,.1f});
+            draw();
+            require(!debrief->IsVisible(true),"Do not report a live snapshot while waiting for the fatal wound");
+            rounded.addInjury({viewer::InjuryBodyPart::None,viewer::InjuryType::BloodLoss,.9f});
+            require(rounded.health()>0,"The compact wounds should leave a rounding residual");
+            menuState.health=0;
+            draw();
+            require(debrief->IsVisible(true) && debrief->GetInnerRML().find("Blood loss")!=std::string::npos,
+                "A fatal server snapshot must show the injury summary even when wounds round down");
             if (argc>1) capture((std::string(argv[1])+"-death.ppm").c_str(),pixels(1280,720),1280,720);
         }
         glDeleteSamplers(1, &sampler); glDeleteTextures(1, &texture); glDeleteTextures(1, &color);

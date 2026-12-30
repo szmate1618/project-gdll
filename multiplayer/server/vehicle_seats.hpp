@@ -19,6 +19,9 @@ public:
     // Explicit authored driver/passenger placement, with the same ownership rules.
     void assign(std::uint32_t player, std::size_t car, std::size_t seat,
                 viewer::FPSController& controller, viewer::Camera& camera);
+    // A saved seat may no longer be free. Failure leaves both players untouched.
+    bool tryAssign(std::uint32_t player, std::size_t car, std::size_t seat, bool driving,
+                   viewer::FPSController& controller, viewer::Camera& camera);
     void leave(std::uint32_t player);
     void drive(std::uint32_t player, const Command& command);
     void updateSeat(std::uint32_t player, viewer::FPSController& controller, viewer::Camera& camera) const;

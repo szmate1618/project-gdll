@@ -60,8 +60,10 @@ Both Linux and Windows packages include the menu and font resources.
 **Single Player** and **Host Game** open a shared setup screen before starting the
 session. Choose a category: **Test scenarios**, **Racing**, **Training missions**, **Arena**, or **Campaign**.
 **Campaign** offers Máriabesnyő with separate named runs and host-owned mission
-progress. Choose an operator in briefing. Retreat individually, rejoin while
-the team is deployed or retry from the saved field. After victory the host
+progress. Choose an operator in briefing. Retreat individually and rejoin while
+the team is deployed. A full retreat or death before victory means retrying
+from the mission starts with the saved world. A pause also saves the team's
+positions and vehicle seats for later. After victory the host
 can recall players who choose to keep playing. See the [briefing and campaign guide](../docs/CAMPAIGN.md).
 **Arena** provides an enclosed futsal stadium with axe-only cooperative zombie
 waves and saved personal bests. See the [Arena guide](../docs/ARENA.md).
@@ -905,7 +907,7 @@ server-confirmed player state arrives. Leaving the hosted session or closing the
 host window deliberately ends hosting. Guests see "Host ended the session".
 Startup and connection errors also return to the menu for retry. Cancellation
 waits for any current CPU scene preparation to finish, with feedback, before
-releasing its resources. No pause or game-state save system is added.
+releasing its resources. Campaigns also support saving and resuming a session.
 
 ### Reconnecting during play
 
@@ -996,7 +998,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 142. Rebuild both client and server together.
+The current wire protocol is version 143. Rebuild both client and server together.
 Commands carry the **X** hold. During a fall the server sends eleven rigid
 body transforms and owns impacts and recovery. The client keeps sending
 stance input and suspends walking prediction until the player gets up.
@@ -1276,7 +1278,10 @@ for eight seconds, with distinct radio announcements for arrivals and departures
 
 F12 toggles Settings and Tab releases or recaptures the mouse.
 In campaigns, Escape offers **Retreat to briefing** or, after the win,
-**Accept victory**. Outside campaigns the menu offers **Resume** and
+**Accept victory**. The host can choose **Save & Exit for Everyone** from
+the field or briefing. Confirming saves the campaign and disconnects all
+players. A failed save keeps the party in briefing for **Retry saving**.
+Outside campaigns the menu offers **Resume** and
 **Abandon mission**. Confirming abandonment sends the team to briefing.
 Escape from confirmation goes back to the menu, then Escape resumes play.
 

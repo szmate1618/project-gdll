@@ -15,6 +15,7 @@ struct LocalSession {
     CharacterCreation* characters = nullptr;
     HostRejoin* hostRejoin = nullptr;
     bool rejoiningHost = false;
+    std::string* endMessage = nullptr; // Optional notice for the main menu on a clean server exit.
 };
 // Called on the window thread during startup and connection recovery. False cancels the attempt.
 using SessionFeedback = std::function<bool(const std::string&)>;

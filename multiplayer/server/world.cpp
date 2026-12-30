@@ -200,7 +200,7 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
     physicsScene_(scene.physics, *scene.collision, scene.model.boundsMin, scene.model.boundsMax),
     stakes_(*scene.groundItems,scene.physics,*scene.collision,&scene.zombies),
     interiors_(scene.model, *scene.doors, 1), zombieDoors_(scene.physics), melee_(scene.physics),
-    kickGaits_(resourceRoot() / "assets/player/locomotion.json"), missionOptions_(std::move(mission)) {
+    playerGaits_(resourceRoot() / "assets/player/locomotion.json"), missionOptions_(std::move(mission)) {
     viewer::SimulationClock::instance().reset();
     // Synthetic scenes can replace their collision world after construction.
     if (!scene.zombieCollisions) scene.zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(scene.zombies);
@@ -228,11 +228,14 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
     }
     scene.dogs.setPhysicsWorld(scene.physics);
     if (scene.campaignMode) {
+        seatFits_=viewer::loadPlayerSeatFits(resourceRoot() / "assets/player/seats.json");
         if (!missionOptions_.enabled || missionOptions_.campaignRun.empty()) throw std::runtime_error("Campaign requires a host save and briefing");
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).read(missionOptions_.campaignRun);
         campaign_=std::make_unique<CampaignSession>(scene,*campaignRun_);
         checkpoint_=decodeCheckpoint(campaignRun_->checkpoint);
-        if (!checkpoint_.fingerprint.empty() && checkpoint_.fingerprint!=scene_.fingerprint)
+        const auto& legacy=scene_.legacyCampaignFingerprints;
+        if (!checkpoint_.fingerprint.empty() && checkpoint_.fingerprint!=scene_.fingerprint &&
+            std::find(legacy.begin(),legacy.end(),checkpoint_.fingerprint)==legacy.end())
             throw std::runtime_error("Campaign checkpoint belongs to a different world configuration");
         held_=checkpoint_.deployedCount!=0;
         baseline_=campaignRun_->baseline;
@@ -314,7 +317,7 @@ void World::leave(std::uint32_t id) {
         if (campaign_ && it->second.deployed) {
             withdraw(id);
             if (std::none_of(players_.begin(),players_.end(),[](const auto& p){return p.second.deployed;}))
-                finishField("The team returned to briefing.");
+                finishField("Session paused.",FieldEnd::Pause);
             else saveCampaign();
         }
         vehicleSeats_.leave(id);
@@ -887,7 +890,7 @@ void World::step(Clock::time_point wallTime) {
                     if (player.weapons.slot() == viewer::kickSlot) {
                         if (!consumed || !canKick) return false;
                         return player.kick.start(player.controller, player.controller.movementState(), now,
-                            player.camera.pitchDegrees(), kickGaits_, {*scene_.collision, &scene_.floorplans->stairs()});
+                            player.camera.pitchDegrees(), playerGaits_, {*scene_.collision, &scene_.floorplans->stairs()});
                     }
                     if (config.grenade) {
                         try {
@@ -1086,6 +1089,32 @@ std::optional<BirdFrame> World::birdFrame(std::uint32_t id) const {
 }
 void World::birdFrameSent(std::uint32_t id, std::uint64_t tick) { players_.at(id).birdTick=tick; }
 void World::requestBirdCheckpoint(std::uint32_t id) { players_.at(id).birdTick.reset(); }
+PlayerState World::playerPoseState(std::uint32_t playerId,const ServerPlayer& player) const {
+    const auto& weapon = player.weapons.equipped();
+    PlayerState state{playerId, player.resolved, player.vitals.health(), player.controller.movementState(),
+        player.camera.yawDegrees(), player.camera.pitchDegrees(), static_cast<std::uint8_t>(player.weapons.slot()),
+        static_cast<std::uint32_t>(weapon.loaded), static_cast<std::uint32_t>(weapon.reserve), player.shots,
+        viewer::SimulationClock::instance().seconds() < weapon.readyAt, vehicleSeats_.car(playerId), vehicleSeats_.seat(playerId),
+        player.body.presentationPose(player.vitals.healthState()),
+        static_cast<float>(player.weaponSwitch.remaining(viewer::SimulationClock::instance().seconds())),
+        player.weaponSwitch.timing() ? static_cast<float>(player.weaponSwitch.timing()->total()) : 0.f,
+        static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
+        static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}};
+    if (player.fall.active())
+        state.physical = std::make_shared<viewer::PhysicalPlayerPose>(player.fall.pose());
+    if (state.vehicle != noVehicle) {
+        const auto& access = vehicleSeats_.access(playerId);
+        state.vehicleClimb = access.climb;
+        state.vehicleStrike = access.strike;
+        state.driving = access.driving;
+    }
+    if (player.weapons.slot() == viewer::kickSlot)
+        state.kick = player.kick.pose(viewer::SimulationClock::instance().seconds());
+    state.handInventoryActive = player.handInventory.active();
+    state.grip = viewer::playerGrip(player.interaction, *scene_.boxes, *scene_.groundItems);
+    state.holdingProp = state.grip.has_value() || player.interaction.settingGrip();
+    return state;
+}
 Snapshot World::snapshot(std::uint32_t id) {
     auto& observer = players_.at(id);
     Snapshot s; s.tick = tick_;
@@ -1103,24 +1132,7 @@ Snapshot World::snapshot(std::uint32_t id) {
     for (const auto& [playerId, player] : players_) {
         if (!player.deployed && playerId!=id) continue;
         s.signals.insert(s.signals.end(), player.signals.begin(), player.signals.end());
-        const auto& weapon = player.weapons.equipped();
-        s.players.push_back({playerId, player.resolved, player.vitals.health(), player.controller.movementState(),
-            player.camera.yawDegrees(), player.camera.pitchDegrees(), static_cast<std::uint8_t>(player.weapons.slot()),
-            static_cast<std::uint32_t>(weapon.loaded), static_cast<std::uint32_t>(weapon.reserve), player.shots,
-            viewer::SimulationClock::instance().seconds() < weapon.readyAt, vehicleSeats_.car(playerId), vehicleSeats_.seat(playerId),
-            player.body.presentationPose(player.vitals.healthState()),
-            static_cast<float>(player.weaponSwitch.remaining(viewer::SimulationClock::instance().seconds())),
-            player.weaponSwitch.timing() ? static_cast<float>(player.weaponSwitch.timing()->total()) : 0.f,
-            static_cast<float>(player.weaponReload.remaining(viewer::SimulationClock::instance().seconds())),
-            static_cast<float>(player.weaponReload.duration()), {}, bool(player.inventory.held()) || !player.pendingInventoryActions.empty(), {}});
-        if (player.fall.active())
-            s.players.back().physical = std::make_shared<viewer::PhysicalPlayerPose>(player.fall.pose());
-        if (s.players.back().vehicle != noVehicle) {
-            const auto& access = vehicleSeats_.access(playerId);
-            s.players.back().vehicleClimb = access.climb;
-            s.players.back().vehicleStrike = access.strike;
-            s.players.back().driving = access.driving;
-        }
+        s.players.push_back(playerPoseState(playerId,player));
         if (player.playing() && player.weapons.slot() < 3 && player.held.slot == player.weapons.slot() &&
             s.players.back().vehicle == noVehicle && !player.held.objectHandling && !player.held.crafting &&
             !player.weaponSwitch.pending() && !s.players.back().movement.vault)
@@ -1135,8 +1147,6 @@ Snapshot World::snapshot(std::uint32_t id) {
         s.players.back().combatFeedback = player.combatFeedback;
         s.players.back().combatFeedback.meleeHits = player.swordCombat.hitEvents() + player.axeCombat.hitEvents() +
             player.craftedCombat.hitEvents() + player.body.hitEvents() + player.kick.hitEvents();
-        if (player.weapons.slot() == viewer::kickSlot)
-            s.players.back().kick = player.kick.pose(viewer::SimulationClock::instance().seconds());
         s.players.back().attributes = player.vitals.attributes();
         if (race_) s.players.back().race = race_->progress(playerId);
         if (arena_) s.players.back().arena = arena_->progress();
@@ -1146,9 +1156,6 @@ Snapshot World::snapshot(std::uint32_t id) {
             s.players.back().equippedCrafted = viewer::captureCraftedItem(*crafted);
         s.players.back().swordSampleSeconds = static_cast<float>(viewer::SimulationClock::instance().seconds());
         s.players.back().flashlight = player.held.flashlight && !viewer::equippedTorchItem(player.weapons,player.inventory);
-        s.players.back().handInventoryActive = player.handInventory.active();
-        s.players.back().grip = viewer::playerGrip(player.interaction, *scene_.boxes, *scene_.groundItems);
-        s.players.back().holdingProp = s.players.back().grip.has_value() || player.interaction.settingGrip();
         s.players.back().handAccessRemaining = static_cast<float>(player.handInventory.remaining());
         s.players.back().handStoreRejections = player.handInventory.rejectedStores();
         // IDs remain explicit as players acquire additional stack instances.

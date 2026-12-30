@@ -10,11 +10,12 @@
         <div class="mission-choices">
             <button id="mission-resume">RESUME</button>
             <button id="mission-abandon">ABANDON MISSION</button>
+            <button id="mission-save-exit">SAVE &amp; EXIT FOR EVERYONE</button>
             <button id="mission-report">SEND REPORT</button>
         </div>
         <div class="mission-confirmation">
-            <div class="mission-question">Abandon this mission?</div>
-            <div class="mission-description">This attempt's progress will be discarded.</div>
+            <div class="mission-question" id="mission-question"></div>
+            <div class="mission-description" id="mission-description"></div>
             <button id="mission-cancel">KEEP PLAYING</button>
             <button id="mission-confirm">CONFIRM ABANDON</button>
         </div>

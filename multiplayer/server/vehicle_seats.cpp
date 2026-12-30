@@ -70,21 +70,27 @@ bool VehicleSeats::move(std::uint32_t player, float dt, const Command& command,
 }
 void VehicleSeats::assign(std::uint32_t player, std::size_t car, std::size_t seat,
                           viewer::FPSController& controller, viewer::Camera& camera) {
-    if (occupants_.count(player)) throw std::runtime_error("Player already occupies a vehicle");
-    (void)scene_.vehicles->config(car).seats.at(seat);
+    if (!tryAssign(player,car,seat,seat==0,controller,camera))
+        throw std::runtime_error("Vehicle seat is unavailable");
+}
+bool VehicleSeats::tryAssign(std::uint32_t player, std::size_t car, std::size_t seat, bool driving,
+                            viewer::FPSController& controller, viewer::Camera& camera) {
+    if (occupants_.count(player) || car>=scene_.vehicles->count() ||
+        seat>=scene_.vehicles->config(car).seats.size() || (driving && seat!=0)) return false;
     for (const auto& [id, occupied] : occupants_) {
         if (occupied.car != car) continue;
         const auto& crossing = access(id).climb;
         if (occupied.seat == seat ||
             (crossing && crossing->route == viewer::VehicleRoute::across && viewer::oppositeSeat(occupied.seat) == seat))
-            throw std::runtime_error("Vehicle seat is occupied");
+            return false;
     }
-    if (seat == 0) access_[player].toggleDriving(*scene_.vehicles,{car,seat});
-    else access_[player] = {};
+    access_[player] = {};
+    if (driving) access_[player].toggleDriving(*scene_.vehicles,{car,seat});
     occupants_.emplace(player, viewer::VehicleSeatRef{car, seat});
     const auto forward = scene_.vehicles->pose(car).chassis.rotation * glm::vec3(0, 0, -1);
     camera.setOrientation(glm::degrees(std::atan2(forward.z, forward.x)), 0);
     updateSeat(player, controller, camera);
+    return true;
 }
 void VehicleSeats::drive(std::uint32_t player, const Command& command) {
     if (seat(player) == 0 && access(player).driving)

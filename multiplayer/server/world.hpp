@@ -29,6 +29,7 @@
 #include "crafted_combat.hpp"
 #include "player_kick.hpp"
 #include "player_fall.hpp"
+#include "vehicle_seat_fit.hpp"
 #include "vehicle_zombie_collision.hpp"
 #include "sleep_watch.hpp"
 #include <map>
@@ -42,6 +43,7 @@ struct ServerPlayer {
                  std::shared_ptr<viewer::PhysicsWorld> world);
     viewer::FPSController controller;
     viewer::PlayerFall fall;
+    std::unique_ptr<viewer::PlayerLocomotion> campaignGait;
     viewer::PlayerVitals vitals;
     viewer::CombatFeedbackState combatFeedback;
     glm::vec3 velocity{0}; // Measured over the last complete solved server tick, m/s.
@@ -104,6 +106,7 @@ public:
                        const std::string& character = {}, bool owner = false, bool expectsAppearance = false);
     void setAppearance(std::uint32_t id, AppearanceBytes appearance);
     void closeSession();
+    bool savedAndExiting() const { return savedAndExiting_; }
     void interruptConnection(std::uint32_t id);
     void leave(std::uint32_t id);
     void submit(std::uint32_t id, const Commands& commands);
@@ -130,11 +133,14 @@ private:
     void beginSleep(double now);
     void finishSleep(double now);
     void prepareMission();
+    PlayerState playerPoseState(std::uint32_t id,const ServerPlayer& player) const;
+    void releaseRagdoll(std::uint32_t id,ServerPlayer& player);
     void loadOperator(ServerPlayer& player);
-    void storeOperator(ServerPlayer& player);
+    void storeOperator(std::uint32_t id, ServerPlayer& player);
     void dropOperator(ServerPlayer& player);
     void withdraw(std::uint32_t id);
-    void finishField(const std::string& reason);
+    enum class FieldEnd { Pause, Retry, Victory };
+    void finishField(const std::string& reason, FieldEnd end);
     bool saveCampaign(bool advance = false);
     void resetMission();
     void restoreEnvironment();
@@ -154,7 +160,8 @@ private:
     viewer::InteriorObjects interiors_;
     viewer::ZombieDoorCollision zombieDoors_;
     viewer::MeleeCombat melee_;
-    viewer::PlayerGaits kickGaits_;
+    viewer::PlayerGaits playerGaits_;
+    viewer::PlayerSeatFits seatFits_;
     viewer::VehicleZombieCollision vehicleZombies_;
     std::map<std::uint32_t, ServerPlayer> players_;
     std::uint32_t nextPlayer_ = 1;
@@ -168,6 +175,7 @@ private:
     bool missionRunning_ = false, missionStarted_ = false;
     bool campaignCompletionPending_ = false, savePending_ = false, saveDeferred_ = false;
     bool won_ = false, held_ = false, liveWorld_ = false;
+    bool savedAndExiting_ = false;
     std::uint32_t owner_ = 0;
     CampaignCheckpoint checkpoint_;
     OperatorBodies fallen_;

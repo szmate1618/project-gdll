@@ -39,7 +39,7 @@ void campaignSessions(const std::filesystem::path& map) {
         settings.ownerKey[0]=42;
         multiplayer::LocalServer server(options,settings);
         Peer player(ready(server),fingerprint,true);
-        if (mission==0) player.hello.ownerKey=settings.ownerKey;
+        if (mission<=1) player.hello.ownerKey=settings.ownerKey;
         player.hello.libraryId="local";
         player.hello.operatorId="one";
         const auto poll=[&] {
@@ -49,7 +49,7 @@ void campaignSessions(const std::filesystem::path& map) {
             require(player.ended.empty(),"Campaign connection ended: "+player.ended);
         };
         waitFor([&] { poll(); return player.id && player.mission.revision && player.snapshotState; },"Campaign briefing did not connect");
-        require(player.mission.owner==(mission==0 ? player.id : 0u),"Host authority must follow the embedded server key");
+        require(player.mission.owner==(mission<=1 ? player.id : 0u),"Host authority must follow the embedded server key");
         player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::ChooseOperator,
             player.mission.revision,true,"other","Hanna"},true);
         waitFor([&] { poll(); return player.mission.operatorRevision==1 && player.mission.operatorId=="other"; },
@@ -93,11 +93,63 @@ void campaignSessions(const std::filesystem::path& map) {
         start();
         player.network.send(player.connection,multiplayer::MissionControl{multiplayer::MissionAction::Retreat,player.mission.revision,false},true);
         waitFor([&] { poll(); return player.mission.briefing; },"Campaign retreat did not return to briefing");
-        require(player.mission.onHold && player.mission.rejoining,"Retreat did not keep the mission and operator in place");
+        require(player.mission.onHold && !player.mission.rejoining && !player.mission.paused,
+            "The last retreat must offer a retry from the mission start");
         start();
         require(player.snapshotState->missionAttempt==2 && saves.read(run.id).completed==mission,
             "Campaign retry lost attempt/progress state");
-        server.requestStop();
+        if (mission!=1) {
+            server.requestStop();
+            continue;
+        }
+        Peer guest(ready(server),fingerprint,true);
+        waitFor([&] { poll(); guest.poll(); return guest.id && guest.mission.running; },"Guest did not reach briefing");
+        const auto control=[](Peer& peer,multiplayer::MissionAction action) {
+            peer.network.send(peer.connection,multiplayer::MissionControl{action,peer.mission.revision,true},true);
+        };
+        control(guest,multiplayer::MissionAction::SaveAndExit);
+        control(guest,multiplayer::MissionAction::Ready);
+        waitFor([&] { poll(); guest.poll(); return !guest.mission.briefing && guest.population==2; },
+            "A guest could end the game or could not join the host");
+        control(player,multiplayer::MissionAction::SaveAndExit);
+        waitFor([&] {
+            player.poll(); guest.poll();
+            return server.state().finished && !player.ended.empty() && !guest.ended.empty();
+        },"Host exit did not disconnect the entire party");
+        require(server.state().exit==multiplayer::ServerExit::CampaignSaved &&
+                player.endReason==multiplayer::campaignSaved && guest.endReason==multiplayer::campaignSaved &&
+                !multiplayer::canReconnect(guest.endReason),"Clients should exit cleanly without reconnecting");
+        const auto checkpoint=saves.read(run.id).checkpoint;
+        const auto saved=multiplayer::decodeCheckpoint(checkpoint);
+        require(saved.positions.size()==2 && saved.positions.count("local:other"),
+            "Server did not save both deployed operators before closing");
+        multiplayer::LocalServer reopened(options,settings);
+        Peer returning(ready(reopened),fingerprint,true);
+        returning.hello=player.hello;
+        returning.hello.operatorId="other";
+        waitFor([&] { returning.poll(); return returning.id && returning.mission.revision; },"Could not reopen saved game");
+        require(returning.mission.paused && returning.mission.rejoining && returning.mission.onHold,
+            "Reopened game did not offer to resume the same operator");
+        // A host may also close an already paused lobby. Exercise the normal
+        // guest client teardown, including its clean return to the main menu.
+        auto client=options.scene;
+        client.address="127.0.0.1:"+std::to_string(ready(reopened));
+        client.headless=true;
+        client.seconds=5;
+        std::string notice;
+        multiplayer::LocalSession local;
+        local.endMessage=&notice;
+        bool sent=false;
+        const auto exitFromBriefing=[&] {
+            returning.poll();
+            if (!sent && returning.mission.members.size()==2) {
+                control(returning,multiplayer::MissionAction::SaveAndExit);
+                sent=true;
+            }
+        };
+        require(multiplayer::runClientSession(client,nullptr,{},exitFromBriefing,{},nullptr,local)==0 &&
+                notice.find("host ended the session")!=std::string::npos && saves.read(run.id).checkpoint==checkpoint,
+            "Exiting a paused briefing lost the checkpoint or sent the guest into recovery");
     }
     std::filesystem::remove_all(directory);
     std::cout << "All campaign missions transmit targets and remain connected after starting and retrying\n";

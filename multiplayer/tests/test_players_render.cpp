@@ -412,8 +412,10 @@ void riggedPlayers(const std::filesystem::path& screenshot) {
             outfit[style.slot]=viewer::ClothingItem(style);
         }
         outfit[viewer::ClothingSlot::Upper].colors[0]=viewer::dye(0xc03751);
-        bodies.add(physics,{0,.1f,0},0,{.5f,0,.4f},
-            std::make_shared<const std::vector<std::uint8_t>>(encodeCharacterAppearance(original)));
+        OperatorBody initial;
+        initial.parts=viewer::playerFallPose({0,.99f,0},90,0,0,0).parts;
+        initial.appearance=std::make_shared<const std::vector<std::uint8_t>>(encodeCharacterAppearance(original));
+        bodies.add(physics,initial,{.5f,0,.4f});
         for (int n=0;n<150;++n) physics->step(tickSeconds,[&](float) { bodies.prepare(floor); });
         const auto fallen=bodies.nearby(camera.position());
         if (fallen.size()!=1 || (fallen[0].parts[2]*glm::vec4(0,1.56f,0,1)).y>.8f)

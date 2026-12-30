@@ -51,7 +51,7 @@ target_sources(multiplayer_core PRIVATE scene_preload.cpp arena.cpp server/arena
 target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp
     client/punch_prediction.cpp)
 target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto tomlplusplus::tomlplusplus ${GD_ZSTD})
-target_sources(multiplayer_core PRIVATE campaign.cpp campaign_config.cpp server/campaign_placement.cpp server/campaign_supplies.cpp
+target_sources(multiplayer_core PRIVATE player_pose.cpp campaign.cpp campaign_config.cpp server/campaign_placement.cpp server/campaign_supplies.cpp
     server/campaign_encounters.cpp server/campaign_session.cpp server/world_mission.cpp server/world_campaign.cpp server/operator_bodies.cpp)
 target_link_libraries(multiplayer_core PUBLIC viewer_arena)
 target_link_libraries(multiplayer_core PUBLIC viewer_race_generator)

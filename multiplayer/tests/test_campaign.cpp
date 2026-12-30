@@ -12,6 +12,9 @@
 #include "client/snapshots.hpp"
 #include "client/host_setup.hpp"
 #include "vehicle_access_fixture.hpp"
+#include "player_fall_pose.hpp"
+#include "player_seated.hpp"
+#include "resources.hpp"
 #include "json.hpp"
 #include "../../tests/house_fixture.hpp"
 #include <algorithm>
@@ -30,6 +33,42 @@ void require(bool value,const char* message) { if (!value) throw std::runtime_er
 template<class F> void rejects(F action) {
     bool failed=false; try { action(); } catch (const std::exception&) { failed=true; }
     require(failed,"Invalid campaign input accepted");
+}
+void checkpointHealth() {
+    // Both records have identical float scores. Only the first is lethal.
+    CampaignCheckpoint state;
+    for (const std::string key:{"lost","alive"}) {
+        auto& health=state.operators[key].health;
+        health.addInjury({viewer::InjuryBodyPart::LeftHand,viewer::InjuryType::Bruise,.1});
+        health.addInjury({viewer::InjuryBodyPart::None,viewer::InjuryType::BloodLoss,
+                          key=="lost" ? .9 : .9-1e-9});
+    }
+    // Rounding can also go the other way and erase the last bit of health.
+    auto& survivor=state.operators["survivor"].health;
+    survivor.addInjury({viewer::InjuryBodyPart::None,viewer::InjuryType::BloodLoss,1.-1e-9});
+    const auto copy=decodeCheckpoint(encodeCheckpoint(state));
+    const auto tiny=state.operators.at("alive").health.health();
+    require(copy.operators.at("lost").health.health()==0 && tiny>0 &&
+        copy.operators.at("alive").health.health()==tiny && survivor.health()>0 &&
+        copy.operators.at("survivor").health.health()==survivor.health(),"A checkpoint changed the lethal threshold");
+
+    // Version 5 wrote .1 and .9 as floats. A body with no appearance and
+    // an empty operator inventory distinguish a likely death from a survivor.
+    const std::string header="0500000000000000000000000000000000000000000000000000";
+    const std::string roster=
+        "010000000100610000803f0000803f0000803f0000803f0000003f0000803f8988083c00000000010000000002000000"
+        "01000000000000000003cdcccc3dcdcccc3d0000000000000000000000000002000000000000001d0b6666663f666666"
+        "3f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        "0000000000000000000000000000000000000000000000000000000000000000000000";
+    const auto body="01000000"+std::string(viewer::ragdollPartCount*16*8+8,'0');
+    const auto legacy=decodeCheckpoint(header+body+"00000000"+roster);
+    require(legacy.operators.at("a").health.health()==0 &&
+        decodeCheckpoint(encodeCheckpoint(legacy)).operators.at("a").health.health()==0,
+        "An old fallen operator became selectable on reload");
+    const auto positioned=decodeCheckpoint(header+body+"01000000010061"+std::string(24,'0')+roster);
+    require(positioned.operators.at("a").health.health()>0 &&
+        decodeCheckpoint(header+"0000000000000000"+roster).operators.at("a").health.health()>0,
+        "Legacy rounding alone cannot establish death");
 }
 void saveManagement(const std::filesystem::path& base) {
     const auto directory=base/("management-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
@@ -505,6 +544,101 @@ void boardBasilicaTruck(Scene& scene,World& world,std::uint32_t id,std::size_t s
         seat==0 ? "Could not board the Basilica truck as driver" : "Could not board the Basilica truck as passenger");
 }
 
+void checkSeatedDeath(const Scene& scene,const ServerPlayer& player,std::size_t seat,const OperatorBody& body) {
+    const auto& config=scene.vehicles->config(0);
+    const auto fits=viewer::loadPlayerSeatFits(resourceRoot()/"assets/player/seats.json");
+    const auto expected=viewer::vehiclePlayerSkinMatrices(scene.vehicles->pose(0),viewer::vehicleCabinEye(config,seat),
+        fits.at(config.id),seat==0,player.camera.direction(),player.controller.lean());
+    // Compare each simulated segment with the occupied vehicle rig, before
+    // any physics step can move the newly released body.
+    using namespace viewer::playerRig;
+    const Side left(0),right(1);
+    const int bones[]={pelvis,chest,head,left.arm,left.forearm,right.arm,right.forearm,
+                       left.thigh,left.shin,right.thigh,right.shin};
+    for (std::size_t i=0;i<body.parts.size();++i)
+        for (int col=0;col<4;++col)
+            require(glm::distance(body.parts[i][col],expected[bones[i]][col])<.002f,
+                "Seated death changed the occupant's pose before the first physics tick");
+}
+
+void seatedReload(const Options& options,const std::filesystem::path& directory,bool actualMap) {
+    CampaignSaves saves(directory);
+    const auto run=saves.create("Truck crew");
+    saves.complete(run.id,0);
+    saves.complete(run.id,1);
+    for (bool reopening:{false,true}) {
+        Scene scene(options);
+        if (!actualMap) fixture(scene);
+        World world(scene,{true,"Campaign","",run.id,directory});
+        const auto first=world.join("First","host","one",true);
+        const auto driver=world.join("Driver","guest","two");
+        const auto passenger=world.join("Passenger","guest","three");
+        const auto revision=world.missionStatus(first).revision;
+        if (reopening) require(world.missionStatus(first).paused,"A closed session must offer Resume");
+        for (auto id:{first,driver,passenger}) world.missionControl(id,{MissionAction::Ready,revision,true});
+        world.missionControl(first,{MissionAction::Start,revision});
+        require(world.missionStatus(first).running,"Could not deploy the truck crew");
+        if (!reopening) {
+            boardBasilicaTruck(scene,world,first,0);
+            world.missionControl(first,{MissionAction::Retreat,world.missionStatus(first).revision});
+            boardBasilicaTruck(scene,world,passenger,1);
+            boardBasilicaTruck(scene,world,driver,0);
+            vehicle_fixture::drive(world,driver);
+            require(observed(world,driver).driving,"Expected an active driver before closing");
+            world.closeSession();
+            require(world.missionStatus(first).paused,"Orderly shutdown lost the field positions");
+            continue;
+        }
+        const auto owner=observed(world,driver), rider=observed(world,passenger);
+        require(owner.vehicle==0 && owner.seat==0 && owner.driving &&
+                rider.vehicle==0 && rider.seat==1 && !rider.driving,
+            "Reopening must restore the driver and passenger in their own seats");
+        require(observed(world,first).vehicle==noVehicle &&
+                glm::distance(world.players().at(first).controller.feet(),scene.vehicles->pose(0).chassis.center)<5,
+            "A previous driver reclaimed a teammate's seat or was sent back to HQ");
+        const auto active=world.missionStatus(first).revision;
+        world.missionControl(driver,{MissionAction::SaveAndExit,active});
+        world.missionControl(first,{MissionAction::SaveAndExit,active-1});
+        require(world.missionStatus(first).running && !world.savedAndExiting(),"Guest or stale exit ended the campaign");
+        world.missionControl(first,{MissionAction::Retreat,active});
+        const auto exit=[&] {
+            world.missionControl(first,{MissionAction::SaveAndExit,world.missionStatus(first).revision});
+        };
+        // Block just this fixture's temporary output, leaving the last good checkpoint intact.
+        const auto blocked=directory/(run.id+".json.tmp");
+        std::filesystem::create_directory(blocked);
+        exit();
+        std::filesystem::remove(blocked);
+        const auto pending=world.missionStatus(first);
+        require(!world.savedAndExiting() && pending.savePending && pending.paused && pending.members.size()==3 &&
+                world.missionStatus(driver).briefing,"A failed save must keep the whole team connected in briefing");
+        exit();
+        require(!world.savedAndExiting(),"Exit bypassed a failed save");
+        world.missionControl(first,{MissionAction::RetrySave,pending.revision});
+        require(!world.missionStatus(first).savePending && decodeCheckpoint(saves.read(run.id).checkpoint).positions.size()==3,
+            "Retry saving lost a survivor");
+        exit();
+        require(world.savedAndExiting(),"The host could not exit after saving successfully");
+    }
+    Scene scene(options);
+    if (!actualMap) fixture(scene);
+    World world(scene,{true,"Campaign","",run.id,directory});
+    const auto id=world.join("Driver","guest","two",true);
+    const auto revision=world.missionStatus(id).revision;
+    world.missionControl(id,{MissionAction::Ready,revision,true});
+    world.missionControl(id,{MissionAction::Start,revision});
+    require(observed(world,id).driving,"Driver was not in the truck before death");
+    auto& driver=const_cast<ServerPlayer&>(world.players().at(id));
+    driver.vitals.applyDamage(1,viewer::InjuryBodyPart::UpperTorso);
+    world.step();
+    const auto dead=world.snapshot(id);
+    require(dead.fallen.size()==1 && dead.players.front().vehicle==noVehicle,"Driver death did not release its seat");
+    checkSeatedDeath(scene,driver,0,dead.fallen.front());
+    const auto disk=decodeCheckpoint(saves.read(run.id).checkpoint);
+    require(disk.fallen.size()==1,"Saved checkpoint lost the driver");
+    checkSeatedDeath(scene,driver,0,disk.fallen.front());
+}
+
 Snapshot departForBasilica(Scene& scene,World& world,std::uint32_t id) {
     const auto& player=world.players().at(id);
     const auto start=scene.vehicles->pose(0).chassis.center;
@@ -555,6 +689,7 @@ void reconnectDriver(World& world,std::uint32_t driver,const Snapshot& moving) {
 }
 
 void passengerLoss(Scene& scene,World& world,std::uint32_t driver) {
+    const auto spawn=world.players().at(driver).controller.feet();
     const auto guest=world.join("Late passenger");
     world.missionControl(guest,{MissionAction::Ready,world.missionStatus(guest).revision,true});
     boardBasilicaTruck(scene,world,guest,1);
@@ -572,6 +707,9 @@ void passengerLoss(Scene& scene,World& world,std::uint32_t driver) {
     require(vitals.health()==0,"Final passenger hit did not deplete remaining health");
     world.step();
     const auto failed=world.missionStatus(driver);
+    const auto bodies=world.snapshot(guest).fallen;
+    require(bodies.size()==1,"Passenger death did not create one body");
+    checkSeatedDeath(scene,world.players().at(guest),1,bodies.front());
     roundtrip(failed);
     require(failed.briefing && !failed.running && failed.completed==2 && !failed.finished &&
         failed.notice.find("Operator lost")!=std::string::npos && world.missionStatus(guest).notice==failed.notice,
@@ -595,6 +733,10 @@ void passengerLoss(Scene& scene,World& world,std::uint32_t driver) {
     world.missionControl(driver,{MissionAction::Start,failed.revision,false});
     world.step();
     const auto recovered=observed(world,guest);
+    const auto returning=observed(world,driver);
+    require(!failed.paused && returning.vehicle==noVehicle && !returning.driving &&
+            glm::distance(world.players().at(driver).controller.feet(),spawn)<5,
+        "After a death the surviving driver must retry on foot at the mission start");
     require(world.missionStatus(guest).running && world.missionStatus(guest).notice.empty() &&
         world.snapshot(guest).missionAttempt==moving.missionAttempt+1 && recovered.health==1 &&
         !recovered.damageEvents && recovered.vehicle==noVehicle && scene.groundItems->count()==6,
@@ -776,6 +918,7 @@ void lobby(Scene& scene) {
 int main(int argc,char** argv) {
     try {
         require(argc>=3,"Expected map and isolated save directory");
+        checkpointHealth();
         saveManagement(argv[2]);
         CampaignSaves saves(argv[2]);
         auto run=saves.create("Friday group <&>");
@@ -792,6 +935,7 @@ int main(int argc,char** argv) {
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
         options.zombieCount=campaignConfig().slots;
         furnishedStarts(options,std::filesystem::path(argv[2])/"furnished-starts",argc>3);
+        seatedReload(options,std::filesystem::path(argv[2])/"seated-reload",argc>3);
         CharacterAppearance look;
         look.rgb.assign(characterTextureBytes,123);
         look.base=viewer::dye(0x10acbf);
@@ -859,6 +1003,8 @@ int main(int argc,char** argv) {
                 send(b,MissionAction::Retreat);
                 const auto held=world.missionStatus(a);
                 if (!held.onHold || held.savePending) throw std::runtime_error("Holding mission: "+held.notice);
+                require(!held.paused && decodeCheckpoint(saves.read(run.id).checkpoint).positions.empty(),
+                    "A full retreat must discard all return positions");
             };
             const auto priorGear=scene.groundItems->count();
             const auto starter=players.at(a).inventory.hotbar()[1];
@@ -924,6 +1070,7 @@ int main(int argc,char** argv) {
                     "Timed recall changed the waiting team or started the next mission");
             const auto prior=scene.groundItems->count();
             start();
+            const auto supplySpawn=players.at(a).controller.feet();
             require(scene.vehicles->count()==1 && scene.vehicles->config(0).id=="japanese_kei_truck_1990s","Supply mission did not create kei truck");
             require(scene.groundItems->count()==prior+22,"Supply mission needs three crates, loose lids and sixteen supplies");
             viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(),true);
@@ -952,6 +1099,14 @@ int main(int argc,char** argv) {
             const auto supply=world.missionStatus(a);
             for (const auto& rack : supply.locations) if (rack.label=="Firearms")
                 players.at(a).controller.teleport(besideCrate(scene,rack.position));
+            const auto personalPosition=players.at(a).controller.feet();
+            send(a,MissionAction::Retreat);
+            require(world.missionStatus(a).rejoining && !world.missionStatus(b).briefing,
+                "A personal retreat must leave the field active");
+            world.missionControl(a,{MissionAction::Ready,world.missionStatus(a).revision,true});
+            require(!world.missionStatus(a).briefing &&
+                    glm::distance(players.at(a).controller.feet(),personalPosition)<.01f,
+                "Rejoining a running mission lost the operator's position by the supply crates");
             world.missionControl(a,{static_cast<MissionAction>(3),supply.revision,false});
             require(scene.groundItems->count()==prior+22,"The retired shortcut collected supplies");
             roundtrip(world.snapshot(a));
@@ -959,8 +1114,14 @@ int main(int argc,char** argv) {
             const auto cacheSerial=saves.read(run.id).lastItemId;
             require(scene.groundItems->count()==prior+16,"The server did not collect six individual firearms");
             checkLootedSnapshot(world.snapshot(a),a);
+            auto& controller=players.at(a).controller;
+            const auto seat=viewer::VehicleAccess{}.movement(*scene.vehicles,{0,0},controller,0).feet;
+            controller.teleport(seat);
             retreat();
             start();
+            require(glm::distance(controller.feet(),supplySpawn)<5 && observed(world,a).vehicle==noVehicle &&
+                glm::distance(scene.vehicles->pose(0).chassis.center,seat)<5,
+                "Retry must deploy at the mission start and leave the supply truck in the field");
             require(scene.vehicles->count()==1 && scene.groundItems->count()==prior+16 &&
                 players.at(a).inventory.items().size()==7 && saves.read(run.id).lastItemId==cacheSerial,
                 "Retry duplicated supply equipment");
@@ -1029,6 +1190,8 @@ int main(int argc,char** argv) {
             auto status=world.missionStatus(owner);
             require(status.completed==2 && status.members.front().dead,"Reopening revived a fallen operator");
             world.missionControl(owner,{MissionAction::ChooseOperator,status.revision,true,"fresh","Fresh"});
+            world.missionControl(owner,{MissionAction::ChooseOperator,status.revision,true,"one","Leader"});
+            require(world.missionStatus(owner).operatorId=="fresh","A dead operator could be selected again");
             world.missionControl(owner,{MissionAction::Start,status.revision});
             status=world.missionStatus(owner);
             if (!status.running) throw std::runtime_error("Restart with additive scenario: "+status.notice);
@@ -1053,13 +1216,50 @@ int main(int argc,char** argv) {
             World world(scene,{true,"Campaign","",run.id,argv[2]});
             const auto owner=world.join("Fresh","host","fresh",true);
             const auto held=world.missionStatus(owner);
-            require(held.onHold,"Reopening lost a held mission");
+            require(held.onHold && !held.paused,"Reopening a full retreat should offer Retry");
             world.missionControl(owner,{MissionAction::Ready,held.revision,true});
             world.missionControl(owner,{MissionAction::Start,held.revision});
             const auto checkpoint=decodeCheckpoint(saves.read(run.id).checkpoint);
             require(world.missionStatus(owner).running && scene.groundItems->count()==checkpoint.ground.size() &&
                     !scene.zombies.instances.at(campaignConfig().missions[2].firstActor).removed,
                     "A reopened retry reissued gear or regenerated actors");
+            // Disconnect partway through a jump so the exact saved position
+            // differs even when the returning operator gets the same spawn slot.
+            auto& controller=const_cast<ServerPlayer&>(world.players().at(owner)).controller;
+            const auto jumping=controller.feet()+glm::vec3(0,.5f,0);
+            controller.teleport(jumping);
+            world.leave(owner);
+            require(!decodeCheckpoint(saves.read(run.id).checkpoint).positions.empty(),
+                "The last disconnect should pause the mission");
+            const auto back=world.join("Fresh","host","fresh",true);
+            const auto paused=world.missionStatus(back);
+            require(paused.paused && paused.rejoining,"Last disconnect did not offer to resume");
+            world.missionControl(back,{MissionAction::Ready,paused.revision,true});
+            world.missionControl(back,{MissionAction::Start,paused.revision});
+            require(world.missionStatus(back).running &&
+                    glm::distance(world.players().at(back).controller.feet(),jumping)<.01f,
+                "Resuming after a disconnect sent the operator back to the mission start");
+            auto& survivor=const_cast<ServerPlayer&>(world.players().at(back));
+            for (int i=0;i<45;++i) world.step();
+            Command prone;
+            prone.sequence=survivor.resolved+1;
+            prone.movement.toggleProne=true;
+            world.submit(back,Commands{{prone}});
+            for (int i=0;i<70;++i) world.step();
+            require(survivor.controller.stance()==viewer::PlayerStance::Prone,"Operator did not go prone");
+            // Obstructions can stop a prone transition partway. Compare the
+            // actual head and hip positions, including that partial stance.
+            const auto live=survivor.campaignGait->pose();
+            const auto skin=viewer::playerSkinMatrices(live);
+            const auto head=glm::vec3(skin[viewer::playerRig::head]*glm::vec4(0,1.78f,0,1));
+            survivor.vitals.applyDamage(1,viewer::InjuryBodyPart::UpperTorso);
+            world.step();
+            const auto fallen=decodeCheckpoint(saves.read(run.id).checkpoint).fallen;
+            require(fallen.size()==checkpoint.fallen.size()+1,"Prone death did not leave one body");
+            const auto rig=viewer::playerSkeleton(fallen.back().parts);
+            require(glm::distance(rig.tips[2],head)<.01f,"Prone operator's head moved at death");
+            const auto ragdollHips=glm::vec3((rig.bones[7][3]+rig.bones[9][3])*.5f);
+            require(glm::distance(ragdollHips,live.pelvis)<.01f,"Prone operator's hips moved at death");
         }
         auto third=saves.create("Church"); saves.complete(third.id,0); saves.complete(third.id,1);
         {
@@ -1098,10 +1298,18 @@ int main(int argc,char** argv) {
         }
         Scene plain(options); if (argc<=3) fixture(plain); lobby(plain);
         roundtrip(MissionControl{MissionAction::Ready,4,true});
+        roundtrip(MissionControl{MissionAction::SaveAndExit,4});
+        MissionStatus paused;
+        paused.paused=true;
+        rejects([&] { encode(paused); });
+        paused.onHold=paused.campaign=true;
+        roundtrip(paused);
+        paused.running=true;
+        rejects([&] { encode(paused); });
         for (std::uint8_t retired : {3,4,5}) {
             rejects([&] { encode(MissionControl{static_cast<MissionAction>(retired),5,false}); });
             auto bytes=encode(MissionStatus{});
-            // Reserved byte before the empty hint (u16) and location list (u32).
+            // Invalid pause flag before the empty hint (u16) and location list (u32).
             bytes.at(bytes.size()-7)=retired;
             rejects([&] { decode(bytes.data(),bytes.size()); });
         }

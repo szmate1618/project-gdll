@@ -525,7 +525,7 @@ void payload(Wire& w, Welcome& welcome) {
 void payload(Wire&, RequestSessionSettings&) {}
 void payload(Wire& w, MissionControl& control) {
     auto action=static_cast<std::uint8_t>(control.action); w.integer(action);
-    if ((action>=3 && action<=5) || action>static_cast<std::uint8_t>(MissionAction::ReturnToField))
+    if ((action>=3 && action<=5) || action>static_cast<std::uint8_t>(MissionAction::SaveAndExit))
         throw std::runtime_error("Invalid mission action");
     control.action=static_cast<MissionAction>(action);
     w.integer(control.revision); w.flag(control.ready);
@@ -555,10 +555,9 @@ void payload(Wire& w, MissionStatus& status) {
             throw std::runtime_error("Invalid operator condition");
     });
     w.vector(status.extraction); w.vector(status.target);
-    // Keep the retired interaction byte so existing mission packets retain their layout.
-    std::uint8_t reserved = 0;
-    w.integer(reserved);
-    if (reserved) throw std::runtime_error("Invalid campaign interaction");
+    w.flag(status.paused);
+    if (status.paused && (!status.campaign || !status.onHold || status.running))
+        throw std::runtime_error("Invalid paused campaign");
     w.text(status.hint,256);
     w.list(status.locations,12,[&](viewer::MapObjective& marker) {
         w.vector(marker.position); w.text(marker.label,64); w.number(marker.radius);
@@ -957,9 +956,10 @@ void sleepPlan(Wire& w, viewer::SleepPlanState& sleep) {
             throw std::runtime_error("Invalid guard alert");
     } else if (w.reading) sleep.guardAlert = {};
 }
-constexpr std::uint32_t checkpointVersion = 5;
+constexpr std::uint32_t checkpointVersion = 6;
 void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const viewer::PlayerAttributes& attributes,
-                    std::uint32_t version = checkpointVersion) {
+                    std::optional<std::uint32_t> checkpoint = std::nullopt) {
+    const auto version = checkpoint.value_or(checkpointVersion);
     bool present = medical.has_value(); w.flag(present);
     if (!present) { medical.reset(); return; }
     viewer::PlayerHealth restored;
@@ -984,7 +984,8 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
     for (std::uint32_t i = 0; i < count; ++i) {
         std::uint64_t id = 0;
         std::uint8_t part = 0, type = 0;
-        float damage = 0, original = 0, pain = 0, weakness = 0;
+        double damage = 0, original = 0;
+        float pain = 0, weakness = 0;
         viewer::InjuryModifiers modifiers;
         if (!w.reading) {
             const auto& injury = medical->injuries()[i];
@@ -995,12 +996,21 @@ void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const
             static_assert(static_cast<unsigned>(viewer::InjuryCause::BodyImpact) < 16);
             type = static_cast<std::uint8_t>(static_cast<unsigned>(injury.type()) |
                                             (static_cast<unsigned>(injury.cause()) << 4));
-            damage = injury.damage();
-            original = injury.originalDamage(); pain = injury.pain(); weakness = injury.weakness();
+            damage = injury.preciseDamage(); original = injury.preciseOriginalDamage();
+            pain = injury.pain(); weakness = injury.weakness();
             modifiers = injury.modifiers();
         }
         w.integer(id); w.integer(part); w.integer(type);
-        w.number(damage); w.number(original); w.number(pain); w.number(weakness);
+        // Checkpoints reconstruct health from these values. Snapshots carry
+        // authoritative health separately and keep the compact wire format.
+        if (checkpoint && version >= 6) {
+            w.number(damage); w.number(original);
+        } else {
+            float current = static_cast<float>(damage), initial = static_cast<float>(original);
+            w.number(current); w.number(initial);
+            damage = current; original = initial;
+        }
+        w.number(pain); w.number(weakness);
         w.flag(modifiers.bleeding); w.flag(modifiers.swelling); w.flag(modifiers.infected);
         auto dressing = static_cast<std::uint8_t>(modifiers.dressing);
         w.integer(dressing);
@@ -1685,6 +1695,37 @@ void payload(Wire& w, ZombieSetupAck& ack) {
 // Disk format version is independent of the session protocol. Only the durable
 // record codecs are shared. Packet budgets never apply to a whole campaign.
 constexpr std::size_t checkpointLimit=15*1024*1024;
+void restoreLegacyDeaths(CampaignCheckpoint& state) {
+    // In v1–5 each positive damage fraction could round down by at most
+    // half a float epsilon relative to its value. Only infer a death when
+    // the operator also left their gear, lost their position and has a body.
+    std::vector<viewer::PlayerHealth*> candidates;
+    std::size_t dead=0;
+    for (auto& [key,op]:state.operators) {
+        const auto hp=op.health.health();
+        if (hp==0) { ++dead; continue; }
+        if (state.positions.count(key) || !op.inventory.items.empty() || op.inHand || op.health.injuries().empty()) continue;
+        if (hp<=op.health.attributes().baseStats().health*std::numeric_limits<float>::epsilon()/2)
+            candidates.push_back(&op.health);
+    }
+    // Old bodies carry no operator ID. Don't guess between possible survivors.
+    if (dead+candidates.size()>state.fallen.size()) return;
+    for (auto* health:candidates) {
+        const auto& injuries=health->injuries();
+        viewer::PlayerHealth restored;
+        restored.attributes()=health->attributes();
+        for (auto dose:health->painkillerDoses()) restored.restorePainkiller(dose);
+        double damage=0;
+        for (std::size_t i=0;i+1<injuries.size();++i) {
+            restored.addInjury(injuries[i]);
+            damage+=injuries[i].preciseDamage();
+        }
+        const auto& last=injuries.back();
+        restored.addInjury({last.bodyPart(),last.type(),1-damage,last.pain(),last.weakness(),
+            last.modifiers(),last.id(),std::max(1-damage,last.preciseOriginalDamage()),last.cause()});
+        *health=std::move(restored);
+    }
+}
 void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
     std::uint32_t version=checkpointVersion;
     w.integer(version);
@@ -1732,7 +1773,19 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
             else { visit(it->second); ++it; }
         }
     };
-    table(state.positions,[&](glm::vec3& feet){w.vector(feet);});
+    state.inferLegacySeats=version<6;
+    table(state.positions,[&](CampaignPosition& position){
+        w.vector(position.feet);
+        if (version<6) return;
+        w.integer(position.vehicle);
+        if (position.vehicle!=noVehicle) {
+            w.integer(position.seat); w.flag(position.driving);
+            if (position.vehicle>=maxVehicles || position.seat>=viewer::maxVehicleSeats ||
+                (position.driving && position.seat!=0))
+                throw std::runtime_error("Invalid campaign vehicle seat");
+        } else if (position.seat!=noVehicleSeat || position.driving)
+            throw std::runtime_error("Campaign seat without a vehicle");
+    });
     table(state.operators,[&](CampaignOperator& entry){
         playerAttributes(w,entry.health.attributes());
         std::optional<viewer::PlayerHealth> medical=entry.health;
@@ -1743,6 +1796,7 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
         inventoryRecords(w,entry.inventory,version>=3);
         craftedItem(w,entry.inHand);
     });
+    if (w.reading && version<6) restoreLegacyDeaths(state);
     groundItemsRecords(w,state.ground,65536);
     vehiclesRecords(w,state.vehicles,maxVehicles);
     windowsRecords(w,state.windows,100000);

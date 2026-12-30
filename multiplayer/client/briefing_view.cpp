@@ -12,7 +12,7 @@
 namespace multiplayer {
 namespace {
 using Clock=std::chrono::steady_clock;
-enum class Dialog { None, Pool, Reset, Recall };
+enum class Dialog { None, Pool, Reset, Recall, Exit };
 std::string color(CharacterCanvas::Color c) {
     char value[8];
     std::snprintf(value,sizeof(value),"#%02x%02x%02x",c[0],c[1],c[2]);
@@ -79,6 +79,7 @@ struct BriefingView::Impl : Rml::EventListener {
             [](const auto& m){return m.ready && !m.deployed && !m.dead;});
     }
     bool owner() const { return status.owner && status.owner==self; }
+    bool endsSession() const { return status.campaign && owner(); }
     bool join() const { return status.running && !status.victory; }
     const OperatorCondition* condition(const std::string& id) const {
         for (const auto& record:status.operators) if (record.id==id) return &record;
@@ -128,13 +129,21 @@ struct BriefingView::Impl : Rml::EventListener {
         }
         if (dialog!=Dialog::None) {
             if (id=="briefing-cancel") open(Dialog::None);
+            else if (id=="briefing-confirm" && dialog==Dialog::Exit && endsSession()) {
+                control=MissionControl{MissionAction::SaveAndExit,status.revision};
+                open(Dialog::None);
+            }
             else if (id=="briefing-confirm" && dialog==Dialog::Recall) {
                 control=MissionControl{MissionAction::Recall,status.revision};
                 open(Dialog::None);
             }
             return;
         }
-        if (id=="briefing-leave") leave=true;
+        if (id=="briefing-leave") {
+            if (!endsSession()) leave=true;
+            else if (!status.savePending || status.running) open(Dialog::Exit);
+            return;
+        }
         if (id=="briefing-report" && reportsEnabled) reportRequested=true;
         if (id=="briefing-reset" && owner() && status.onHold && !status.savePending) open(Dialog::Reset);
         if (id=="briefing-recall" && owner() && status.victory) {
@@ -188,10 +197,18 @@ struct BriefingView::Impl : Rml::EventListener {
         const bool reset=dialog==Dialog::Reset;
         show("briefing-shade",dialog!=Dialog::None);
         show("pool-panel",dialog==Dialog::Pool);
-        show("confirm-panel",dialog==Dialog::Recall || reset);
+        show("confirm-panel",dialog==Dialog::Recall || reset || dialog==Dialog::Exit);
         document->SetClass("reset",reset);
         if (dialog==Dialog::Pool) drawPool();
-        else if (dialog!=Dialog::None) {
+        else if (dialog==Dialog::Exit) {
+            text("confirm-label","CAMPAIGN OWNER   /   END SESSION");
+            text("confirm-title",status.running?"Save and exit for everyone?":"Exit for everyone?");
+            text("confirm-detail","All players will be disconnected.");
+            text("confirm-copy",join()?"Resume later from the saved positions, including vehicle seats.":
+                status.victory?"The team keeps its victory and all progress since then.":"Your saved campaign will remain available.");
+            text("briefing-confirm",status.running?"SAVE & EXIT FOR EVERYONE":"EXIT FOR EVERYONE");
+            show("hold-track",false);
+        } else if (dialog!=Dialog::None) {
             text("confirm-label",reset?"CAMPAIGN OWNER   /   RESET MISSION":"CAMPAIGN OWNER   /   RECALL");
             text("confirm-title",reset?"Reset "+status.missionName+" for everyone?":"Recall everyone to briefing?");
             text("confirm-detail",reset?status.progress:fieldNames);
@@ -223,7 +240,8 @@ struct BriefingView::Impl : Rml::EventListener {
         text("briefing-objective",status.onHold?status.progress:status.objective);
         text("briefing-notice",!error.empty()?error:status.notice);
         text("briefing-count",std::to_string(status.members.size())+(status.race?" / 8 DRIVERS":" / 8 SURVIVORS"));
-        text("briefing-kicker",status.finished?"CAMPAIGN COMPLETE":debrief?"MISSION ON HOLD   /   DEBRIEFING":status.onHold?"MISSION ON HOLD":
+        text("briefing-kicker",status.finished?"CAMPAIGN COMPLETE":status.paused?"MISSION PAUSED":
+            debrief?"MISSION ON HOLD   /   DEBRIEFING":status.onHold?"MISSION ON HOLD":
             status.victory?"VICTORY SECURED   /   NEXT MISSION":status.running?"MISSION IN PROGRESS":"MISSION BRIEFING");
         std::string rows;
         int count=0; fieldNames.clear();
@@ -250,11 +268,14 @@ struct BriefingView::Impl : Rml::EventListener {
         show("briefing-report", reportsEnabled);
         show("briefing-return",status.canReturn);
         show("briefing-save",status.savePending && !status.running);
+        show("briefing-leave",!endsSession() || !status.savePending || status.running);
+        text("briefing-leave",!endsSession()?"LEAVE SESSION":status.running?"SAVE & EXIT FOR EVERYONE":"EXIT FOR EVERYONE");
         text("briefing-ready",dead()?"CHOOSE OPERATOR":join()?(status.rejoining?"REJOIN MISSION":"JOIN MISSION"):ready()?"NOT READY":"READY");
-        text("briefing-start",status.onHold?"RETRY MISSION":"START MISSION");
+        text("briefing-start",status.paused?"RESUME MISSION":status.onHold?"RETRY MISSION":"START MISSION");
         text("briefing-hint",status.finished?"This run is saved on the host. Leave to select or create another run.":
             dead()?"Choose another operator or generate a replacement. Your equipment is still in the field.":
-            status.onHold?"Retry keeps the current world, injuries and equipment.":
+            status.paused?"Resume at your saved positions. New operators deploy at the mission start.":
+            status.onHold?"Retry from the mission start. The world, injuries and equipment stay as you left them.":
             status.victory?"Prepare for the next mission while the team finishes in the field.":
             join()?"Your team is deployed. Join when you are ready.":self==status.coordinator?
             "Ready up, then start when everyone is ready.":"Ready up when prepared. Your leader starts the mission.");
@@ -272,7 +293,7 @@ void BriefingView::setEditor(MenuView* menu,CharacterCreation* creation) { impl_
 bool BriefingView::editing() const { return impl_->editing; }
 void BriefingView::draw(const MissionStatus& status,std::uint32_t self,int width,int height) {
     auto& in=*impl_;
-    if ((in.dialog==Dialog::Reset || in.dialog==Dialog::Recall) &&
+    if ((in.dialog==Dialog::Reset || in.dialog==Dialog::Recall || in.dialog==Dialog::Exit) &&
         (status.revision!=in.status.revision || status.owner!=self)) in.open(Dialog::None);
     in.status=status; in.self=self; in.width=width; in.height=height;
     if (in.editing) {

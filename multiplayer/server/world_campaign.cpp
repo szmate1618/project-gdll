@@ -1,5 +1,7 @@
 #include "world.hpp"
 #include "inventory_state.hpp"
+#include "player_pose.hpp"
+#include "player_fall_pose.hpp"
 #include "simulation_clock.hpp"
 #include "window_layer.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -22,7 +24,7 @@ void World::loadOperator(ServerPlayer& p) {
     p.weapons.synchronizeOwnership(p.inventory,viewer::punchSlot,0,{},magazines);
     if (saved.inHand) p.weapons.equipCrafted(viewer::restoreCraftedItem(*saved.inHand));
 }
-void World::storeOperator(ServerPlayer& p) {
+void World::storeOperator(std::uint32_t id,ServerPlayer& p) {
     auto& saved=checkpoint_.operators[p.key()];
     saved.health=p.vitals.healthState();
     saved.damageEvents=p.vitals.damageEvents();
@@ -30,9 +32,42 @@ void World::storeOperator(ServerPlayer& p) {
     saved.inHand.reset();
     if (const auto* item=p.weapons.craftedItem(); item && !p.inventory.find(item->id()))
         saved.inHand=viewer::captureCraftedItem(*item);
+    if (p.vitals.health()<=0) {
+        checkpoint_.positions.erase(p.key());
+        return;
+    }
+    auto& position=checkpoint_.positions[p.key()];
+    position={p.controller.feet()};
+    const auto car=vehicleSeats_.car(id);
+    const auto seat=vehicleSeats_.seat(id);
+    if (car!=noVehicle && seat!=viewer::vehicleTrunk && !vehicleSeats_.access(id).climb) {
+        // A teammate may have taken this seat after its previous occupant
+        // retreated. Only the current occupant can reclaim it on reload.
+        for (auto& [key,previous]:checkpoint_.positions)
+            if (previous.vehicle==car && previous.seat==seat) previous={previous.feet};
+        position.vehicle=car;
+        position.seat=seat;
+        position.driving=vehicleSeats_.access(id).driving;
+    }
+}
+void World::releaseRagdoll(std::uint32_t id,ServerPlayer& p) {
+    const auto state=playerPoseState(id,p);
+    OperatorBody body;
+    body.appearance=p.appearance;
+    if (state.physical) body.parts=state.physical->parts;
+    else if (const auto fixed=physicalOrSeatedPose(state,scene_.vehicles.get(),seatFits_))
+        body.parts=viewer::physicalParts(*fixed);
+    else {
+        const viewer::PlayerGround ground(*scene_.collision,&scene_.floorplans->stairs());
+        const PlayerPoseSources sources{scene_.vehicles.get(),scene_.boxes.get(),scene_.groundItems.get()};
+        if (!p.campaignGait) p.campaignGait=std::make_unique<viewer::PlayerLocomotion>(playerGaits_);
+        p.campaignGait->update(tickSeconds,poseMovement(state,sources.vehicles),ground);
+        viewer::PlayerUpperBody upper;
+        body.parts=viewer::physicalParts(locomotionPalette(state,p.campaignGait->pose(),upper,ground,sources,0,true,{}));
+    }
+    fallen_.add(scene_.physics,body,p.velocity);
 }
 void World::dropOperator(ServerPlayer& p) {
-    fallen_.add(scene_.physics,p.controller.feet(),glm::radians(90.f-p.camera.yawDegrees()),p.velocity,p.appearance);
     // HandInventory::release has already unreserved any physical prop and
     // removed its inventory reservation. Guns and hotbar slots reference the
     // same physical items by ID. Only a loose crafted item can be additional.
@@ -53,6 +88,9 @@ void World::dropOperator(ServerPlayer& p) {
 void World::withdraw(std::uint32_t id) {
     auto& p=players_.at(id);
     if (!p.deployed) return;
+    // Sample before releasing the grip, resetting the fall or leaving the seat.
+    if (p.vitals.health()<=0) releaseRagdoll(id,p);
+    p.campaignGait.reset();
     p.handInventory.release(p.interaction,*scene_.groundItems,p.weapons);
     p.inventoryDrag.cancel();
     p.pendingInventoryActions.clear();
@@ -61,18 +99,15 @@ void World::withdraw(std::uint32_t id) {
     p.interaction.cancel();
     p.context={};
     p.body.follow(p.camera.position(),p.camera.direction(),false);
-    vehicleSeats_.leave(id);
     sleepPlan_.leave(id,viewer::SimulationClock::instance().seconds());
     p.weapons.cancelTrigger();
     p.deployed=p.missionReady=p.choosingVictory=false;
     p.campaignSlot.reset();
     p.pending.clear(); p.held={}; p.started=false;
-    if (p.vitals.health()<=0) {
-        checkpoint_.positions.erase(p.key());
-        dropOperator(p);
-    } else checkpoint_.positions[p.key()]=p.controller.feet();
+    if (p.vitals.health()<=0) dropOperator(p);
     p.fall.reset();
-    storeOperator(p);
+    storeOperator(id,p);
+    vehicleSeats_.leave(id);
 }
 
 void World::restoreEnvironment() {
@@ -102,7 +137,18 @@ void World::restoreEnvironment() {
             pose.wheels[i]=glm::translate(glm::mat4(1),s.wheels[i].center)*glm::mat4_cast(s.wheels[i].rotation);
         scene_.vehicles->resetParked(s.id,pose);
         scene_.vehicles->setRadioOn(s.id,s.radioOn);
+        if (checkpoint_.inferLegacySeats) {
+            // Older saves recorded the exact seated feet, but no ignition state.
+            for (std::size_t seat=0;seat<scene_.vehicles->config(s.id).seats.size();++seat) {
+                const auto feet=viewer::vehicleSeat(*scene_.vehicles,s.id,seat)-glm::vec3(0,viewer::FPSConfig{}.eyeHeight,0);
+                for (auto& [key,position]:checkpoint_.positions) if (glm::distance(feet,position.feet)<.001f) {
+                    position.vehicle=s.id;
+                    position.seat=static_cast<std::uint8_t>(seat);
+                }
+            }
+        }
     }
+    checkpoint_.inferLegacySeats=false;
 }
 bool World::saveCampaign(bool advance) {
     // A held item can temporarily exist both in storage and as a reserved
@@ -113,11 +159,7 @@ bool World::saveCampaign(bool advance) {
     });
     if (saveDeferred_) return false;
     try {
-        for (auto& [id,p]:players_) if (p.deployed) {
-            (void)id;
-            storeOperator(p);
-            checkpoint_.positions[p.key()]=p.controller.feet();
-        }
+        for (auto& [id,p]:players_) if (p.deployed) storeOperator(id,p);
         checkpoint_.fingerprint=scene_.fingerprint;
         campaign_->capture(checkpoint_);
         checkpoint_.fallen=fallen_.capture();
@@ -156,8 +198,11 @@ bool World::saveCampaign(bool advance) {
         return false;
     }
 }
-void World::finishField(const std::string& reason) {
+void World::finishField(const std::string& reason,FieldEnd end) {
     for (auto& [id,p]:players_) if (p.deployed) withdraw(id);
+    // Both paths retain the field. Only a pause retains return points and
+    // seats, including those of operators who left before the last survivor.
+    if (end==FieldEnd::Retry) checkpoint_.positions.clear();
     missionRunning_=false;
     recall_.reset();
     ++missionRevision_;
@@ -171,7 +216,7 @@ void World::finishField(const std::string& reason) {
     }
 }
 void World::closeSession() {
-    if (campaign_ && missionRunning_) finishField("Session closed.");
+    if (campaign_ && missionRunning_) finishField("Session closed.",FieldEnd::Pause);
     if (savePending_) throw std::runtime_error(missionNotice_);
 }
 void World::resetMission() {
@@ -191,6 +236,6 @@ void World::resetMission() {
     } catch (const std::exception& e) { missionNotice_=std::string("Cannot reset mission. ")+e.what(); }
 }
 void World::updateRecall(Clock::time_point now) {
-    if (recall_ && now>=*recall_) finishField("Team recalled. Progress saved.");
+    if (recall_ && now>=*recall_) finishField("Team recalled. Progress saved.",FieldEnd::Victory);
 }
 } // namespace multiplayer

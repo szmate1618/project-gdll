@@ -15,6 +15,7 @@ constexpr int interruptedConnection = k_ESteamNetConnectionEnd_App_Min + 1;
 constexpr int resumeUnavailable = k_ESteamNetConnectionEnd_App_Min + 2;
 constexpr int outgoingSizeLimit = k_ESteamNetConnectionEnd_App_Min + 3;
 constexpr int malformedMessage = k_ESteamNetConnectionEnd_App_Min + 4;
+constexpr int campaignSaved = k_ESteamNetConnectionEnd_App_Min + 5;
 inline bool canReconnect(int reason) {
     return reason == interruptedConnection || reason == k_ESteamNetConnectionEnd_Remote_Timeout ||
         reason == k_ESteamNetConnectionEnd_Misc_Timeout || reason == k_ESteamNetConnectionEnd_Misc_PeerSentNoConnection ||

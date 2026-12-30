@@ -25,11 +25,11 @@
 #include <thread>
 
 namespace multiplayer {
-void runServer(ServerOptions serverOptions, const ServerSettings& settings,
+ServerExit runServer(ServerOptions serverOptions, const ServerSettings& settings,
                const std::function<bool()>& shouldStop,
                const std::function<void(std::uint16_t)>& ready,
                const std::function<void(double)>& simulationMilliseconds) {
-    if (shouldStop()) return;
+    if (shouldStop()) return ServerExit::Stopped;
     auto& options = serverOptions.scene;
     if (options.campaignMode) {
         if (serverOptions.generatedScenario || !serverOptions.scenario.empty()) throw std::runtime_error("Choose campaign or a scenario");
@@ -95,7 +95,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     multiplayer::Scene scene(options, populationLoader, scenarioPlayer, SceneRole::Authority, dogPopulationLoader,
         selectedScenario ? selectedScenario->race : std::nullopt, settings.preload);
     const auto configuration = sessionSettings(options, scene);
-    if (shouldStop()) return;
+    if (shouldStop()) return ServerExit::Stopped;
     viewer::WindowSave windowSave(scene.collision->windows(),serverOptions.windowSave,scene.mapSource);
     multiplayer::World world(scene,{true,serverOptions.briefingTitle,serverOptions.briefingDescription,
         serverOptions.campaignRun,serverOptions.campaignDirectory.empty()?campaignSaveDirectory():serverOptions.campaignDirectory,
@@ -108,7 +108,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     }
     multiplayer::Network network(options.fakeLagMs, options.fakeLossPercent);
     network.listen(settings.loopbackOnly ? 0 : options.port, settings.loopbackOnly, settings.capacity);
-    if (shouldStop()) return;
+    if (shouldStop()) return ServerExit::Stopped;
     if (ready) ready(network.listeningPort());
     using Clock = std::chrono::steady_clock;
     std::optional<diagnostics::Receiver> reports;
@@ -323,6 +323,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 } else if (const auto* control=std::get_if<MissionControl>(&message); control && peer.id) {
                     const auto previous=world.players().at(peer.id).operatorRevision;
                     world.missionControl(peer.id,*control);
+                    if (world.savedAndExiting()) break;
                     if (world.players().at(peer.id).operatorRevision!=previous) {
                         appearances.replace(peer.id);
                         peer.name=world.players().at(peer.id).characterName;
@@ -354,6 +355,7 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
                 disconnect(c, error.what(), joined ? malformedMessage : k_ESteamNetConnectionEnd_App_Generic);
             }
         }
+        if (world.savedAndExiting()) break;
         const auto now = Clock::now();
         if (now>=nextBriefing) {
             for (const auto& recipient : peers) {
@@ -407,19 +409,27 @@ void runServer(ServerOptions serverOptions, const ServerSettings& settings,
     }
     world.closeSession();
     windowSave.flush();
+    if (world.savedAndExiting()) {
+        for (const auto& peer:peers)
+            network.close(peer.first,"Campaign saved. The host ended the session for everyone.",campaignSaved);
+        return ServerExit::CampaignSaved;
+    }
     std::cout << "SERVER ticks=" << world.tick() << " players=" << world.players().size() << '\n';
+    return ServerExit::Stopped;
 }
 
 LocalServer::LocalServer(ServerOptions options, ServerSettings settings) {
     worker_ = std::thread([this, options = std::move(options), settings] {
         try {
-            runServer(options, settings, [this] { return stop_.load(); }, [this](std::uint16_t port) {
+            const auto outcome=runServer(options, settings, [this] { return stop_.load(); }, [this](std::uint16_t port) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 state_.port = port;
             }, [this](double milliseconds) {
                 std::lock_guard<std::mutex> lock(mutex_);
                 state_.simulationMilliseconds = milliseconds;
             });
+            std::lock_guard<std::mutex> lock(mutex_);
+            state_.exit=outcome;
         } catch (const std::exception& error) {
             std::lock_guard<std::mutex> lock(mutex_);
             state_.error = error.what();

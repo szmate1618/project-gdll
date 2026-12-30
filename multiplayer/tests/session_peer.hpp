@@ -27,6 +27,7 @@ struct Peer {
     multiplayer::Hello hello;
     multiplayer::ResumeToken token{};
     std::string ended;
+    int endReason=0;
     std::size_t population = 0, snapshots = 0;
     std::uint32_t id = 0;
     std::uint64_t tick = 0;
@@ -43,7 +44,10 @@ struct Peer {
             if (event.state == k_ESteamNetworkingConnectionState_Connected)
                 network.send(connection, hello, true);
             if (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
-                event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) ended = event.reason;
+                event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
+                ended = event.reason;
+                endReason = event.endReason;
+            }
         }
         for (const auto& [c, message] : messages) {
             (void)c;

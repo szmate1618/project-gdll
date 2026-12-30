@@ -25,6 +25,14 @@ body.mission-menu { background-color: #111315b3; }
 .death #mission-title { color: #ec9690; }
 .death #mission-abandon { display: none; }
 #mission-panel #mission-report { display: none; }
+#mission-panel #mission-save-exit { display: none; }
+.campaign-host #mission-panel #mission-save-exit { display: block; color: #ffe193; }
+.campaign-host #mission-panel { margin-top: -205dp; }
+.campaign-host.confirming #mission-copy, .campaign-host.confirming #mission-debriefing { display: none; }
+/* Keep the confirmation clear of the original exit button on a double click. */
+.campaign-host.confirming #mission-panel { margin-top: -224dp; }
+.campaign-host.confirming .mission-description { line-height: 19dp; color: #d3d8d5; margin-bottom: 15dp; }
+.campaign-host.confirming #mission-panel #mission-confirm { color: #ffe193; border-color: #ffe193; }
 .reports #mission-panel #mission-report { display: block; }
 .reports #mission-panel { margin-top: -182dp; }
 .reports.campaign #mission-panel { margin-top: -210dp; }

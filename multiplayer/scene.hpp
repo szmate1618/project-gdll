@@ -90,7 +90,8 @@ void applySettingsDefaults(Options& options, const viewer::Settings& settings);
 std::string sceneFingerprint(const Options& options, std::size_t count, glm::vec3 spawnEye,
                              const std::vector<std::filesystem::path>& content,
                              const std::string& generatedGeometryFingerprint = {},
-                             const viewer::MapSource* map = nullptr);
+                             const viewer::MapSource* map = nullptr,
+                             std::vector<std::string>* legacyCampaignFingerprints = nullptr);
 using ZombiePopulationLoader = std::function<viewer::ZombieLayer(
     viewer::ZombieModelLoad&, const viewer::CollisionWorld&, const viewer::Model&, std::size_t dormant)>;
 using DogPopulationLoader = std::function<viewer::DogLayer(
@@ -136,6 +137,7 @@ struct Scene {
     viewer::DayNightCycle dayNight;
     bool birdsEnabled = false;
     std::string fingerprint;
+    std::vector<std::string> legacyCampaignFingerprints; // Host saves only, never accepted for joining a session.
     const viewer::Weapons initialWeapons;
     const viewer::PlayerInventory initialInventory;
 };

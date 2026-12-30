@@ -145,6 +145,31 @@ Interior lowerSanctuary(Scene& scene,const viewer::HouseFloorplan& plan) {
 
 }
 
+bool CampaignSession::restorePosition(viewer::FPSController& controller, glm::vec3 savedFeet) const {
+    const auto& world=*scene_.collision;
+    const auto& cfg=controller.config();
+    const glm::vec3 eye(0,cfg.eyeHeight,0);
+    if (controller.startFalling(savedFeet+eye,world)) return true;
+
+    // A seat can put the saved feet below the road. Search outwards on the
+    // same level, testing every candidate against the actual player capsule.
+    // Static support keeps a nearby truck roof or a movable prop out of the search.
+    const float minimumNormal=std::cos(glm::radians(cfg.maxSlopeDegrees));
+    for (float radius : {0.f,.5f,1.f,1.5f,2.f,3.f,4.f}) {
+        const int samples=radius==0 ? 1 : 16;
+        for (int i=0;i<samples;++i) {
+            const float angle=glm::radians(360.f*i/samples);
+            auto feet=savedFeet+radius*glm::vec3(std::cos(angle),0,std::sin(angle));
+            const auto floor=world.staticGroundAt(feet.x,feet.z,savedFeet.y-1,savedFeet.y+1);
+            if (!floor || floor->normal.y<minimumNormal) continue;
+            feet.y=floor->height+cfg.radius*(1/floor->normal.y-1)+.01f;
+            if (world.water().immersion(feet)>=.67f*cfg.height) continue;
+            if (controller.startFalling(feet+eye,world)) return true;
+        }
+    }
+    return false;
+}
+
 glm::vec3 CampaignSession::ground(glm::vec2 p, float radius) const {
     const auto hit = scene_.collision->groundAt(p.x,p.y,scene_.model.boundsMin.y-1,scene_.model.boundsMax.y+1,true);
     if (hit && hit->normal.y >= .9f) {

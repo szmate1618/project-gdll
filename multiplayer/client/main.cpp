@@ -74,6 +74,8 @@ int main(int argc, char** argv) {
             try {
                 auto options = game.scene;
                 multiplayer::LocalSession local;
+                message = "Session ended.";
+                local.endMessage = &message;
                 multiplayer::HostRejoin hostRejoin;
                 if (mode == multiplayer::GameMode::Host) local.hostRejoin = &hostRejoin;
 #ifdef MP_GRAPHICS
@@ -121,7 +123,10 @@ int main(int argc, char** argv) {
                 const auto checkServer = [&] {
                     if (!server) return;
                     const auto state = server->state();
-                    if (state.finished) throw std::runtime_error(state.error.empty() ? "Local server stopped" : state.error);
+                    // A host save closes the socket normally. Let the client
+                    // process that event and finish its replay before returning.
+                    if (state.finished && state.exit!=multiplayer::ServerExit::CampaignSaved)
+                        throw std::runtime_error(state.error.empty() ? "Local server stopped" : state.error);
                 };
                 const auto started = std::chrono::steady_clock::now();
                 const auto play = [&] {
@@ -144,7 +149,6 @@ int main(int argc, char** argv) {
                     return false;
                 });
                 else play();
-                message = "Session ended.";
 #ifdef MP_GRAPHICS
                 if (diagnostics) diagnostics->record("session ended");
 #endif

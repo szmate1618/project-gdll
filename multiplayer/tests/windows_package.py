@@ -101,10 +101,11 @@ def check_contents(package):
     editor = (package / "ui/main-menu.rml").read_text(encoding="utf-8")
     for name in ("briefing", "mission-menu", "report"):
         page = (package / "ui" / (name + ".rml")).read_text(encoding="utf-8")
-        for control in {"briefing": ("briefing-report",), "mission-menu": ("mission-report",),
+        for control in {"briefing": ("briefing-report",),
+                        "mission-menu": ("mission-report", "mission-save-exit", "mission-question", "mission-description"),
                         "report": ("logs", "settings", "system", "hardware", "dump", "auto", "preview", "send")}[name]:
             if f'id="{control}"' not in page:
-                raise RuntimeError("Missing report control " + control)
+                raise RuntimeError("Missing packaged UI control " + control)
     if 'id="hosting-rejoin"' not in editor:
         raise RuntimeError("Packaged hosting menu is missing the rejoin control")
     for control in ("open-settings", "privacy-tab", "generate-crash-dumps", "settings-back"):

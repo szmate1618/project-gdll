@@ -1042,6 +1042,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     viewer::FirearmSight firearmSight;
     if (in.hud) in.hud->setGroundItems(*scene.groundItems, inventoryWeapons, *scene.collision);
 #endif
+    bool hostEndedSession=false;
     while (!graphics.closed() && !in.leave) {
 #ifdef MP_GRAPHICS
         // Without a buffer swap there is no VSync wait. Count the work done
@@ -1159,6 +1160,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         }
 #endif
         for (const auto& event : network.events) {
+            if (event.connection==connection && event.state==k_ESteamNetworkingConnectionState_ClosedByPeer &&
+                event.endReason==campaignSaved) {
+                if (local.endMessage) *local.endMessage="Campaign saved. The host ended the session for everyone.";
+                hostEndedSession=true;
+                break;
+            }
 #ifdef MP_GRAPHICS
             if (log && event.connection == connection && (event.state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
                 event.state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally)) {
@@ -1171,6 +1178,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
             link.event(event, now);
         }
+        if (hostEndedSession) break;
         for (const auto& [c, message] : messages) try {
             if (c != link.handle()) continue;
             if (const auto* welcome = std::get_if<multiplayer::Welcome>(&message)) {
@@ -2104,7 +2112,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     hudState.missionHint=missionStatus.hint;
                     hudState.missionName=missionStatus.missionName;
                     hudState.missionMode=viewer::MissionMenuMode::Campaign;
-                    hudState.missionNotice="Only you return to briefing. Your team can keep going and you can rejoin while the mission is active.";
+                    hudState.canSaveAndExit=self && self==missionStatus.owner;
+                    hudState.missionNotice="Retreat sends you to briefing. If everyone retreats, the team retries from the mission start.";
                     if (missionStatus.victory) {
                         hudState.missionMode=viewer::MissionMenuMode::Victory;
                         // Deployed players still see the mission they won while others brief for the next one.
@@ -2172,6 +2181,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 if (const auto action = graphics.hud->takeMissionMenuAction()) {
                     if (*action == viewer::MissionMenuAction::Report) openReport();
                     else if (in.deathNotice) in.deathNotice=false;
+                    else if (*action==viewer::MissionMenuAction::SaveAndExit)
+                        network.send(connection,MissionControl{MissionAction::SaveAndExit,missionStatus.revision},true);
                     else if (*action==viewer::MissionMenuAction::Abandon) {
                         const auto decision=missionStatus.victory ? MissionAction::AcceptVictory :
                             missionStatus.campaign ? MissionAction::Retreat : MissionAction::Abandon;
@@ -2257,18 +2268,20 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         << " moving_dogs=" << std::count_if(scene.dogs.instances.begin(),scene.dogs.instances.end(),[](const auto& dog){return !dog.removed && dog.walking;});
     if (ownState.arena) std::cout << " arena_wave=" << ownState.arena->wave << " equipped_slot=" << unsigned(ownState.slot);
     std::cout << '\n';
-    if (!prediction.ready() && !feedback) throw std::runtime_error("Session ended before spawn");
+    if (!hostEndedSession && !prediction.ready() && !feedback) throw std::runtime_error("Session ended before spawn");
 #ifdef MP_GRAPHICS
     if (log) log->record("leaving session");
 #endif
-    link.leave();
-    if (!prediction.ready()) return cancelJoin();
+    if (!hostEndedSession) {
+        link.leave();
+        if (!prediction.ready()) return cancelJoin();
+    }
 #ifdef MP_GRAPHICS
     graphics.voice.reset(); // Release microphone before waiting for departure acknowledgement.
 #endif
     // Give the server a bounded opportunity to acknowledge departure and release grabs.
     const auto deadline = Clock::now() + std::chrono::milliseconds(500);
-    while (Clock::now() < deadline) {
+    while (!hostEndedSession && Clock::now() < deadline) {
         network.receive();
         bool closed = false;
         for (const auto& event : network.events)

@@ -27,7 +27,8 @@ def check_credits(package):
     for document, controls in {
         "briefing": ("briefing-reset", "briefing-recall", "briefing-return", "briefing-pool", "briefing-random",
                      "failure-debriefing", "briefing-report"),
-        "mission-menu": ("mission-title", "mission-debriefing", "mission-copy", "mission-resume", "mission-abandon", "mission-report"),
+        "mission-menu": ("mission-title", "mission-debriefing", "mission-copy", "mission-resume", "mission-abandon",
+                         "mission-save-exit", "mission-question", "mission-description", "mission-report"),
         "report": ("logs", "settings", "system", "hardware", "dump", "auto", "preview", "send"),
         "main-menu": ("character-random", "character-use", "hosting-rejoin", "open-settings",
                       "privacy-tab", "generate-crash-dumps", "settings-back"),
