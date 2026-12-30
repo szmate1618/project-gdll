@@ -46,6 +46,9 @@ and ambient occlusion off and on.
 The [Cached and Full comparison](benchmarks/daylight-tree-detail-2026-12-28.md)
 repeats those settings with canopy shading and checks the rendered colours
 and depth against the general tree shader.
+The [daylight tree weather and lighting trials](benchmarks/daylight-tree-weather-2026-12-30.md)
+measure Low detail, changing weather, extra lights and a separate experiment
+with cached wall and ground materials.
 The [distant wall lighting comparison](benchmarks/distant-wall-normals-2026-12-28.md)
 measures frame times, load time and GPU storage on the Máriabesnyő wheat
 field and Gödöllő town routes with ambient occlusion off and on. It covers

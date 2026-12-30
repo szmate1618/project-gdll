@@ -386,6 +386,7 @@ void Renderer::release() noexcept {
     glDeleteProgram(indexedTreeDepth_.program);
     glDeleteProgram(indexedTreeClippedDepth_.program);
     glDeleteProgram(indexedTreeColor_.program);
+    glDeleteProgram(daylightTreeColor_.program);
     for (const auto& shader : clearDayTreeColors_) glDeleteProgram(shader.program);
     glDeleteFramebuffers(1, &framebuffer_);
     glDeleteTextures(1, &colorBuffer_);
@@ -901,7 +902,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
             if (shader.wind >= 0) glUniform3f(shader.wind, float(animationSeconds), maxTreeBend, weather_.wind);
         };
         prepareTrees(cameraTreeDepthShader());
-        sceneStats_.clearDayTrees = canUseClearDayTrees(lighting, atmosphere, beams);
+        chooseDaylightTreeColor(lighting, atmosphere, beams);
         prepareTrees(cameraTreeColorShader());
     } else if (treeProgram_) {
         selectTreeShader();

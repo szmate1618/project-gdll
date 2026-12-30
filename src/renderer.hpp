@@ -150,7 +150,8 @@ struct SceneRenderStats {
     bool deferredTerrain = false;
     bool halfResolutionTerrain = false;
     bool earlyTreeDepth = false; // Nearby leaf masks before direct terrain shading.
-    bool clearDayTrees = false; // Indexed tree colour with local flashlight and up to one car beam.
+    bool daylightTrees = false; // Indexed colour with fixed masks and fog starting at the eye.
+    bool clearDayTrees = false; // Subset with a local flashlight and at most one car beam.
     float terrainCoverage = -1.f; // Last usable fraction of camera samples, or unknown.
     int terrainQueryLag = 0;      // Frames for a newly received result, zero otherwise.
     bool terrainQueryIssued = false;
@@ -799,8 +800,8 @@ private:
                                const OcclusionView* cachedVisibility = nullptr);
     std::vector<VisibilityBounds> uploadTrees(const TreeLayer& trees, const ForestLayer* forests);
     void uploadTreeRecords(const std::string& treeDefines);
-    bool canUseClearDayTrees(const DayNightLighting& lighting, const Atmosphere& atmosphere,
-                             const SceneBeams& beams) const;
+    void chooseDaylightTreeColor(const DayNightLighting& lighting, const Atmosphere& atmosphere,
+                                 const SceneBeams& beams);
     void selectTreeShader();
     void drawTrees(const glm::mat4& projectionView, TreePass pass,
                    const OcclusionView* occlusion = nullptr, bool reuseCaptureSelection = false);
@@ -957,12 +958,11 @@ private:
         GLint records = -1, wind = -1;
     };
     IndexedTreeShader indexedTreeColor_, indexedTreeDepth_, indexedTreeClippedDepth_;
+    IndexedTreeShader daylightTreeColor_;
     std::array<IndexedTreeShader, cosmeticDetailNames.size()> clearDayTreeColors_{};
-    const IndexedTreeShader& clearDayTreeShader() const {
-        return clearDayTreeColors_.at(static_cast<std::size_t>(cosmeticDetail_));
-    }
     const IndexedTreeShader& cameraTreeColorShader() const {
-        return sceneStats_.clearDayTrees ? clearDayTreeShader() : indexedTreeColor_;
+        if (sceneStats_.clearDayTrees) return clearDayTreeColors_.at(static_cast<std::size_t>(cosmeticDetail_));
+        return sceneStats_.daylightTrees ? daylightTreeColor_ : indexedTreeColor_;
     }
     const IndexedTreeShader& cameraTreeDepthShader() const {
         return forestViewRange_ ? indexedTreeClippedDepth_ : indexedTreeDepth_;

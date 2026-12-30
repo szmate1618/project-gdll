@@ -164,11 +164,13 @@ void checkDetailLevels(const viewer::TreeLayer& source, const viewer::Camera& ca
     viewer::Renderer::checkErrors("canopy detail levels");
 }
 
-void checkClearDayTrees(const viewer::TreeLayer& source, viewer::Camera camera) {
+void checkDaylightTrees(const viewer::TreeLayer& source, viewer::Camera camera) {
     using viewer::CosmeticDetail;
     const auto tree = texturedTree(source);
     const viewer::Model town;
-    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>());
+    viewer::VehicleConfig car;
+    car.id = "toyota_corolla_1999"; // Has fitted brake and reversing lamps.
+    viewer::VehicleLayer cars(std::make_shared<viewer::PhysicsWorld>(), {car});
     viewer::Renderer renderer(town, VIEWER_SHADER_DIR, &tree);
     renderer.resize(width, height);
     renderer.setSky(true, true);
@@ -179,37 +181,45 @@ void checkClearDayTrees(const viewer::TreeLayer& source, viewer::Camera camera) 
     camera.setPosition({0,6,-14});
     const auto draw = [&](bool specialized) {
         renderer.render(camera);
-        require(renderer.sceneStats().clearDayTrees == specialized, "Wrong daylight tree program");
+        require(renderer.sceneStats().daylightTrees == specialized, "Wrong daylight tree program");
         require(renderer.treeStats().visible == 1, "Missing daylight tree");
     };
-    // A second flashlight aimed away from the card forces the full lighting
-    // path without adding any light. Compare the entire mask and its colour.
-    const auto away = viewer::flashlightView(camera.aimed({0,0,1}));
+    // A point light far outside the scene forces the general tree shader
+    // while leaving the card's illumination and mask unchanged.
     std::vector<unsigned char> rgb(width * height * 3), reference(rgb.size());
     std::vector<float> depth(width * height), referenceDepth(depth.size());
     const auto compare = [&](bool enabled) {
         renderer.setFlashlight(enabled);
-        draw(true);
-        const float leaf = brightness(camera, {1,6,-24});
-        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
-        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
-        renderer.setRemoteFlashlights({away});
+        renderer.setExplosionLights({{{0,6,1000}, glm::vec3(2), 1}});
         draw(false);
         glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, reference.data());
         glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, referenceDepth.data());
+        renderer.setExplosionLights({});
+        draw(true);
+        glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+        glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
         require(depth == referenceDepth, "Daylight trees changed the depth mask");
         for (std::size_t i = 0; i < rgb.size(); ++i)
             require(std::abs(rgb[i] - reference[i]) <= 1, "Daylight trees changed the colour");
-        renderer.setRemoteFlashlights({});
-        return leaf;
+        return brightness(camera, {1,6,-24});
     };
-    renderer.setCosmeticDetail(CosmeticDetail::Low, town);
-    draw(false);
-    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Cached, CosmeticDetail::Full}) {
+    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Low, CosmeticDetail::Cached, CosmeticDetail::Full}) {
         renderer.setCosmeticDetail(detail, town);
         const float ambient = compare(false);
         require(compare(true) > ambient + 2, "Daylight trees lost the local flashlight");
+        require(renderer.sceneStats().clearDayTrees, "Local flashlight disabled the clear daylight program");
     }
+    // The shared daylight program must pick up detail changes immediately.
+    viewer::WeatherState weather;
+    weather.clouds = 1.f;
+    weather.overcast = .5f;
+    renderer.setWeather(weather);
+    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Low, CosmeticDetail::Cached, CosmeticDetail::Full}) {
+        renderer.setCosmeticDetail(detail, town);
+        compare(false);
+        require(!renderer.sceneStats().clearDayTrees, "Overcast used the clear sky colour");
+    }
+    renderer.setWeather({});
     // Check an immediate change back from Full and the canopy toggle.
     renderer.setCosmeticDetail(CosmeticDetail::Cached, town);
     renderer.setTreeCanopyShading(false);
@@ -217,28 +227,35 @@ void checkClearDayTrees(const viewer::TreeLayer& source, viewer::Camera camera) 
     renderer.setTreeCanopyShading(true);
     renderer.setCosmeticDetail(CosmeticDetail::Off, town);
     const float ambient = compare(false);
-    renderer.setFlashlight(true);
-    draw(true);
+    renderer.setRemoteFlashlights({viewer::flashlightView(camera.aimed({0,0,1}))});
+    require(compare(false) == ambient, "Remote flashlight lit a tree behind it");
+    require(!renderer.sceneStats().clearDayTrees, "Remote lights used the single flashlight program");
+    renderer.setRemoteFlashlights({viewer::flashlightView(camera)});
+    require(compare(false) > ambient + 2, "Daylight trees lost the remote flashlight");
+    renderer.setRemoteFlashlights({});
     renderer.setMuzzleFlash({{1,6,-23}, glm::vec3(2), 5});
-    draw(false);
-    require(brightness(camera, {1,6,-24}) > ambient + 30, "Daylight trees lost muzzle lighting");
+    require(compare(false) > ambient + 30, "Daylight trees lost muzzle lighting");
     renderer.setMuzzleFlash({});
     draw(true);
     renderer.setExplosionLights({{{1,6,-23}, glm::vec3(2), 5}});
     draw(false);
     renderer.setExplosionLights({});
-    viewer::WeatherState weather;
-    weather.clouds = 1.f;
-    renderer.setWeather(weather);
-    draw(true);
-    weather.overcast = .5f;
-    renderer.setWeather(weather);
-    draw(false);
     weather.overcast = 0.f;
+    renderer.setCosmeticDetail(CosmeticDetail::Cached, town);
+    renderer.setWeather(weather);
+    compare(false);
+    require(renderer.sceneStats().clearDayTrees, "Scattered clouds disabled the clear daylight program");
+    weather.mist = .7f;
+    renderer.setWeather(weather);
+    compare(false);
+    renderer.setCosmeticDetail(CosmeticDetail::Low, town);
+    weather.mist = 0.f;
     weather.rain = .5f;
     renderer.setWeather(weather);
-    draw(false);
+    compare(true);
+    require(!renderer.sceneStats().clearDayTrees, "Rain used the clear daylight program");
     renderer.setWeather({});
+    renderer.setCosmeticDetail(CosmeticDetail::Off, town);
     renderer.setGroundFog(false);
     draw(false);
     renderer.setGroundFog(true);
@@ -248,25 +265,46 @@ void checkClearDayTrees(const viewer::TreeLayer& source, viewer::Camera camera) 
     draw(false);
     renderer.setAtmosphere({});
     draw(true);
+    renderer.setSky(false);
+    draw(false);
+    renderer.setSky(true, true);
     // The driver's car is behind the camera. Only its beams reach the tree.
     // A second car's short-range lamp is visible off to the side.
     cars.add({0, 6, -11.5f});
     cars.add({4, 6, -20});
-    renderer.setFlashlight(false);
     renderer.updateVehicles(cars, 0);
-    draw(true);
-    const float headlights = brightness(camera, {1,6,-24});
+    const float headlights = compare(false);
     require(headlights > ambient + 2, "Daylight trees lost the first headlight pair");
+    require(renderer.sceneStats().clearDayTrees, "One car disabled the clear daylight program");
     renderer.updateVehicles(cars, 0, {1});
-    draw(false);
-    require(std::abs(brightness(camera, {1,6,-24}) - headlights) <= 1,
+    require(std::abs(compare(false) - headlights) <= 1,
             "Extra vehicle changed the first headlight pair");
-    renderer.updateVehicles(cars, 0);
+    require(!renderer.sceneStats().clearDayTrees, "Multiple cars used the single beam program");
+    // Bring its beam into range without blocking the sampled leaf.
+    auto pose = cars.pose(1);
+    pose.chassis.center = {1.95f, 6, -21.15f};
+    cars.setPose(1, pose, {});
+    require(compare(false) > headlights + 2, "Daylight trees lost the second headlight pair");
+    // Put the second car just beyond the card, facing away from it.
+    pose.chassis.center = {0, 6, -24.5f - car.dimensions.z * .5f};
+    cars.setPose(1, pose, {});
     draw(true);
+    const auto unbraked = sample(camera, {1,6,-24});
+    pose.brakeLights = true;
+    cars.setPose(1, pose, {});
+    const float braking = compare(false);
+    const auto brakeLight = sample(camera, {1,6,-24});
+    require(brakeLight.r > unbraked.r + 1 && std::abs(brakeLight.b - unbraked.b) <= 1,
+            "Daylight trees lost the red brake light");
+    pose.reverseLights = true;
+    cars.setPose(1, pose, {});
+    require(compare(false) > braking + 2, "Daylight trees lost reversing lights");
+    renderer.updateVehicles(cars, 0);
+    require(compare(false) == headlights, "Stale second car lights on the tree");
     renderer.setDayNightLighting(viewer::dayNightLighting(0));
     draw(false);
 
-    viewer::Renderer::checkErrors("clear daylight trees");
+    viewer::Renderer::checkErrors("daylight trees");
 }
 
 void checkTreeMaterialFallback(const viewer::TreeLayer& source, const viewer::Camera& camera) {
@@ -276,10 +314,11 @@ void checkTreeMaterialFallback(const viewer::TreeLayer& source, const viewer::Ca
         other.resize(width, height);
         other.setSky(true);
         other.setDayNightLighting(viewer::dayNightLighting(12));
-        for (auto detail : {viewer::CosmeticDetail::Off, viewer::CosmeticDetail::Cached, viewer::CosmeticDetail::Full}) {
+        using viewer::CosmeticDetail;
+        for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Low, CosmeticDetail::Cached, CosmeticDetail::Full}) {
             other.setCosmeticDetail(detail, town);
             other.render(camera);
-            require(!other.sceneStats().clearDayTrees, "Unsupported tree material used a fixed texture mask");
+            require(!other.sceneStats().daylightTrees, "Unsupported tree material used a fixed texture mask");
         }
     };
     check(source); // Untextured.
@@ -451,7 +490,7 @@ void checkRendering(const std::string& capture) {
     camera.setPosition({0,6,0});
     checkExposedCrown(trees, camera);
     checkDetailLevels(trees, camera);
-    checkClearDayTrees(trees, camera);
+    checkDaylightTrees(trees, camera);
     checkTreeMaterialFallback(trees, camera);
     checkWind(trees, camera);
 }

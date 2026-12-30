@@ -423,6 +423,21 @@ Measure startup, first-frame work and steady frames separately.
   After the 60-second buffer wraps, verify all three [export modes](../docs/REPLAY.md)
   and check that gameplay and the transparent HUD stay in sync.
 
+## 14. Continue optimizing OpenGL tree and material shaders
+
+- [ ] **Resolve the town result from the [daylight tree trials](../docs/benchmarks/daylight-tree-weather-2026-12-30.md).**
+  The player moved only 1.44 m and background builds overlapped the runs.
+  Repeat paired [fixed-step walks](../docs/BENCHMARKS.md#first-person-gameplay-walk)
+  along an unobstructed street with the machine idle. Verify distance and
+  actor counts. Repeat the forest and town comparisons on a second GPU.
+- [ ] **Profile the remaining shader work.** Measure how often trees use
+  the general shader at dusk and night and how much GPU time vehicle
+  finishes cost in traffic. Prototype the costlier case first. Compare
+  completed frame time, GPU time, p95/p99 and startup against the current
+  renderer. Check colour and depth in clear weather, rain, mist and mixed
+  lighting, and rerun the [open crowd control](../docs/BENCHMARKS.md#required-case-zombies-open-100k-v1).
+  Keep the clear daylight fast path and require a repeatable gameplay gain.
+
 ## Parallel physics
 
 - [x] [Shared simulation worlds](../src/physics_world.cpp) select the Box3D

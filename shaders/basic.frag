@@ -94,25 +94,27 @@ uniform sampler2D uBaseTexture;
 #ifdef CROP_COLUMN
 uniform float uWheatRows; // Rows per repeat, zero on overhead-only wheat and other surfaces.
 #endif
-#ifdef CLEAR_DAY_TREES
-// Renderer::canUseClearDayTrees and uploadTreeRecords guarantee these inputs.
-// Keep the same colour, local flashlight, shadow and air calculations below.
+#ifdef DAYLIGHT_TREES
+// Renderer::chooseDaylightTreeColor and uploadTreeRecords guarantee these inputs.
 const bool uHasTexture = true;
 const float uMinifiedAlphaCutoff = 0.;
 const bool uAerialPerspective = true;
-const float uClearSkyWeight = 1.;
 const float uNightBlend = 0.;
-const int uRemoteFlashlightCount = 0;
 const bool groundFogFromEye = true;
 #else
 uniform bool uHasTexture;
 uniform float uMinifiedAlphaCutoff; // Zero keeps the material's fixed cutoff.
 uniform bool uAerialPerspective; // Use sky light in the air above water.
-uniform float uClearSkyWeight; // Fade the clear-air colour into the local weather.
 uniform float uNightBlend;
+const bool groundFogFromEye = false;
+#endif
+#ifdef CLEAR_DAY_TREE_DETAIL
+const float uClearSkyWeight = 1.;
+const int uRemoteFlashlightCount = 0;
+#else
+uniform float uClearSkyWeight; // Fade the clear-air colour into the local weather.
 uniform int uRemoteFlashlightCount;
 uniform int uRearLampGroupCount;
-const bool groundFogFromEye = false;
 #endif
 #if defined(TREE_CARDS) && !TOWN_GEOMETRY && !defined(CROP_SURFACE) && !defined(TREE_DEPTH)
 #define CANOPY_COLOR
@@ -126,8 +128,8 @@ const int DETAIL_FULL = 3;
 #ifdef COSMETICS_OFF
 // Fold the finish branches away while retaining paint, damage, lamps and water.
 const int uCosmeticDetail = DETAIL_OFF;
-#elif defined(TREE_CANOPY_DETAIL)
-const int uCosmeticDetail = TREE_CANOPY_DETAIL;
+#elif defined(CLEAR_DAY_TREE_DETAIL)
+const int uCosmeticDetail = CLEAR_DAY_TREE_DETAIL;
 #else
 uniform int uCosmeticDetail;
 #endif
@@ -286,7 +288,7 @@ layout(location = 1) out float foliageDepth;
 #endif
 
 float groundFogDepth(float distanceFromEye) {
-#ifdef CLEAR_DAY_TREES
+#ifdef DAYLIGHT_TREES
     float fogLength = distanceFromEye;
     float startY = uEye.y;
 #else
@@ -506,7 +508,7 @@ vec3 beamLighting(vec3 normal, float distanceFromEye) {
         // its own squared range before evaluating the shape.
         vec3 lamps = vec3(0.0);
         if (uHeadlightVehicleCount > 0) lamps += headlight(normal, 0);
-#ifndef CLEAR_DAY_TREES
+#ifndef CLEAR_DAY_TREE_DETAIL
         for (int i = 1; i < uHeadlightVehicleCount; ++i)
             lamps += headlight(normal, i);
         for (int i = 0; i < uRearLampGroupCount; ++i)
@@ -1501,7 +1503,7 @@ void main() {
 #ifdef CANOPY_COLOR
     lightCanopy(color.rgb, light, crown, distanceFromEye, coarse);
 #endif
-#ifdef CLEAR_DAY_TREES
+#ifdef CLEAR_DAY_TREE_DETAIL
     light += beamLighting(normal, distanceFromEye);
 #else
     if (distanceFromEye < max(max(uBeamRanges.x, uBeamRanges.z), uMuzzleFlashRange.y)) {

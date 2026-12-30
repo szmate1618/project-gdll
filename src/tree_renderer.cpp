@@ -132,15 +132,12 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
         });
     };
     if (std::all_of(treeBatches_.begin(), treeBatches_.end(), fixedMasks)) {
-        // A constant detail level lets the compiler remove unused branches
-        // in lightCanopy. Cached uses the mean offset for the sunlit part
-        // of the crown. Full varies it by world position.
-        for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Cached, CosmeticDetail::Full}) {
-            const auto index = static_cast<std::size_t>(detail);
-            const std::string finish = detail == CosmeticDetail::Off
-                ? "#define COSMETICS_OFF" : "#define TREE_CANOPY_DETAIL " + std::to_string(index);
-            compile(clearDayTreeColors_[index], defines + "\n" + finish + "\n#define CLEAR_DAY_TREES");
-        }
+        // Share one program across all detail levels for weather and extra
+        // lights. In clear daylight, also specialize the crown calculation.
+        const auto daylight = defines + "\n#define DAYLIGHT_TREES";
+        compile(daylightTreeColor_, daylight);
+        for (std::size_t i = 0; i < clearDayTreeColors_.size(); ++i)
+            compile(clearDayTreeColors_[i], daylight + "\n#define CLEAR_DAY_TREE_DETAIL " + std::to_string(i));
     }
     // Only unrestricted camera views can omit the per-fragment forest cutoff.
     compile(indexedTreeDepth_, defines + "\n#define TREE_DEPTH 1\n#define TREE_CAMERA_DEPTH 1");
@@ -171,19 +168,17 @@ void Renderer::uploadTreeRecords(const std::string& treeDefines) {
     }
 }
 
-bool Renderer::canUseClearDayTrees(const DayNightLighting& lighting, const Atmosphere& atmosphere,
-                                   const SceneBeams& beams) const {
-    // A zero program selects the general shader for Low or incompatible masks.
-    // Recheck the other CLEAR_DAY_TREES assumptions as weather and lights change.
-    // The indexed path already requires full daylight and no explosion lights.
-    // Keep the first headlight pair. Even on foot a parked car can cast
-    // light, and rejecting it here would often disable this path across town.
-    return clearDayTreeShader().program &&
-           dayNight_ && sky_ && waterImmersion_ == 0.f && weather_.rain == 0.f &&
-           lighting.clearSkyWeight(weather_.overcast, weather_.mist) == 1.f &&
-           atmosphere.groundFog.startDistance == 0.f && atmosphere.groundFog.density > 0.f &&
-           remoteFlashlightCount_ == 0 && beams.headlightCount <= 1 && beams.rearLampGroupCount == 0 &&
-           beams.muzzleFlashFar == 0.f;
+void Renderer::chooseDaylightTreeColor(const DayNightLighting& lighting, const Atmosphere& atmosphere,
+                                       const SceneBeams& beams) {
+    // Indexed trees already require full daylight and no explosion lights.
+    // A missing program means at least one asset needs general mask handling.
+    const auto& fog = atmosphere.groundFog;
+    sceneStats_.daylightTrees = daylightTreeColor_.program && dayNight_ && sky_ && waterImmersion_ == 0.f &&
+                                fog.startDistance == 0.f && fog.density > 0.f;
+    // Keep the cheaper program for a player on foot near one parked car.
+    sceneStats_.clearDayTrees = sceneStats_.daylightTrees && weather_.rain == 0.f &&
+        lighting.clearSkyWeight(weather_.overcast, weather_.mist) == 1.f && remoteFlashlightCount_ == 0 &&
+        beams.headlightCount <= 1 && beams.rearLampGroupCount == 0 && beams.muzzleFlashFar == 0.f;
 }
 
 void Renderer::selectTreeShader() {

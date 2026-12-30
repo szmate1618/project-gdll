@@ -698,10 +698,10 @@ inspection. Both preserve sharp gravel and stains near the base of a wall.
 The [foundation treatment](../assets/terrain/README.md#shoulders-soil-and-grass-blades)
 follows the existing facade wear. Pristine houses have no added grime.
 Off and Low skip the nearby ground capture, including weeds and soil borders.
-Off uses separate shaders for the base materials and for tree cards
-in clear daylight. The distant ground tint follows the ground textures
-and switches off with them. Changing the slider invalidates cached scenery
-and vegetation so the new colours appear immediately.
+Off uses separate shaders for the base materials. All four settings have
+dedicated tree shaders in clear daylight. The distant ground tint follows
+the ground textures and switches off with them. Changing the slider
+invalidates cached scenery and vegetation so the new colours appear immediately.
 
 During loading, both applications draw hidden 128×72 views of the starting
 scene, a nearby car, a facade and the ground where available. These draws
@@ -1140,19 +1140,20 @@ full records as it does for twilight, night and blast motion. Direct
 rendering and distant captures use the same selection.
 
 When every tree material has a texture and a fixed alpha cutoff, the
-renderer compiles separate indexed colour shaders for Off, Cached and
-Full cosmetic detail during loading. Each program fixes the detail level
-so the compiler can remove unused lighting calculations. Cached and
-Full retain their [distinct crown lighting](benchmarks/daylight-tree-detail-2026-12-28.md).
-Low uses the general shader.
+renderer compiles a clear daylight colour shader for each cosmetic detail
+level during loading. The compiler can remove unused crown lighting calculations.
+Low keeps the colour gradient without sampling groups of leaves. Cached
+and Full retain their [distinct crown lighting](benchmarks/daylight-tree-detail-2026-12-28.md).
 
-These programs run above water with a clear daylight sky and ground
-fog starting at the eye. Scattered clouds and wind are supported.
-They keep canopy shade, haze, colour grading, the player's flashlight
-and its shadows, and one car's headlight beam. A second car's beam,
-brake or reverse lights, another player's flashlight, muzzle flashes,
-overcast, mist or rain select the usual lighting path for that frame.
-The tree depth and shadow passes are unchanged.
+In full daylight above water, with sky lighting and ground fog starting
+at the eye, the renderer chooses between these programs and a
+[shared daylight shader](benchmarks/daylight-tree-weather-2026-12-30.md).
+Scattered clouds, wind, the local flashlight and one car's headlights
+can all use the clear program. Overcast, mist, rain, other players'
+flashlights, additional headlights, brake or reversing lights and muzzle
+flashes use the shared program. It reads the current detail level every
+frame. The general shaders cover other conditions, including twilight and
+explosions. Tree depth and shadow passes use their own programs.
 
 Flashlights and vehicle lights work in the daylight shader. Up to eight
 cars contribute their lights in the same surface lighting pass. The
