@@ -92,10 +92,14 @@ struct PathManager::Impl {
         mapping[tombstone] = {zombie, slot, 1};
     }
 
-    std::uint32_t suitableSpan(std::uint32_t count) const {
-        for (std::uint32_t i = 0; i < spanCount; ++i)
-            if (spans[i].count >= count) return i;
-        return missing;
+    std::uint32_t suitableSpan(std::uint32_t count, bool extendable) const {
+        std::uint32_t best = missing;
+        for (std::uint32_t i = 0; i < spanCount; ++i) {
+            if (spans[i].count < count) continue;
+            if (!extendable) return i;
+            if (best == missing || spans[i].count > spans[best].count) best = i;
+        }
+        return best;
     }
 
     bool fitsAfterRelease(const Slot& slot, std::uint32_t count) const {
@@ -153,7 +157,7 @@ PathManager::PathManager(const Mesh& mesh, std::uint32_t maxPaths, std::uint32_t
     : impl_(std::make_unique<Impl>(mesh, maxPaths, nodeLimit, heuristicWeight, reopenClosed, greedy)) {}
 PathManager::~PathManager() = default;
 
-PathId PathManager::request(ZombieId zombie, Point start, Point goal) {
+PathId PathManager::request(ZombieId zombie, Point start, Point goal, bool extendable) {
     auto& state = *impl_;
     state.stats = {};
     const auto entry = state.lookup(zombie);
@@ -172,7 +176,7 @@ PathId PathManager::request(ZombieId zombie, Point start, Point goal) {
         return invalidPath;
     }
     const auto count = static_cast<std::uint32_t>(result.size);
-    auto span = state.suitableSpan(count);
+    auto span = state.suitableSpan(count, extendable);
     bool oldReleased = false;
     if (span == missing) {
         if (oldSlot == missing || !state.fitsAfterRelease(state.slots[oldSlot], count)) {
@@ -181,7 +185,7 @@ PathId PathManager::request(ZombieId zombie, Point start, Point goal) {
         }
         state.freeSpan(state.slots[oldSlot]);
         oldReleased = true;
-        span = state.suitableSpan(count);
+        span = state.suitableSpan(count, extendable);
     }
     const auto offset = state.allocate(span, count);
     std::copy_n(result.points, count, state.arena.get() + offset);

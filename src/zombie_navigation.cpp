@@ -205,6 +205,10 @@ bool ZombieNavigation::plan(std::size_t id,glm::vec3 feet,glm::vec3 target) {
 }
 
 bool ZombieNavigation::tryPlan(std::size_t id,glm::vec3 feet,glm::vec3 target) {
+    return tryPlanFirstLeg(id,feet,target,false);
+}
+
+bool ZombieNavigation::tryPlanFirstLeg(std::size_t id,glm::vec3 feet,glm::vec3 target,bool extendable) {
     auto& p=*impl_;
     if (id>=p.states.size()) throw std::out_of_range("Invalid zombie navigation ID");
     if (!finite(feet) || !finite(target)) {
@@ -222,7 +226,7 @@ bool ZombieNavigation::tryPlan(std::size_t id,glm::vec3 feet,glm::vec3 target) {
         return false;
     }
     ++p.stats.requests;
-    const auto path=p.paths.request(id,point(position),point(goal));
+    const auto path=p.paths.request(id,point(position),point(goal),extendable);
     p.status=p.paths.lastStatus();
     if (path==navmesh_path::invalidPath) { ++p.stats.failedPaths;return false; }
 
@@ -256,11 +260,11 @@ void ZombieNavigation::planRoute(std::size_t id, ZombieRouteStop* stops, std::si
     const auto fail = [&](std::size_t leg) {
         reset(id);
         const auto reason = p.status == navmesh_path::Status::bufferFull
-            ? "10 MB waypoint buffer full" : navmesh_path::statusName(p.status);
+            ? "not enough contiguous space in the waypoint buffer" : navmesh_path::statusName(p.status);
         throw std::runtime_error("Cannot preplan scenario route for zombie " + std::to_string(id) +
             ", leg " + std::to_string(leg) + ": " + reason);
     };
-    if (!plan(id, stops[0].feet, stops[1].feet)) fail(1);
+    if (!tryPlanFirstLeg(id, stops[0].feet, stops[1].feet, count > 2)) fail(1);
     const auto& state = p.states[id];
     stops[0].waypoint = 0;
     stops[0].polygon = state.currentPolygon;

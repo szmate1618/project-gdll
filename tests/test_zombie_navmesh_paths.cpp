@@ -76,6 +76,23 @@ int main() try {
             manager.view(adjacent)[0] == Point{1,1}, "extension overwrote an adjacent allocation");
     require(manager.release(after) && !manager.append(after, {1,1}) && manager.release(adjacent) &&
             !manager.usedBytes(), "releasing a route leaked waypoints or left a usable handle");
+    // A retired walker leaves enough room for the first leg but not the
+    // complete patrol. The live neighbor's borrowed view must stay valid.
+    const Point start{1.125,4.75}, turn{1.25,4.75}, finish{7,4.5};
+    const auto retired = manager.request(0, start, turn);
+    const auto neighbor = manager.request(1, turn, start);
+    const auto borrowed = manager.view(neighbor);
+    require(manager.view(retired).size == 2 && neighbor && manager.release(retired),
+            "could not create a two-point gap before a live route");
+    const auto patrol = manager.request(2, start, turn, true);
+    require(patrol && manager.append(patrol, finish), "short gap prevented a longer patrol");
+    const auto route = manager.view(patrol);
+    require(route.size > 3 && route[0] == start && route[1] == turn && route[route.size-1] == finish &&
+            manager.view(neighbor).points == borrowed.points && borrowed[0] == turn &&
+            manager.usedBytes() == (borrowed.size + route.size) * sizeof(Point),
+            "patrol lost its turn, moved a live route or miscounted waypoints");
+    require(manager.release(neighbor) && manager.release(patrol) && !manager.usedBytes(),
+            "fragmented patrol leaked waypoints");
     const auto greedyPath=greedy.request(42,{1,4.5},{7,4.5});
     require(greedyPath && greedy.pathFor(42)==greedyPath, "greedy manager zombie mapping");
     const auto greedyView=greedy.view(greedyPath);

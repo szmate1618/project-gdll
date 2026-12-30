@@ -27,7 +27,9 @@ public:
     ~PathManager();
     PathManager(const PathManager&) = delete;
     PathManager& operator=(const PathManager&) = delete;
-    PathId request(ZombieId zombie, Point start, Point goal);
+    // An extendable first leg uses the largest free span so later legs can
+    // grow in place. Standalone paths can reuse smaller gaps first.
+    PathId request(ZombieId zombie, Point start, Point goal, bool extendable = false);
     // Cold scenario planning only. Append immediately after request(), before
     // allocating the next actor. The shared endpoint occupies just one point.
     // Fails without changing the existing path if the adjacent span is full.

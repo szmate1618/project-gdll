@@ -6,6 +6,7 @@
 #include "vehicle_player.hpp"
 #include "simulation_clock.hpp"
 #include "sleep_threat.hpp"
+#include "zombie_navigation.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -409,6 +410,26 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(living(scene)==outdoors+8 && traveling(scene)==walkers && scene.groundItems->count()==2,
         "Joining a running attempt replayed an encounter");
     checkTeamExtraction(session,survivor);
+    // On the published map these casualties leave a gap that fits only
+    // the first leg of the first Supply run trail patrol.
+    const auto* navigation=scene.zombies.navigation();
+    const auto firstPatrol=maxPlayers*config.perHouse;
+    const auto retained=navigation->pathFor(firstPatrol);
+    constexpr std::array<std::size_t,5> casualties{1,3,11,13,15};
+    for (auto offset : casualties)
+        check(scene.zombies.knockDown(firstPatrol+offset,{},viewer::SimulationClock::instance().seconds()),
+              "Could not retire an escape patrol member");
+    CampaignCheckpoint escaped;
+    session.capture(escaped);
+    escaped.deployedCount=escaped.issued=0;
+    const auto searches=navigation->stats().requests;
+    session.prepare(1,1,&escaped,true);
+    const auto supply=config.missions[1].firstActor;
+    check(retained && navigation->pathFor(firstPatrol)==retained &&
+          living(scene)==outdoors+8-casualties.size()+23 && navigation->stats().requests==searches+25,
+          "Live supply deployment lost a surviving patrol or replanned old routes");
+    for (std::size_t id=supply+17;id<supply+23;++id)
+        check(navigation->pathFor(id),"Missing trail patrol after live supply deployment");
     session.prepare(0,1);
     check(session.spawn(0)==first && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
         "Retry changed the starting house, weighted layout or moving columns");

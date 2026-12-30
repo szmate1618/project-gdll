@@ -235,11 +235,12 @@ Use a nonempty `destinations` list **or** the existing single-goal settings
 Allow space for every walker at every stop. The 0.602 m destination spacing
 also applies to the starting positions of walkers that will return. All
 stops share the scenario's 1,000,000 destination probes. More stops increase
-setup time and waypoint storage. Long detours can exhaust the shared
-10,000,000-byte budget (625,000 X/Z points). In that case setup reports the
-walker and leg that could not be planned. Further laps use the same storage
-and never trigger a path search. Patrolling walkers continue to consume
-movement time after a one-way group would have stopped.
+setup time and waypoint storage. Each route needs one contiguous span in the
+shared 10,000,000-byte buffer (625,000 X/Z points). If no span can hold the
+whole route, setup reports the walker and leg that could not be planned.
+Further laps use the same storage and never trigger a path search.
+Patrolling walkers continue to consume movement time after a one-way group
+would have stopped.
 
 ### Density maps and nearby placement (version 5 and later)
 
@@ -492,7 +493,11 @@ distant scenario travelers use the swept approximation described below. Accepted
 movement feeds the next steering update.
 
 `setScenarioRoutes()` plans one contiguous path per traveler, appending each
-leg without duplicating its starting point. A separate stop array records
+leg without duplicating its starting point. When a campaign adds patrols to
+a live world, completed or interrupted routes may have left small gaps between
+surviving paths. Single-leg paths reuse the first gap that fits. Multi-leg
+paths start in the largest free span so subsequent legs can grow in place
+without moving existing routes or repeating searches. A separate stop array records
 the sampled feet, polygon and waypoint index at each leg boundary. Steering,
 shortcut checks and accelerated sleep see only the current leg, in the
 direction of travel. Sleep can spend its remaining distance on subsequent

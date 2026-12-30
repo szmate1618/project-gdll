@@ -81,6 +81,7 @@ public:
     const std::string& meshSha256() const;
     const std::string& sourceSha256() const;
 private:
+    bool tryPlanFirstLeg(std::size_t id, glm::vec3 feet, glm::vec3 goal, bool extendable);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
