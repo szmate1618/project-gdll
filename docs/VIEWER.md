@@ -4449,11 +4449,14 @@ the same interpolation between solved steps, while mouse aim stays immediate.
 Nearby zombie contact surfaces are refreshed before aiming, and multiplayer
 advances living zombies before contacts so snapshots retain the solved roots.
 
-Punches deal blunt damage from the net impulse `J` transferred by each
+Punches deal blunt damage from the net gameplay impulse `J` for each
 player during a physics step. Multiple contact points combine before the
-game calculates `J² / (2 × 10 kg)` joules. A fixed animation surface cannot
-yield, so half its solved impulse counts. A dynamic limb uses its actual
-impulse. Damage from different players adds even if their pushes cancel.
+game calculates `J² / (2 × 10 kg)` joules. The December solver reports the
+settled impulse once per substep. The punch response uses a factor of two
+to approximate the earlier sum of both solver passes. A fixed animation
+surface cannot yield, so it receives half this response. A dynamic limb
+counts the full response for damage and stagger, with no second push.
+Damage from different players adds even if their pushes cancel.
 The contact group has no single body region, so punches use base damage.
 
 Below the knockdown threshold, a physical melee hit of at least 2.5 N·s
@@ -4464,8 +4467,8 @@ the attack has no dedicated shove. On recovery the zombie checks sight
 and range again and can pursue or attack the striker.
 
 When the punching arm hits the zombie's bone-local triangles, the game transfers
-the solved impulse to the nearest body part. During a physical swipe the
-dynamic body already received that impulse. The same rig switches from the
+the estimated impulse to the nearest body part. During a physical swipe the
+dynamic body already received the solver impulse. The same rig switches from the
 moving attack to damped springs targeting the captured joint rotations.
 Arm springs use approximately 6.71 Hz (five times the stiffness of the original
 3 Hz springs). Neck springs use approximately 3.35 Hz, one quarter of the arm
@@ -4494,8 +4497,9 @@ Further punches during a stagger transfer solved impulses into the existing rig 
 resetting its spring targets. Internal capsules handle world/prop physics and
 exclude player contacts, avoiding duplicate capsule and bone-mesh impacts.
 This Box3D version does not support mesh-to-mesh contact, so world physics still
-uses the internal bodies. Non-skinned animated assets retain the old posed-mesh
-refit fallback; the weighted zombie models do not use that fallback.
+uses the internal bodies. For non-skinned animated assets, a changed pose
+rebuilds the mesh data on the existing body and shape. This keeps edge angles
+and vertex adjacency consistent with the new vertices.
 Firearm hits retain their ordinary loose ragdolls.
 Contact from an arm held in guard never staggers a zombie, including while the
 other arm is punching. A collision, full elbow extension, or the strike safety
@@ -4547,8 +4551,9 @@ A new strike takes priority over an opposite arm still returning.
 During a stop pause, a paused arm likewise takes priority over an older return.
 Both joints retain their anatomical limits and use bounded motor torque.
 The hip remains dynamic and connected to the walking-controller anchor through
-its spherical joint. Box3D motion locks prevent pelvis rotation around the
-world X and Z axes, blocking forward/backward and sideways bending at the base.
+its spherical joint. The [yaw-only extension](../patches/README.md#player-hip-rotation)
+prevents integrated pelvis rotation around the world X and Z axes, blocking
+forward/backward and sideways bending at the base.
 Rotation around vertical Y retains the existing 8.49 Hz spring and 0.8 damping
 ratio. The spine motors still control punch-driven turn and lean above the
 pelvis. Camera aim remains mouse-controlled.
@@ -4582,8 +4587,10 @@ cmake --build build --target benchmark_melee_collision -j4
 
 The CSV reports one-time construction separately, then living, moving-ragdoll,
 settled-ragdoll, and fists-disabled phases. Times exclude asset loading and GPU
-rendering. Moving rigs receive periodic torso impulses and alternating punches;
-the settled phase follows 15 seconds without further impulses. The full-step
+rendering. Moving rigs receive periodic torso impulses and alternating punches.
+The settled phase follows 15 seconds without further impulses. Check
+`awake_ragdolls` at the end of each phase before comparing idle costs.
+Some rigs still move after the fixed wait. The full-step
 column includes player motors, contact preparation/solving, hit handoff, and
 ragdoll palette synchronization. Cached bone-mesh counts should stay constant.
 
@@ -4605,9 +4612,12 @@ also compared with one zombie; moving-ragdoll full-step improvements ranged
 from 2.95 to 3.98 times. Settled rigs gain little because the previous path
 already cached their poses; the extra rigid bodies add a small steady overhead.
 These measurements exclude graphics and do not predict whole-game FPS.
-Both implementations hit Box3D's existing 256-triangle contact-query buffer
-limit in some scripted contacts. Benchmark physics diagnostics go to stderr
-so this limitation remains visible without contaminating CSV output.
+Both implementations hit the old 256-triangle query limit in those measurements.
+The padded search around a fist can cover a whole two-sided bone mesh,
+up to 1,460 triangles in the ten original models. The [December solver](../patches/README.md)
+starts with space for 512 triangle indices and grows the list as needed.
+After finding candidate triangles, it keeps up to eight contact manifolds
+per pair. Benchmark physics diagnostics still go to stderr.
 
 The starter firearm shortcuts are **2–5**; preview then left click to equip the pistol, submachine gun, shotgun, or sniper. The pistol,
 sniper, and shotgun fire once per click; the SMG repeats while left mouse is

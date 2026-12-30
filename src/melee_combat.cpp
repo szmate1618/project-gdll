@@ -144,8 +144,8 @@ void MeleeCombat::prepare(const MeleePlayer* players, std::size_t count, ZombieL
             for (const auto v : primitive.indices) indices.push_back(base + static_cast<int32_t>(v));
         }
         if (indices.empty()) continue;
-        // Changing a pose updates vertices, bounds, and edge flags on each
-        // existing winding; body/shape IDs and triangle topology stay owned.
+        // Rebuild changed surface data on the existing bodies and shapes
+        // when both windings still have compatible topology.
         const b3Pos meshOrigin{origin.x, origin.y, origin.z};
         for (auto& mesh : previous) {
             if (!mesh || mesh->id != id || mesh->asset != &asset || mesh->ragdoll != ragdoll) continue;
@@ -236,7 +236,12 @@ void MeleeCombat::finish(const MeleePlayer* players, std::size_t count, ZombieLa
                         if (point.totalNormalImpulse <= .001f) continue;
                         player.recordZombieContact(part);
                         auto& hit = hits[zombie];
-                        const float weight = point.totalNormalImpulse * (dynamic ? 1.f : .5f);
+                        // Punch damage and stagger were tuned with both the biased
+                        // and relaxed impulses counted. Box3D now reports only the
+                        // latter per substep. Keep both sides of the solved-impulse
+                        // subtraction in the same gameplay units for dynamic limbs.
+                        constexpr float punchResponseScale = 2.f;
+                        const float weight = point.totalNormalImpulse * punchResponseScale * (dynamic ? 1.f : .5f);
                         if (weight > hit.strongest) {
                             hit.strongest = weight;
                             hit.attacker = attacker;

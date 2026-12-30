@@ -23,7 +23,9 @@ constexpr float swingAngle = 110 * B3_DEG_TO_RAD;
 // Viscoplastic restraint: hinge load drives irreversible extension. Bound the
 // flow so a brief solver/impact peak cannot instantly consume the restraint.
 constexpr float restraintFlowSpeed = .0009f; // Maximum creep extension, meters/second.
-constexpr float restraintLoadScale = 100.f; // Hinge reaction torque / panel width, N.
+// The previous solver reported the axial hinge impulse twice. Halve the
+// reference force to keep the same creep rate with the corrected torque.
+constexpr float restraintLoadScale = 50.f; // Hinge reaction torque / panel width, N.
 constexpr float restraintLoadingFraction = .05f; // Irreversible share of newly reached overstretch.
 float flexAngle(float meters, const DoorPanel& panel) {
     return std::asin(std::min(meters / (2 * panel.halfExtents.x), 1.f));

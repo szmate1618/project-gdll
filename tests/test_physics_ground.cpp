@@ -87,7 +87,7 @@ b3BodyId uprightCapsule(viewer::PhysicsWorld& physics, glm::vec3 center) {
     auto body = b3DefaultBodyDef();
     body.type = b3_dynamicBody;
     body.position = {center.x, center.y, center.z};
-    body.motionLocks.angularX = body.motionLocks.angularY = body.motionLocks.angularZ = true;
+    body.fixedRotation = true;
     const auto id = b3CreateBody(physics.id(), &body);
     auto shape = b3DefaultShapeDef();
     shape.filter.categoryBits = viewer::interiorBoxCategory;
@@ -333,14 +333,36 @@ void realTerrainEdgesAndRidgesRemainPhysical() {
     ridgeScene.ensureGroundNear({94, -500, 4}, {96, 10, 6});
     ridgeScene.ensureGroundNear({114, -500, 4}, {116, 10, 6});
     const auto onRidge = sphere(*ridgePhysics, {100, 5.25f, 5});
-    b3MotionLocks locks{};
-    locks.linearX = locks.linearZ = true;
-    b3Body_SetMotionLocks(onRidge, locks);
+    auto anchor = b3DefaultBodyDef();
+    anchor.position = b3Body_GetPosition(onRidge);
+    auto lock = b3DefaultMotionLockJointDef();
+    lock.base.bodyIdA = b3CreateBody(ridgePhysics->id(), &anchor);
+    lock.base.bodyIdB = onRidge;
+    lock.lockLinearX = lock.lockLinearZ = true;
+    b3CreateMotionLockJoint(ridgePhysics->id(), &lock);
     for (int frame = 0; frame < 240; ++frame) {
         ridgePhysics->step(stepSeconds);
         requireHeight(onRidge, 5.25f, frame,
                       "A genuine sharp ridge must keep edge contact rather than project onto extended facet planes");
     }
+}
+
+void denseMeshSupportsBothEnds() {
+    // The padded contact query covers this entire 1,568-triangle patch,
+    // comparable to a dense two-sided zombie bone. Truncating in BVH order
+    // loses support at one end even though the mesh is continuous.
+    std::unique_ptr<b3MeshData, decltype(&b3DestroyMesh)> grid(
+        b3CreateGridMesh(28, 28, .004f, 0, true), b3DestroyMesh);
+    require(grid && grid->triangleCount == 1568, "Dense collision fixture lost faces");
+    viewer::PhysicsWorld world;
+    auto body = b3DefaultBodyDef();
+    auto shape = b3DefaultShapeDef();
+    b3CreateMeshShape(b3CreateBody(world.id(), &body), &shape, grid.get(), {1, 1, 1});
+    const auto left = sphere(world, {-.041f, .05f, -.041f}, .05f);
+    const auto right = sphere(world, {.041f, .05f, .041f}, .05f);
+    for (int frame = 0; frame < 20; ++frame) world.step(stepSeconds);
+    for (const auto probe : {left, right})
+        require(b3Body_GetPosition(probe).y > .045f, "Dense mesh query dropped supporting triangles");
 }
 
 void meshEdgeFlagUpdatesValidateAndRefreshTheirHash() {
@@ -616,6 +638,7 @@ int main() {
         crossingSmoothCornerWithBoundaryNeighborsKeepsSupport();
         crossingSlopedSplitMeshesKeepsTheSurface();
         realTerrainEdgesAndRidgesRemainPhysical();
+        denseMeshSupportsBothEnds();
         meshEdgeFlagUpdatesValidateAndRefreshTheirHash();
         preparedSlopesMatchTheirRenderedTriangles();
         sceneRagdollsUseGroundAcrossSectionsAndAfterTranslation();

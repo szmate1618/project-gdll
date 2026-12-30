@@ -69,7 +69,7 @@ std::optional<Contact> collisionBoxTriangleContact(const CollisionBox& box,
     b3LocalManifold manifold{}; manifold.points = points.data();
     b3SATCache cache{};
     b3CollideTriangleAndHull(&manifold, static_cast<int>(points.size()), vector(local[0]), vector(local[1]),
-        vector(local[2]), 0xFF, &hull.base, &cache, false);
+        vector(local[2]), &hull.base, &cache, false);
     return deepest(manifold, box);
 }
 

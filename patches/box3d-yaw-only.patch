@@ -1,0 +1,89 @@
+--- a/include/box3d/box3d.h
++++ b/include/box3d/box3d.h
+@@ -766,6 +766,10 @@
+ /// Enable a body by adding it to the simulation. This is expensive.
+ B3_API void b3Body_Enable( b3BodyId bodyId );
+ 
++/// Restrict integrated angular motion to world Y. The solver still uses full
++/// inertia for joint and contact impulses. Set the initial orientation separately.
++B3_API void b3Body_SetYawOnly( b3BodyId bodyId, bool flag );
++
+ /// Fix the rotation of this body. Sets the angular velocity to zero.
+ B3_API void b3Body_SetFixedRotation( b3BodyId bodyId, bool flag );
+ 
+--- a/src/body.c
++++ b/src/body.c
+@@ -2358,6 +2358,21 @@
+ 	b3ValidateSolverSets( world );
+ }
+ 
++void b3Body_SetYawOnly( b3BodyId bodyId, bool flag )
++{
++	b3World* world = b3GetUnlockedWorld( bodyId.world0 );
++	if ( world == NULL )
++	{
++		return;
++	}
++
++	B3_REC( world, BodySetYawOnly, bodyId, flag );
++
++	b3Body* body = b3GetBodyFullId( world, bodyId );
++	body->flags = ( body->flags & ~b3_yawOnly ) | ( flag ? b3_yawOnly : 0 );
++	b3SyncBodyFlags( world, body );
++}
++
+ void b3Body_SetFixedRotation( b3BodyId bodyId, bool flag )
+ {
+ 	b3World* world = b3GetUnlockedWorld( bodyId.world0 );
+--- a/src/body.h
++++ b/src/body.h
+@@ -49,6 +49,8 @@
+ 	b3_dirtyMass = 0x00000400,
+ 
+ 	b3_enableGyroscopicTorque = 0x00000800,
++
++	b3_yawOnly = 0x00001000,
+ 
+ 	// These flags are transient per time step. These may be different across b3Body, b3BodySim, and b3BodyState.
+ 	b3_bodyTransientFlags = b3_isSpeedCapped | b3_hadTimeOfImpact,
+--- a/src/recording_ops.inl
++++ b/src/recording_ops.inl
+@@ -72,6 +72,7 @@
+ B3_REC_OP( 0x37, BodySetBullet, RET_NONE, ARG( BODYID, body ) ARG( BOOL, flag ) )
+ B3_REC_OP( 0x38, BodyEnableContactRecycling, RET_NONE, ARG( BODYID, body ) ARG( BOOL, flag ) )
+ B3_REC_OP( 0x39, BodyEnableHitEvents, RET_NONE, ARG( BODYID, body ) ARG( BOOL, flag ) )
++B3_REC_OP( 0xF6, BodySetYawOnly, RET_NONE, ARG( BODYID, body ) ARG( BOOL, flag ) )
+ B3_REC_OP( 0x3A, BodyAllowFastRotation, RET_NONE, ARG( BODYID, body ) ARG( BOOL, flag ) )
+ B3_REC_OP( 0x3B, BodySetSafetyFactor, RET_NONE, ARG( BODYID, body ) ARG( F32, value ) )
+ 
+--- a/src/replay.c
++++ b/src/replay.c
+@@ -1007,6 +1007,11 @@
+ static void b3RecDispatch_BodySetBullet( const b3RecArgs_BodySetBullet* a, b3RecReader* rdr )
+ {
+ 	b3Body_SetBullet( b3RecMakeBodyId( rdr, a->body ), a->flag );
++}
++
++static void b3RecDispatch_BodySetYawOnly( const b3RecArgs_BodySetYawOnly* a, b3RecReader* rdr )
++{
++	b3Body_SetYawOnly( b3RecMakeBodyId( rdr, a->body ), a->flag );
+ }
+ 
+ static void b3RecDispatch_BodyAllowFastRotation( const b3RecArgs_BodyAllowFastRotation* a, b3RecReader* rdr )
+--- a/src/solver.c
++++ b/src/solver.c
+@@ -189,6 +189,14 @@
+ 
+ 		b3Vec3 v = state->linearVelocity;
+ 		b3Vec3 w = state->angularVelocity;
++
++		// Project after solving and before integration, as in the original body
++		// motion locks. The relaxation pass can still respond on all three axes.
++		if ( state->flags & b3_yawOnly )
++		{
++			w.x = 0.0f;
++			w.z = 0.0f;
++		}
+ 
+ 		// Clamp to max linear speed
+ 		if ( b3Dot( v, v ) > maxLinearSpeedSquared )

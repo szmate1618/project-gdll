@@ -120,6 +120,9 @@ void ZombieDoorCollision::prepare(const DoorLayer& doors, ZombieLayer& zombies,
         shape.filter.categoryBits = zombieDoorBlockerCategory;
         shape.filter.maskBits = mask;
         shape.baseMaterial.friction = 0;
+        // resolve() needs pre-solve normal velocity even when the door or
+        // prop has no acoustic hit listener. Box3D only samples it on request.
+        shape.enableHitEvents = true;
         const b3Capsule capsule{{0, radius, 0}, {0, height - radius, 0}, radius + contactPadding};
         const auto shapeId = b3CreateCapsuleShape(body, &shape, &capsule);
         try {

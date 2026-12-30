@@ -87,6 +87,10 @@ isolates the effect of waypoint and wall checks on first entry.
 
 ## Server ticks with active ragdolls
 
+The [December Box3D upgrade](benchmarks/box3d-december-2026-12-30.md)
+compares the two solver revisions, including pose repeatability, mesh memory
+and changes in melee settling time.
+
 The [Box3D comparison](benchmarks/box3d-server-2026-12-19.md) measures the
 authority with four stationary players and sustained ragdoll motion. The
 [follow-up](benchmarks/ragdoll-followup-2026-12-19.md) compares four and

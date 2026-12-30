@@ -55,6 +55,12 @@ void rejectedUpdatesKeepTheOldSurface() {
     vertices[3].x += .05f;
     require(!surface.update(vertices, {9, 0, 0}), "Splitting a welded seam must request fresh topology");
     vertices = original;
+    // Separate one seam and weld two previously distinct vertices across
+    // triangles. Counts alone still show four vertices and two valid faces.
+    vertices[3].x += .05f;
+    vertices[5] = vertices[1];
+    require(!surface.update(vertices, {9, 0, 0}), "A new weld must not mask a split seam");
+    vertices = original;
     vertices[1] = vertices[0];
     require(!surface.update(vertices, {9, 0, 0}), "Collapsed triangles must request fresh topology");
     vertices = original;
@@ -77,10 +83,20 @@ EdgeFlags flags(const b3MeshData* mesh) {
         result[{triangles[i].index1, triangles[i].index2, triangles[i].index3}] = edgeFlags[i];
     return result;
 }
-void refitMatchesFreshGeometryAndEdges() {
+void replacementMatchesFreshGeometryAndEdges() {
     auto vertices = seamQuad();
+    viewer::PhysicsWorld world;
+    viewer::MeleeContactMesh surface(world.id(), vertices, indices, {0, 0, 0});
+    b3ShapeId shape{};
+    require(b3Body_GetShapes(surface.body(), &shape, 1) == 1, "Expected one mesh shape");
+    const auto* original = b3Shape_GetMesh(shape).data;
+    require(original->vertexCount == 4 && original->triangleCount == 2, "UV seam must weld to four vertices");
+    const auto flat = flags(original);
+    vertices[2].z = vertices[4].z = 1;
+    require(surface.update(vertices, {0, 0, 0}), "Bent surface update must succeed");
+    require(b3Shape_IsValid(shape), "A pose change must preserve the attached shape");
+    const auto* mesh = b3Shape_GetMesh(shape).data;
     auto definition = b3MeshDef{};
-    std::vector<int32_t> vertexMap(vertices.size());
     definition.vertices = vertices.data();
     definition.indices = const_cast<int32_t*>(indices.data());
     definition.vertexCount = static_cast<int>(vertices.size());
@@ -88,25 +104,15 @@ void refitMatchesFreshGeometryAndEdges() {
     definition.identifyEdges = true;
     definition.weldVertices = true;
     definition.weldTolerance = .0001f;
-    definition.vertexMap = vertexMap.data();
-    std::unique_ptr<b3MeshData, decltype(&b3DestroyMesh)> mesh(b3CreateMesh(&definition, nullptr, 0), b3DestroyMesh);
-    require(mesh && mesh->vertexCount == 4 && vertexMap[0] == vertexMap[3] && vertexMap[2] == vertexMap[4],
-            "Mesh creation must export the collision vertex mapping across seams");
-    const auto flat = flags(mesh.get());
-    vertices[2].z = vertices[4].z = 1;
-    std::vector<b3Vec3> compact(mesh->vertexCount);
-    for (std::size_t i = 0; i < vertices.size(); ++i) compact[vertexMap[i]] = vertices[i];
-    require(b3RefitMesh(mesh.get(), compact.data(), static_cast<int>(compact.size()), true), "Refit must succeed");
-    definition.vertexMap = nullptr;
     std::unique_ptr<b3MeshData, decltype(&b3DestroyMesh)> fresh(b3CreateMesh(&definition, nullptr, 0), b3DestroyMesh);
-    require(fresh && flags(mesh.get()) == flags(fresh.get()) && flags(mesh.get()) != flat,
+    require(fresh && flags(mesh) == flags(fresh.get()) && flags(mesh) != flat,
             "Bent edge classifications must match a fresh mesh, not the old flat flags");
     require(std::abs(mesh->surfaceArea - fresh->surfaceArea) < .00001f &&
             mesh->bounds.lowerBound.x == fresh->bounds.lowerBound.x &&
             mesh->bounds.upperBound.z == fresh->bounds.upperBound.z,
-            "Refit must retain valid geometry and update surface metadata");
+            "Replacement must match fresh surface metadata");
 }
-void refitUpdatesEveryBranchOfTheTree() {
+void replacementUpdatesEveryBranchOfTheTree() {
     std::unique_ptr<b3MeshData, decltype(&b3DestroyMesh)> grid(b3CreateGridMesh(12, 12, .25f, 1, true), b3DestroyMesh);
     require(grid && grid->nodeCount > 1, "Grid fixture must exercise internal BVH nodes");
     std::vector<b3Vec3> vertices(b3GetMeshVertices(grid.get()), b3GetMeshVertices(grid.get()) + grid->vertexCount);
@@ -126,7 +132,7 @@ void refitUpdatesEveryBranchOfTheTree() {
         for (float y = -1.4f; y < 1.5f; y += .19f) {
             const auto a = ray(world, x, y, 2), b = ray(reference, x, y, 2);
             require(a.hit == b.hit && (!a.hit || std::abs(a.fraction - b.fraction) < .00001f),
-                    "All refitted BVH branches must give the same ray intersections as a fresh mesh");
+                    "All replacement BVH branches must give the same ray intersections as a fresh mesh");
             hits += a.hit;
         }
     require(hits > 30, "Ray comparison must exercise actual grid triangles");
@@ -166,10 +172,10 @@ int main() {
     try {
         movingSurfaceKeepsItsBodyAndRefreshesQueries();
         rejectedUpdatesKeepTheOldSurface();
-        refitMatchesFreshGeometryAndEdges();
-        refitUpdatesEveryBranchOfTheTree();
+        replacementMatchesFreshGeometryAndEdges();
+        replacementUpdatesEveryBranchOfTheTree();
         sweepContactNormals();
-        std::cout << "Melee contact mesh refit checks passed\n";
+        std::cout << "Melee contact mesh checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n'; return 1;
     }

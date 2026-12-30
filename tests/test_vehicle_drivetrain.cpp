@@ -60,10 +60,21 @@ struct Rig {
         require(b3Body_IsValid(chassis), "Drivetrain fixture needs an active chassis");
         for (const auto wheel : wheels) require(b3Body_IsValid(wheel), "Drivetrain fixture needs four actual wheel bodies");
         if (stand) {
-            b3MotionLocks fixed{}; fixed.linearX = fixed.linearY = fixed.linearZ = true;
-            for (const auto wheel : wheels) b3Body_SetMotionLocks(wheel, fixed);
-            fixed.angularX = fixed.angularY = fixed.angularZ = true;
-            b3Body_SetMotionLocks(chassis, fixed);
+            // Pin the centers to the test stand, leaving the wheels free to spin.
+            auto anchor = b3DefaultBodyDef();
+            const auto standBody = b3CreateBody(physics->id(), &anchor);
+            auto fixed = b3DefaultMotionLockJointDef();
+            fixed.base.bodyIdA = standBody;
+            fixed.lockLinearX = fixed.lockLinearY = fixed.lockLinearZ = true;
+            const auto pin = [&](b3BodyId body) {
+                fixed.base.bodyIdB = body;
+                const auto p = b3Body_GetPosition(body);
+                fixed.base.localFrameA.p = {p.x, p.y, p.z};
+                b3CreateMotionLockJoint(physics->id(), &fixed);
+            };
+            for (const auto wheel : wheels) pin(wheel);
+            pin(chassis);
+            b3Body_SetFixedRotation(chassis, true);
         }
     }
     void tick(int frames) {
@@ -94,9 +105,7 @@ void physicalRoutingAndBrakes() {
 }
 void physicalDifferential() {
     Rig rig(viewer::VehicleDriveLayout::Front);
-    auto locks = b3Body_GetMotionLocks(rig.wheels[1]);
-    locks.angularX = locks.angularY = locks.angularZ = true;
-    b3Body_SetMotionLocks(rig.wheels[1], locks);
+    b3Body_SetFixedRotation(rig.wheels[1], true);
     rig.tick(600);
     const auto& config = rig.cars.config(0);
     const float carrierLimit = config.engine.redlineRpm * glm::two_pi<float>() /

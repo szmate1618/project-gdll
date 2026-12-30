@@ -242,7 +242,7 @@ cmake -S . -B build -DGD_VIEWER=OFF -DCMAKE_BUILD_TYPE=Release \
     -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
     -DFETCHCONTENT_SOURCE_DIR_GLM="$dependency_cache/glm-src" \
     -DFETCHCONTENT_SOURCE_DIR_TINYGLTF="$dependency_cache/tinygltf-src" \
-    -DFETCHCONTENT_SOURCE_DIR_BOX3D="$dependency_cache/box3d-src" \
+    -DFETCHCONTENT_SOURCE_DIR_BOX3D="$dependency_cache/box3d-804557e-src" \
     -DFETCHCONTENT_SOURCE_DIR_MESHOPTIMIZER="$dependency_cache/meshoptimizer-src" \
     -DFETCHCONTENT_SOURCE_DIR_TOMLPLUSPLUS="$dependency_cache/tomlplusplus-src"
 cmake --build build --target benchmark_zombie_navmesh \

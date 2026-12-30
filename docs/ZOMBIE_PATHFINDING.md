@@ -156,7 +156,7 @@ cmake -S . -B build/navmesh-navigation \
     -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
     -DFETCHCONTENT_SOURCE_DIR_GLM="$PWD/build/_deps/glm-src" \
     -DFETCHCONTENT_SOURCE_DIR_TINYGLTF="$PWD/build/_deps/tinygltf-src" \
-    -DFETCHCONTENT_SOURCE_DIR_BOX3D="$PWD/build/_deps/box3d-src" \
+    -DFETCHCONTENT_SOURCE_DIR_BOX3D="$PWD/build/_deps/box3d-804557e-src" \
     -DFETCHCONTENT_SOURCE_DIR_MESHOPTIMIZER="$PWD/build/meshoptimizer-1.3" \
     -DFETCHCONTENT_SOURCE_DIR_TOMLPLUSPLUS="$PWD/build/_deps/tomlplusplus-src"
 cmake --build build/navmesh-navigation --target benchmark_zombie_navmesh \

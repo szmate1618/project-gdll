@@ -8,8 +8,10 @@
 
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
-void coast(bool meshGround, bool wheelFirst, bool overflow, float heading, float direction, float seconds, int substeps) {
+void coast(bool meshGround, bool wheelFirst, bool overflow, float heading, float direction, float seconds, int substeps,
+           bool forceSse2 = false) {
     viewer::PhysicsWorld world;
+    if (forceSse2) b3World_EnableSSE2Fallback(world.id(), true);
     b3BodyId wheel{};
     b3MeshData* mesh = nullptr;
     auto* cylinder = b3CreateCylinder(.24f, .36f, -.12f, 24);
@@ -26,9 +28,15 @@ void coast(bool meshGround, bool wheelFirst, bool overflow, float heading, float
         b3Shape_SetTireAxle(tire, {0, 1, 0});
         b3Shape_SetFrictionAxle(tire, {0, 1, 0}, .6f);
         // Keep an isolated wheel upright while leaving its actual rolling axis free.
-        b3MotionLocks locks{}; locks.angularY = true;
-        if (heading == 0) locks.angularZ = true; else locks.angularX = true;
-        b3Body_SetMotionLocks(wheel, locks);
+        auto anchor = b3DefaultBodyDef();
+        anchor.position = body.position;
+        auto lock = b3DefaultMotionLockJointDef();
+        lock.base.bodyIdA = b3CreateBody(world.id(), &anchor);
+        lock.base.bodyIdB = wheel;
+        lock.base.localFrameB.q = b3MakeQuatFromAxisAngle({1, 0, 0}, -glm::half_pi<float>());
+        lock.base.localFrameA.q = b3MulQuat(body.rotation, lock.base.localFrameB.q);
+        lock.lockAngularXY = true;
+        b3CreateMotionLockJoint(world.id(), &lock);
     };
     const auto makeGround = [&] {
         auto shape = b3DefaultShapeDef();
@@ -88,5 +96,7 @@ int main() {
                 coast(mesh, first, false, 0, direction, 1.f / 60, substeps);
         coast(false, false, true, 0, 1, 1.f / 60, 4);
         coast(true, false, false, glm::half_pi<float>(), 1, 1.f / 120, 4);
+        // Exercise the four-lane solver even on AVX2 machines.
+        coast(false, true, false, glm::half_pi<float>(), 1, 1.f / 60, 4, true);
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

@@ -260,7 +260,7 @@ jobs:
           Copy-Item build/_deps/gd_ktx-src/LICENSE.md, build/_deps/gd_ktx-src/LICENSES "$package/licenses/KTX-Software" -Recurse
           Copy-Item build/_deps/glfw-src/LICENSE.md "$package/licenses/GLFW.txt"
           Copy-Item build/_deps/glm-src/copying.txt "$package/licenses/GLM.txt"
-          Copy-Item build/_deps/box3d-src/LICENSE "$package/licenses/Box3D.txt"
+          Copy-Item patches/box3d-LICENSE.txt "$package/licenses/Box3D.txt"
           Copy-Item build/_deps/tinygltf-src/LICENSE "$package/licenses/tinygltf.txt"
           Copy-Item build/_deps/tomlplusplus-src/LICENSE "$package/licenses/tomlplusplus.txt"
           Copy-Item build/_deps/openal_soft-src/COPYING "$package/licenses/OpenAL.txt"

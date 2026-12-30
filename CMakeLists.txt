@@ -81,8 +81,12 @@ FetchContent_Declare(tinygltf
     DOWNLOAD_NAME tinygltf-2.9.7.tar.gz
 )
 FetchContent_Declare(box3d
-    GIT_REPOSITORY https://github.com/erincatto/box3d.git
-    GIT_TAG f555ee42084e0b43cbffa863f40bff8117c08896
+    URL https://codeload.github.com/erincatto/box3d/tar.gz/804557eb957ae77454c33f09b34a23bd4ffb0708
+    URL_HASH SHA256=a0ac585dff1993171d797515c83278a6a61ea1cdc2b7ad883af031f3b68df6e2
+    DOWNLOAD_DIR "${CMAKE_BINARY_DIR}/_archives"
+    DOWNLOAD_NAME box3d-804557e.tar.gz
+    # Keep the older patched Git checkout intact on an in-place upgrade.
+    SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/box3d-804557e-src"
 )
 set(BOX3D_SAMPLES OFF CACHE BOOL "" FORCE)
 set(BOX3D_BENCHMARKS OFF CACHE BOOL "" FORCE)
@@ -120,7 +124,6 @@ FetchContent_Declare(openal_soft
 )
 FetchContent_MakeAvailable(glm tinygltf box3d meshoptimizer tomlplusplus)
 include(cmake/AssetCompression.cmake)
-# Apply Box3D extensions and the wheel motor impulse correction.
 # Apply on every configure, including already populated offline dependency trees.
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_box3d_directional_friction.py"
@@ -134,13 +137,11 @@ if(NOT GD_BOX3D_DETAILED_PROFILE)
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-directional-friction.patch"
-    "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-mesh-refit.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-spring-torque.patch"
-    "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-wheel-motor.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-mesh-seams.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-tire-rolling.patch"
-    "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-ccd-stall-timers.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-optional-profiling.patch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/box3d-yaw-only.patch"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/patch_box3d_directional_friction.py")
 if(GD_VIEWER)
     FetchContent_MakeAvailable(glfw openal_soft)

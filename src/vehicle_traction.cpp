@@ -50,8 +50,8 @@ WheelTraction sampleWheelTraction(b3BodyId wheel, const WheelTraction& previous,
                 result.forwardSpeed += weight * glm::dot(centerVelocity - groundVelocity, forward);
                 result.longitudinalSlip += weight * glm::dot(slip, forward);
                 result.lateralSlip += weight * glm::dot(slip, lateral);
-                // totalNormalImpulse counts both bias and relax solver passes.
-                // normalImpulse is the final substep's actual support impulse.
+                // Estimate current support from the last substep. The total
+                // used for slip weighting also includes earlier impacts.
                 result.normalForce += std::max(p.normalImpulse, 0.f);
                 totalWeight += weight;
             }

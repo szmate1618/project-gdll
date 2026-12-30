@@ -1,15 +1,29 @@
+--- a/include/box3d/collision.h
++++ b/include/box3d/collision.h
+@@ -350,6 +350,11 @@
+ 	return (const uint8_t*)( (intptr_t)mesh + mesh->flagsOffset );
+ }
+ 
++/// Set adjacency flags in stored triangle order before attaching a mesh to shapes.
++/// The caller must own the mesh exclusively. Invalid flags/count/version leave it unchanged.
++/// Flags come from b3MeshEdgeFlags and may include adjacency outside this mesh.
++B3_API bool b3SetMeshEdgeFlags( b3MeshData* mesh, const uint8_t* flags, int triangleCount );
++
+ /// Get read only quantized angles between neighboring triangle normals.
+ B3_INLINE const int8_t* b3GetMeshEdgeAngles( const b3MeshData* mesh )
+ {
 --- a/include/box3d/types.h
 +++ b/include/box3d/types.h
-@@ -2148,7 +2148,7 @@
+@@ -2405,7 +2405,7 @@
  } b3MeshDef;
  
  /// 64-bit mesh version. Useful for validating serialized data.
--#define B3_MESH_VERSION 0xAAAB9A00F1A8AAF7ull
-+#define B3_MESH_VERSION 0xAAAB9A00F1A8AAF8ull
+-#define B3_MESH_VERSION 0x24AA0BF74682501Dull
++#define B3_MESH_VERSION 0x24AA0BF74682501Eull
  
  /// Triangle mesh edge flags.
  typedef enum b3MeshEdgeFlags
-@@ -2160,6 +2160,13 @@
+@@ -2417,6 +2417,13 @@
  	b3_inverseConcaveEdge1 = 0x10,
  	b3_inverseConcaveEdge2 = 0x20,
  	b3_inverseConcaveEdge3 = 0x40,
@@ -23,31 +37,16 @@
  
  	b3_allConcaveEdges = b3_concaveEdge1 | b3_concaveEdge2 | b3_concaveEdge3,
  
---- a/include/box3d/collision.h
-+++ b/include/box3d/collision.h
-@@ -328,6 +328,11 @@
- 	return (const uint8_t*)( (intptr_t)mesh + mesh->flagsOffset );
- }
- 
-+/// Set adjacency flags in stored triangle order before attaching a mesh to shapes.
-+/// The caller must own the mesh exclusively. Invalid flags/count/version leave it unchanged.
-+/// Flags come from b3MeshEdgeFlags and may include adjacency outside this mesh.
-+B3_API bool b3SetMeshEdgeFlags( b3MeshData* mesh, const uint8_t* flags, int triangleCount );
-+
- /// Create a grid mesh along the x and z axes.
- /// @param xCount the number of rows in the x direction
- /// @param zCount the number of rows in the z direction
 --- a/src/mesh.c
 +++ b/src/mesh.c
-@@ -1228,6 +1228,27 @@
+@@ -2176,6 +2176,28 @@
+ 	return result;
+ }
  
- 	B3_FREE( normals, b3Vec3, triangleCount );
- 	B3_FREE( edges, b3MeshEdge, edgeCount );
-+}
-+
 +bool b3SetMeshEdgeFlags( b3MeshData* mesh, const uint8_t* flags, int triangleCount )
 +{
-+	if ( mesh == NULL || flags == NULL || mesh->version != B3_MESH_VERSION || triangleCount != mesh->triangleCount )
++	if ( mesh == NULL || flags == NULL || mesh->version != B3_MESH_VERSION || mesh->flagsOffset == 0 ||
++		 triangleCount != mesh->triangleCount )
 +	{
 +		return false;
 +	}
@@ -64,25 +63,17 @@
 +	mesh->hash = b3Hash64NonZero( (uint8_t*)mesh, mesh->byteCount );
 +	B3_VALIDATE( b3IsConsistent( mesh ) );
 +	return true;
- }
- 
++}
++
  b3MeshData* b3CreateGridMesh( int xCount, int zCount, float cellWidth, int materialCount, bool identifyEdges )
-@@ -2332,7 +2353,7 @@
- 		result.i3 = triangle.index2;
- 
- 		// mesh is inverted, so concave edges are now convex
--		result.flags = 0;
-+		result.flags = triangleFlags & ( b3_smoothVertexFans | b3_externalAdjacency );
- 		result.flags |= ( triangleFlags & b3_inverseConcaveEdge1 ) ? b3_concaveEdge1 : 0;
- 		result.flags |= ( triangleFlags & b3_inverseConcaveEdge2 ) ? b3_concaveEdge2 : 0;
- 		result.flags |= ( triangleFlags & b3_inverseConcaveEdge3 ) ? b3_concaveEdge3 : 0;
+ {
+ 	B3_ASSERT( 0 <= materialCount && materialCount <= UINT8_MAX );
 --- a/src/mesh_contact.c
 +++ b/src/mesh_contact.c
-@@ -165,6 +165,68 @@
- 					   contact->meshContact.triangleCache.data[i].triangleIndex < shapeA->mesh.data->triangleCount );
- 		}
- 	}
-+}
+@@ -618,6 +618,68 @@
+ 	int pointCapacity;
+ 	int pointCount;
+ } b3Cluster;
 +
 +// A mesh section can end on an edge that continues in a different mesh.
 +// Source adjacency marks that edge flat before either shape is attached.
@@ -115,9 +106,10 @@
 +	return ( flags & required ) == required;
 +}
 +
-+static void b3ProjectSmoothTriangleFeature( b3LocalManifold* manifold, b3Vec3 trianglePoint, const b3Shape* shape )
++static void b3ProjectSmoothTriangleFeature( b3LocalManifold* manifold, const b3Vec3* vertices, const b3Shape* shape )
 +{
-+	const b3Vec3 normal = manifold->triangleNormal;
++	const b3Vec3 trianglePoint = vertices[0];
++	const b3Vec3 normal = b3MakePlaneFromPoints( vertices[0], vertices[1], vertices[2] ).normal;
 +	const b3Vec3 oldNormal = manifold->normal;
 +	for ( int i = 0; i < manifold->pointCount; ++i )
 +	{
@@ -133,7 +125,6 @@
 +			const float offset = b3Dot( normal, b3Sub( center, trianglePoint ) );
 +			point->point = b3MulSub( center, 0.5f * ( radius + offset ), normal );
 +			point->separation = offset - radius;
-+			if ( shape->type == b3_sphereShape ) manifold->squaredDistance = offset * offset;
 +		}
 +		else
 +		{
@@ -144,17 +135,29 @@
 +	}
 +	manifold->normal = normal;
 +	manifold->feature = b3_featureTriangleFace;
- }
++}
  
- typedef struct b3TentativeTriangle
-@@ -649,6 +711,10 @@
- 			manifold->i1 = triangle.i1;
- 			manifold->i2 = triangle.i2;
- 			manifold->i3 = triangle.i3;
-+			if ( B3_FORCE_GHOST_COLLISIONS == false && b3IsSmoothTriangleFeature( manifold->feature, triangle.flags ) )
+ typedef enum b3NeighborResult
+ {
+@@ -1385,6 +1447,21 @@
+ 			default:
+ 				B3_ASSERT( false );
+ 				return 0;
++		}
++
++		// Coordinates and the feature numbers follow the transformed winding.
++		if ( handleGhosts && meshTriangles != NULL && manifold->pointCount > 0 && manifold->feature != b3_featureTriangleFace )
++		{
++			int flags = b3GetMeshFlags( shapeA->mesh.data )[triangleIndex];
++			if ( meshFlipped )
 +			{
-+				b3ProjectSmoothTriangleFeature( manifold, vertices[0], shapeB );
++				flags = ( flags & ~( b3_flatEdge1 | b3_flatEdge3 ) ) |
++						( ( flags & b3_flatEdge1 ) << 2 ) | ( ( flags & b3_flatEdge3 ) >> 2 );
 +			}
++			if ( b3IsSmoothTriangleFeature( manifold->feature, flags ) )
++			{
++				b3ProjectSmoothTriangleFeature( manifold, vertices, shapeB );
++			}
+ 		}
  
- 			if ( manifold->feature == b3_featureTriangleFace || B3_FORCE_GHOST_COLLISIONS )
- 			{
+ 		b3TriangleFeature nearFeature = manifold->feature;

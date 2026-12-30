@@ -146,8 +146,8 @@ void ZombieCavityPhysics::wound(std::size_t id, const AnimatedModel& asset, cons
     auto& entry=*owned;
     if (entry.revision==wound.revision) return;
     auto shell=makeShell(asset,geometry,wound);
-    // Box3D caps a contact's triangle cache at 256. Keep each shape below
-    // that limit, even when its query padding covers the complete small cavity.
+    // Keep cavity queries small even when Box3D's contact padding covers
+    // the complete shell.
     std::vector<std::unique_ptr<b3MeshData, Impl::Entry::DeleteMesh>> meshes;
     constexpr std::size_t trianglesPerShape = 192;
     for (std::size_t begin = 0; begin < shell.indices.size(); begin += trianglesPerShape*3) {

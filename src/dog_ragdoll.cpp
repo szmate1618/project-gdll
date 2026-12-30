@@ -1,4 +1,3 @@
-#define GLM_ENABLE_EXPERIMENTAL
 #include "dog_ragdoll.hpp"
 #include "affine_transform.hpp"
 #include "skinning_palette.hpp"
@@ -9,9 +8,7 @@
 #include "corpse_settling.hpp"
 #include "door_layer.hpp"
 #include <box3d/box3d.h>
-#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
-#include <glm/gtx/quaternion.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -93,17 +90,20 @@ struct DogRagdoll::Impl {
         for (std::size_t p = 0; p < partCount; ++p) {
             const auto delta = end[p]-begin[p];
             const float length = glm::length(delta);
-            const auto rotation = glm::rotation(glm::vec3(0,1,0),delta/length);
+            // A leg can point almost straight down. The two-vector constructor
+            // normalizes the quaternion even for nearly opposite directions.
+            const glm::quat rotation(glm::vec3(0,1,0), delta);
             const auto center = (begin[p]+end[p])*.5f;
             const auto initial = poseTransform(center, rotation);
             inverseInitial[p] = glm::inverse(initial);
-            inverseRotation[p] = glm::inverse(glm::quat_cast(initial));
+            inverseRotation[p] = glm::conjugate(rotation);
             auto def = b3DefaultBodyDef();
             def.type = b3_dynamicBody;
             def.position = position(center);
             def.rotation = quaternion(rotation);
             def.linearDamping = .05f; def.angularDamping = .1f;
             bodies[p] = b3CreateBody(world->id(),&def);
+            if (!b3Body_IsValid(bodies[p])) throw std::runtime_error("Cannot create dog ragdoll body");
             float radius = p < 2 ? .13f : p == 2 ? .1f : p >= 11 ? .025f : .045f;
             radius = std::min(radius,length*.45f);
             // Keep low paws inside the captured pose's support plane.
@@ -142,7 +142,7 @@ struct DogRagdoll::Impl {
                 joint.base.bodyIdA = bodies[parent]; joint.base.bodyIdB = bodies[p];
                 joint.base.localFrameA.p = b3Body_GetLocalPoint(bodies[parent],position(begin[p]));
                 joint.base.localFrameB.p = b3Body_GetLocalPoint(bodies[p],position(begin[p]));
-                const auto frame = glm::rotation(glm::vec3(0,0,1),glm::normalize(glm::vec3(dog.root[0])));
+                const glm::quat frame(glm::vec3(0,0,1), glm::vec3(dog.root[0]));
                 joint.base.localFrameA.q = quaternion(inverseRotation[parent]*frame);
                 joint.base.localFrameB.q = quaternion(inverseRotation[p]*frame);
                 joint.enableLimit = true;
@@ -156,7 +156,7 @@ struct DogRagdoll::Impl {
             joint.base.localFrameA.p = b3Body_GetLocalPoint(bodies[parent],position(begin[p]));
             joint.base.localFrameB.p = b3Body_GetLocalPoint(bodies[p],position(begin[p]));
             // Match world frames at activation, with twist along the segment.
-            const auto frame = glm::rotation(glm::vec3(0,0,1),glm::normalize(end[p]-begin[p]));
+            const glm::quat frame(glm::vec3(0,0,1), end[p]-begin[p]);
             joint.base.localFrameA.q = quaternion(inverseRotation[parent]*frame);
             joint.base.localFrameB.q = quaternion(inverseRotation[p]*frame);
             joint.enableConeLimit = joint.enableTwistLimit = true;

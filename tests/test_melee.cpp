@@ -222,6 +222,28 @@ void slowGuardRecovery() {
         require(glm::distance(localFist(), guard) < .005f, "Re-equipping must restore the base guard without stale motors");
     }
 }
+void punchFollowsPlayerYaw() {
+    const auto trajectory = [](glm::vec3 aim) {
+        auto world = std::make_shared<viewer::PhysicsWorld>();
+        viewer::PlayerBody player(world, 1.7f);
+        player.follow({0, 1.7f, 0}, aim, true);
+        require(player.punch(aim), "A turned player must be able to punch");
+        std::array<glm::vec3, 45> path;
+        for (auto& point : path) {
+            world->step(1.f / 60, [&](float dt) { player.beforeStep(dt); }, [&](float) { player.afterStep(); });
+            point = player.fistPosition(true);
+        }
+        require(!player.returning(viewer::PlayerBodyPart::rightFist), "A turned player must recover to guard");
+        return path;
+    };
+    const auto forward = trajectory({0, 0, -1});
+    const auto turned = trajectory({-1, 0, 0});
+    for (std::size_t i = 0; i < forward.size(); ++i) {
+        const auto p = forward[i];
+        require(glm::distance(turned[i], glm::vec3(p.z, p.y, -p.x)) < .01f,
+                "The strike and return to guard must rotate with the player");
+    }
+}
 void pelvisStaysUpright() {
     for (bool sideways : {false, true}) {
         auto world = std::make_shared<viewer::PhysicsWorld>();
@@ -868,6 +890,7 @@ int main(int argc, char** argv) {
         closeContactDoesNotLockPunches(true);
         fistPullRotatesShoulder();
         slowGuardRecovery();
+        punchFollowsPlayerYaw();
         returningArmCannotRagdoll();
         pelvisStaysUpright();
         torsoBendingAndTwisting();

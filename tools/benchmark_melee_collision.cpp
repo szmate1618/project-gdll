@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
         viewer::PlayerBody player(world, 1.7f);
         viewer::MeleeCombat melee(world);
         player.follow({0, 1.7f, 0}, {0, 0, -1}, true);
-        std::cout << "model,population,phase,mean_ms,p95_ms,prepare_ms,bodies,shapes,cached_bone_meshes\n"
+        std::cout << "model,population,phase,mean_ms,p95_ms,prepare_ms,bodies,shapes,cached_bone_meshes,awake_ragdolls\n"
                   << std::fixed << std::setprecision(6);
         const auto report = [&](const char* phase, std::vector<double> samples, double prepare) {
             const double mean = std::accumulate(samples.begin(), samples.end(), 0.) / samples.size();
@@ -64,7 +64,11 @@ int main(int argc, char** argv) {
 #else
             std::cout << 0;
 #endif
-            std::cout << '\n' << std::flush;
+            // The fixed settling interval can end before a rig actually sleeps.
+            const auto awake = std::count_if(zombies.instances.begin(), zombies.instances.end(), [](const auto& z) {
+                return z.physicsRagdoll && !z.removed && !z.ragdollSleeping;
+            });
+            std::cout << ',' << awake << '\n' << std::flush;
         };
         const auto cold = Clock::now();
         melee.prepare(player, &zombies, 0);

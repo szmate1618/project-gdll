@@ -124,8 +124,9 @@ void loadedContacts() {
 // A rotation-locked contact body measures the solver's actual drag independently
 // of wheel motor/suspension behavior. Local X denotes the tire axle.
 glm::vec3 drag(bool meshGround, bool triangleMaterial, bool overflow, float steering, glm::vec3 localVelocity,
-               bool directional = true) {
+               bool directional = true, bool forceSse2 = false) {
     viewer::PhysicsWorld world;
+    if (forceSse2) b3World_EnableSSE2Fallback(world.id(), true);
     std::vector<b3BodyId> floors;
     b3MeshData* mesh = nullptr;
     auto floorShape = b3DefaultShapeDef(); floorShape.baseMaterial.friction = 1;
@@ -155,8 +156,7 @@ glm::vec3 drag(bool meshGround, bool triangleMaterial, bool overflow, float stee
     const auto orientation = glm::angleAxis(steering, glm::vec3(0, 1, 0));
     bodyDef.rotation = {{orientation.x, orientation.y, orientation.z}, orientation.w};
     const auto body = b3CreateBody(world.id(), &bodyDef);
-    b3MotionLocks locks{}; locks.angularX = locks.angularY = locks.angularZ = true;
-    b3Body_SetMotionLocks(body, locks);
+    b3Body_SetFixedRotation(body, true);
     auto shapeDef = b3DefaultShapeDef(); shapeDef.baseMaterial.friction = 3;
     const auto hull = b3MakeBoxHull(.5f, .1f, .5f);
     const auto shape = b3CreateHullShape(body, &shapeDef, &hull.base);
@@ -175,7 +175,40 @@ glm::vec3 drag(bool meshGround, bool triangleMaterial, bool overflow, float stee
     if (mesh) b3DestroyMesh(mesh);
     return localVelocity - localFinal;
 }
+// A single static floor puts these independent contacts in the same solver
+// color. Ordinary shapes must keep their circular grip beside a tire.
+void mixedContacts(bool forceSse2) {
+    viewer::PhysicsWorld world;
+    if (forceSse2) b3World_EnableSSE2Fallback(world.id(), true);
+    auto def = b3DefaultBodyDef();
+    def.position = {0, -.25f, 0};
+    auto material = b3DefaultShapeDef();
+    material.baseMaterial.friction = 1;
+    const auto floor = b3MakeBoxHull(12, .25f, 12);
+    b3CreateHullShape(b3CreateBody(world.id(), &def), &material, &floor.base);
+    def.type = b3_dynamicBody;
+    def.fixedRotation = true;
+    const auto pad = b3MakeBoxHull(.5f, .1f, .5f);
+    std::array<b3BodyId, 8> bodies{};
+    for (int i = 0; i < 8; ++i) {
+        def.position = {2.f * i - 7.f, .1f, 0};
+        bodies[i] = b3CreateBody(world.id(), &def);
+        const auto shape = b3CreateHullShape(bodies[i], &material, &pad.base);
+        if (i % 2) b3Shape_SetFrictionAxle(shape, b3Vec3_axisX, .25f);
+    }
+    for (int i = 0; i < 60; ++i) world.step(1.f / 60);
+    for (auto body : bodies) b3Body_SetLinearVelocity(body, {8, 0, 0});
+    for (int i = 0; i < 6; ++i) world.step(1.f / 60);
+    for (int i = 0; i < 8; ++i) {
+        // The default mixer gives coefficients 1 and sqrt(.25) respectively.
+        const float drag = 8.f - b3Body_GetLinearVelocity(bodies[i]).x;
+        require(std::abs(drag - (i % 2 ? .49f : .98f)) < .03f,
+                "A tire changed the grip of another shape in its solver batch");
+    }
+}
 void directionalSolver() {
+    mixedContacts(false);
+    mixedContacts(true);
     for (int mode = 0; mode < 4; ++mode) for (float steering : {0.f, .7f, 1.5707963f}) {
         const bool mesh = mode == 1 || mode == 2, materials = mode == 2, overflow = mode == 3;
         const auto roll = drag(mesh, materials, overflow, steering, {0, 0, -8});
@@ -186,6 +219,11 @@ void directionalSolver() {
         require(std::abs(roll.x) < .03f && std::abs(sideways.z) < .03f,
                 "Directional friction must oppose motion without introducing cross-axis drift");
         const auto diagonal = drag(mesh, materials, overflow, steering, {8, 0, -8});
+        if (mode == 0) {
+            const auto fallback = drag(false, false, false, steering, {8, 0, -8}, true, true);
+            require(glm::distance(fallback, diagonal) < .01f,
+                    "The SSE2 solver must preserve directional grip at every steering angle");
+        }
         const float grip = std::hypot(diagonal.x / sideways.x, diagonal.z / roll.z);
         require(grip > .85f && grip < 1.05f,
                 "Diagonal motion must share an elliptical grip budget instead of doubling both axis limits");

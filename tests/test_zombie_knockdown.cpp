@@ -9,6 +9,7 @@
 #include "door_layer.hpp"
 #include "box_layer.hpp"
 
+#include <box3d/box3d.h>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -153,7 +154,7 @@ void recover(const std::filesystem::path& path, glm::vec3 impulse) {
     require(f.pelvis().z > start.z + .1f, "Recovered AI failed to pursue a newly visible player");
 }
 
-void propContact() {
+void propContact(bool propHitEvents) {
     for (const float mass : {1.f, 24.f}) {
         Fixture f;
         DoorLayer doors({}, f.physics);
@@ -163,6 +164,8 @@ void propContact() {
         motion.mass = mass;
         motion.velocity = {0,0,-6};
         boxes.add({0,1.3f,.62f}, {.32f,.32f,.32f}, motion);
+        // A door or prop without an impact sound must still transfer momentum.
+        if (!propHitEvents) b3Shape_EnableHitEvents(boxes.colliderShape(0, 0), false);
         for (int i = 0; i < 6; ++i) {
             contacts.prepare(doors, f.zombies, &boxes);
             f.physics->step(dt);
@@ -274,7 +277,8 @@ int main(int argc, char** argv) {
         balance();
         contactMomentum();
         lethalPunch();
-        propContact();
+        propContact(true);
+        propContact(false);
         interruptedByObstacle();
         recover({}, {0,0,-70});
         interruptions();

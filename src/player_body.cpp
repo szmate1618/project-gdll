@@ -209,6 +209,12 @@ struct PlayerBody::Impl {
         const float length = glm::length(axis);
         return length > .000001f ? axis * (2 * std::atan2(length, delta.w) / length) : glm::vec3(0);
     }
+    static void setWorldMotorVelocity(b3JointId joint, glm::vec3 velocity) {
+        // The controller measures angular error and spin in world space.
+        // Box3D takes the target in joint frame A, including its local offset.
+        const auto frameA = b3MulQuat(b3Body_GetRotation(b3Joint_GetBodyA(joint)), b3Joint_GetLocalFrameA(joint).q);
+        b3SphericalJoint_SetMotorVelocity(joint, b3InvRotateVector(frameA, vec(velocity)));
+    }
     void retractArm(std::size_t side, float seconds) {
         auto& arm = arms[side];
         const float remaining = std::max(seconds, arm.returnDuration - arm.seconds);
@@ -218,7 +224,7 @@ struct PlayerBody::Impl {
         for (const auto j : {arm.joints[0], arm.joints[2]}) {
             auto velocity = jointRotationError(j) / remaining;
             if (glm::length(velocity) > maxReturnAngularSpeed) velocity *= maxReturnAngularSpeed / glm::length(velocity);
-            b3SphericalJoint_SetMotorVelocity(j, vec(velocity));
+            setWorldMotorVelocity(j, velocity);
         }
         b3RevoluteJoint_SetMotorSpeed(arm.joints[1], std::clamp(-b3RevoluteJoint_GetAngle(arm.joints[1]) / remaining,
                                                            -maxReturnAngularSpeed, maxReturnAngularSpeed));
@@ -306,7 +312,7 @@ struct PlayerBody::Impl {
                 velocity -= glm::vec3(bodyVelocity.x, bodyVelocity.y, bodyVelocity.z);
             }
             if (glm::length(velocity) > 8.f) velocity *= 8.f / glm::length(velocity);
-            b3SphericalJoint_SetMotorVelocity(torsoJoints[joint], vec(velocity));
+            setWorldMotorVelocity(torsoJoints[joint], velocity);
         }
     }
     ~Impl() {
@@ -347,12 +353,6 @@ PlayerBody::PlayerBody(std::shared_ptr<PhysicsWorld> world, float eyeHeight, boo
         d.centers[i] *= d.scale; d.sizes[i] *= d.scale;
         auto body = b3DefaultBodyDef(); body.type = b3_dynamicBody;
         body.position = pos(d.centers[i]); body.rotation = quat(d.rotations[i]);
-        // The walking anchor stays upright: lock pelvis pitch/roll in world
-        // space, while leaving yaw free for the existing rotational spring.
-        if (i == index(PlayerBodyPart::hip)) {
-            body.motionLocks.angularX = true;
-            body.motionLocks.angularZ = true;
-        }
         body.linearDamping = .2f; body.angularDamping = .4f;
         body.enableSleep = false; body.enableContactRecycling = false;
         d.bodies[i] = b3CreateBody(d.world->id(), &body);
@@ -375,8 +375,10 @@ PlayerBody::PlayerBody(std::shared_ptr<PhysicsWorld> world, float eyeHeight, boo
         return j;
     };
     {
+        // Keep the walking pelvis upright without adding a compliant joint
+        // whose reaction would feed back into the punch and guard motors.
+        b3Body_SetYawOnly(d.bodies[index(PlayerBodyPart::hip)], true);
         auto j = ball(d.anchor, 0, {0, -.75f, .03f}, 35, 35);
-        // Pitch/roll are motion-locked; retain the existing yaw response.
         j.enableSpring = true; j.hertz = 6.f * std::sqrt(2.f); j.dampingRatio = .8f;
         b3CreateSphericalJoint(d.world->id(), &j);
     }
