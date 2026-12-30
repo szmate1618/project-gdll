@@ -470,15 +470,15 @@ bool inLightBounds(vec4 bounds) {
     return dot(offset, offset) < bounds.w;
 }
 
-const float vehicleLightRange = 2.0;
+const float rearLightRange = 2.0;
 
 vec3 rearLight(vec3 normal, vec3 position, vec3 direction, vec3 tint, vec2 angles) {
     vec3 toLight = position - vWorldPosition;
     float d = length(toLight);
-    if (d >= vehicleLightRange) return vec3(0.0);
+    if (d >= rearLightRange) return vec3(0.0);
     float alignment = -dot(toLight, direction) / max(d, 0.001);
     float weight = smoothstep(angles.x, angles.y, alignment);
-    return tint * (weight * pointFalloff(normal, toLight, d, vehicleLightRange));
+    return tint * (weight * pointFalloff(normal, toLight, d, rearLightRange));
 }
 
 void addRearLights(inout vec3 light, vec3 normal, int group) {
@@ -498,7 +498,7 @@ void addRearLights(inout vec3 light, vec3 normal, int group) {
 
 #include "headlight.glsl"
 
-vec3 headlight(vec3 normal, int car) {
+float headlightIntensity(vec3 normal, int car) {
     vec4 origin = uHeadlightBeams[3 * car];
     vec4 direction = uHeadlightBeams[3 * car + 1];
     vec4 shape = uHeadlightBeams[3 * car + 2];
@@ -513,13 +513,16 @@ vec3 beamLighting(vec3 normal, float distanceFromEye) {
             dot(offset, uFlashlightDirection) > uFlashlightCone.z * length(offset)))
         beams = flashlight(normal);
     if (distanceFromEye >= uBeamRanges.y && distanceFromEye < uBeamRanges.z) {
-        // Keep the common single car on constant indices. Each beam checks
-        // its own squared range before evaluating the shape.
-        vec3 lamps = vec3(0.0);
-        if (uHeadlightVehicleCount > 0) lamps += headlight(normal, 0);
+        // All headlights share a tint. Sum brightness first and keep the
+        // common single car on constant indices.
+        float intensity = 0.0;
+        if (uHeadlightVehicleCount > 0) intensity = headlightIntensity(normal, 0);
 #ifndef CLEAR_DAY_TREE_DETAIL
         for (int i = 1; i < uHeadlightVehicleCount; ++i)
-            lamps += headlight(normal, i);
+            intensity += headlightIntensity(normal, i);
+#endif
+        vec3 lamps = headlightColor * intensity;
+#ifndef CLEAR_DAY_TREE_DETAIL
         for (int i = 0; i < uRearLampGroupCount; ++i)
             if (inLightBounds(uRearLampBounds[i])) addRearLights(lamps, normal, i);
 #endif

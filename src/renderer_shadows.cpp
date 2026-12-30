@@ -19,7 +19,7 @@ Renderer::SceneBeams Renderer::sceneBeams(const Camera& camera, const Frustum& f
     beams.flashlight = flashlightView(camera, nightLighting_);
     beams.handheld = flashlightEnabled_ && !vehicleDriver_;
     // Bound the distance of possible receivers from the eye once per frame.
-    // A parked car far away should cost no headlight work on nearby surfaces.
+    // A distant car should cost no headlight work on nearby surfaces.
     const auto eye = camera.position();
     if (muzzleFlash_.color != glm::vec3(0))
         beams.muzzleFlashFar = glm::distance(eye, muzzleFlash_.position) + muzzleFlash_.range;

@@ -1,5 +1,6 @@
 // One beam per car, shared by surfaces and rain. Shape.xyz points down
 // perpendicular to the beam. Shape.w widens the base for two lamps (m²).
+const vec3 headlightColor = vec3(7.0, 6.7, 5.8);
 const float headlightOuter = 0.9063; // cos(25 degrees)
 const float headlightInner = 0.9781; // cos(12 degrees)
 
@@ -28,20 +29,20 @@ float nearHeadlight(vec3 offset, float distanceFromLight, float forward, vec4 sh
     return cone * gain * road * smoothstep(-0.5, 3.8, forward);
 }
 
-vec3 headlightBeam(vec3 offset, vec3 direction, vec4 shape, float range, vec3 normal, bool unlit) {
+float headlightBeam(vec3 offset, vec3 direction, vec4 shape, float range, vec3 normal, bool unlit) {
     float d2 = dot(offset, offset);
-    if (d2 >= range * range) return vec3(0.0);
+    if (d2 >= range * range) return 0.0;
     float forward = dot(offset, direction);
-    if (forward <= -0.5) return vec3(0.0);
+    if (forward <= -0.5) return 0.0;
     float d = sqrt(d2);
     float cone;
     if (d < 8.0) {
         cone = nearHeadlight(offset, d, forward, shape);
     } else {
-        if (forward <= headlightOuter * d) return vec3(0.0);
+        if (forward <= headlightOuter * d) return 0.0;
         cone = smoothstep(headlightOuter, headlightInner, forward / d);
     }
     float facing = unlit ? 1.0 : max(dot(normal, -offset) / max(d, 0.001), 0.0);
-    float fade = 1.0 - smoothstep((range <= 2.0 ? 0.53 : 0.75) * range, range, d);
-    return vec3(7.0, 6.7, 5.8) * (cone * facing * fade / (1.0 + 0.012 * d2));
+    float fade = 1.0 - smoothstep(0.75 * range, range, d);
+    return cone * facing * fade / (1.0 + 0.012 * d2);
 }

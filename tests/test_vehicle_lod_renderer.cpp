@@ -477,16 +477,21 @@ void frontLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std:
     const auto& type = car.config(0);
     viewer::Camera camera;
     lookAt(camera,{0,1.1f,-type.dimensions.z*.5f-3.1f},{0,1,0});
-    renderer.updateVehicles(car,car.count()); // No active headlight source.
+    renderer.updateVehicles(car);
     renderer.render(camera);
     const auto off=pixels();
-    renderer.updateVehicles(car);
+    renderer.updateVehicles(car, {}, {0});
     renderer.render(camera);
     const auto on=pixels();
     renderer.writeScreenshot(output/(type.id+"-front.ppm"));
+    // The projected beam can make the foreground as bright as the lenses.
+    // Start at the row where the ground meets the front of the car.
+    const auto ground = camera.projection(960.f/640) * camera.view() * glm::vec4(0,0,-type.dimensions.z*.5f,1);
+    const int firstRow = int((1.f + ground.y/ground.w) * 320);
+    require(firstRow >= 0 && firstRow < 640, "Front of the car must be in frame");
     const auto bright = [&](const auto& image) {
         std::array<int,2> count{}, horizontal{};
-        for (std::size_t i=0;i<image.size();i+=4) {
+        for (std::size_t i=firstRow*960*4;i<image.size();i+=4) {
             if (image[i]>230 && image[i+1]>220 && image[i+2]>200 && image[i]>off[i]+90) {
                 const int x = int((i/4)%960);
                 const int side = x < 480 ? 0 : 1;

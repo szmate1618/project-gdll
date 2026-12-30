@@ -47,13 +47,14 @@ void main() {
 #endif
     if (alpha < 0.002) discard;
     vec3 color = mix(vec3(0.24, 0.30, 0.38), vec3(0.003, 0.005, 0.008), uNightBlend);
+    float headlights = 0.0;
     for (int i = 0; i < uBeamCount; ++i) {
         vec3 fromLight = vWorldPosition - uBeamPositions[i].xyz;
         // Match the scene's beam profiles. Drops scatter a fraction of
         // the incident light without a surface normal or a shadow lookup.
         vec4 direction = uBeamDirections[i];
         if (direction.w > 0.0) {
-            color += 0.065 * uBeamPositions[i].w *
+            headlights += 0.065 * uBeamPositions[i].w *
                 headlightBeam(fromLight, direction.xyz, uBeamShapes[i], direction.w, vec3(0.0), true);
         } else {
             float d = length(fromLight);
@@ -63,6 +64,7 @@ void main() {
             color += uFlashlightColor * (0.12 * uBeamPositions[i].w * cone * fade / (1.0 + 0.025 * d * d));
         }
     }
+    color += headlightColor * headlights;
     vec3 srgb = mix(12.92 * color, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055,
                     step(vec3(0.0031308), color));
     fragColor = vec4(srgb, alpha);

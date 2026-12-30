@@ -199,7 +199,7 @@ void Renderer::chooseDaylightTreeColor(const DayNightLighting& lighting, const A
     const auto& fog = atmosphere.groundFog;
     sceneStats_.daylightTrees = daylightTreeColor_.program && dayNight_ && sky_ && waterImmersion_ == 0.f &&
                                 fog.startDistance == 0.f && fog.density > 0.f;
-    // Keep the cheaper program for a player on foot near one parked car.
+    // The clear daylight program supports one car's headlights.
     sceneStats_.clearDayTrees = sceneStats_.daylightTrees && weather_.rain == 0.f &&
         lighting.clearSkyWeight(weather_.overcast, weather_.mist) == 1.f && remoteFlashlightCount_ == 0 &&
         beams.headlightCount <= 1 && beams.rearLampGroupCount == 0 && beams.muzzleFlashFar == 0.f;

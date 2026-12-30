@@ -126,9 +126,10 @@ void checkRainBeams() {
     renderer.setNight(true);
     const auto dark = frame();
     renderer.updateVehicles(cars, {}, {1});
-    require(frame() == dark, "On foot, headlights over two metres behind the camera must leave the rain unlit");
+    const auto remote = frame();
     renderer.updateVehicles(cars, 1);
     const auto lit = frame();
+    require(remote == lit, "A nearby driver's headlights must illuminate rain like the local driver's");
     require(changed(lit, dark) > 300 && addedBrightness(lit, dark, 240, 400, 150, 300) > .2,
             "The occupied car must illuminate rain beyond two metres");
     auto car = cars.pose(1);

@@ -23,13 +23,12 @@ void Renderer::updateVehicles(const VehicleLayer& vehicles, std::optional<std::s
     vehicleDriver_ = driver;
     vehicleThirdPerson_ = thirdPerson;
     headlightVehicles_.clear();
-    // Preserve the standalone parked-car light when the viewer is on foot.
     const auto addHeadlights = [&](std::size_t car) {
         if (car < vehicles.count() && headlightVehicles_.size() < maxHeadlightVehicles &&
             std::find(headlightVehicles_.begin(), headlightVehicles_.end(), car) == headlightVehicles_.end())
             headlightVehicles_.push_back(car);
     };
-    addHeadlights(driver.value_or(0));
+    if (driver) addHeadlights(*driver);
     for (auto car : remoteDrivers) addHeadlights(car);
 }
 void Renderer::syncVehicleInstances() {
