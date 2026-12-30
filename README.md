@@ -233,6 +233,20 @@ CI uses synthetic fixtures without generating the town or downloading map data.
 The two actual-town integration tests require a generated map and run locally
 when that map exists. CTest diagnostics are retained as artifacts for seven days.
 
+The Linux CI build leaves out the vegetation and zombie animation bakers.
+Tests that need those tools or locally prepared models can skip there.
+To run the asset checks locally, prepare the [zombie models](assets/zombies/README.md)
+and [vehicle models and LoDs](assets/vehicles/README.md#vehicle-lods). Configure
+`build/` with the viewer and tests enabled, then run this command from the repo
+root on Linux with CTest 3.21 or newer and an OpenGL display.
+
+```bash
+.venv/bin/python -m tools.check_local_assets
+```
+
+The command builds the bakers and mesh simplifiers on demand and treats any
+skipped test as a failure. It uses local models without downloading or uploading them.
+
 The separate [Build apps workflow](.github/workflows/build-apps.yml) compiles
 Release versions of `godollo_viewer`, `godollo_server`, and the graphical
 `godollo_client` on Ubuntu 24.04 x86-64, with tests disabled. It has the same
