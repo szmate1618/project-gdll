@@ -147,3 +147,22 @@ Numbers are stable identifiers for review follow-ups.
   vulnerable. Suspending them raised further issues with extraction, sleep
   and vehicles. Keep [30-second in-memory reconnects](../multiplayer/README.md#reconnecting-during-play)
   and let returning guests rejoin with their surviving campaign operator.
+
+- [ ] **18. Tentative — Reconsider zombie spacing around windows.**
+  At broken windows, animated arms can pass through neighboring zombies.
+  Before changing steering, weigh the visual improvement against the extra
+  complexity. One option is to keep the 30 cm collision radius and let
+  zombies prefer 75–85 cm between centers where space permits.
+  [Pursuit](../src/zombie_chase.cpp) currently suppresses sideways steering
+  near walls to keep doorways clear.
+
+  Allow close combat, narrow passages and rows pushing toward a closed door
+  to compress to the existing 60 cm minimum. [Door pressure](../src/zombie_door_pressure.cpp)
+  needs blocked forward movement and at most 61 cm between neighbors.
+  Let the queue close up on approach so pressure can build.
+
+  If revisited, try 15 zombies at a broken window beside a door. Move the
+  target from the window to the entrance and check for clipping, jitter and
+  blocked passage. Compare solo and group entry times with and without a
+  barricade. Measure CPU cost in dense pursuit using the existing
+  [neighbor search](../src/zombie_crowd_steering.cpp).
