@@ -24,6 +24,7 @@ template<class T> T required(const toml::table& table, const char* key) {
 }
 std::filesystem::path settingsPath() { return userDataDirectory() / "settings.toml"; }
 void validateGraphicsSettings(const GraphicsSettings& settings) {
+    remoteHeadlightRangeIndex(settings.remoteHeadlightRange);
     if (settings.windowMode < WindowMode::Windowed || settings.windowMode > WindowMode::Fullscreen ||
         settings.openGLVersion < OpenGLVersion::Auto || settings.openGLVersion > OpenGLVersion::GL43 ||
         settings.resolution < 0 || settings.resolution >= static_cast<int>(renderResolutions.size()) ||
@@ -71,6 +72,10 @@ GraphicsSettings parseGraphics(const toml::table& table) {
     else if (table.contains("ambient_occlusion"))
         result.ambientOcclusion = required<bool>(table, "ambient_occlusion") ? AmbientOcclusionQuality::Full : AmbientOcclusionQuality::BakedOnly;
     if (table.contains("vehicle_lighting")) result.vehicleLighting = required<bool>(table, "vehicle_lighting");
+    if (table.contains("remote_headlight_range_meters")) {
+        const auto meters = required<std::int64_t>(table, "remote_headlight_range_meters");
+        result.remoteHeadlightRange = remoteHeadlightRanges[remoteHeadlightRangeIndex(meters)];
+    }
     result.resolution = parseRenderResolution(required<std::string>(table, "render_resolution"));
     const auto distance = required<std::int64_t>(table, "distant_scenery_meters");
     const auto casters = required<std::string>(table, "shadow_casters");
@@ -189,6 +194,7 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
                << "\ncosmetic_detail = \"" << cosmeticDetailNames.at(static_cast<int>(settings.cosmeticDetail)) << '"'
                << "\nambient_occlusion_quality = \"" << ambientOcclusionNames.at(static_cast<int>(settings.ambientOcclusion)) << '"'
                << "\nvehicle_lighting = " << (settings.vehicleLighting ? "true" : "false")
+               << "\nremote_headlight_range_meters = " << settings.remoteHeadlightRange
                << "\n\n[audio]\nvolume = " << toml::value<double>(preferences.audio.volume) << '\n';
         const auto& voice = preferences.audio.voice;
         output << "\n[audio.voice]\nmode = \"" << voiceModes.at(static_cast<int>(voice.mode))

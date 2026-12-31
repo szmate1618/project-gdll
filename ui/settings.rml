@@ -28,7 +28,7 @@
                         <div class="settings-value" id="graphics-resolution-value">1280 x 720</div>
                         <input id="graphics-resolution" type="range" min="0" max="2" step="1" value="1" />
                         <div class="settings-stops"><span>960 x 540</span><span>1280 x 720</span><span>1920 x 1080</span></div>
-                        <div class="settings-help">3D world and held weapon only. Menus and HUD stay at native resolution.</div>
+                        <div class="settings-help inline-help">3D world and held weapon only. Menus and HUD stay at native resolution.</div>
                     </div>
                 </div>
                 <div class="settings-row" id="graphics-distant-row">
@@ -63,7 +63,7 @@
                         <div class="settings-value" id="graphics-cosmetic-value">Cached</div>
                         <input id="graphics-cosmetic" type="range" min="0" max="3" step="1" value="2" />
                         <div class="settings-stops"><span>Off</span><span>Low</span><span>Cached</span><span>Full</span></div>
-                        <div class="settings-help" id="graphics-cosmetic-help"></div>
+                        <div class="settings-help inline-help" id="graphics-cosmetic-help"></div>
                     </div>
                 </div>
                 <div class="settings-row" id="graphics-ao-row">
@@ -72,7 +72,16 @@
                         <div class="settings-value" id="graphics-ao-value">Baked Only</div>
                         <input id="graphics-ao" type="range" min="0" max="3" step="1" value="0" />
                         <div class="settings-stops"><span>Baked Only</span><span>Baked + Cars</span><span>Balanced</span><span>Full</span></div>
-                        <div class="settings-help" id="graphics-ao-help"></div>
+                        <div class="settings-help inline-help" id="graphics-ao-help"></div>
+                    </div>
+                </div>
+                <div class="settings-row" id="graphics-remote-headlights-row">
+                    <label class="settings-label" for="graphics-remote-headlights">Other cars' headlights</label>
+                    <div class="settings-control">
+                        <div class="settings-value" id="graphics-remote-headlights-value">60 m</div>
+                        <input id="graphics-remote-headlights" type="range" min="0" max="4" step="1" value="4" />
+                        <div class="settings-stops"><span>Off</span><span>2 m</span><span>10 m</span><span>30 m</span><span>60 m</span></div>
+                        <div class="settings-help inline-help">Sets the maximum range. Excludes the car you drive or ride in.</div>
                     </div>
                 </div>
                 <div class="settings-row" id="graphics-lod-row">

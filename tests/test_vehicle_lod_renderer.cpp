@@ -508,6 +508,10 @@ void frontLights(viewer::Renderer& renderer,viewer::VehicleLayer& car,const std:
                         "Golf headlamp glow left the grille");
     };
     bright(on);
+    renderer.setRemoteHeadlightRange(0);
+    renderer.render(camera);
+    require(pixels()==off,"Turning off other headlights must hide both lenses and their beam");
+    renderer.setRemoteHeadlightRange(60);
     renderer.setVehicleLighting(false);
     renderer.render(camera);
     bright(pixels());

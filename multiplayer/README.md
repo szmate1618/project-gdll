@@ -1725,8 +1725,14 @@ moves to the working lamp at half power. Other drivers also get 60 m beams
 when their lamps are within 20 m of your camera. Their range shortens
 smoothly to 30 m as the lamps move from 20 to 40 m away and stays at
 30 m beyond that. Brake and reverse lights reach 2 m.
-**F12 → Graphics → Meshes and lighting** lets you disable this illumination
-locally while keeping the lenses lit. Beams follow each car's
+Under **F12 → Graphics**, set **Other cars' headlights** to **Off**, **2 m**,
+**10 m**, **30 m** or **60 m** (default) to limit these beams locally. Off
+also hides their headlamp glow. Your car keeps its full range while you
+drive or ride as a passenger. As soon as you get out, the limit applies
+to that car too. Brake and reverse lights are unaffected.
+**Vehicle lights illuminate surroundings** under **Meshes and lighting**
+controls projected light from all vehicles, including yours, while leaving
+enabled lenses lit. Beams follow each car's
 displayed chassis pose and configured lamp positions, independently of players'
 held-flashlight toggles. Driver-seat occupancy selects the additional remote
 lights.

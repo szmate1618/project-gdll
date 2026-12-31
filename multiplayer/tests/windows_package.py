@@ -38,6 +38,8 @@ def check_contents(package):
         raise RuntimeError("Missing packaged cosmetic detail slider")
     if 'id="graphics-ao" type="range"' not in settings:
         raise RuntimeError("Missing packaged ambient occlusion slider")
+    if 'id="graphics-remote-headlights" type="range"' not in settings:
+        raise RuntimeError("Missing packaged headlight range slider")
     for size in (1024, 2048, 3072):
         if f'id="graphics-sun-{size}"' not in settings:
             raise RuntimeError(f"Missing packaged sun shadow resolution control for {size}")

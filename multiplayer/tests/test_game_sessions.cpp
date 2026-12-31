@@ -194,6 +194,7 @@ void parser() {
     saved.graphics.ambientOcclusion = viewer::AmbientOcclusionQuality::Balanced;
     saved.graphics.cosmeticDetail = viewer::CosmeticDetail::Low;
     saved.graphics.vehicleLighting = false;
+    saved.graphics.remoteHeadlightRange = 10;
     saved.graphics.predictiveScenery = false;
     saved.graphics.gpuQueueLimit = 3;
     const auto restored = parse({"game"}, saved).scene;
@@ -203,7 +204,8 @@ void parser() {
             restored.graphics.sunShadowResolution == 2048 &&
             restored.graphics.skipHighestDetail && restored.graphics.ambientOcclusion == viewer::AmbientOcclusionQuality::Balanced &&
             restored.graphics.cosmeticDetail == viewer::CosmeticDetail::Low &&
-            !restored.graphics.vehicleLighting && !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
+            !restored.graphics.vehicleLighting && restored.graphics.remoteHeadlightRange == 10 &&
+            !restored.graphics.predictiveScenery && restored.graphics.gpuQueueLimit == 3 &&
             restored.audioSettings.volume == .27f, "Saved preferences must initialize the game options");
     const auto overridden = parse({"game", "--fullscreen", "--resolution", "960x540", "--distant-scene-cache",
                                    "--predictive-scenery", "--gpu-queue-limit", "1", "--opengl-version", "3.3"}, saved).scene;
@@ -214,7 +216,8 @@ void parser() {
             overridden.graphics.sunShadowResolution == 2048 &&
             overridden.graphics.skipHighestDetail && overridden.graphics.ambientOcclusion == viewer::AmbientOcclusionQuality::Balanced &&
             overridden.graphics.cosmeticDetail == viewer::CosmeticDetail::Low &&
-            !overridden.graphics.vehicleLighting && overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
+            !overridden.graphics.vehicleLighting && overridden.graphics.remoteHeadlightRange == 10 &&
+            overridden.graphics.predictiveScenery && overridden.graphics.gpuQueueLimit == 1 &&
             overridden.audioSettings.volume == .27f,
             "Explicit CLI options must override saved values while retaining other preferences");
     saved.graphics.windowMode = WindowMode::Fullscreen;

@@ -243,7 +243,8 @@ public:
     void setExplosionLights(const std::vector<MuzzleFlashLight>& lights);
 
     void setCabinWaterDepth(std::optional<float> depth) { cabinWaterDepth_ = depth; }
-    // A third-person camera can be pushed into the cabin by an obstruction.
+    // The local car includes passengers. A third-person camera can be pushed
+    // into the cabin by an obstruction.
     void updateVehicles(const VehicleLayer& vehicles, std::optional<std::size_t> driver = {},
                         const std::vector<std::size_t>& remoteDrivers = {}, bool thirdPerson = false);
     // Upscale the scene into a color-only target at window-framebuffer resolution.
@@ -369,6 +370,8 @@ public:
     void setFlashlightDust(bool enabled) { flashlightDustEnabled_ = enabled; }
     void setVehicleLighting(bool enabled) { vehicleLighting_ = enabled; }
     bool vehicleLightingEnabled() const { return vehicleLighting_; }
+    void setRemoteHeadlightRange(int meters) { remoteHeadlightRange_ = meters; }
+    int remoteHeadlightRange() const { return remoteHeadlightRange_; }
     void setHaze(bool enabled) { haze_ = enabled; }
     // The existing grass comparison switch covers all decorative ground detail.
     void setTerrainGrass(bool enabled);
@@ -1082,6 +1085,7 @@ private:
     std::uint64_t vehicleSourceIdentity_ = 0;
     bool vehicleRangeLimited_ = false, vehicleInstancing_ = true;
     bool vehicleLighting_ = true;
+    int remoteHeadlightRange_ = remoteHeadlightRanges.back();
     bool vehicleThirdPerson_ = false, cameraInCabin_ = false;
     float vehicleProjectionScale_ = 1;
     GLuint vehicleInstanceBuffer_ = 0;

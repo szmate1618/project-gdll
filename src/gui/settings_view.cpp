@@ -40,6 +40,7 @@ void SettingsView::setSettings(const Settings& settings) {
         settings_.graphics.skipHighestDetail == settings.graphics.skipHighestDetail &&
         settings_.graphics.ambientOcclusion == settings.graphics.ambientOcclusion &&
         settings_.graphics.vehicleLighting == settings.graphics.vehicleLighting &&
+        settings_.graphics.remoteHeadlightRange == settings.graphics.remoteHeadlightRange &&
         settings_.graphics.sceneryAtlas == settings.graphics.sceneryAtlas &&
         settings_.graphics.predictiveScenery == settings.graphics.predictiveScenery &&
         settings_.graphics.gpuQueueLimit == settings.graphics.gpuQueueLimit &&
@@ -117,6 +118,9 @@ void SettingsView::refresh() {
     };
     checkbox("graphics-lod", settings_.graphics.skipHighestDetail);
     checkbox("graphics-vehicle-lighting", settings_.graphics.vehicleLighting);
+    const int range = settings_.graphics.remoteHeadlightRange;
+    slider("graphics-remote-headlights", remoteHeadlightRangeIndex(range));
+    text("graphics-remote-headlights-value", range ? std::to_string(range) + " m" : "Off");
     checkbox("graphics-atlas", settings_.graphics.sceneryAtlas);
     checkbox("graphics-predictive", settings_.graphics.predictiveScenery);
     constexpr std::array<const char*, 4> finishes{"Off", "Low", "Cached", "Full"};
@@ -205,6 +209,8 @@ void SettingsView::ProcessEvent(Rml::Event& event) {
             else if (id == "graphics-shadows") settings_.graphics.shadowCasters = static_cast<ShadowCasters>(std::clamp(value, 0, 4));
             else if (id == "graphics-cosmetic") settings_.graphics.cosmeticDetail = static_cast<CosmeticDetail>(std::clamp(value, 0, 3));
             else if (id == "graphics-ao") settings_.graphics.ambientOcclusion = static_cast<AmbientOcclusionQuality>(std::clamp(value, 0, 3));
+            else if (id == "graphics-remote-headlights")
+                settings_.graphics.remoteHeadlightRange = remoteHeadlightRanges.at(std::clamp(value, 0, 4));
             else return;
         }
     } else return;

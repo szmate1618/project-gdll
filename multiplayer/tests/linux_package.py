@@ -65,6 +65,8 @@ def check_credits(package):
         raise RuntimeError("Missing packaged cosmetic detail slider")
     if 'id="graphics-ao" type="range"' not in settings:
         raise RuntimeError("Missing packaged ambient occlusion slider")
+    if 'id="graphics-remote-headlights" type="range"' not in settings:
+        raise RuntimeError("Missing packaged headlight range slider")
     for size in (1024, 2048, 3072):
         if f'id="graphics-sun-{size}"' not in settings:
             raise RuntimeError(f"Missing packaged sun shadow resolution control for {size}")
@@ -270,7 +272,8 @@ def main():
                         'schema_version = 1\n[graphics]\nwindow_mode = "fullscreen"\nopengl_version = "4.3"\n'
                         'render_resolution = "1280x720"\n'
                         'distant_scenery_meters = 0\nshadow_casters = "objects"\nskip_highest_detail = false\n'
-                        'ambient_occlusion_quality = "balanced"\n[audio]\nvolume = 0.6\n', encoding="utf-8")
+                        'ambient_occlusion_quality = "balanced"\nremote_headlight_range_meters = 10\n'
+                        '[audio]\nvolume = 0.6\n', encoding="utf-8")
                     # The complete outfit must be available from the installed
                     # binary without Python, loose patterns or a local rig.
                     outfit = "fingerless,longsleeve,jeans,socks,balaclava,beret,kneepads,elbowpads"

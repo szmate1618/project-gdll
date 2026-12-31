@@ -43,6 +43,7 @@ float headlightBeam(vec3 offset, vec3 direction, vec4 shape, float range, vec3 n
         cone = smoothstep(headlightOuter, headlightInner, forward / d);
     }
     float facing = unlit ? 1.0 : max(dot(normal, -offset) / max(d, 0.001), 0.0);
-    float fade = 1.0 - smoothstep(0.75 * range, range, d);
+    // The short spill starts fading sooner to soften its edge at the bumper.
+    float fade = 1.0 - smoothstep((range <= 2.0 ? 0.53 : 0.75) * range, range, d);
     return cone * facing * fade / (1.0 + 0.012 * d2);
 }

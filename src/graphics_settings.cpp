@@ -12,6 +12,7 @@ RuntimeGraphicsSettings::RuntimeGraphicsSettings(GLFWwindow* window, Renderer& r
     settings_.skipHighestDetail = renderer.skipHighestDetail();
     settings_.ambientOcclusion = renderer.ambientOcclusionQuality();
     settings_.vehicleLighting = renderer.vehicleLightingEnabled();
+    settings_.remoteHeadlightRange = renderer.remoteHeadlightRange();
     settings_.sceneryAtlas = renderer.sceneryAtlasEnabled();
     settings_.predictiveScenery = renderer.predictiveSceneryEnabled();
     settings_.gpuQueueLimit = renderer.frameQueue().limit();
@@ -43,6 +44,7 @@ void updateRenderer(Renderer& renderer, const Model& model, const GraphicsSettin
     renderer.setSkipHighestDetail(next.skipHighestDetail);
     renderer.setAmbientOcclusion(next.ambientOcclusion);
     renderer.setVehicleLighting(next.vehicleLighting);
+    renderer.setRemoteHeadlightRange(next.remoteHeadlightRange);
     renderer.setCosmeticDetail(next.cosmeticDetail, model);
 }
 } // namespace

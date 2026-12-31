@@ -127,9 +127,14 @@ void checkRainBeams() {
     const auto dark = frame();
     renderer.updateVehicles(cars, {}, {1});
     const auto remote = frame();
+    renderer.setRemoteHeadlightRange(2);
+    require(frame() == dark, "A 2 m beam behind the camera must not reach the rain");
+    renderer.setRemoteHeadlightRange(0);
+    require(frame() == dark, "Turning off other headlights must also remove them from rain");
     renderer.updateVehicles(cars, 1);
     const auto lit = frame();
     require(remote == lit, "A nearby driver's headlights must illuminate rain like the local driver's");
+    renderer.setRemoteHeadlightRange(60);
     require(changed(lit, dark) > 300 && addedBrightness(lit, dark, 240, 400, 150, 300) > .2,
             "The occupied car must illuminate rain beyond two metres");
     auto car = cars.pose(1);

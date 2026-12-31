@@ -771,10 +771,20 @@ Both applications save the same names in `graphics.ambient_occlusion_quality`.
 Older `graphics.ambient_occlusion` values of false and true select Baked Only
 and Full respectively. A missing setting selects Baked Only.
 
+**Other cars' headlights** limits the range of other drivers' beams in your
+view. Choose **Off**, **2 m**, **10 m**, **30 m** or **60 m** under
+**F12 → Graphics**. Off hides their headlamps' glow and removes their beams
+from surfaces and rain. It leaves brake and reverse lights alone. Your car
+keeps its full 60 m beam as a driver or passenger. When you get out, the
+limit applies to that car too. The default **60 m** uses the
+[distance-based range](#prototype-vehicles). Shorter presets cap that range.
+The game saves `graphics.remote_headlight_range_meters` in metres, with
+`0` for Off. Older settings keep the 60 m default.
+
 **Vehicle lights illuminate surroundings** is on by default, including for
 older settings files without `graphics.vehicle_lighting`. Turn it off under
-**F12 → Graphics → Meshes and lighting** to stop headlights, brake lights and reverse
-lights from lighting nearby surfaces and rain. Working lenses still glow.
+**F12 → Graphics → Meshes and lighting** to stop all vehicles, including
+your own, from lighting nearby surfaces and rain. Enabled lenses still glow.
 The change takes effect immediately and applies only to your view.
 
 In multiplayer, the Audio tab also controls Opus voice mode, incoming voice volume,
@@ -816,7 +826,8 @@ a temporary file and replace the previous save atomically.
 1280x720, driver-managed GPU queue,
 single-image caching at 1000 m with turn prediction,
 +Objects shadow casters, 3072 sun shadow resolution, highest mesh detail allowed,
-Cached cosmetic detail, vehicle lighting on and Baked Only ambient occlusion.
+Cached cosmetic detail, vehicle lighting on, a 60 m limit for other cars'
+headlights and Baked Only ambient occlusion.
 F7 cache changes are saved too. Preferences are local and do not change collision, AI, networking or fingerprints.
 
 For reproducible in-game captures, use `--hud-screen inventory`,
@@ -1174,8 +1185,9 @@ Flashlights and vehicle lights work in the daylight shader. Up to eight
 cars contribute their lights in the same surface lighting pass. The
 renderer determines each beam's origin and power from the working lamps
 before checking visibility. Looking past one lamp leaves the beam stable.
-Each headlight beam fits inside a truncated cone with a wide near end.
-Rear lamps use 2 m spheres. The renderer tests these volumes against
+Each headlight beam fits inside a truncated cone with a wide near end,
+except at the 2 m setting, which uses a sphere like the rear lamps.
+The renderer tests these volumes against
 the camera frustum with a 1 cm margin. Looking back can
 skip the forward beam while retaining the brake and reverse lights.
 Rain uses the same beams before clipping because the centre of a visible
@@ -3736,10 +3748,12 @@ their midpoint. If one breaks, the beam moves to the working lamp at
 half power. The [beam profile](../shaders/headlight.glsl) spreads down
 and sideways near the bumper, blending into a 25° half-angle cone at 8 m.
 All beams aim about three degrees down and fade over the last quarter
-of their range. Your car always gets 60 m. Other drivers' beams reach
+of their range, except for the 2 m preset which starts fading at 1.06 m.
+Your car always gets 60 m. By default, other drivers' beams reach
 60 m when their working lamps are within 20 m of the camera. As the
 camera-to-lamp distance increases from 20 to 40 m, their range shortens
-smoothly to 30 m and stays there beyond 40 m. Empty cars keep their
+smoothly to 30 m and stays there beyond 40 m. You can shorten or disable
+other cars' headlights in [Graphics](#settings). Empty cars keep their
 headlights off. The beam follows the chassis day and night, illuminates
 rain and uses no separate shadow map. Sitting in a car switches off your
 handheld flashlight.

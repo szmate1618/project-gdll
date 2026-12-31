@@ -36,7 +36,8 @@ std::string gameSettings(const viewer::Settings& settings) {
         {"skip_highest_detail", g.skipHighestDetail}, {"gpu_queue_limit", g.gpuQueueLimit},
         {"ambient_occlusion", std::string(viewer::ambientOcclusionNames.at(int(g.ambientOcclusion)))},
         {"cosmetic_detail", std::string(viewer::cosmeticDetailNames.at(int(g.cosmeticDetail)))},
-        {"vehicle_lighting", g.vehicleLighting}, {"scenery_atlas", g.sceneryAtlas},
+        {"vehicle_lighting", g.vehicleLighting}, {"remote_headlight_range_meters", g.remoteHeadlightRange},
+        {"scenery_atlas", g.sceneryAtlas},
         {"predictive_scenery", g.predictiveScenery}, {"volume", settings.audio.volume},
         {"voice_mode", int(v.mode)}, {"voice_volume", v.volume}, {"microphone_gain", v.microphoneGain},
         {"voice_threshold_db", v.thresholdDb}, {"voice_release_ms", v.releaseMs}};

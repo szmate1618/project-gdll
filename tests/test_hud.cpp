@@ -1112,56 +1112,69 @@ int main(int argc, char** argv) {
             require(!hud.takeSettingsRequest(), "Cancelling a pressed control must not change graphics settings");
             graphics = graphicsClick(420, 248);
             require(graphics.resolution == 0, "Resolution slider must select 960x540");
-            graphics = graphicsClick(420, 328);
+            graphics = graphicsClick(420, 312);
             require(viewer::distantSceneryDistances.at(graphics.distantScenery) == 250,
                     "Distant scenery slider must select 250 m");
-            graphics = graphicsClick(162, 344);
+            graphics = graphicsClick(162, 328);
             require(graphics.sceneryAtlas && graphics.distantScenery == 0, "Atlas must preserve the distance");
-            graphics = graphicsClick(162, 344);
+            graphics = graphicsClick(162, 328);
             require(!graphics.sceneryAtlas, "Return to single-image caching");
-            graphics = graphicsClick(162, 371);
+            graphics = graphicsClick(162, 355);
             require(!graphics.predictiveScenery && graphics.distantScenery == 0 && !graphics.sceneryAtlas,
                     "Turning prediction off must preserve the single image and distance");
-            graphics = graphicsClick(420, 421);
+            graphics = graphicsClick(420, 405);
             require(graphics.shadowCasters == viewer::ShadowCasters::None, "Shadow slider must disable shadows at its left end");
             require(graphics.sunShadowResolution == 3072, "Sun shadows must start at 3072");
-            graphics = graphicsClick(187, 452);
+            graphics = graphicsClick(187, 436);
             require(graphics.sunShadowResolution == 1024, "First sun shadow button must select 1024");
-            graphics = graphicsClick(261, 452);
+            graphics = graphicsClick(261, 436);
             require(graphics.sunShadowResolution == 2048, "Middle sun shadow button must select 2048");
             if (argc > 1) capture((std::string(argv[1]) + "-graphics-sun.ppm").c_str(), pixels(1280, 720), 1280, 720);
-            graphics = graphicsClick(335, 452);
+            graphics = graphicsClick(335, 436);
             require(graphics.sunShadowResolution == 3072 && graphics.shadowCasters == viewer::ShadowCasters::None &&
                     graphics.ambientOcclusion == AO::BakedOnly, "Choosing 3072 must preserve disabled casters and ambient occlusion");
             require(graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Cosmetic detail must start on Cached");
-            graphics = graphicsClick(420, 510);
+            graphics = graphicsClick(420, 494);
             require(graphics.cosmeticDetail == viewer::CosmeticDetail::Off && !graphics.sceneryAtlas &&
                     graphics.distantScenery == 0, "Off must preserve the distant scenery settings");
-            graphics = graphicsClick(650, 510);
+            graphics = graphicsClick(650, 494);
             require(graphics.cosmeticDetail == viewer::CosmeticDetail::Low, "Second stop must select Low");
-            graphics = graphicsClick(1115, 510);
+            graphics = graphicsClick(1115, 494);
             require(graphics.cosmeticDetail == viewer::CosmeticDetail::Full && !graphics.skipHighestDetail &&
                     graphics.vehicleLighting && graphics.ambientOcclusion == AO::BakedOnly, "Full must preserve mesh detail and lighting");
-            graphics = graphicsClick(880, 510);
+            graphics = graphicsClick(880, 494);
             require(graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Third stop must restore Cached");
-            graphics = graphicsClick(422, 653);
+            graphics = graphicsClick(422, 668);
             require(graphics.skipHighestDetail, "LOD checkbox must enable the highest-detail restriction");
-            graphics = graphicsClick(422, 653);
+            graphics = graphicsClick(422, 668);
             require(!graphics.skipHighestDetail, "LOD checkbox must allow highest detail again");
-            graphics = graphicsClick(650, 590);
+            graphics = graphicsClick(650, 558);
             require(graphics.ambientOcclusion == AO::BakedCars && !graphics.skipHighestDetail, "Second AO stop must select Cars");
-            graphics = graphicsClick(1115, 590);
+            graphics = graphicsClick(1115, 558);
             require(graphics.ambientOcclusion == AO::Full, "Last AO stop must select Full");
-            graphics = graphicsClick(880, 590);
+            graphics = graphicsClick(880, 558);
             require(graphics.ambientOcclusion == AO::Balanced && graphics.cosmeticDetail == viewer::CosmeticDetail::Cached &&
                     graphics.shadowCasters == viewer::ShadowCasters::None, "Balanced must preserve cosmetic detail and shadow casters");
             if (argc > 1) capture((std::string(argv[1]) + "-graphics-ao.ppm").c_str(), pixels(1280, 720), 1280, 720);
-            require(graphics.vehicleLighting, "Vehicle lighting must start enabled");
-            graphics = graphicsClick(677, 653);
-            require(!graphics.vehicleLighting && graphics.ambientOcclusion == AO::Balanced, "Vehicle lighting must toggle independently");
-            graphics = graphicsClick(677, 653);
-            require(graphics.vehicleLighting, "Vehicle lighting must switch back on");
-            graphics = graphicsClick(420, 590);
+            require(graphics.vehicleLighting && graphics.remoteHeadlightRange == 60,
+                    "Vehicle lighting and full headlight range must start enabled");
+            graphics = graphicsClick(420, 622);
+            require(graphics.remoteHeadlightRange == 0 && graphics.vehicleLighting,
+                    "Switching off other headlights must preserve local vehicle lighting");
+            graphics = graphicsClick(595, 622);
+            require(graphics.remoteHeadlightRange == 2, "Second headlight stop must select 2 m");
+            graphics = graphicsClick(770, 622);
+            require(graphics.remoteHeadlightRange == 10, "Middle headlight stop must select 10 m");
+            graphics = graphicsClick(944, 622);
+            require(graphics.remoteHeadlightRange == 30, "Fourth headlight stop must select 30 m");
+            graphics = graphicsClick(677, 668);
+            require(!graphics.vehicleLighting && graphics.remoteHeadlightRange == 30 && graphics.ambientOcclusion == AO::Balanced,
+                    "Vehicle lighting must toggle independently");
+            graphics = graphicsClick(677, 668);
+            require(graphics.vehicleLighting && graphics.remoteHeadlightRange == 30, "Vehicle lighting must retain the headlight limit");
+            graphics = graphicsClick(1115, 622);
+            require(graphics.remoteHeadlightRange == 60, "Last headlight stop must restore the full range");
+            graphics = graphicsClick(420, 558);
             require(graphics.ambientOcclusion == AO::BakedOnly, "Ambient occlusion must switch off again");
             viewer::GraphicsSettings nondefault;
             nondefault.windowMode = WindowMode::Windowed; nondefault.openGLVersion = viewer::OpenGLVersion::GL33;
@@ -1170,6 +1183,7 @@ int main(int argc, char** argv) {
             nondefault.sunShadowResolution = 1024;
             nondefault.ambientOcclusion = AO::BakedCars; nondefault.sceneryAtlas = true;
             nondefault.vehicleLighting = false;
+            nondefault.remoteHeadlightRange = 2;
             nondefault.predictiveScenery = false; nondefault.gpuQueueLimit = 2;
             nondefault.cosmeticDetail = viewer::CosmeticDetail::Off;
             hud.setSettings({nondefault, {.35f, {}}});
@@ -1181,7 +1195,8 @@ int main(int argc, char** argv) {
                     graphics.resolution == 1 && graphics.distantScenery == viewer::distantSceneryShortcutIndex && !graphics.sceneryAtlas &&
                     graphics.shadowCasters == viewer::ShadowCasters::Objects && graphics.sunShadowResolution == 3072 &&
                     !graphics.skipHighestDetail &&
-                    graphics.ambientOcclusion == AO::BakedOnly && graphics.vehicleLighting && graphics.cosmeticDetail == viewer::CosmeticDetail::Cached &&
+                    graphics.ambientOcclusion == AO::BakedOnly && graphics.vehicleLighting && graphics.remoteHeadlightRange == 60 &&
+                    graphics.cosmeticDetail == viewer::CosmeticDetail::Cached &&
                     graphics.predictiveScenery && graphics.gpuQueueLimit == 0,
                     "Reset to defaults must restore every graphics control and publish one complete change");
             hud.pointerMove(95.f / 1280, 225.f / 720);

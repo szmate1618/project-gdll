@@ -7,21 +7,24 @@
 #settings-controls .settings-row { padding-top: 5dp; }
 #settings-controls .settings-label { top: 8dp; }
 #settings-controls .settings-help { margin-top: 2dp; }
+#settings-controls .inline-help { position: absolute; top: 0dp; left: 110dp; right: 0dp; }
 #settings-controls #graphics-display-row { padding-top: 15dp; }
 #graphics-display-row .settings-label { top: 18dp; }
 #graphics-resolution-row { top: 57dp; }
-#graphics-distant-row { top: 137dp; }
+#graphics-distant-row { top: 121dp; }
 #graphics-atlas-label, #graphics-predictive-label { position: absolute; left: 0dp; top: 38dp; width: 220dp; }
 #graphics-predictive-label { top: 65dp; }
-#graphics-shadow-row { top: 230dp; }
+#graphics-shadow-row { top: 214dp; }
 #graphics-sun-label { position: absolute; left: 0dp; top: 35dp; font-size: 13dp; color: #f5f6f2bf; }
 #graphics-sun-sizes { position: absolute; left: 0dp; top: 54dp; width: 230dp; }
 #graphics-sun-sizes button { width: 64dp; height: 24dp; line-height: 24dp; }
-#graphics-cosmetic-row { top: 319dp; }
-#graphics-ao-row { top: 399dp; }
-#graphics-lod-row { top: 480dp; }
+#graphics-cosmetic-row { top: 303dp; }
+#graphics-ao-row { top: 367dp; }
+#graphics-remote-headlights-row { top: 431dp; }
+#graphics-lod-row { top: 495dp; }
 #graphics-lod-row .graphics-checkbox:first-child { width: 255dp; }
 #graphics-reset, #audio-reset { position: absolute; right: 20dp; bottom: 14dp; width: 180dp; height: 30dp; line-height: 30dp; border: 1dp #f5f6f24d; background-color: #2b2d2f; color: #f5f6f2bf; font-size: 11dp; text-align: center; cursor: pointer; }
+#graphics-reset { bottom: 5dp; }
 #graphics-reset:hover, #audio-reset:hover { background-color: #f5f6f21a; color: #f5f6f2; border-color: #ec6962; }
 .graphics-mode { display: flex; }
 #graphics-queue-label { margin-left: 18dp; width: 144dp; line-height: 32dp; font-size: 14dp; }

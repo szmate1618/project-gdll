@@ -113,6 +113,11 @@ void daylightBeams() {
     const auto overlap = pixel(camera, target);
     require(overlap.r > single.r + 10 && overlap.b > single.b + 10,
             "Overlapping headlights from two cars must add their brightness");
+    options.remoteHeadlightRange = 30;
+    graphics.apply(options);
+    renderer.render(camera);
+    require(glm::length(pixel(camera, target) - unlit) < 2 && renderer.vehicleLightingEnabled(),
+            "Changing the remote limit must shorten active beams without disabling vehicle lighting");
     viewer::Renderer::checkErrors("daylight beams");
 }
 
@@ -148,6 +153,10 @@ void vehicleLighting(const viewer::Model& model) {
     cars.setPose(0,pose,{}); renderer.render(camera);
     const auto both=pixel(camera,rear);
     require(both.r>white.r+10 && both.b>red.b+10,"Brake and reverse lamps must illuminate the same surface together");
+    renderer.setRemoteHeadlightRange(0); renderer.render(camera);
+    require(glm::length(pixel(camera,front)-dark)<2 && glm::length(pixel(camera,rear)-both)<2,
+            "Hiding other headlights must preserve brake and reverse lighting");
+    renderer.setRemoteHeadlightRange(60);
     renderer.setVehicleLighting(false); renderer.render(camera);
     require(glm::length(pixel(camera,front)-dark)<2 && glm::length(pixel(camera,rear)-off)<2,
             "Disabling vehicle lighting must clear the beam, brake and reverse light immediately");
@@ -423,8 +432,36 @@ void remoteHeadlights(const viewer::Model& model) {
             std::abs(rangeAt(25) - 55.3125f) < .01f && std::abs(rangeAt(30) - 45) < .01f &&
             std::abs(rangeAt(35) - 34.6875f) < .01f && std::abs(rangeAt(40) - 30) < .01f && rangeAt(80) == 30,
             "Remote beams must shorten smoothly from 60 m to 30 m between 20 m and 40 m from the lamps");
-    renderer.updateVehicles(cars, 1);
-    require(rangeAt(80) == 60, "The local beam must retain its full range at any camera distance");
+    for (const int meters : {2, 10, 30}) {
+        renderer.setRemoteHeadlightRange(meters);
+        require(rangeAt(10) == meters && rangeAt(80) == meters, "Shorter presets must cap nearby and distant beams");
+    }
+    renderer.setRemoteHeadlightRange(2);
+    renderer.render(camera);
+    require(glm::length(pixel(camera, nearby)) > glm::length(nearDark) + 30 &&
+            glm::length(pixel(camera, remoteRoad) - dark) < 2,
+            "The 2 m preset must keep the original spill at the bumper");
+
+    // As in multiplayer, a passenger's car also appears in the remote driver list.
+    viewer::VehiclePlayer rider;
+    viewer::Camera cabin;
+    renderer.setRemoteHeadlightRange(0);
+    for (const int seat : {0, 1}) {
+        rider.followCar(1, cars, cabin, seat, {}, seat == 0);
+        renderer.updateVehicles(cars, rider.car(), {0, 1});
+        require(rangeAt(80) == 60, "Drivers and passengers must keep their own car's full beam");
+        renderer.render(camera);
+        require(glm::length(pixel(camera, localRoad) - local) < 2 && glm::length(pixel(camera, remoteRoad) - remote) < 2,
+                "Only the car carrying the local player should light the road");
+    }
+    rider.followCar({}, cars, cabin);
+    renderer.updateVehicles(cars, rider.car(), {0, 1});
+    renderer.render(camera);
+    require(lightCount("uHeadlightVehicleCount") == 0 && glm::length(pixel(camera, remoteRoad) - dark) < 2,
+            "Leaving the passenger seat must immediately apply the remote headlight limit");
+    renderer.setRemoteHeadlightRange(60);
+    renderer.render(camera);
+    require(lightCount("uHeadlightVehicleCount") == 2, "Restoring remote lights must take effect without changing seats");
     renderer.updateVehicles(cars); renderer.render(camera);
     require(glm::length(pixel(camera, nearby) - nearDark) < 2, "Removing a remote driver must clear its spill");
     const auto beforeTurn = pixel(camera, turnedRoad);

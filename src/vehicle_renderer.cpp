@@ -538,8 +538,10 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
         beams.headlightFar = std::max(beams.headlightFar, farthest);
     };
 
-    const bool driving = vehicleDriver_ == car;
-    const bool wrecked = pose.damage.wrecked();
+    const bool occupied = vehicleDriver_ == car; // Local driver or passenger.
+    const bool headlights = (occupied || remoteHeadlightRange_ > 0) && !pose.damage.wrecked();
+    const bool rearLights = vehicleLighting_ && (pose.brakeLights || pose.reverseLights);
+    if (!headlights && !rearLights) return;
     // Determine the source from damage before culling. Looking past one
     // lens must never shift or dim the beam cast by two working lamps.
     auto* lenses = &beams.headlightLenses[2 * beams.headlightCount];
@@ -548,7 +550,7 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
     for (std::size_t side = 0; side < config.headlights.size(); ++side) {
         const auto position = box.center + box.rotation * config.headlights[side];
         const auto corner = side == 0 ? VehicleDamage::FrontLeft : VehicleDamage::FrontRight;
-        const bool enabled = !wrecked && pose.damage.level(corner) < 3;
+        const bool enabled = headlights && pose.damage.level(corner) < 3;
         lenses[side] = glm::vec4(position, enabled ? 1.f : 0.f);
         if (enabled) {
             origin += position;
@@ -565,8 +567,9 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
         // Measure from the working lamps so the same rule applies on foot.
         const auto offset = origin - eye;
         const float distance = glm::length(offset);
-        constexpr float fullRange = 60.f;
-        const float range = driving ? fullRange : glm::mix(fullRange, 30.f, glm::smoothstep(20.f, 40.f, distance));
+        constexpr float fullRange = remoteHeadlightRanges.back();
+        const float range = occupied ? fullRange : std::min(float(remoteHeadlightRange_),
+            glm::mix(fullRange, 30.f, glm::smoothstep(20.f, 40.f, distance)));
         SceneBeams::HeadlightBeam beam{{origin, range}, {direction, float(working)}, {down, spread}};
         if (vehicleLighting_ && weather_.rain > 0.f) beams.rainHeadlights[index] = beam;
 
@@ -576,8 +579,11 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
         constexpr float behind = .5f; // Near edge of the soft ramp in headlight.glsl.
         constexpr float slope = .467f;
         const float nearRadius = slope * std::max(6.1f, std::sqrt(10.2f + spread));
-        const bool visible = vehicleLighting_ && frustum.intersectsCone(
-            origin - behind * direction, direction, range + behind, range * slope, nearRadius);
+        // The 2 m preset ends inside the widened part of the beam.
+        const bool visible = vehicleLighting_ && (range <= 2.f
+            ? frustum.intersectsSphere(origin, range)
+            : frustum.intersectsCone(origin - behind * direction, direction, range + behind,
+                                     range * slope, nearRadius));
         if (visible) {
             // A chase camera can skip everything before the ramp. Allow 1 cm
             // for rounding, just as at the frustum planes.
@@ -590,12 +596,12 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
             return lens.w > 0.f && frustum.intersectsSphere(glm::vec3(lens), .91f);
         };
         if (visible || visibleLens(lenses[0]) || visibleLens(lenses[1])) {
-            if (driving) beams.driverHeadlights = true;
+            if (occupied) beams.driverHeadlights = true;
             beams.headlights[beams.headlightCount++] = beam;
         }
     }
 
-    if (!vehicleLighting_ || (!pose.brakeLights && !pose.reverseLights)) return;
+    if (!rearLights) return;
     constexpr float rearRange = 2.f;
     const auto* fit = vehicleAppearance(config.id);
     if (!fit) return;

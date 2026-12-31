@@ -190,6 +190,7 @@ int main(int argc, char** argv) {
         changed.graphics.distantScenery = 1; changed.graphics.skipHighestDetail = true;
         changed.graphics.ambientOcclusion = viewer::AmbientOcclusionQuality::BakedCars;
         changed.graphics.vehicleLighting = false;
+        changed.graphics.remoteHeadlightRange = 0;
         changed.graphics.cosmeticDetail = viewer::CosmeticDetail::Off;
         changed.graphics.predictiveScenery = false;
         changed.graphics.gpuQueueLimit = 3;

@@ -49,6 +49,13 @@ inline int parseRenderResolution(std::string_view value) {
 inline constexpr std::array<float, 5> distantSceneryDistances{{250, 500, 750, 1000, 0}}; // Metres; zero disables.
 inline constexpr int distantSceneryDisabledIndex = static_cast<int>(distantSceneryDistances.size()) - 1;
 inline constexpr int distantSceneryShortcutIndex = distantSceneryDisabledIndex - 1; // 1000 m.
+// Maximum range in metres for other cars. Zero also turns off their lens glow.
+inline constexpr std::array<int, 5> remoteHeadlightRanges{0, 2, 10, 30, 60};
+inline int remoteHeadlightRangeIndex(std::int64_t meters) {
+    for (std::size_t i = 0; i < remoteHeadlightRanges.size(); ++i)
+        if (remoteHeadlightRanges[i] == meters) return static_cast<int>(i);
+    throw std::invalid_argument("Invalid remote headlight range");
+}
 inline constexpr int maxGpuQueueLimit = 3;
 // The menu offers presets. Keep custom viewer CLI sizes valid when saving
 // or reapplying unrelated settings.
@@ -69,6 +76,7 @@ struct GraphicsSettings {
     bool skipHighestDetail = false;
     AmbientOcclusionQuality ambientOcclusion = AmbientOcclusionQuality::BakedOnly;
     bool vehicleLighting = true;
+    int remoteHeadlightRange = remoteHeadlightRanges.back();
     bool sceneryAtlas = false;
     CosmeticDetail cosmeticDetail = CosmeticDetail::Cached;
     bool predictiveScenery = true;

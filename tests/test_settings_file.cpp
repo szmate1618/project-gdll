@@ -14,7 +14,8 @@ bool same(const viewer::Settings& first, const viewer::Settings& second) {
         a.resolution == b.resolution && a.distantScenery == b.distantScenery &&
         a.shadowCasters == b.shadowCasters && a.sunShadowResolution == b.sunShadowResolution &&
         a.skipHighestDetail == b.skipHighestDetail &&
-        a.ambientOcclusion == b.ambientOcclusion && a.vehicleLighting == b.vehicleLighting && a.sceneryAtlas == b.sceneryAtlas &&
+        a.ambientOcclusion == b.ambientOcclusion && a.vehicleLighting == b.vehicleLighting &&
+        a.remoteHeadlightRange == b.remoteHeadlightRange && a.sceneryAtlas == b.sceneryAtlas &&
         a.predictiveScenery == b.predictiveScenery && a.gpuQueueLimit == b.gpuQueueLimit &&
         a.cosmeticDetail == b.cosmeticDetail && first.audio.volume == second.audio.volume && first.audio.voice == second.audio.voice;
 }
@@ -60,6 +61,7 @@ int main() {
         require(chosen.graphics.sunShadowResolution == 3072, "Sun shadows must default to 3072 pixels");
         chosen.graphics.sunShadowResolution = 1536; // Custom viewer override.
         require(chosen.graphics.vehicleLighting, "Vehicle lighting must default to on");
+        require(chosen.graphics.remoteHeadlightRange == 60, "Other cars must default to full headlight range");
         chosen.graphics.vehicleLighting = false;
         using viewer::WindowMode;
         using viewer::OpenGLVersion;
@@ -87,6 +89,11 @@ int main() {
                     viewer::saveSettings(path, chosen);
                     require(same(*viewer::loadSettings(path), chosen), "Every supported selector value must round-trip");
                 }
+        for (const int meters : {0, 2, 10, 30, 60}) {
+            chosen.graphics.remoteHeadlightRange = meters;
+            viewer::saveSettings(path, chosen);
+            require(same(*viewer::loadSettings(path), chosen), "Each headlight limit must survive with vehicle lighting off");
+        }
         for (const int pixels : {1024, 2048, 3072}) {
             chosen.graphics.sunShadowResolution = pixels;
             viewer::saveSettings(path, chosen);
@@ -177,6 +184,7 @@ int main() {
         require(oldSettings && oldSettings->graphics.ambientOcclusion == AO::BakedOnly, "Older settings must default ambient occlusion to off");
         require(oldSettings->graphics.sunShadowResolution == 3072, "Older settings must use the new sunlight default");
         require(oldSettings->graphics.vehicleLighting, "Older settings must default vehicle lighting to on");
+        require(oldSettings->graphics.remoteHeadlightRange == 60, "Older settings must retain adaptive headlights");
         require(oldSettings->graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Older settings must default to Cached");
         const auto readGraphics = [&](const std::string& graphics) {
             auto text = valid;
@@ -234,6 +242,10 @@ int main() {
                 {"[audio]", "ambient_occlusion_quality = 'ultra'\n[audio]"},
                 {"[audio]", "ambient_occlusion_quality = true\n[audio]"},
                 {"[audio]", "vehicle_lighting = 'false'\n[audio]"},
+                {"[audio]", "remote_headlight_range_meters = -1\n[audio]"},
+                {"[audio]", "remote_headlight_range_meters = 15\n[audio]"},
+                {"[audio]", "remote_headlight_range_meters = 4294967298\n[audio]"},
+                {"[audio]", "remote_headlight_range_meters = 2.5\n[audio]"},
                 {"volume = 0.6", "volume = -0.1"}, {"volume = 0.6", "volume = 1.1"},
                 {"volume = 0.6", "volume = nan"}, {"volume = 0.6", "volume = inf"},
                 {"volume = 0.6", "volume = 'loud'"}, {"[audio]", "[missing]"}}) {
