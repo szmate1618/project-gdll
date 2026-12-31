@@ -71,7 +71,7 @@ bool validFirearmReport(const Scene& scene, const ServerPlayer& player, const Co
     return true;
 }
 void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& command,
-                           const VehicleSeats& seats, std::uint32_t id) {
+                           const VehicleSeats& seats, std::uint32_t id, const CampaignSession* campaign) {
     const bool onFoot=seats.car(id)==noVehicle;
     const bool crafting = command.crafting && onFoot;
     const bool temporaryHandling = command.objectHandling || crafting;
@@ -183,6 +183,7 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
             if (player.inventoryDrag.held()) player.inventoryDrag.cancel();
             break;
         case viewer::InventoryDragActionKind::TakeGround:
+            if (!onFoot && campaign && campaign->requiresOnFootPickup(action.ground)) break;
             if (!player.weaponSwitch.pending()) scene.groundItems->take(action.ground, player.inventory, player.weapons,
                 {action.storage, action.x, action.y, action.turns * 90}, player.controller.feet());
             break;
@@ -432,7 +433,7 @@ void World::step(Clock::time_point wallTime) {
         player.inventoryDrag.advance(tickSeconds);
         player.house.update(player.controller.feet(), now, scene_.floorplans->footprints());
         const auto previousDoor = player.interaction.grabbedDoor();
-        if (!player.fall.active()) applyInventoryActions(player, scene_, player.held, vehicleSeats_, id);
+        if (!player.fall.active()) applyInventoryActions(player, scene_, player.held, vehicleSeats_, id, campaign_.get());
         grabDoorFeedback(id, player, previousDoor);
         bodies.push_back({player.body, id});
         if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
@@ -583,7 +584,7 @@ void World::step(Clock::time_point wallTime) {
             player.pendingInventoryActions.insert(player.pendingInventoryActions.end(), command.inventoryActions.begin(), command.inventoryActions.end());
             const auto slotBeforeInventory = player.weapons.slot();
             const auto previousDoor = player.interaction.grabbedDoor();
-            applyInventoryActions(player, scene_, command, vehicleSeats_, id);
+            applyInventoryActions(player, scene_, command, vehicleSeats_, id, campaign_.get());
             grabDoorFeedback(id, player, previousDoor);
             player.controller.setEquipmentMassKg(player.inventory.carriedMassKg());
             if (player.weapons.slot() != slotBeforeInventory) {

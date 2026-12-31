@@ -122,8 +122,13 @@ furniture, ground items and vehicle state. Changes are saved on withdrawal,
 mission completion and orderly shutdown. A save failure displays **Retry
 saving**. Malformed files are retained and reported.
 
-The checkpoint inside a run has its own format version. Version 6 keeps
-current and original wound damage at simulation precision so a reload preserves
+The checkpoint inside a run has its own format version. Version 7 records
+up to 28 supply pickups in the existing mask. The low 16 bits still refer
+to the truck cache. A change to the campaign definition changes the world
+fingerprint, so start a new run to play the revised missions.
+
+Since version 6, checkpoints keep current and original wound damage
+at simulation precision so a reload preserves
 the boundary between life and death. For older checkpoints the host corrects
 a rounding residual only when the operator has no field position or equipment
 and there are enough bodies to account for every suspected death. The loss
@@ -153,9 +158,9 @@ same X-eyed icon.
 
 ## The three missions
 
-**F4** marks **Extraction** in the western clearing. That same 15 m circle
-becomes **Field HQ** for the next two missions. The dashed green line in
-those missions is a suggested driving route. Zoom in for individual labels.
+**F4** marks **Extraction** beside the western rail bridge. In the next
+two missions, return to **Field HQ** on the north bank of Besnyői-patak.
+The dashed green line shows a suggested driving route. Zoom in for labels.
 Every deployed survivor must return alive at the same time, within 15 m
 horizontally and less than 5 m vertically of the centre.
 After a connection interruption the server reserves that survivor for
@@ -175,13 +180,16 @@ Four infected occupy other rooms, at least 4 m from your starting position.
 The first three players to deploy also find a full [spray can](VIEWER.md#spray-paint)
 beside the axe. The first gets white, the second beige and the third red.
 Solo players get white. Press **G** to store the can or **H** to equip it.
-Replacing an operator gives the newcomer a knife. The house keeps whatever
-gear the previous operator left there.
+
+Search the neighbouring houses. Each player adds two loaded pistols in
+two different homes. One of those homes also holds a loaded shotgun.
+Anyone can take them. Replacing an operator gives the newcomer a knife
+and leaves the nearby houses as the team last saw them.
 
 Listen before stepping outside. A column moves down the lane towards the
-farm, leaving the street clearer behind it. Head north past the railway
-and look for the clearing at the western edge of the map. Reaching the
-circle together is enough.
+farm, leaving the street clearer behind it. Head north to the railway.
+Follow the channel west on the village side of the tracks and meet
+just south of the bridge. Reaching the circle together is enough.
 
 Survivors keep **Punch** on **0** and **Kick** on **7**. Guns, gripped
 melee weapons, spray cans and HE grenades take the first free shortcut when picked up.
@@ -192,33 +200,30 @@ fire or throw, or left-drag to swing the knife and right-click to thrust.
 
 ### 2. Supply run
 
-Two agents went missing on the wooded ridge north of HQ. Their kei truck
-is on a dirt track near the western boundary, about 650 m from HQ in a
-straight line. Watch for infected crossing Szabadság út, patrolling the
-fence on the western shortcut and moving along the forest trail. A small
-group stays near the truck.
+Two agents went missing on the wooded ridge. You start about 32 m west
+of their kei truck. A small group of infected guards it. **Bring the truck
+and every survivor back to field HQ.** The truck has two seats, so larger
+parties can send runners ahead. All supplies are optional. Bring what
+you want to use at the Basilica.
 
-Look north from the truck for three small wooden crates scattered along
-the shoulder. These are the racks in the briefing. Two loose lids rest
-askew on the boxes and the third lies on the ground. Move a lid aside
-with Object handling to see inside. Aim at an item and press **G** to use
-the quickest compatible storage, or use the ground grid in **F1** to pick up items
-individually. Each map marker disappears when its supplies have been
-collected. The boxes and lids don't count toward the objective.
+The marked 1.37 km drive follows the trail down the ridge, skirts the
+steep bank and joins Fogadalom utca. Turn west on Szabadság út, pass the
+Basilica and turn south towards the stream. Watch for patrols on the trail
+and infected crossing the main road.
 
-| Crate | Tagged entries | Contents |
-| --- | ---: | --- |
-| Firearms | 6 | Two SMGs with 30 rounds each and four pistols with 12 rounds each |
-| Ammunition | 6 | Four stacks of 60 SMG rounds and two stacks of 60 pistol rounds |
-| Grenades and knives | 4 | One HE grenade, a stack of five more and two hunting knives |
+| F4 location | Crates | Where to stop | Contents |
+| --- | ---: | --- | --- |
+| Supply cache | 3 | North shoulder beside the truck | Two loaded SMGs, four loaded pistols, 240 SMG rounds, 120 pistol rounds, six HE grenades and two knives |
+| Trail fork | 2 | Just off the track | 12 shotgun shells, 60 pistol rounds, six bandages and four painkillers |
+| Bend | 2 | Beside the road around the steep bank | 60 SMG rounds, 12 shotgun shells, four advanced bandages and two splints |
+| Fenced yard | 2 | Park at the turn on Fogadalom utca and walk uphill through the southeast gate | Two loaded SMGs, five HE grenades and six advanced bandages |
 
-One survivor can carry all 16 entries. Each counts once when acquired, even
-if it changes hands or gets used. Once you have all 16, bring the truck and
-every survivor back to field HQ. The marked 1.27 km drive follows the trail
-down the ridge, skirts the steep bank and joins Fogadalom utca. Turn west
-past the Basilica and head south into the clearing. The truck has two seats.
-Larger parties can send runners back early.
-The HUD tracks the supplies, truck and survivors separately.
+The four supply markers stay at the original locations even if the crates
+move or are emptied. The truck marker follows the vehicle. Move a loose lid
+aside with Object handling. Aim at an item and press **G** to stow it or
+use the **F1** ground grid. Get out of the truck to take the yard supplies.
+The HUD counts each of the 28 items or stacks once on pickup, even if it
+later changes hands, merges with another stack or gets used.
 
 ### 3. Clear the Basilica
 
@@ -238,7 +243,7 @@ home to finish the campaign.
 ## Authoring and runtime
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
-uses `godollo.campaign` version 7. Launch it through the Campaign menu.
+uses `godollo.campaign` version 8. Launch it through the Campaign menu.
 Standalone `--scenario` files keep their own versions 4 through 9. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
@@ -260,24 +265,38 @@ and 240 for each optional debriefing.
 | Site | X, Z (m) | Placement |
 | --- | --- | --- |
 | Starting houses | −490 to −250, 900 to 1300 | Southern village, with pairwise spacing checked at each player's feet |
-| Extraction and field HQ | −467, 180 | Open ground 33 m inside the western boundary, over 200 m from the nearest house |
+| Escape extraction | −480, 438 | South of the railway bridge, 20 m inside the western boundary |
+| Supply run start | −487, −471 | Ridge track west of the agents' truck |
 | Agents' truck | −455, −471.5 | East-facing on the ridge track, 45 m inside the western boundary |
+| Field HQ | −478, 278 | North bank of Besnyői-patak at the end of the return drive |
 | Basilica approach | −314.7, 95.7 | Main road south of the front door, serving the original Basilica building |
 
-Versions 6 and 7 require `mission.houses.pool_size` eligible houses inside the
+Versions 6 through 8 require `mission.houses.pool_size` eligible houses inside the
 bounds. The server checks supported rooms, clear capsules and street access,
 including side ramps to raised landings. Two of the mapped houses use
 low-rise interiors. The server checks floor support and clearance along
 the full axe and beside it for the can. It shuffles the pool and reserves
-eight clustered homes. Only those eight are pinned during the escape.
+eight clustered homes. With `neighbor_weapons` enabled, a separate random
+draw picks two of the nearest four available homes for each slot. Slots
+can swap homes to shorten the longer walk. The closer home gets the shotgun.
+The server pins all 24 interiors during the escape and places equipment
+only when each slot first deploys.
 When a player first approaches a house, [furniture and fallback crates](FURNITURE.md)
 leave a standing player's width clear from the starting point to the gear.
 This also protects a late arrival if a teammate visits their house first.
 
-In version 7, `mission.houses.equipped_item` is the hunting knife and
+In versions 7 and 8, `mission.houses.equipped_item` is the hunting knife and
 `house_item` is the Reference Axe. The `spray_cans` array lists one paint
 prototype per starting house in deployment order, up to eight. Houses past
 the end of the list get no can. Earlier versions put `starting_item` on the floor.
+
+Version 8 separates `location.extraction` and `location.ridge` from
+`location.checkpoint` (field HQ). The `nine_crates` layout takes three
+`[[mission.truck.stops]]` tables in driving order, each with a label and
+two X/Z crate positions 3–12 m apart. F4 marks their midpoint. The last
+stop requires pickup on foot. Set `mission.truck.supplies_optional` to
+allow extraction with any amount of cargo. Earlier definitions use one
+checkpoint and require all 16 items or stacks at the truck.
 
 `mission.sanctuary.reverse_until` names a point on `route.home`. The Basilica
 route follows the return drive in reverse from HQ through that point.
@@ -292,7 +311,7 @@ level using reachable rooms, fixture clearance and physical support.
 
 Campaign version 4 uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
 for each `[mission.zombies.NAME]` table. Set the campaign's top-level
-`version` to 5, 6 or 7 to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
+`version` to 5 through 8 to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
 with the same `destinations` and `route_mode` settings as standalone version 9.
 To migrate a version 3 definition, move both fields from each
 `[mission.scaling.NAME]` into its zombie table, remove the scaling tables
@@ -327,7 +346,7 @@ stay inactive.
 
 ### Density maps
 
-Versions 4 through 7 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
+Versions 4 through 8 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
 as standalone scenarios. Give each group a spawn rectangle, a spawn image
 or both. Travel groups also need a destination rectangle, a destination
 image, or an ordered list of rectangles. A single goal can combine a rectangle
@@ -351,8 +370,9 @@ or the full model bounds when the rectangle is omitted. Black excludes
 placement, brighter pixels are more likely. The group count sets the number
 of actors. The server checks the 25 m checkpoint clearance during spawn
 sampling and nearby adjustment. It also keeps stationary outdoor groups
-25 m from each reserved starting position. Walkers can pass the houses
-and enter the checkpoint later.
+25 m from the reserved house starts, the ridge start and field HQ during
+the escape, and from the ridge start during the supply run. Walkers can
+pass the houses and enter the checkpoint later.
 
 ### Outdoor population
 
@@ -437,7 +457,7 @@ ctest --test-dir build -R '^multiplayer_campaign(_level|_sessions)?$' --output-o
 
 The two level-dependent checks are registered when the map is present at
 configure time. The real-map test uses the movement controller to walk through
-both open entrances and drives the truck in both directions with steering,
+both open entrances and the fenced yard gate. It drives the truck in both directions with steering,
 throttle and braking. It checks wheel support at both truck spawns. The server
 tests cover boarding through both cab doors, reconnecting as the driver and
 replacing a dead passenger. They also check seated inventory drops, a dead
@@ -455,7 +475,8 @@ from the previous attempt never appears and a retransmitted prone toggle takes
 effect once.
 
 The fixtures also cover legacy saves, late arrivals, team extraction,
-crate and lid placement, cargo settling, individual pickups, patrol movement from deployment and
+neighbouring firearms, fixed map markers, crate and lid placement, cargo settling,
+empty and partial truck returns, individual pickups, patrol movement from deployment and
 during sleep, last-known positions and the distinction between patrol and
 garrison.
 

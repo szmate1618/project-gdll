@@ -4,6 +4,8 @@
 
 
 namespace multiplayer {
+// Low 16 bits retain the original truck cache. Each extra crate adds two entries.
+inline constexpr std::size_t campaignSupplyCount = 16 + 6*2;
 // These records are host-only. Each saved character belongs to one local library.
 struct CampaignOperator {
     viewer::PlayerHealth health;

@@ -618,9 +618,9 @@ const forward = (cmd, label, enabled = true) => button(cmd, label + icon('arrow'
 const back = (text='Back',cmd='back') => button(cmd, icon('arrow')+text, 'back');
 const modes = ['Continue','Single player','Host game','Join game','Characters','Quit'];
 const missions = [
-  ['Escape the houses','Take the knife and listen at the door. Get everyone out of the houses and meet at the roadside checkpoint.'],
-  ['Supply run','Watch for infected crossing the road and moving toward the truck. Collect all 16 supplies from the three racks, then bring everyone and the truck back to the checkpoint.'],
-  ['Clear the Basilica','Approach on foot or in the recovered truck. Clear the Basilica and get every survivor back to the checkpoint.']
+  ['Escape the houses','Search the neighbouring houses for guns. Follow the channel west and meet south of the railway bridge.'],
+  ['Supply run','Recover the truck just east of you. Take any supplies you want for the Basilica, then bring the truck and every survivor to field HQ by the stream.'],
+  ['Clear the Basilica','Approach on foot or in the recovered truck. Clear the Basilica and get every survivor back to field HQ.']
 ];
 const categories = [
   ['campaign','Campaign','map'],['test','Test scenarios','test'],['race','Racing','race'],
@@ -793,7 +793,7 @@ function highlight(index) {
   }
   const descriptions=[
     [`Máriabesnyő  /  ${two((run?.done ?? 0)+1)} of 03`, missions[run?.done]?.[0],
-      ['Get every survivor to the roadside checkpoint.','Find the supply cache and bring the truck back.','Clear the garrison and return to the checkpoint.'][run?.done]],
+      ['Meet south of the railway bridge.','Bring the truck and every survivor to field HQ. Supplies are optional.','Clear the garrison and return to field HQ.'][run?.done]],
     ['Offline','Single player','Choose a scenario and play on your own.'],
     ['Multiplayer','Host game','Set up a session for up to eight players.'],
     ['Multiplayer','Join game','Connect to a friend’s server.'],

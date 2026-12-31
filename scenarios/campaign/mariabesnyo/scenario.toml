@@ -5,7 +5,7 @@
 # Rectangles use [min_x, min_z, max_x, max_z]. Resolve Y on the server.
 # Mission IDs select compiled C++ handlers. Order here is story order.
 schema = "godollo.campaign"
-version = 7
+version = 8
 id = "mariabesnyo"
 title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
@@ -20,10 +20,18 @@ min_hostile_spawn_from_checkpoint_m = 25
 # Each encounter uses its solo count plus extra actors per additional
 # deployed survivor up to its cap. Freeze numbers when the attempt starts.
 
+[location.extraction]
+# South of the railway bridge, between the channel and the last houses.
+xz = [-480, 438]
+
 [location.checkpoint]
-# Western clearing, south of the main road. Leave room for the full ring.
+# Field HQ is on the north bank of Besnyői-patak.
 label = "Field HQ"
-xz = [-467, 180]
+xz = [-478, 278]
+
+[location.ridge]
+# Start on the track just west of the abandoned truck.
+xz = [-487, -471]
 
 [location.cache]
 label = "Supply cache"
@@ -62,7 +70,7 @@ via = [
   [-176.1, 54.0], [-190.9, 62.2], [-202.9, 68.1], [-219.2, 75.0],
   [-231.8, 79.7], [-243.5, 83.5], [-262.3, 88.4], [-275.4, 91.4],
   [-286.1, 93.4], [-297.6, 94.7],
-  # Pass the Basilica, then bear south into the clearing.
+  # Pass the Basilica, then bear south to the north bank.
   [-304.3, 95.2], [-314.7, 95.7], [-328.5, 95.7], [-345.4, 95.0],
   [-358.5, 93.7], [-373.7, 91.5], [-384.5, 89.3], [-401.0, 85.5],
   [-419.9, 80.2], [-433.0, 75.7], [-449.5, 68.7], [-456.0, 66.0],
@@ -72,14 +80,14 @@ via = [
 # Outdoor groups use version 9 zombie fields. Travel starts at deployment.
 # Omit both extra_per_survivor and cap to keep a group at its solo count.
 
-# 01. Reach the western clearing. No kill requirement.
+# 01. Reach the channel on the village side of the tracks.
 [[mission]]
 id = "escape"
 title = "Escape the houses"
-briefing = "Colonel Barta, Hungarian Defence Forces. Four infected want your house. Let them have it. You've got a hunting knife in hand. Take the axe by your feet if you prefer. When the column passes down the lane towards the farm, slip out behind it. Head north across the railway. I want everyone in the extraction circle in the western clearing. Indulás!"
-debriefing = "All present. Good. Budapest wants to know when our field HQ will be operational. Give me a hand unfolding this table. There. Tell them ten minutes ago."
-failure_debriefing = "Az istenit! There's no medal for liberating somebody's kitchen. Shut doors behind you. Watch the railway in both directions. When a gap opens, cross the tracks and keep moving north."
-finish = "checkpoint"
+briefing = "Colonel Barta, Hungarian Defence Forces. Four infected want your house. Let them have it. Knife in hand, axe at your feet. Check the neighbours' floors for loaded pistols and a shotgun. When the column moves off towards the farm, slip out behind it. Head north to the railway, then follow the channel west. Stay on the village side of the tracks. Meet by the rail bridge. Indulás!"
+debriefing = "All present. Good. Field HQ is going up across the stream. Give me a hand unfolding this table. If Budapest asks, we've been operational for ten minutes."
+failure_debriefing = "Az istenit! There's no medal for liberating somebody's kitchen. Shut doors behind you. Let the column pass. Head north and turn west at the channel. Stay south of the tracks."
+finish = "extraction"
 
 [mission.houses]
 # Southern village. The separation limit applies to every pair of players.
@@ -93,6 +101,8 @@ equipped_item = "hunting_knife"
 house_item = "reference_axe"
 # One can per house in deployment order. Later houses have only the axe.
 spray_cans = ["spray_white", "spray_beige", "spray_red"]
+# Each occupied start adds two loaded pistols and one loaded shotgun nearby.
+neighbor_weapons = true
 # Only occupy houses with a checked escape route.
 # Reserve spare houses for late joins. Populate each at first deployment.
 
@@ -191,24 +201,38 @@ destinations = [
 ]
 placement_search_radius = 1
 
-# 02. Retain all 16 supply tags, the specific truck and all survivors.
+# 02. Recover the agents' truck. Take what you can for the Basilica.
 [[mission]]
 # Set rebuild_world = true here to generate a clean world for this mission.
 # By default its encounters add to the previous mission's survivors.
 id = "supply"
 title = "Supply run"
-briefing = "Two of my agents went silent on the ridge north of HQ. Their truck's on the western track. Six guns beside it. Give me those six guns and I'll take the Basilica. Cross Szabadság út behind the patrol. Watch the forest trail. Strip all three racks, 16 items in all. Bring everyone and the truck back to HQ. The cab seats two. Send the runners ahead."
-debriefing = "Truck's in. All sixteen accounted for. Good work. Give me the heavy end. Those two agents are still missing. I sent them up there. When their families call, put them through to me."
-failure_debriefing = "Two agents missing and now I've got a death to report. Damn it. Check the tally. What you collected still counts. At 16, forget the racks. Find the truck on F4 and take the marked route round the bank."
-start = "checkpoint"
+briefing = "Two of my agents went silent on the ridge. Their kei truck is just east of you. Bring it and everyone back to field HQ by the stream. The cab seats two. Send runners ahead. Supplies are optional. Three crates by the truck, two at the trail fork, two at the bend. For the last pair, park at Fogadalom utca and walk uphill through the southeast gate. Take what you can carry into the Basilica."
+debriefing = "Truck's in and everyone's home. Keep what you found. You'll need it at the Basilica. Those two agents are still missing. I sent them up there. When their families call, put them through to me."
+failure_debriefing = "Damn it. The truck is the priority. Leave the crates if it's getting hot. Check F4 for the truck and follow the marked route around the bank. Get everyone home."
+start = "ridge"
 target = "cache"
 finish = "checkpoint"
 
 [mission.truck]
 route = "home"
-cargo_layout = "three_racks"
-# Rack labels reflect the original six firearms, six ammunition stacks,
-# and four grenade or knife entries. Individual pickups still work.
+cargo_layout = "nine_crates"
+supplies_optional = true
+
+# Two pairs on the shoulders of the marked route.
+[[mission.truck.stops]]
+label = "Trail fork"
+crates = [[-361.5, -394], [-358, -394]]
+
+[[mission.truck.stops]]
+label = "Bend"
+crates = [[-211, -312], [-207.5, -312]]
+
+# The south fence blocks the direct approach from the marked route.
+# Park at the road turn and enter through the gap near [-54.6, -295.5].
+[[mission.truck.stops]]
+label = "Fenced yard"
+crates = [[-99, -360], [-95.5, -360]]
 
 [mission.zombies.crossing]
 count = 9

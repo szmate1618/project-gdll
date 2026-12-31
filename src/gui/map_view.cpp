@@ -104,7 +104,9 @@ protected:
                 };
                 for (int i=0; i<40; ++i) line(edge(i),edge(i+1),false,route);
             }
-            if (!inside(p,low+6*scale,high-6*scale)) continue;
+            // An extraction point on a narrow level can be only two pixels
+            // inside the image. Keep the diamond visible up to the edge.
+            if (!inside(p,low,high)) continue;
             const auto dx=glm::dvec2(4*scale,0),dy=glm::dvec2(0,4*scale);
             triangle(p-dx,p-dy,p+dx,green);
             triangle(p-dx,p+dx,p+dy,green);
@@ -235,13 +237,15 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
 void MapViewUi::updateLabels() {
     const auto region = view_.imageRegion();
     const auto offset = map_->GetAbsoluteOffset(Rml::BoxArea::Content);
+    const auto size = map_->GetBox().GetSize(Rml::BoxArea::Content);
     const double density = document_.GetContext()->GetDensityIndependentPixelRatio();
     std::size_t used = 0;
     std::vector<glm::dvec4> occupied;
-    const auto label = [&](glm::dvec2 p, const std::string& value, double width) {
+    const auto label = [&](glm::dvec2 p, const std::string& value, double width, bool objective=false) {
         if (!region) return;
         const double w = width*density, h = 18*density;
-        const auto low = region->offset, high = low+region->size;
+        const auto low = objective ? glm::dvec2(offset.x,offset.y) : region->offset;
+        const auto high = low + (objective ? glm::dvec2(size.x,size.y) : region->size);
         if (!inside(p, low+glm::dvec2(w*.5,0), high-glm::dvec2(w*.5,h))) return;
         const glm::dvec4 rect{p.x-w*.5,p.y,p.x+w*.5,p.y+h};
         for (const auto& other : occupied) if (rect.x < other.z && rect.z > other.x && rect.y < other.w && rect.w > other.y) return;
@@ -257,13 +261,27 @@ void MapViewUi::updateLabels() {
         element.SetProperty(Rml::PropertyId::Width,Rml::Property(float(w),Rml::Unit::PX));
     };
     const auto& points = view_.points();
-    // Keep nearby labels apart. Zooming resolves individual racks and doors.
+    // Let edge objectives use the empty space beside a tall map. Only
+    // label visible points, including when zoom crops the map horizontally.
     for (const auto& location : objectives_) {
         const auto p=view_.screenAt({location.position.x,location.position.z});
+        if (!region || !inside(p,region->offset,region->offset+region->size)) continue;
+        const double width=16.+location.label.size()*6.5;
+        const double half=width*density*.5;
+        if (2*half>size.x) continue;
         const auto before=used;
+        const double left=p.x-region->offset.x, right=region->size.x-left;
+        if (std::min(left,right)<half) {
+            const auto x=p.x+(left<right ? -1 : 1)*(half+8*density);
+            for (double dy : {-9.,-29.,11.}) {
+                label({x,p.y+dy*density},location.label,width,true);
+                if (used!=before) break;
+            }
+        }
+        const auto x=std::clamp(p.x,offset.x+half,offset.x+size.x-half);
         for (double offsetY : {12.,-30.,32.,-50.}) {
-            label(p+glm::dvec2(0,offsetY*density),location.label,16.+location.label.size()*6.5);
             if (used!=before) break;
+            label({x,p.y+offsetY*density},location.label,width,true);
         }
     }
     // Point identities get priority over optional segment lengths.

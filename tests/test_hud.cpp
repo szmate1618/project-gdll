@@ -308,8 +308,8 @@ int main(int argc, char** argv) {
             require(tuned != noRadio && off != noRadio && tuned != off, "Station and radio switch need distinct readouts");
             clear(); hud.draw(state, 1280, 720); checkState();
             require(first == pixels(1280, 720), "Radio display stayed visible on foot");
-            state.missionObjective="12/16 supplies   /   Return truck   /   1/2 home";
-            state.missionHint="Get out to collect the remaining supplies on the north shoulder.";
+            state.missionObjective="Return truck   /   1/2 home   /   12/28 optional supplies";
+            state.missionHint="Park by the southeast gate. Collect the fenced yard supplies on foot.";
             clear(); hud.draw(state,1280,720); checkState();
             require(first!=pixels(1280,720),"Mission progress and supply hint are missing");
             if (argc>1) capture((std::string(argv[1])+"-campaign.ppm").c_str(),pixels(1280,720),1280,720);
@@ -696,7 +696,7 @@ int main(int argc, char** argv) {
             draw();
             const auto emptyMap = pixels(1280,720);
             mapState.mapRoute={{-135,95},{-75,80},{-45,51},{-12,9},{45,-76}};
-            mapState.mapObjectives={{{45,0,-76},"Roadside checkpoint",15},{{-135,0,95},"Supply cache"},
+            mapState.mapObjectives={{{45,0,-76},"Field HQ",15},{{-135,0,95},"Supply cache"},
                 {{-75,0,80},"Kei truck"},{{45,0,70},"Last seen",6}};
             draw();
             require(pixels(1280,720)!=emptyMap,"Campaign route and objectives are missing from F4");
@@ -810,6 +810,27 @@ int main(int argc, char** argv) {
             hud.cancelPointerInteraction(); fittedDraw();
             require(!isColor(colorAt(pixels(640,360),640,360,300,130),{231,205,101}),
                     "Focus cancellation left unfinished map geometry");
+
+            // Máriabesnyő fits in a narrow strip at overview zoom. The truck
+            // starts at the cache and HQ is just inside the western boundary.
+            auto ridge=*mapSource;
+            ridge.uvFromWorld={{.001,0,0},{0,.00025,0},{.5,.5,1}};
+            hud.setMinimap(ridge,mapTexture);
+            mapState.mapPlayers.clear();
+            mapState.position={-487,0,-471};
+            mapState.mapRoute={{-455,-471.5},{-357,-398},{-210,-306},{-59,-272},{-150,35},{-467,73},{-478,278}};
+            mapState.mapObjectives={{{-478,0,278},"Field HQ",15},{{-455,0,-471.5},"Supply cache"},
+                {{-455,0,-471.5},"Kei truck"},{{-359.75,0,-394},"Trail fork"},
+                {{-209.25,0,-312},"Bend"},{{-97.25,0,-360},"Fenced yard"}};
+            draw(); draw();
+            Rml::ElementList mapLabels;
+            mapElement->GetElementsByClassName(mapLabels,"map-distance-label");
+            std::set<std::string> visible;
+            for (const auto* label:mapLabels)
+                if (label->IsVisible(true)) visible.insert(label->GetInnerRML());
+            for (const auto& stop:mapState.mapObjectives)
+                require(visible.count(stop.label),"A supply run marker lost its label at overview zoom");
+            if (argc>1) capture((std::string(argv[1])+"-ridge.ppm").c_str(),pixels(1280,720),1280,720);
         }
         {
             StorageFixture fixture;

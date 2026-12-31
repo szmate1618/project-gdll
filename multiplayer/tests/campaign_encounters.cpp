@@ -51,7 +51,7 @@ void driveRoad(Scene& scene,bool reverse) {
     cars.setDriven(0,true);
     std::size_t nearest=0;
     bool stopped=false;
-    // Allow for the uphill return over the full 1.27 km, past the church turnoff.
+    // Allow for the uphill return over the full route, past the church turnoff.
     for (int frame=0; frame<60*200; ++frame) {
         const auto pose=cars.pose(0).chassis;
         const auto p=xz(pose.center);
@@ -140,8 +140,14 @@ destination = [37, -437, 57, -412]
         catch (const std::runtime_error&) { return; }
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
-    reject("version = 7","version = 8");
-    reject("version = 7","version = 6");
+    reject("version = 8","version = 9");
+    reject("version = 8","version = 7");
+    reject("start = \"ridge\"","start = \"checkpoint\"");
+    reject("neighbor_weapons = true","neighbor_weapons = 1");
+    reject("supplies_optional = true","supplies_optional = 1");
+    reject("pool_size = 50","pool_size = 25");
+    reject("nine_crates","three_racks");
+    reject("[-358, -394]","[-361, -394]");
     reject("equipped_item = \"hunting_knife\"","equipped_item = \"pistol\"");
     reject("house_item = \"reference_axe\"","house_item = \"knife\"");
     reject("\"spray_beige\"","\"missing_paint\"");
@@ -178,6 +184,27 @@ destination = [37, -437, 57, -412]
         const auto pos=original.find(field);
         original.erase(pos,original.find('\n',pos)-pos+1);
     };
+    const auto replace=[&](const std::string& old,const std::string& replacement) {
+        original.replace(original.find(old),old.size(),replacement);
+    };
+    const auto removeSection=[&](const std::string& first,const std::string& next) {
+        const auto begin=original.find(first);
+        original.erase(begin,original.find(next,begin)-begin);
+    };
+    removeSection("[location.extraction]","[location.checkpoint]");
+    removeSection("[location.ridge]","[location.cache]");
+    removeSection("supplies_optional = ","[mission.zombies.crossing]");
+    removeLine("neighbor_weapons = ");
+    replace("finish = \"extraction\"","finish = \"checkpoint\"");
+    replace("start = \"ridge\"","start = \"checkpoint\"");
+    replace("nine_crates","three_racks");
+    replace("version = 8","version = 7");
+    { std::ofstream out(path); out<<original; }
+    const auto previous=loadCampaignConfig(path);
+    check(!previous.neighborWeapons && !previous.optionalSupplies && previous.supplyStops.empty() &&
+          previous.extraction==previous.checkpoint && previous.supplyStart==previous.checkpoint,
+        "Version 7 must keep its single checkpoint and required truck cache");
+    reject("version = 7","version = 6");
     removeLine("house_item = ");
     removeLine("spray_cans = ");
     original.replace(original.find("equipped_item"),std::string("equipped_item").size(),"starting_item");
@@ -269,7 +296,7 @@ EscapeLayout escapeLayout(const Scene& scene,bool actualMap) {
         for (std::size_t i=0;i<group.count;++i,++id) {
             const auto& actor=zombies.instances.at(id);
             const auto feet=glm::vec3(actor.restRoot[3]);
-            check(!actor.removed && glm::distance(xz(feet),config.checkpoint)>=config.safeDistance,
+            check(!actor.removed && glm::distance(xz(feet),config.extraction)>=config.safeDistance,
                 "Outdoor actor missing or inside checkpoint clearance");
             check(!starts || starts->allows(xz(feet)),"Campaign spawn escaped its density map");
             const auto* goal=zombies.scenarioDestination(id);
@@ -337,17 +364,29 @@ void settleCrates(Scene& scene) {
         scene.physics->step(tickSeconds,[&](float) { scene.groundItems->prepare(physics); });
 }
 
-void checkCrates(Scene& scene,const MissionStatus& status) {
+std::vector<glm::vec3> checkCrates(Scene& scene,const MissionStatus& status) {
     const auto initial=scene.groundItems->poses();
     settleCrates(scene);
     const auto poses=scene.groundItems->poses();
+    check(status.locations.size()==6,"Expected HQ, the truck and four fixed supply locations");
+    std::vector<glm::vec3> centers;
+    for (const auto* label:{"Supply cache","Trail fork","Bend","Fenced yard"}) {
+        const auto marker=location(status,label);
+        std::vector<glm::vec3> group;
+        for (const auto& pose:poses)
+            if (pose.entry.item.hasTag("crate") && glm::distance(pose.body.center,marker)<7.f)
+                group.push_back(pose.body.center);
+        check(group.size()==(centers.empty()?3u:2u),std::string(label)+" missing crates by its marker");
+        std::sort(group.begin(),group.end(),[](auto a,auto b) { return a.x<b.x; });
+        centers.insert(centers.end(),group.begin(),group.end());
+    }
     int covered=0,beside=0;
-    for (const auto* name:{"Firearms","Ammunition","Grenades and knives"}) {
-        const auto marker=location(status,name);
+    constexpr std::array counts{6,6,4,2,2,2,2,2,2};
+    for (std::size_t i=0;i<centers.size();++i) {
         const auto crate=std::find_if(poses.begin(),poses.end(),[&](const auto& pose) {
-            return pose.entry.item.inventory().model.parts.size()==5 && glm::distance(pose.body.center,marker)<.1f;
+            return pose.entry.item.inventory().model.parts.size()==5 && pose.body.center==centers[i];
         });
-        check(crate!=poses.end(),"Supply marker has no five-panel crate");
+        check(crate!=poses.end(),"Expected a five-panel crate");
         const auto& body=crate->body;
         const auto half=body.halfExtents;
         check(half.x<=.5f && half.y<=.2f && half.z<=.35f,"Supply box is oversized");
@@ -367,14 +406,59 @@ void checkCrates(Scene& scene,const MissionStatus& status) {
             const auto start=std::find_if(initial.begin(),initial.end(),[&](const auto& item) {
                 return item.entry.id==pose.entry.id;
             });
-            check(start!=initial.end() && start->body.center.y>marker.y+half.y,
+            check(start!=initial.end() && start->body.center.y>body.center.y+half.y,
                 "Supplies must fall into the box from above");
             check(local.y>-half.y+.02f && local.y<half.y,"Supply failed to settle inside the box");
             ++contents;
         }
-        check(lids==1 && contents==(std::string(name)=="Grenades and knives"?4:6),"Crate lost its lid or cargo");
+        check(lids==1 && contents==counts[i],"Crate "+std::to_string(i)+" lost its lid or cargo");
     }
-    check(covered==2 && beside==1,"Expected two loose lids askew and one on the ground");
+    check(covered==8 && beside==1,"Expected eight loose lids askew and one on the ground");
+    return centers;
+}
+
+void checkStops(Scene& scene,const std::vector<glm::vec3>& centers,bool actualMap) {
+    const auto& road=campaignConfig().road;
+    for (std::size_t i=3;i<centers.size();++i) {
+        const auto crate=xz(centers[i]);
+        float distance=1e6f;
+        for (std::size_t j=1;j<road.size();++j) {
+            const auto v=road[j]-road[j-1];
+            const auto t=std::clamp(glm::dot(crate-road[j-1],v)/glm::dot(v,v),0.f,1.f);
+            distance=std::min(distance,glm::distance(crate,road[j-1]+v*t));
+        }
+        check(i<7 ? distance>2.5f && distance<9 : distance>45 && distance<85,
+            "Expected two roadside pairs and one setback on foot");
+    }
+    if (!actualMap) return;
+    // The straight approach from the road hits the fence. Enter via the
+    // southeast opening instead and walk uphill to within pickup reach.
+    const auto& world=*scene.collision;
+    const auto yard=centers.back();
+    const auto footing=[&](glm::vec2 p) {
+        const auto hit=world.groundAt(p.x,p.y,scene.model.boundsMin.y-1,scene.model.boundsMax.y+1,true);
+        check(bool(hit),"No ground on the yard approach");
+        return glm::vec3(p.x,hit->height+.04f,p.y);
+    };
+    bool blocked=false;
+    for (int step=0;step<300;++step) {
+        const auto p=glm::mix(glm::vec2(-92,-294),xz(yard),step/300.f);
+        if (!world.contacts(footing(p),.32f,1.8f).empty()) { blocked=true; break; }
+    }
+    check(blocked,"The yard is no longer fenced off from the marked drive");
+    viewer::FPSController walker;
+    walker.teleport(footing({-59,-277}));
+    for (auto goal:{glm::vec2(-54.6f,-295.5f),xz(yard)}) {
+        for (int tick=0;tick<2400 && glm::distance(xz(walker.feet()),goal)>.9f;++tick) {
+            const auto delta=goal-xz(walker.feet());
+            viewer::FPSInput walk;
+            walk.forward=1;
+            walk.yawDegrees=glm::degrees(std::atan2(delta.y,delta.x));
+            walker.update(tickSeconds,walk,world,false);
+        }
+        check(glm::distance(xz(walker.feet()),goal)<1.f,"Walk from the bend through the southeast gate failed");
+    }
+    check(!scene.groundItems->nearby(walker.feet()).empty(),"Yard cargo unreachable after walking in");
 }
 
 bool takeItem(Scene& scene,const viewer::GroundItem& item,viewer::PlayerInventory& inventory,
@@ -407,9 +491,11 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     session.prepare(0,1);
     const auto first=session.spawn(0,true).feet;
     const auto& config=campaignConfig();
-    const auto hq=session.extraction();
-    check(config.housePoolSize==50 && config.separation==180 && hq==location(status(),"Extraction") &&
-        xz(hq)==config.checkpoint && session.target()==hq,"Escape pool or extraction location changed");
+    const auto exit=session.extraction();
+    check(config.housePoolSize==50 && config.separation==180 && exit==location(status(),"Extraction") &&
+        xz(exit)==config.extraction && session.target()==exit && exit.x<-470 && exit.z>420 && exit.z<450 &&
+        glm::distance(xz(first),xz(exit))+200<glm::distance(xz(first),glm::vec2(-467,180)),
+        "Escape must be shorter and end beside the western rail bridge");
     const auto layout=escapeLayout(scene,actualMap);
     constexpr std::size_t outdoors=4996, walkers=1500;
     check(layout.size()==outdoors && living(scene)==5000 && traveling(scene)==walkers,
@@ -423,7 +509,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     session.spawn(1,true);
     const auto issued=session.lastItemId();
     check(!session.spawn(1,false).equipped && session.lastItemId()==issued &&
-        living(scene)==outdoors+8 && traveling(scene)==walkers && scene.groundItems->count()==4,
+        living(scene)==outdoors+8 && traveling(scene)==walkers && scene.groundItems->count()==10,
         "Joining a running attempt replayed an encounter");
     checkTeamExtraction(session,survivor);
     // On the published map these casualties leave a gap that fits only
@@ -452,7 +538,16 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     session.prepare(0,8);
     std::vector<glm::vec2> starts;
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
+        const auto before=session.lastItemId();
         const auto start=session.spawn(slot,true).feet;
+        int pistols=0,shotguns=0;
+        for (const auto& pose:scene.groundItems->poses()) {
+            if (!pose.entry.weapon || std::stoull(pose.entry.item.id())<=before) continue;
+            const auto distance=glm::distance(pose.body.center,start);
+            if (pose.entry.item.prototype()=="pistol" && distance<125) ++pistols;
+            if (pose.entry.item.prototype()=="shotgun" && distance<100) ++shotguns;
+        }
+        check(pistols==2 && shotguns==1,"A late arrival is missing nearby loaded guns");
         for (auto other:starts)
             check(glm::distance(xz(start),other)<=180,"A late arrival spawned outside the team cluster");
         for (const auto& [pose,goal]:layout) if (!goal)
@@ -465,70 +560,104 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(living(scene)==outdoors+32 && traveling(scene)==walkers && escapeLayout(scene,actualMap)==layout,
         "House slots or team-independent outdoor population changed");
     session.prepare(1,8);
+    const auto hq=session.extraction();
     check(location(status(),"Field HQ")==hq && config.road.front()==xz(session.target()) &&
-        config.road.back()==xz(hq),"Supply route must lead from the missing truck to the original extraction");
-    for (std::size_t slot=0; slot<maxPlayers; ++slot)
-        check(glm::distance(session.spawn(slot,false).feet,hq)<config.radius,"Supply team did not start at field HQ");
+        config.road.back()==xz(hq) && xz(hq)==config.checkpoint && hq!=exit && xz(hq)!=glm::vec2(-467,180),
+        "Supply route must lead from the missing truck to the new field HQ");
+    for (std::size_t slot=0; slot<maxPlayers; ++slot) {
+        const auto feet=session.spawn(slot,false).feet;
+        check(glm::distance(feet,hq)>config.radius && glm::distance(feet,session.target())<40 &&
+            glm::distance(feet,session.target())>20 && scene.collision->contacts(feet,.32f,1.85f).empty(),
+            "Supply team needs a clear start a short walk from the truck");
+    }
     check(living(scene)==52 && traveling(scene)==44,"Supply encounter caps changed");
     session.prepare(1,1);
     check(living(scene)==23 && traveling(scene)==19,"All supply patrols must depart at deployment");
     truckSupport(scene);
     survivor.feet=session.spawn(0,false).feet;
-    check(scene.groundItems->count()==22 && scene.groundItems->nearby(survivor.feet).empty(),
-        "Supplies should be at the truck, beyond reach from HQ");
+    check(scene.groundItems->count()==46 && scene.groundItems->nearby(survivor.feet).empty() &&
+        status().objective.find("0/28 optional")!=std::string::npos,"Expected 28 optional supplies outside the start");
     check(location(status(),"Kei truck")==scene.vehicles->pose(0).chassis.center &&
         location(status(),"Supply cache")==session.target(),"Incorrect truck or supply cache marker");
     retryTruck(session,*scene.vehicles);
     check(traveling(scene)==19 && living(scene)==23,"Retry failed to restore supply patrols");
-    checkCrates(scene,status());
-    const auto besideCrate=[&](const char* name) {
-        const auto p=location(status(),name)+glm::vec3(0,0,1);
+    auto truck=scene.vehicles->pose(0);
+    truck.chassis.center=hq;
+    scene.vehicles->setPose(0,truck,{});
+    check(!session.update(team),"Truck returned without the team");
+    survivor.feet=hq;
+    check(session.update(team),"Optional cargo blocked extraction with an empty truck");
+    survivor.feet=session.spawn(0,false).feet;
+    session.prepare(1,1);
+    const auto initial=status();
+    const auto centers=checkCrates(scene,initial);
+    checkStops(scene,centers,actualMap);
+    for (std::size_t i=0;i<centers.size();++i) {
+        const auto center=centers[i];
+        const auto p=center+glm::vec3(0,0,1);
         const auto floor=scene.collision->groundAt(p.x,p.z,p.y-2,p.y+1,true);
         check(bool(floor),"Missing supply crate footing");
-        return glm::vec3(p.x,floor->height+.04f,p.z);
-    };
-    for (const auto* rack : {"Firearms","Ammunition","Grenades and knives"}) {
-        survivor.feet=besideCrate(rack);
-        const auto center=location(status(),rack);
-        check(status().hint.find(rack)!=std::string::npos,"Missing nearby supply list");
+        survivor.feet=glm::vec3(p.x,floor->height+.04f,p.z);
+        const bool yard=i>=7;
+        if (yard) {
+            MissionStatus seated;
+            session.describe(seated,survivor.feet,false);
+            check(seated.hint.find("on foot")!=std::string::npos,"Missing dismount guidance");
+        }
         for (const auto& entry:scene.groundItems->poses()) {
             if (entry.entry.item.hasTag("furniture") || glm::distance(entry.body.center,center)>1.f) continue;
+            check(session.requiresOnFootPickup(entry.entry.id)==yard,"Only yard loot should require leaving the truck");
             const auto before=scene.groundItems->count();
             check(takeItem(scene,entry.entry,inventory,weapons,survivor.feet) &&
                 scene.groundItems->count()==before-1,"Individual pickup failed or took extra items");
             wait(1);
         }
         const auto progress=status();
-        check(std::none_of(progress.locations.begin(),progress.locations.end(),[&](const auto& marker) {
-            return marker.label==rack;
-        }),"An emptied crate continued to offer supplies");
-        if (std::string(rack)=="Firearms") {
+        for (const auto* label:{"Supply cache","Trail fork","Bend","Fenced yard"})
+            check(location(progress,label)==location(initial,label),"Looting changed a supply location");
+        if (i==7) {
+            CampaignCheckpoint partial;
+            session.capture(partial);
+            partial.ground=captureAllGround(*scene.groundItems);
+            partial=decodeCheckpoint(encodeCheckpoint(partial));
+            session.prepare(1,1,&partial);
+            check(status().objective.find("26/28")!=std::string::npos &&
+                location(status(),"Fenced yard")==location(initial,"Fenced yard"),
+                "Restoring later pickups lost a high progress bit or moved a map marker");
+        }
+        if (i==0) {
             CampaignCheckpoint held;
             session.capture(held);
             held.ground=captureAllGround(*scene.groundItems);
-            check(held.collected==63 && held.ground.size()==16,"Incorrect saved firearm tags or crate count");
-            const auto ammo=location(status(),"Ammunition");
-            const auto shifted=ammo+glm::vec3(.5f,0,0);
+            check(held.collected==63 && held.ground.size()==40,"Incorrect saved firearm tags or crate count");
+            const auto ammo=centers[3];
+            const auto shifted=ammo+glm::vec3(15,0,0);
+            std::uint64_t moved=0;
             for (auto& entry:held.ground)
-                if (entry.prototype=="supply_ammo_crate" && glm::distance(entry.center,ammo)<.1f)
+                if (entry.prototype=="supply_ammo_crate" && glm::distance(entry.center,ammo)<.1f) {
                     entry.center=shifted;
+                    moved=entry.id;
+                }
             session.prepare(1,1,&held);
-            check(scene.groundItems->count()==16,"Reload duplicated a crate or its contents");
-            check(glm::distance(location(status(),"Ammunition"),shifted)<.01f,"Marker ignored the saved crate position");
+            check(scene.groundItems->count()==40,"Reload duplicated a crate or its contents");
+            const auto box=scene.groundItems->rootBody(moved);
+            check(box && glm::distance(box->pose.center,shifted)<.01f &&
+                location(status(),"Trail fork")==location(initial,"Trail fork"),"Map marker followed a moved crate");
             // A player can remove every lid and still leave a resumable cache.
             held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
                 return entry.prototype.find("_crate_lid")!=std::string::npos;
             }),held.ground.end());
             session.prepare(1,1,&held);
-            check(scene.groundItems->count()==13 && glm::distance(location(status(),"Ammunition"),shifted)<.01f,
+            check(scene.groundItems->count()==31 && scene.groundItems->rootBody(moved) &&
+                  glm::distance(scene.groundItems->rootBody(moved)->pose.center,shifted)<.01f,
                   "Restoring catalog crates replaced removed lids or moved the cache");
-            // Pre-crate checkpoints stored the remaining ten items loose on the shoulder.
+            // Exercise the loose-cache upgrade with all supplies still in the field.
             held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
                 return entry.prototype.find("_crate")!=std::string::npos;
             }),held.ground.end());
             for (auto& entry:held.ground) entry.center.y-=.05f;
             session.prepare(1,1,&held);
-            check(scene.groundItems->count()==16,"Upgrading a loose cache reissued weapons");
+            check(scene.groundItems->count()==40,"Upgrading a loose cache reissued weapons");
             for (const auto& entry:held.ground) {
                 const auto item=scene.groundItems->rootBody(entry.id);
                 check(item && item->pose.center.y>entry.center.y+.1f,"Loose supplies were left beneath a crate");
@@ -536,8 +665,14 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             settleCrates(scene);
         }
     }
-    check(inventory.items().size()==16 && scene.groundItems->count()==6 && status().objective.find("16/16")!=std::string::npos,
+    // Both half-stacks of shells fit in a single slot but count separately.
+    check(inventory.items().size()==27 && scene.groundItems->count()==18 && status().objective.find("28/28")!=std::string::npos,
         "Individual pickups failed to count all supplies");
+    CampaignCheckpoint complete;
+    session.capture(complete);
+    check(decodeCheckpoint(encodeCheckpoint(complete)).collected==0x0fffffffu &&
+        inventory.ammoCount("shotgun_shells")==24 && inventory.findByType("medical").size()==5,
+        "Saved progress or extra medical and shotgun supplies did not survive pickup");
     check(status().hint.find("back to field HQ")!=std::string::npos,
         "Collecting the last supply should immediately direct the team home");
     survivor.feet=session.extraction();

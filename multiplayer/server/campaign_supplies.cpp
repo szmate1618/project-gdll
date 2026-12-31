@@ -8,8 +8,31 @@
 
 namespace multiplayer {
 namespace {
-constexpr std::array<const char*,3> crateIds{"supply_firearms_crate","supply_ammo_crate","supply_gear_crate"};
+constexpr const char* firearms="supply_firearms_crate";
+constexpr const char* ammo="supply_ammo_crate";
+constexpr const char* gear="supply_gear_crate";
 constexpr glm::vec3 up{0,1,0};
+
+struct CrateSite {
+    std::string prototype;
+    glm::vec2 anchor;
+    std::size_t stop;
+};
+std::vector<CrateSite> crateSites(const CampaignConfig& config) {
+    const auto shoulder=config.cache+glm::vec2(0,-3.6f);
+    std::vector<CrateSite> sites{
+        {firearms,shoulder-glm::vec2(3.25f,0),0},
+        {ammo,shoulder,0},
+        {gear,shoulder+glm::vec2(3.25f,0),0}
+    };
+    for (std::size_t i=0;i<config.supplyStops.size();++i) {
+        const auto& stop=config.supplyStops[i];
+        const bool yard=i+1==config.supplyStops.size();
+        sites.push_back({yard ? firearms : ammo,stop.crates[0],i+1});
+        sites.push_back({gear,stop.crates[1],i+1});
+    }
+    return sites;
+}
 
 glm::vec3 modelSize(const viewer::Item& item) {
     const auto& model=item.inventory().model;
@@ -30,10 +53,16 @@ struct SupplyDrop {
 };
 } // namespace
 
-glm::vec3 CampaignSession::rackPosition(std::size_t rack) const {
-    const auto& location=racks_[rack];
-    const auto prop=scene_.groundItems->prop(location.crate);
-    return prop ? prop->center() : location.origin;
+bool CampaignSession::requiresOnFootPickup(std::uint64_t groundId) const {
+    if (mission_!=1 || stops_.empty()) return false;
+    const auto body=scene_.groundItems->rootBody(groundId);
+    if (!body) return false;
+    // The ground grid also works from the cab. Only the initial collection
+    // in the fenced yard needs a dismount, never a later transfer or recovery.
+    for (const auto& supply:supplies_)
+        if (supply.stop==stops_.size() && !collected_.count(supply.tag) && body->item.hasTag(supply.tag))
+            return true;
+    return false;
 }
 
 void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
@@ -48,29 +77,24 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
     // Catalog crates and earlier five-panel custom crates both have loose
     // lids. Never recreate a box or lid someone moved off the ground.
     const bool restored=saved && std::any_of(saved->ground.begin(),saved->ground.end(),[](const auto& entry) {
-        for (const std::string prototype:crateIds)
+        for (const std::string prototype:{firearms,ammo,gear})
             if (entry.prototype==prototype || entry.prototype==prototype+"_lid") return true;
         return entry.item.rfind("campaign_lid_",0)==0 ||
             (entry.item.rfind("campaign_crate_",0)==0 && (!entry.crafted || entry.crafted->model.parts.size()==5));
     });
-    std::array<std::optional<SupplyDrop>,crateIds.size()> drops;
-    for (std::size_t i=0; i<racks_.size(); ++i) {
-        const std::string prototype=crateIds[i];
-        auto& rack=racks_[i];
-        const auto anchor=config_.cache+glm::vec2((float(i)-1)*3.25f,-3.6f);
-        const auto p=anchor+glm::vec2(sample(.45f),sample(.70f));
+    const auto sites=crateSites(config_);
+    std::vector<std::optional<SupplyDrop>> drops(sites.size());
+    for (std::size_t i=0; !restored && i<sites.size(); ++i) {
+        const auto& prototype=sites[i].prototype;
+        const auto p=sites[i].anchor+glm::vec2(sample(.45f),sample(.70f));
         if (saved) {
-            const auto legacyId="campaign_crate_"+std::to_string(i);
-            const auto existing=std::find_if(saved->ground.begin(),saved->ground.end(),
-                [&](const auto& entry) { return entry.prototype==prototype || entry.item==legacyId; });
-            if (restored) {
-                rack=existing!=saved->ground.end() ? Rack{existing->center,existing->id} : Rack{footing(p,0).base,0};
-                continue;
-            }
             // Replace the previous fixed-lid version if present.
+            const auto tag="campaign_crate_"+std::to_string(i);
+            const auto existing=std::find_if(saved->ground.begin(),saved->ground.end(),[&](const auto& entry) {
+                return entry.item==tag;
+            });
             if (existing!=saved->ground.end()) items.erase(existing->id);
         }
-        // Scatter on the north shoulder, clear of the truck and its doors.
         const auto site=footing(p,sample(glm::pi<float>()));
         const auto crate=makeItem(prototype);
         const auto size=modelSize(crate);
@@ -80,7 +104,7 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
             for (const auto& contact:scene_.collision->contacts(viewer::CollisionBox{center,size*.5f,site.rotation}))
                 if (!contact.terrain && contact.depth>0) throw std::runtime_error("Obstructed campaign crate");
         }
-        rack={site.base,items.add(crate,0,{},center,{},site.rotation)};
+        items.add(crate,0,{},center,{},site.rotation);
 
         const auto lid=makeItem(prototype+"_lid");
         const auto lidSize=modelSize(lid);
@@ -92,8 +116,8 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
             items.add(lid,0,{},ground.point(up*(lidSize.y*.5f)),{},ground.rotation);
         } else {
             // Above the last falling item, with one corner overhanging the rim.
-            const float side=i==0 ? 1.f : -1.f;
-            const float releaseHeight=size.y+(i==0?.66f:.44f)+lidSize.y*.5f;
+            const float side=prototype==firearms ? 1.f : -1.f;
+            const float releaseHeight=size.y+(prototype==firearms?.66f:.44f)+lidSize.y*.5f;
             const auto offset=glm::vec3(side*size.x*(.22f+sample(.04f)),releaseHeight,sample(size.z*.12f));
             const auto turn=glm::angleAxis(side*(.4f+sample(.15f)),up);
             items.add(lid,0,{},site.point(offset),{},site.rotation*turn);
@@ -102,12 +126,13 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
 
     // Order is part of the save format. The same index identifies a supply
     // in the item tag and in the collected bitmask, independent of its crate.
-    std::array<int,crateIds.size()> layer{};
+    std::vector<int> layer(sites.size());
     const auto drop=[&](std::size_t rack,const char* id,const char* name,glm::quat flat,
                         int quantity=0,std::optional<viewer::WeaponItem> weapon={}) {
         const auto index=supplies_.size();
+        if (index>=campaignSupplyCount) throw std::runtime_error("Too many campaign supplies");
         const auto tag="campaign_supply_"+std::to_string(index);
-        supplies_.push_back({tag,name,rack});
+        supplies_.push_back({tag,name,sites[rack].stop});
         const int n=layer[rack]++;
         if (!drops[rack] || (saved && (saved->collected & (1u<<index)))) return;
         const auto& [site,size]=*drops[rack];
@@ -115,11 +140,16 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
         // enter lengthwise, then the pistols fall in pairs from opposite ends.
         glm::vec3 offset;
         float yaw=sample(glm::pi<float>());
-        if (rack==0 && n<2) {
+        if (sites[rack].prototype==firearms && n<2) {
             offset={sample(size.x*.08f),.08f+n*.15f,sample(size.z*.10f)};
             yaw=(yaw<0 ? 0.f : glm::pi<float>())+sample(.26f);
-        } else if (rack==0) {
+        } else if (sites[rack].prototype==firearms) {
             offset={(n%2 ? 1.f : -1.f)*size.x*(.21f+sample(.06f)),.37f+(n-2)/2*.11f,sample(size.z*.22f)};
+        } else if (rack>=3) {
+            // Separate stacks across the bottom so the dressing packs and
+            // splints land flat without falling on the smaller items.
+            offset={(n ? 1.f : -1.f)*size.x*.20f,.09f+sample(.02f),sample(.025f)};
+            yaw=sample(.15f);
         } else if (rack==1) {
             offset={sample(size.x*.37f),.05f+n*.045f,sample(size.z*.32f)};
         } else {
@@ -147,5 +177,19 @@ void CampaignSession::placeSupplies(const CampaignCheckpoint* saved) {
     drop(2,"he_grenades","grenade stack",{1,0,0,0},5);
     for (int i=0;i<2;++i) drop(2,"hunting_knife","knife",flat);
     for (int i=0;i<6;++i) drop(1,i<4?"smg_rounds":"pistol_rounds",i<4?"SMG ammo":"pistol ammo",flat,60);
+    if (config_.supplyStops.empty()) return;
+
+    const glm::quat upright{1,0,0,0};
+    drop(3,"shotgun_shells","shotgun shells",flat,12);
+    drop(3,"pistol_rounds","pistol ammo",flat,60);
+    drop(4,"bandage","bandages",upright,6);
+    drop(4,"painkiller","painkillers",upright,4);
+    drop(5,"smg_rounds","SMG ammo",flat,60);
+    drop(5,"shotgun_shells","shotgun shells",flat,12);
+    drop(6,"advanced_bandage","advanced bandages",upright,4);
+    drop(6,"splint","splints",upright,2);
+    for (int i=0;i<2;++i) drop(7,"submachine_gun","SMG",gun,0,viewer::WeaponItem{1,30,0});
+    drop(8,"he_grenades","grenade stack",upright,5);
+    drop(8,"advanced_bandage","advanced bandages",upright,6);
 }
 } // namespace multiplayer

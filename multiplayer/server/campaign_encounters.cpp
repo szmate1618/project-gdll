@@ -37,8 +37,13 @@ void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
     auto& zombies=scene_.zombies;
     // Keep stationary crowds away from every reserved start, even for late
     // arrivals. The moving farm column can still pass outside the houses.
-    viewer::ZombieSpawnExclusion exclusion{config_.checkpoint,config_.safeDistance};
-    if (mission_==0) for (const auto& house : houses_) exclusion.idleCenters.push_back(xz(house.feet));
+    viewer::ZombieSpawnExclusion exclusion{xz(extraction()),config_.safeDistance};
+    if (mission_==0) {
+        for (const auto& house : houses_) exclusion.idleCenters.push_back(xz(house.feet));
+        exclusion.idleCenters.push_back(config_.checkpoint);
+    }
+    // Outdoor survivors of the escape are still present on the ridge.
+    if (mission_<=1) exclusion.idleCenters.push_back(config_.supplyStart);
     const auto actors=viewer::generateZombieScenario(*scene_.collision,scene_.model,zombies.navigation()->mesh(),
         population,deployed,exclusion);
     for (std::size_t i=0;i<actors.placements.size();++i)
@@ -47,8 +52,8 @@ void CampaignSession::spawnGroups(std::size_t deployed,std::size_t first) {
 }
 
 bool CampaignSession::atExtraction(glm::vec3 feet) const {
-    return glm::distance(xz(feet),config_.checkpoint)<=config_.radius &&
-        std::abs(feet.y-extraction_.y)<config_.height;
+    return glm::distance(xz(feet),xz(extraction()))<=config_.radius &&
+        std::abs(feet.y-extraction().y)<config_.height;
 }
 void CampaignSession::updateGarrison() {
     std::vector<glm::vec3> last;
@@ -92,6 +97,6 @@ bool CampaignSession::update(const std::vector<CampaignParticipant>& players) {
     }
     if (mission_==2) updateGarrison();
     return home_==team_ && !remaining_ &&
-        (mission_!=1 || (truckHome_ && collected_.size()==supplies_.size()));
+        (mission_!=1 || (truckHome_ && (config_.optionalSupplies || collected_.size()==supplies_.size())));
 }
 } // namespace multiplayer

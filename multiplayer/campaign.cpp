@@ -194,8 +194,10 @@ viewer::PlayerInventory campaignInventory(const std::filesystem::path& root) {
     viewer::InventoryContents contents;
     auto definitions=std::make_shared<std::map<std::string,viewer::Item>>(*initial.definitions());
     for (const auto* id:viewer::weaponIds) definitions->emplace(id,viewer::loadItem(root/"storage/weapons",id));
-    for (const auto* id:{"smg_rounds","pistol_rounds","he_grenades"})
+    for (const auto* id:{"smg_rounds","pistol_rounds","shotgun_shells","he_grenades"})
         definitions->emplace(id,viewer::loadItem(root/"storage/ammo",id));
+    for (const auto* id:{"bandage","advanced_bandage","painkiller","splint"})
+        definitions->emplace(id,viewer::loadItem(root/"storage/medical",id));
     contents.definitions=std::move(definitions); contents.skills=initial.skills();
     contents.hotbar[0]="skill:punch";
     contents.hotbar[7]="skill:kick";

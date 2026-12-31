@@ -12,12 +12,18 @@ struct CampaignMission {
     bool rebuildWorld = false;
     std::size_t firstActor = 0, actorSlots = 0;
 };
+struct CampaignSupplyStop {
+    std::string label;
+    std::array<glm::vec2,2> crates;
+};
 // Absolute runtime X/Z metres. The authority resolves height and validates the
 // authored road, building and spawn regions against the loaded level.
 struct CampaignConfig {
     std::string title, level, church, checkpointLabel, cacheLabel, churchLabel, vehicle;
     std::size_t slots;
-    glm::vec2 checkpoint, cache;
+    glm::vec2 extraction, checkpoint, supplyStart, cache;
+    std::vector<CampaignSupplyStop> supplyStops; // In driving order after the truck.
+    bool optionalSupplies = false;
     std::vector<glm::vec2> road; // Includes both endpoints, cache first.
     std::vector<glm::vec2> basilicaRoad; // Reversed part of road, starting at HQ.
     float radius, height, safeDistance;
@@ -25,6 +31,7 @@ struct CampaignConfig {
     CampaignBounds houses;
     std::string equippedItem, houseItem;
     std::vector<std::string> sprayCans; // One ground item per listed deployment slot.
+    bool neighborWeapons = false;
     float separation, enemyDistance, searchDelay;
     std::size_t housePoolSize = 0; // Older definitions use every eligible house.
     std::size_t perHouse, searchThreshold;

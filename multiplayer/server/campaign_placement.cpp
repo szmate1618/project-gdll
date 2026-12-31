@@ -216,10 +216,17 @@ void CampaignSession::resolveMap() {
         ++truckType_;
     if (truckType_==scene_.vehicles->typeCount()) throw std::runtime_error("Campaign kei truck is not installed");
     validateRoad(scene_.vehicles->typeConfig(truckType_));
-    extraction_=ground(config_.checkpoint);
+    escapeExit_=ground(config_.extraction);
+    checkpoint_=ground(config_.checkpoint);
     cache_=ground(config_.cache);
-    for (std::size_t slot=0; slot<maxPlayers; ++slot)
-        spawns_.push_back(ground(config_.checkpoint+glm::vec2(-4-float(slot%4)*1.6f,-3+float(slot/4)*1.7f)));
+    for (const auto& stop:config_.supplyStops)
+        stops_.push_back(ground((stop.crates[0]+stop.crates[1])*.5f));
+    for (std::size_t slot=0; slot<maxPlayers; ++slot) {
+        const auto offset=glm::vec2(float(slot%4)*1.6f,float(slot/4)*1.7f);
+        hqSpawns_.push_back(ground(config_.checkpoint+glm::vec2(-4-offset.x,-3+offset.y)));
+        supplySpawns_.push_back(config_.supplyStart==config_.checkpoint ? hqSpawns_.back() :
+            ground(config_.supplyStart+offset-glm::vec2(2.4f,.85f)));
+    }
 
     std::vector<std::string> candidates;
     for (const auto& [name,use] : scene_.model.buildingUses) {
@@ -352,6 +359,45 @@ void CampaignSession::reserveHouses(std::vector<House>& options) {
     };
     if (!choose(choose,0))
         throw std::runtime_error("Insufficient connected starting houses in cluster ("+std::to_string(options.size())+" eligible)");
+    if (config_.neighborWeapons) reserveGunHouses(options);
+}
+
+void CampaignSession::reserveGunHouses(const std::vector<House>& options) {
+    // Keep the start draw unchanged. Use separate, already inspected rooms
+    // for the guns so neither a teammate nor a late join starts on top of one.
+    std::mt19937 loot(seed("houses/weapons"));
+    std::vector<const House*> available;
+    for (const auto& option:options)
+        if (std::none_of(houses_.begin(),houses_.end(),[&](const auto& h) { return h.name==option.name; }))
+            available.push_back(&option);
+    const auto distance=[&](std::size_t slot,const House& h) {
+        return glm::distance(xz(houses_[slot].feet),xz(h.feet));
+    };
+    for (std::size_t slot=0;slot<houses_.size();++slot) {
+        std::partial_sort(available.begin(),available.begin()+4,available.end(),
+            [&](const House* a,const House* b) { return distance(slot,*a)<distance(slot,*b); });
+        std::shuffle(available.begin(),available.begin()+4,loot);
+        gunHouses_.push_back({*available[0],*available[1]});
+        available.erase(available.begin(),available.begin()+2);
+    }
+
+    // Overlapping neighborhoods can leave the last arrival a long way
+    // from either gun. Exchange claims only if the longer walk shrinks.
+    bool changed;
+    do {
+        changed=false;
+        for (std::size_t i=0;i<gunHouses_.size();++i)
+            for (std::size_t j=0;j<i;++j)
+                for (auto& a:gunHouses_[i]) for (auto& b:gunHouses_[j]) {
+                    if (std::max(distance(i,b),distance(j,a))>=std::max(distance(i,a),distance(j,b))) continue;
+                    std::swap(a,b);
+                    changed=true;
+                }
+    } while (changed);
+    for (std::size_t i=0;i<gunHouses_.size();++i) {
+        auto& pair=gunHouses_[i];
+        if (distance(i,pair[0])>distance(i,pair[1])) std::swap(pair[0],pair[1]);
+    }
 }
 
 std::map<std::string,viewer::CollisionBox> CampaignSession::spawnClearance() const {
@@ -362,12 +408,14 @@ std::map<std::string,viewer::CollisionBox> CampaignSession::spawnClearance() con
     // The spray can sits between the player and the handle.
     const viewer::FPSConfig player;
     const glm::vec3 half{player.radius,player.height*.5f,player.radius};
-    for (const auto& house : houses_) {
+    const auto protect=[&](const House& house) {
         const auto [low,high]=viewer::collisionBoxBounds(house.tool);
         const auto a=glm::min(house.feet,low), b=glm::max(house.feet,high);
         const auto center=(a+b)*.5f+glm::vec3(0,half.y,0);
         result.emplace(house.name,viewer::CollisionBox{center,half+(b-a)*.5f});
-    }
+    };
+    for (const auto& house:houses_) protect(house);
+    for (const auto& pair:gunHouses_) for (const auto& house:pair) protect(house);
     return result;
 }
 

@@ -817,6 +817,13 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             for suffix in ("inventory", "acoustics"):
                 path = f"storage/items/{item}.{suffix}.toml"
                 furniture.append(self.write(path, (Path(__file__).resolve().parents[1] / path).read_bytes()))
+        supplies = []
+        for folder, names in (("weapons", ("shotgun", "pistol")), ("ammo", ("shotgun_shells",)),
+                              ("medical", ("bandage", "advanced_bandage", "painkiller", "splint"))):
+            for item in names:
+                for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):
+                    path = f"storage/{folder}/{item}.{suffix}"
+                    supplies.append(self.write(path, (Path(__file__).resolve().parents[1] / path).read_bytes()))
         images = [self.write(Path(name).parent / "density" / path.name, path.read_bytes())
                   for path in (source.parent / "density").glob("*.png")]
         self.assertTrue(images)
@@ -829,7 +836,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.assertIn(name, manifest["scenarios"])
             installed = tomllib.loads(archive.read(name).decode())
             escape, supply, basilica = installed["mission"]
-            self.assertEqual(installed["version"], 7)
+            self.assertEqual(installed["version"], 8)
+            self.assertTrue(escape["houses"]["neighbor_weapons"])
             self.assertEqual(escape["houses"]["equipped_item"], "hunting_knife")
             self.assertEqual(escape["houses"]["house_item"], "reference_axe")
             self.assertEqual(escape["houses"]["spray_cans"], ["spray_white", "spray_beige", "spray_red"])
@@ -838,14 +846,17 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 self.assertTrue(all(passages))
                 self.assertEqual(len(set(passages)), 3, f"Each mission needs its own {field}")
             self.assertEqual(escape["houses"]["pool_size"], 50)
-            self.assertEqual({mission["finish"] for mission in installed["mission"]}, {"checkpoint"})
-            self.assertEqual(supply["start"], escape["finish"])
-            self.assertEqual(supply["truck"]["cargo_layout"], "three_racks")
-            self.assertEqual(basilica["start"], escape["finish"])
+            self.assertEqual(escape["finish"], "extraction")
+            self.assertEqual(supply["start"], "ridge")
+            self.assertEqual(supply["truck"]["cargo_layout"], "nine_crates")
+            self.assertTrue(supply["truck"]["supplies_optional"])
+            self.assertEqual([len(stop["crates"]) for stop in supply["truck"]["stops"]], [2, 2, 2])
+            self.assertEqual(basilica["start"], supply["finish"])
+            self.assertEqual(basilica["finish"], supply["finish"])
             route = installed["route"][supply["truck"]["route"]]
             self.assertEqual((route["from"], route["to"]), (supply["target"], supply["finish"]))
             self.assertIn(basilica["sanctuary"]["reverse_until"], route["via"])
-            for path in (scenario, level, *furniture, *navigation, *images):
+            for path in (scenario, level, *furniture, *supplies, *navigation, *images):
                 entry = path.relative_to(self.root).as_posix()
                 self.assertEqual(archive.read(entry), path.read_bytes())
                 self.assertEqual(manifest["files"][entry], self.digest(path))

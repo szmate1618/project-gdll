@@ -828,7 +828,7 @@ int main(int argc, char** argv) {
             status.owner=1; status.onHold=true; status.missionName="Supply run";
             status.title="Máriabesnyő / Friday friends / 02 / Supply run";
             status.description=multiplayer::campaignMissionBriefing(1);
-            status.progress="6/16 supplies   /   Return truck   /   1/3 home";
+            status.progress="Return truck   /   1/3 home   /   6/28 optional supplies";
             status.notice="Operator lost. Choose a replacement to retry.";
             status.hint=multiplayer::campaignConfig().missions[1].failureDebriefing;
             status.operatorId=creation->library().activeId();

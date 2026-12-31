@@ -956,7 +956,7 @@ void sleepPlan(Wire& w, viewer::SleepPlanState& sleep) {
             throw std::runtime_error("Invalid guard alert");
     } else if (w.reading) sleep.guardAlert = {};
 }
-constexpr std::uint32_t checkpointVersion = 6;
+constexpr std::uint32_t checkpointVersion = 7;
 void medicalRecords(Wire& w, std::optional<viewer::PlayerHealth>& medical, const viewer::PlayerAttributes& attributes,
                     std::optional<std::uint32_t> checkpoint = std::nullopt) {
     const auto version = checkpoint.value_or(checkpointVersion);
@@ -1732,7 +1732,8 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
     if (version<1 || version>checkpointVersion) throw std::runtime_error("Unsupported campaign checkpoint");
     w.text(state.fingerprint,64);
     w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
-    if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<16)
+    const auto supplyBits=version<7 ? 16 : campaignSupplyCount;
+    if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<supplyBits)
         throw std::runtime_error("Invalid campaign deployment");
     w.list(state.actors,maxOutdoorZombies,[&](CampaignActor& actor) {
         w.integer(actor.id); w.bodyPart(actor.placement); w.number(actor.health);

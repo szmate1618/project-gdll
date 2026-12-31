@@ -240,6 +240,16 @@ bool GroundItems::takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons
         if (placement.storage != destination.storage || placement.x != destination.x || placement.y != destination.y) continue;
         if (!canMergePickup(inventory, found->item, found->quantity, targetId)) continue;
         if (!candidateInventory.setQuantity(targetId, inventory.quantity(targetId) + found->quantity)) return false;
+        // Ammunition stacks merge by ammo type. Preserve instance tags (e.g.
+        // supply pickup credit) before the incoming stack loses its identity.
+        if (found->item.hasRuntimeTagState() && found->item.inventory().type=="ammo") {
+            auto merged=*inventory.find(targetId);
+            try {
+                for (const auto& tag:found->item.tags())
+                    if (!merged.hasTag(tag)) merged=merged.withTag(tag);
+            } catch (const std::invalid_argument&) { return false; } // Combined tag limit.
+            if (!candidateInventory.setItemTags(merged)) return false;
+        }
         inventory = std::move(candidateInventory);
         weapons.syncAmmo(inventory);
         remove(index);
