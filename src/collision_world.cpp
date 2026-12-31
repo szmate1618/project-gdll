@@ -933,12 +933,15 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target) const {
     return lineOfSight(origin,target,windows()?windows()->projectionAt(origin):1.7320508f);
 }
 bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target,float projectionY) const {
-    if (!finite(origin) || !finite(target)) return false;
-    if (impl_->runtime && !impl_->runtime->lineOfSight(origin, target)) return false;
+    return solidBarrier(origin, target, projectionY) == SightBarrier::clear;
+}
+SightBarrier CollisionWorld::solidBarrier(glm::vec3 origin, glm::vec3 target, float projectionY) const {
+    if (!finite(origin) || !finite(target)) return SightBarrier::invalid;
+    if (impl_->runtime && !impl_->runtime->lineOfSight(origin, target)) return SightBarrier::interior;
     const auto delta = target - origin;
     const float length = glm::length(delta);
-    if (!std::isfinite(length)) return false;
-    if (length <= 0.002f) return true;
+    if (!std::isfinite(length)) return SightBarrier::invalid;
+    if (length <= 0.002f) return SightBarrier::clear;
     const auto inset = delta * (0.001f / length);
     origin += inset;
     target -= inset;
@@ -954,29 +957,35 @@ bool CollisionWorld::lineOfSight(glm::vec3 origin, glm::vec3 target,float projec
             std::abs(glm::dot(target - t.a, t.normal)) > epsilon) return false;
         const auto pair = closestSegmentTriangle(origin, target, t);
         return squareLength(pair.segment - pair.triangle) < 1e-10f;
-    })) return false;
+    })) return SightBarrier::geometry;
     if (impl_->segmentBlocked(impl_->trunkNodes, origin, target, [&](std::uint32_t i) {
         const auto& c = impl_->trunks[impl_->trunkOrder[i]];
         if (!segmentBounds(origin, target, trunkBounds(c))) return false;
         const auto pair = closestSegments(origin, target, c.base + glm::vec3(0, c.radius, 0),
                                           c.base + glm::vec3(0, c.height - c.radius, 0));
         return squareLength(pair.segment - pair.triangle) <= c.radius * c.radius;
-    })) return false;
+    })) return SightBarrier::trunk;
     if (windows() && windows()->hasCutouts() &&
-        windows()->movedHit({origin,projectionY},delta/length,length-.002f)) return false;
+        windows()->movedHit({origin,projectionY},delta/length,length-.002f)) return SightBarrier::window;
     // Door queries materialize current panel boxes over the segment's AABB.
     // Long diagonal rays can span much of town: let the segment-indexed wall
     // and trunk tests reject blocked sight before paying that broad-phase cost.
-    if (impl_->doors && doorsBlockSight(*impl_->doors, origin, target)) return false;
+    if (impl_->doors && doorsBlockSight(*impl_->doors, origin, target)) return SightBarrier::door;
     for (const auto* boxes : impl_->boxLayers())
-        if (boxes && boxes->blocksSight(origin, target)) return false;
-    return true;
+        if (boxes && boxes->blocksSight(origin, target)) return SightBarrier::prop;
+    return SightBarrier::clear;
 }
 
 bool CollisionWorld::perceptionLineOfSight(glm::vec3 origin, glm::vec3 target) const {
-    return lineOfSight(origin, target) &&
-           (!impl_->shrubs || !impl_->shrubs->blocksSight(origin, target)) &&
-           (!impl_->crops || !impl_->crops->blocksSight(origin, target));
+    return perceptionBarrier(origin, target) == SightBarrier::clear;
+}
+
+SightBarrier CollisionWorld::perceptionBarrier(glm::vec3 origin, glm::vec3 target) const {
+    const auto solid = solidBarrier(origin, target, windows() ? windows()->projectionAt(origin) : 1.7320508f);
+    if (solid != SightBarrier::clear) return solid;
+    if (impl_->shrubs && impl_->shrubs->blocksSight(origin, target)) return SightBarrier::shrub;
+    if (impl_->crops && impl_->crops->blocksSight(origin, target)) return SightBarrier::crop;
+    return SightBarrier::clear;
 }
 
 void CollisionWorld::setShrubCover(const TreeLayer& trees) {

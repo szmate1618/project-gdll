@@ -148,6 +148,9 @@ struct CollisionStats {
     std::size_t allocatedBytes = 0; // Owned static BVH/vector allocations, excluding live layers.
 };
 
+// First rejecting test in query order, not necessarily the nearest surface.
+enum class SightBarrier { clear, invalid, interior, geometry, trunk, window, door, prop, shrub, crop };
+
 // Static scene BVHs and live door contacts use rendering's transformed, Y-up
 // meters. All query capsules denote feet. A supplied door layer must outlive
 // this world; queries read its current physics pose without changing it.
@@ -230,6 +233,7 @@ public:
     // Zombie vision also respects shrubs and mapped plants. Solid queries above
     // remain suitable for weapons, blasts and interaction through vegetation.
     bool perceptionLineOfSight(glm::vec3 origin, glm::vec3 target) const;
+    SightBarrier perceptionBarrier(glm::vec3 origin, glm::vec3 target) const;
     // Owns an immutable cover index prepared from shared shrub cards/textures.
     // Does not borrow trees or add movement/physics collision.
     void setShrubCover(const TreeLayer& trees);
@@ -289,6 +293,7 @@ public:
     std::vector<std::pair<std::size_t, TrunkCollider>> staticTrunks(glm::vec3 minimum, glm::vec3 maximum) const;
 
 private:
+    SightBarrier solidBarrier(glm::vec3 origin, glm::vec3 target, float projectionY) const;
     std::vector<Contact> boxContacts(const CollisionBox& box, float skin, ContactPolicy policy,
                                      MovingPanel moving) const;
     void prepareContactCandidates(glm::vec3 minimum, glm::vec3 maximum, ContactCandidates& cache) const;

@@ -116,20 +116,20 @@ bool ZombieHouseInvestigation::stepSearch(ZombieBehavior& behavior, ZombieInstan
     return route.path.points.empty();
 }
 
-void ZombieHouseInvestigation::followNoise(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 sound, double now) {
+bool ZombieHouseInvestigation::followNoise(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 sound, double now) {
     const auto found = routes_.find(behavior.zombie);
-    if (found == routes_.end()) return;
+    if (found == routes_.end()) return false;
     auto& route = found->second;
     const auto* graph = floorplans_->navigationGraph(route.house);
     if (!graph || graph->generation() != route.generation ||
-        !floorplans_->footprints().contains(route.house, sound)) return;
+        !floorplans_->footprints().contains(route.house, sound)) return false;
     const auto room = graph->roomAt(sound);
-    if (!room) return;
+    if (!room) return false;
     // Keep progress between footsteps in one room, even on a speculative
     // walk that has just been confirmed by sound.
     if (route.pursuit || room != route.path.room) {
         auto path = graph->route(feet, sound);
-        if (path.points.empty()) return;
+        if (path.points.empty()) return false;
         route.path = std::move(path);
         route.next = 0;
         route.pursuit = false;
@@ -143,5 +143,6 @@ void ZombieHouseInvestigation::followNoise(ZombieBehavior& behavior, glm::vec3 f
     behavior.target = route.target = sound;
     behavior.targetVelocity = glm::vec2(0);
     behavior.targetObservedSeconds = now;
+    return true;
 }
 } // namespace viewer

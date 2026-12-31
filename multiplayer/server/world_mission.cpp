@@ -331,6 +331,9 @@ void World::missionControl(std::uint32_t id,const MissionControl& control) {
         if (campaign_)
             CampaignSaves(missionOptions_.campaignDirectory).recordItems(*campaignRun_,campaign_->lastItemId());
         missionRunning_=true; missionNotice_.clear(); retryHint_.clear(); ++missionRevision_;
+#if GD_CAMPAIGN_TRACE
+        if (campaign_ && !trace_) trace_ = CampaignTrace::open(scene_, players_);
+#endif
     } catch (const std::exception& error) {
         if (campaign_) { liveWorld_=false; held_=checkpoint_.deployedCount!=0; }
         returnToBriefing(std::string("Cannot start mission: ")+error.what());

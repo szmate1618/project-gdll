@@ -18,6 +18,7 @@
 #include "race_session.hpp"
 #include "arena_session.hpp"
 #include "campaign_session.hpp"
+#include "campaign_trace.hpp"
 #include "birds.hpp"
 #include "sounds.hpp"
 #include "player_body.hpp"
@@ -187,6 +188,9 @@ private:
     std::string missionNotice_, retryHint_;
     std::optional<CampaignRun> campaignRun_;
     std::unique_ptr<CampaignSession> campaign_;
+#if GD_CAMPAIGN_TRACE
+    std::unique_ptr<CampaignTrace> trace_;
+#endif
     std::vector<std::pair<glm::mat4,bool>> startingZombies_;
     std::vector<viewer::DogInstance> startingDogs_;
     std::vector<viewer::GroundItemPose> startingItems_;

@@ -29,7 +29,8 @@ public:
     bool stepSearch(ZombieBehavior& behavior, ZombieInstance& instance, float seconds, double now,
                     const CollisionWorld& world, ZombieCrowd& crowd, std::optional<glm::vec3>& doorContact,
                     const AnimatedModel* asset = nullptr);
-    void followNoise(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 sound, double now);
+    // True when this sound updated the remembered target.
+    bool followNoise(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 sound, double now);
     void erase(std::size_t id) { routes_.erase(id); }
     void clear() { routes_.clear(); flights_.clear(); }
 private:

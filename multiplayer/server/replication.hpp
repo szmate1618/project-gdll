@@ -36,6 +36,7 @@ public:
     void sent(const CorpsePose& pose);
     void acknowledge(const PoseAck& ack);
     std::size_t interestedCount() const { return interestedIds_.size(); }
+    bool selectedPreviously(std::size_t id) const { return id < interested_.size() && interested_[id]; }
 private:
     VehicleReplication vehicles_;
     WoundReplication contents_;

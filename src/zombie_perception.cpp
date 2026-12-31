@@ -1,5 +1,6 @@
 #include "zombie_perception.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_trace.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -49,17 +50,25 @@ bool ZombiePerceptionClock::dueEvery(double now, double nextPeriod, std::size_t 
 ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer& player,
                              const CollisionWorld& world, std::size_t& rayCount, bool anyClearEnough) {
     const auto feet = glm::vec3(instance.restRoot[3]);
+    auto* trace = ZombieTrace::active;
+    if (trace) trace->probe = {"fov"};
     if (!zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.feet) &&
         (player.leanOffset == glm::vec3(0) ||
          !zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.sightPoints()[0]))) return ZombieSight::none;
     const auto eyes = feet + glm::vec3(0, 1.65f, 0);
     int clear = 0, blocked = 0;
     const auto points = player.sightPoints();
+    if (trace) trace->probe.reason = "water";
     if (world.water().obscures(eyes,points[0])) return ZombieSight::none;
     for (std::size_t i = 0; i < player.sightPointCount(); ++i) {
         const auto point = points[i];
         ++rayCount;
-        if (world.perceptionLineOfSight(eyes, point)) ++clear;
+        const auto barrier = world.perceptionBarrier(eyes, point);
+        if (trace) {
+            trace->probe.reason = "rays";
+            trace->probe.rays[trace->probe.count++] = barrier;
+        }
+        if (barrier == SightBarrier::clear) ++clear;
         else ++blocked;
         if ((anyClearEnough && clear) || (clear && blocked)) return ZombieSight::partial;
     }

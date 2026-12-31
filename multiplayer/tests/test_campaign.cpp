@@ -222,6 +222,55 @@ void fixture(Scene& scene) {
         std::vector<Triangle>{{{0,1,2},{noTriangle,noTriangle,1}},{{0,2,3},{0,noTriangle,noTriangle}}});
     scene.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),scene.zombies.instances.size()));
 }
+void traceEncounter(const std::filesystem::path& map, const std::filesystem::path& directory) {
+    Options options;
+    options.map = map;
+    options.campaignMode = true;
+    options.zombieAssets = TEST_ZOMBIE_MODEL;
+    options.trees = options.forests = options.birds = false;
+    options.dogCount = 0;
+    options.zombieCount = campaignConfig().slots;
+    Scene scene(options);
+    fixture(scene);
+    scene.collision->installTrunks({{{0,0,40}, .65f, 4.f}, {{8.9f,0,40}, .6f, 1.55f}});
+    const auto run = CampaignSaves(directory).create("Private campaign name");
+    World world(scene, {true,"Campaign","",run.id,directory});
+    const auto host = world.join("Private operator name","host","one",true);
+    const auto revision = world.missionStatus(host).revision;
+    world.missionControl(host,{MissionAction::Ready,revision,true});
+    world.missionControl(host,{MissionAction::Start,revision});
+    require(world.missionStatus(host).running,"Could not start the trace encounter");
+    auto& zombies = scene.zombies;
+    zombies.setScenarioRoutes(std::vector<std::optional<glm::vec3>>(zombies.instances.size()));
+    for (std::size_t i=0; i<zombies.instances.size(); ++i) zombies.setInteriorSleeping(i,true);
+    zombies.respawnZombie(0,glm::mat4(1));
+    zombies.respawnZombie(1,glm::translate(glm::mat4(1),glm::vec3(3,0,90)));
+    auto& player = const_cast<ServerPlayer&>(world.players().at(host));
+    const auto place = [&](glm::vec3 feet) {
+        player.controller.teleport(feet);
+        player.camera.setPosition(player.controller.eyePosition());
+        player.replicationView = ReplicationView{player.camera.position(),90,0};
+    };
+    place({4,0,80});
+    world.step();
+    require(zombies.behaviors.find(0)->state == viewer::ZombieState::chasing, "Expected immediate distant chase");
+    place({0,1,80}); // A real landing for the nearby listener behind the player.
+    while (world.tick()<65) world.step();
+    const auto& b = *zombies.behaviors.find(0);
+    require(b.sight == viewer::ZombieSight::none && b.target.x == 4 && b.state == viewer::ZombieState::chasing,
+            "Trunk must block sight without refreshing the target");
+    place({-5,0,80});
+    while (world.tick()<125) world.step();
+    require(b.sight == viewer::ZombieSight::full && b.target.x == -5, "Reacquisition must refresh memory");
+    place({20,0,80});
+    while (world.tick()<185) world.step();
+    require(b.sight == viewer::ZombieSight::partial && b.target.x == 20 && b.state == viewer::ZombieState::chasing,
+            "A clear head above low cover must refresh pursuit");
+    place({20,0,180});
+    world.step();
+    require(b.perceptionSuspended && b.target.z == 80, "Suspension must keep the last sighting");
+}
+
 void furnishedStarts(const Options& options,const std::filesystem::path& directory,bool actualMap) {
     // The run ID seeds house selection. These layouts put a sink over the
     // leader in the fixture and a sofa under a late arrival on the real map.
@@ -1023,6 +1072,11 @@ void lobby(Scene& scene) {
 int main(int argc,char** argv) {
     try {
         require(argc>=3,"Expected map and isolated save directory");
+        if (argc == 4 && std::string(argv[3]) == "--trace-encounter") {
+            traceEncounter(argv[1], argv[2]);
+            std::cout << "GD_CAMPAIGN_TRACE=" << GD_CAMPAIGN_TRACE << '\n';
+            return 0;
+        }
         checkpointHealth();
         checkpointSupplies();
         saveManagement(argv[2]);

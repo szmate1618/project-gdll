@@ -9,6 +9,7 @@
 #include "zombie_attack.hpp"
 #include "zombie_melee_attack.hpp"
 #include "zombie_layer.hpp"
+#include "zombie_trace.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -128,7 +129,10 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     updatePerceptionRange(behavior, scheduleDistance);
     const bool observed = !behavior.perceptionSuspended &&
         (!staggerPerception || behavior.perception.due(now, scheduleDistance, behavior.zombie));
+    auto* trace = ZombieTrace::active;
+    const auto chaseBeforeSight = instance.chaseRevision;
     if (observed) {
+        if (trace) trace->selected = {};
         ++stats.perceptionChecks;
         // Scheduled observations retain none/partial/full for later attack
         // transitions. Every-step chasing only needs the first clear ray.
@@ -141,9 +145,18 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
                 const float distance = glm::dot(delta, delta);
                 if (distance > suspensionDistance * suspensionDistance) continue;
                 const auto sight = sampleZombieSight(instance, candidate, world, stats.sightRays);
-                if (sight == ZombieSight::none) continue;
-                if (candidate.id == behavior.targetPlayer) { player = candidate; bestSight = sight; break; }
-                if (distance < bestDistance) { player = candidate; bestSight = sight; bestDistance = distance; }
+                if (sight == ZombieSight::none) {
+                    // Retain this miss if no other player is visible.
+                    if (trace && candidate.id == player.id) trace->selected = trace->probe;
+                    continue;
+                }
+                const bool retained = candidate.id == behavior.targetPlayer;
+                if (!retained && distance >= bestDistance) continue;
+                player = candidate;
+                bestSight = sight;
+                bestDistance = distance;
+                if (trace) trace->selected = trace->probe;
+                if (retained) break;
             }
             if (behavior.targetPlayer != player.id) {
                 behavior.attackClock = {};
@@ -153,8 +166,11 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
             }
             behavior.targetPlayer = player.id;
             behavior.sight = bestSight;
-        } else behavior.sight = sampleZombieSight(instance, player, world, stats.sightRays,
-                                                   !staggerPerception && behavior.state == ZombieState::chasing);
+        } else {
+            behavior.sight = sampleZombieSight(instance, player, world, stats.sightRays,
+                                               !staggerPerception && behavior.state == ZombieState::chasing);
+            if (trace) trace->selected = trace->probe;
+        }
     }
     const bool visible = !behavior.perceptionSuspended && behavior.sight != ZombieSight::none;
     if (observed && visible && (behavior.state != ZombieState::hiding || behavior.sight == ZombieSight::full)) {
@@ -178,6 +194,9 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         } else if (behavior.state == ZombieState::idle || behavior.state == ZombieState::looking)
             changeState(behavior, ZombieState::investigating, now);
     }
+    if (trace && observed)
+        trace->record(behavior, instance.chaseRevision != chaseBeforeSight ? ZombieTrace::Event::chase :
+                      ZombieTrace::Event::sight, &player, &trace->selected);
     if (behavior.state == ZombieState::hiding) {
         stopZombieLocomotion(instance);
         return true; // Partial sightings never make an ambusher investigate.
@@ -324,6 +343,7 @@ ZombieBehavior& ZombieBehaviorPool::create(std::size_t zombie, double now, glm::
 bool ZombieBehaviorPool::remove(std::size_t zombie) {
     const auto found = indices_.find(zombie);
     if (found == indices_.end()) return false;
+    if (auto* trace = ZombieTrace::active) trace->record(entries_[found->second], ZombieTrace::Event::removed);
     hearingIndex_.erase(zombie);
     const auto index = found->second;
     if (index != entries_.size() - 1) {
@@ -469,12 +489,16 @@ void ZombieLayer::interruptForStagger(std::size_t id, std::optional<std::uint32_
     if (glm::length(towardPlayer) >= 1e-4f) behavior.lookDirection = glm::normalize(towardPlayer);
     if (!zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), source->feet))
         changeState(behavior, ZombieState::looking, now);
+    if (auto* trace = ZombieTrace::active) trace->record(behavior, ZombieTrace::Event::damage, &*source);
 }
 
-void ZombieLayer::makeNoise(const NoiseEvent& noise) {
-    if (noise.audience == NoiseAudience::everyone) makeNoise(noise.position, noise.decibels);
-}
 void ZombieLayer::makeNoise(glm::vec3 position, float decibels) {
+    makeNoise({position, decibels});
+}
+void ZombieLayer::makeNoise(const NoiseEvent& noise) {
+    if (noise.audience != NoiseAudience::everyone) return;
+    const auto position = noise.position;
+    const auto decibels = noise.decibels;
     if (!perceptionEnabled_ || !finite(position) || !std::isfinite(decibels)) return;
     const double now = SimulationClock::instance().seconds();
     if (decibels < zombieHearingThresholdDecibels) return;
@@ -498,7 +522,8 @@ void ZombieLayer::makeNoise(glm::vec3 position, float decibels) {
         const auto feet = glm::vec3(instance.restRoot[3]);
         if (noiseLevelAt({position, decibels}, feet) < zombieHearingThresholdDecibels) continue;
         if (following) {
-            houseInvestigations_.followNoise(*behavior, feet, position, now);
+            if (!houseInvestigations_.followNoise(*behavior, feet, position, now)) continue;
+            if (auto* trace = ZombieTrace::active) trace->record(*behavior, ZombieTrace::Event::follow, nullptr, nullptr, &noise);
             continue; // Updating a trail does not replay the initial hearing reaction.
         }
         const glm::vec2 offset(position.x - feet.x, position.z - feet.z);
@@ -518,6 +543,7 @@ void ZombieLayer::makeNoise(glm::vec3 position, float decibels) {
             } else changeState(*behavior, ZombieState::looking, now);
         }
         reactToNoise(id, now);
+        if (auto* trace = ZombieTrace::active) trace->record(*behavior, ZombieTrace::Event::heard, nullptr, nullptr, &noise);
     }
 }
 
@@ -562,6 +588,7 @@ void ZombieLayer::listenForCarRadios(const VehicleLayer& cars, double now) {
             behavior.targetObservedSeconds = now;
             // Stop around the body instead of walking into the dashboard.
             behavior.radioStopDistance = stopDistance;
+            if (auto* trace = ZombieTrace::active) trace->record(behavior, ZombieTrace::Event::radio);
         }
     }
 }
@@ -679,6 +706,8 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     std::sort(behaviorOrder_.begin(), behaviorOrder_.end());
     for (const auto id : behaviorOrder_) {
         auto& behavior = *behaviors.find(id);
+        const auto previousState = behavior.state;
+        const bool suspended = behavior.perceptionSuspended;
         if (checkRadios && behavior.radioStopDistance && behavior.targetObservedSeconds < now)
             changeState(behavior, ZombieState::idle, now);
         if (id < instances.size() && (instances[id].staggered() || instances[id].falling)) continue;
@@ -738,6 +767,12 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
         const bool claimed = stepBehavior(behavior, instance, assets[instance.asset], selectedPlayer, world,
                      seconds, now, animationSeconds, staggerPerception_, behaviorStats_, crowd_, houseInvestigations_, players,
                      scenarioFallback, attackHits_, attackNoises_);
+        if (auto* trace = ZombieTrace::active) {
+            if (behavior.state != previousState || behavior.perceptionSuspended != suspended)
+                trace->record(behavior, ZombieTrace::Event::state);
+            else if (trace->samplePositions && behavior.state != ZombieState::idle)
+                trace->record(behavior, ZombieTrace::Event::position);
+        }
         if (instance.chaseRevision != previousChase) {
             interiorBehaviors_.erase(id); // A discovered ambusher becomes an ordinary pursuer permanently.
             recordReaction(id, now, true);

@@ -445,6 +445,68 @@ and saves. `operator_bodies.cpp` manages fallen operators in the physics world. 
 clear interpolation history while retaining acknowledged asset metadata and
 monotonic actor revisions. Visibility starts from the new spawn camera. A restored truck uses its saved position and damage.
 
+## Recording zombie encounters
+
+For development and playtesting, launch the usual client from the repository
+root with a local output directory. Choose **Single Player** or **Host Game**
+and play a campaign. Exit the session to finish writing the file.
+
+```bash
+GD_CAMPAIGN_TRACE_DIR="$PWD/build/campaign-traces" ./build/multiplayer/godollo_client
+.venv/bin/python tools/summarize_campaign_trace.py build/campaign-traces
+```
+
+Only the host records, including the embedded server in Single Player. A
+dedicated server can use the same environment variable. Leaving it unset or
+empty disables recording. The recorder writes a fresh
+`campaign-<timestamp>-<suffix>/events.csv.zst` for each session. It records
+numeric player IDs and positions for all participants. It leaves out names,
+library and operator IDs, and save data. Files stay local, separate from crash
+reports. The inspection script runs from the checkout.
+
+The report selects the latest session. Give it a specific session directory or
+compressed CSV to revisit a run. Use the zombie number and attempt from a chase in the
+report to inspect its timeline, for example
+
+```bash
+.venv/bin/python tools/summarize_campaign_trace.py build/campaign-traces --attempt 1 --zombie 42
+```
+
+- Times are server ticks and simulation seconds since session start, including
+  briefing time. `hour` is the game clock. Coordinates are metres, X east,
+  Y up, Z south. Compare the player's feet (`px,py,pz`) with the remembered
+  goal (`target_x,target_y,target_z`) and `target_age_s`. An increasing age
+  during pursuit can explain a zombie running after a player behind cover.
+- `chase` is the observation that triggered a chase. `sight` is another
+  scheduled check of the selected player. `reason` distinguishes a range,
+  field-of-view or water rejection from an actual ray test. Ray columns
+  report the first rejecting test in query order. `geometry` includes static
+  buildings and ground, `interior` covers streamed interiors. Empty rays were
+  skipped, including after a mixed result already established partial sight.
+  A partial sighting can refresh a chase. A `state` or `position` row carries
+  cached sight. `removed` ends a behavior entry, which can expire while alive.
+- `heard`, `follow` and `radio` mark sound reactions. For discrete sounds,
+  `nx,ny,nz` locate the source, `source_db` is the level at one metre and
+  `heard_db` is the level at the zombie. The summary groups reactions to the
+  same sound kind at the same tick and position. Look for a turn or
+  investigation followed by a fresh full sighting.
+- `in_view` estimates whether the torso fell inside the last reported camera
+  view. `view_limit_m` includes the player's eyesight and optical zoom.
+  `interested` reports selection for the previous server snapshot and starts
+  at zero. These are clues about what a player could see. They cannot establish
+  packet delivery, actual on-screen visibility or how much foliage hid a model.
+- Player and active non-idle positions are sampled twice per simulated second.
+  Events use the AI's own checks. Repeated stationary idle misses are limited
+  to one every five seconds. Distant inactive actors have no track. A background
+  writer drains an 8,192-record queue and compresses the CSV in independent
+  Zstandard frames. If it falls behind, the simulation drops
+  records. The file stops growing at about 128 MiB per session. Check the
+  summary for warnings about missing rows, a size cutoff or an unfinished file.
+
+To compile out recording for distribution, set `GD_CAMPAIGN_TRACE` to `0` in
+[`src/zombie_trace.hpp`](../src/zombie_trace.hpp) and rebuild the client and
+server. It defaults to `1` for current internal builds.
+
 ## Validation
 
 Build the campaign tests and run the synthetic fixtures, real-map integration
@@ -452,7 +514,7 @@ and multiplayer loopback sessions from the project root.
 
 ```bash
 cmake --build build -j4 --target test_campaign test_game_sessions
-ctest --test-dir build -R '^multiplayer_campaign(_level|_sessions)?$' --output-on-failure
+ctest --test-dir build -R '^multiplayer_campaign(_level|_sessions|_trace)?$' --output-on-failure
 ```
 
 The two level-dependent checks are registered when the map is present at

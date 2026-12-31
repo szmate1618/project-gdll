@@ -47,7 +47,7 @@ add_library(multiplayer_core STATIC server/dog_replication.cpp client/dog_playba
 target_include_directories(multiplayer_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(multiplayer_core PUBLIC viewer_sleep_world viewer_player_fall)
 target_sources(multiplayer_core PRIVATE scene_preload.cpp arena.cpp server/arena_session.cpp server/voice_relay.cpp
-    diagnostics/receiver.cpp)
+    diagnostics/receiver.cpp server/campaign_trace.cpp)
 target_sources(multiplayer_core PRIVATE server/player_sessions.cpp client/connection.cpp client/hosted_session.cpp
     client/punch_prediction.cpp)
 target_link_libraries(multiplayer_core PRIVATE OpenSSL::Crypto tomlplusplus::tomlplusplus ${GD_ZSTD})
@@ -170,6 +170,9 @@ if(BUILD_TESTING)
     viewer_warnings(test_campaign)
     add_dependencies(test_campaign viewer_test_asset viewer_weapon_assets multiplayer_test_character)
     add_test(NAME multiplayer_campaign COMMAND test_campaign "${VIEWER_TEST_ASSET}" "${CMAKE_CURRENT_BINARY_DIR}/campaign-fixture")
+    add_test(NAME multiplayer_campaign_trace COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/campaign_trace.py" "$<TARGET_FILE:test_campaign>"
+        "${VIEWER_TEST_ASSET}")
     add_executable(test_voice_relay tests/test_voice_relay.cpp)
     target_link_libraries(test_voice_relay PRIVATE multiplayer_core)
     viewer_warnings(test_voice_relay)

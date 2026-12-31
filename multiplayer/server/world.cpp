@@ -372,6 +372,10 @@ void World::step(Clock::time_point wallTime) {
         }
         if (!missionRunning_ || (won_ && std::none_of(players_.begin(),players_.end(),[](const auto& p){return p.second.playing();}))) return;
     }
+#if GD_CAMPAIGN_TRACE
+    viewer::ZombieTrace::Scope capture(trace_.get());
+    if (trace_) trace_->step(tick_, clock.seconds(), campaignRun_->completed + (won_ ? 0u : 1u), missionAttempt_);
+#endif
     sounds_.expire(tick_);
     std::vector<glm::vec3> interiorObservers;
     interiorObservers.reserve(players_.size());
