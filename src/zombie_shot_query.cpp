@@ -128,10 +128,11 @@ std::optional<ZombieShotTrace> ZombieLayer::traceShot(std::size_t id, const Zomb
     return traceShot(id, displayed, origin, direction, seconds, displayedWound, true);
 }
 
-std::optional<ZombieShotTrace> ZombieLayer::traceMeleeBody(std::size_t id, glm::vec3 start, glm::vec3 end, double seconds) const {
+std::optional<ZombieShotTrace> ZombieLayer::traceMeleeBody(std::size_t id, glm::vec3 start, glm::vec3 end,
+        double seconds, ZombieBodySurface surface) const {
     const float length = glm::distance(start, end);
     if (id >= instances.size() || !std::isfinite(length) || length < 1e-6f) return std::nullopt;
-    auto hit = traceShot(id, instances[id], start, (end - start) / length, seconds, wounds_.find(id), false);
+    auto hit = traceShot(id, instances[id], start, (end - start) / length, seconds, wounds_.forSurface(id, surface), false);
     return hit && hit->distance <= length ? hit : std::nullopt;
 }
 

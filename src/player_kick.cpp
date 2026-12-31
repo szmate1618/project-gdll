@@ -47,7 +47,7 @@ std::optional<Strike> kickTarget(ZombieLayer& zombies, const CollisionWorld& sce
     }), ids.end());
     // Pose targets only once. Time orders the short sweeps, then fraction
     // orders contacts within a sweep. Never hit on the lift or the recoil.
-    ZombieMeleeQuery query(&zombies, ids, animationSeconds);
+    ZombieMeleeQuery query(&zombies, ids, animationSeconds, ZombieBodySurface::WithWounds);
     if (height < 0) query.includeCorpses(feet, 1.35f);
     if (query.empty()) return {};
     // Snap with the ball of the foot. Gradually include the heel again

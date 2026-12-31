@@ -7,8 +7,9 @@
 #include <algorithm>
 
 namespace viewer {
-ZombieMeleeQuery::ZombieMeleeQuery(ZombieLayer* layer, const std::vector<std::size_t>& ids, double seconds)
-    : layer_(layer), seconds_(seconds) {
+ZombieMeleeQuery::ZombieMeleeQuery(ZombieLayer* layer, const std::vector<std::size_t>& ids, double seconds,
+                                   ZombieBodySurface surface)
+    : layer_(layer), seconds_(seconds), surface_(surface) {
     if (!layer || ids.empty()) return;
     layer->ensureHitGeometry();
     for (const auto id : ids) targets_.push_back({id, {}});
@@ -40,6 +41,7 @@ void ZombieMeleeQuery::refresh(std::size_t id) {
     };
     if (!instance.ragdoll) {
         const auto& surfaces = layer_->woundGeometry_[instance.asset];
+        const auto* wound = layer_->wounds_.forSurface(id, surface_);
         std::array<bool, 2> added{};
         const MeleeFrame modelFrame(glm::dmat4(instance.transform));
         std::optional<SkinningPalette> palette;
@@ -49,7 +51,7 @@ void ZombieMeleeQuery::refresh(std::size_t id) {
             added[r] = true;
             if (!palette) palette.emplace(asset, pose);
             const auto inverseBone = glm::inverse(boneFrame(surfaces[r].bone));
-            for (const auto& triangle : zombieWoundTriangles(asset, surfaces[r], layer_->wounds_.find(id), *palette))
+            for (const auto& triangle : zombieWoundTriangles(asset, surfaces[r], wound, *palette))
                 body(triangle.data(), 3, 0, modelFrame, surfaces[r].bone, inverseBone,
                      region == ZombieWoundRegion::head, region);
         };

@@ -161,9 +161,10 @@ struct ZombieLayer {
         float damage, double seconds, const CollisionWorld& world) {
         return applyMeleeBodyHit(claim, point, direction, damage, seconds, world, MeleeSurface::Blunt);
     }
-    // Finite blade queries. Body hits exclude joint precedence used by bullets;
-    // joint queries also accept a corpse's current physical pose.
-    std::optional<ZombieShotTrace> traceMeleeBody(std::size_t id, glm::vec3 start, glm::vec3 end, double seconds) const;
+    // Finite blade queries use the same intact body surface as weapon sweeps.
+    // Body hits exclude joint precedence. Joint queries also accept corpses.
+    std::optional<ZombieShotTrace> traceMeleeBody(std::size_t id, glm::vec3 start, glm::vec3 end, double seconds,
+        ZombieBodySurface surface = ZombieBodySurface::Intact) const;
     std::optional<ZombieJointContact> traceMeleeJoint(std::size_t id, glm::vec3 start, glm::vec3 end, double seconds) const;
     // Server-owned contact, already checked against the blade and scene by its
     // caller. Severs one joint without applying another ordinary damage hit.

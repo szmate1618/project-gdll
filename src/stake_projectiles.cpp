@@ -141,7 +141,7 @@ struct StakeProjectiles::Impl {
     }
     std::optional<ZombieShotTrace> traceZombie(std::size_t id, glm::vec3 start, glm::vec3 end) {
         const auto& instance = zombies->instances[id];
-        if (!instance.ragdoll) return zombies->traceMeleeBody(id,start,end,seconds);
+        if (!instance.ragdoll) return zombies->traceMeleeBody(id,start,end,seconds,ZombieBodySurface::WithWounds);
         if (instance.asset >= zombies->capsuleAssets.size()) return {};
         const auto& asset = zombies->assets[instance.asset];
         if (instance.ragdollBones.size() != asset.skeleton.size()) return {};

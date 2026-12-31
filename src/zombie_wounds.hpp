@@ -9,6 +9,8 @@ struct ZombieInstance;
 struct SkinningPalette;
 struct ZombieWoundSkin;
 enum class ZombieWoundRegion { torso, head };
+// Both surfaces follow the current pose. Only WithWounds removes triangles.
+enum class ZombieBodySurface { Intact, WithWounds };
 
 // Stable original triangle IDs, independent of animation, health and LOD.
 struct ZombieWoundGeometry {
@@ -54,6 +56,9 @@ std::vector<std::array<glm::vec3, 3>> zombieWoundTriangles(const AnimatedModel& 
 class ZombieWounds {
 public:
     const ZombieWound* find(std::size_t id) const;
+    const ZombieWound* forSurface(std::size_t id, ZombieBodySurface surface) const {
+        return surface == ZombieBodySurface::Intact ? nullptr : find(id);
+    }
     bool hit(std::size_t id, const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
              const ZombieInstance& instance, const std::vector<glm::mat4>& pose, glm::vec3 point);
     void remove(std::size_t id) { entries_.erase(id); }

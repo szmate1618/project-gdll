@@ -542,6 +542,18 @@ void pointContacts() {
             "All three thrusts must stop and apply the same damage once");
         require(bool(zombies.wounds().find(0))==(placement==0),
             "Only the actual thrust point at the cap can puncture the surface");
+        if (placement==0) {
+            const glm::vec3 origin(0,1.44f,0), direction(0,0,-1);
+            require(zombies.traceShot(0,target,origin,direction,2,nullptr) &&
+                    !zombies.traceShot(0,target,origin,direction,2),
+                "The first puncture must clear the target for bullets");
+            thrust.thrust(false); thrust.thrust(true); thrust.update(3);
+            combat.update(thrust,item,eye(),4,4,world,&zombies,nullptr);
+            injury=zombies.damage().injury(0);
+            require(combat.hitEvents()==2 && injury && std::abs(injury->health-.80f)<1e-6f &&
+                    !zombies.traceShot(0,target,origin,direction,4),
+                "A second thrust into the opening must deal normal damage and leave the bullet path clear");
+        }
     }
 }
 void stoppedCuts() {

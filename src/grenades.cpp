@@ -47,7 +47,7 @@ std::optional<glm::vec3> bottleZombieContact(ZombieLayer& zombies, const glm::ma
             !glm::any(glm::lessThan(sweep.bounds.maximum,bounds.minimum))) candidates.push_back(id);
         return true;
     });
-    ZombieMeleeQuery query(&zombies,candidates,seconds);
+    ZombieMeleeQuery query(&zombies,candidates,seconds,ZombieBodySurface::WithWounds);
     std::optional<MeleeSweepHit> nearest;
     for (const auto& contact : query.cast(sweep,false)) {
         // Ordinary surfaces, without the bullet joint-hit precedence. Physics

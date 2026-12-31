@@ -3194,8 +3194,8 @@ and hit an intact back surface. Other body regions retain their capsule tests,
 and joint-hit precedence remains unchanged. Corpses retain their existing
 non-targetable shooting behavior.
 
-Head surfaces use the same 10 cm vertex-distance opening rule, triggered only
-by **high-caliber rounds**. Low-caliber bullets and shotgun pellets still deal
+For firearms, only **high-caliber rounds** open head wounds using the same
+10 cm vertex-distance rule. Low-caliber bullets and shotgun pellets still deal
 normal doubled headshot damage, without opening or enlarging the head mesh.
 The first head opening creates **one** loose, grey-pink brain inside its own
 hollow head collider. Later wounds preserve that same object. The first torso
@@ -3204,6 +3204,11 @@ torso cavities follow their respective bones during animation and ragdoll motion
 share one persistent wound mask, and use the same dark red interior closures.
 Their contents support the normal prop grab controls. Shadow geometry remains
 unchanged for both regions.
+
+Melee weapons always test the intact head and torso in the zombie's current
+pose. A blade can stop at a visible opening and deal normal damage there.
+Cutting edges and thrust points can still open or enlarge wounds. Kicks,
+thrown bottles and stake projectiles still use the remaining surface.
 
 Wound state is separate from health and survives ragdoll activation. The camera
 fragment shader discards those exact original triangle IDs, including their

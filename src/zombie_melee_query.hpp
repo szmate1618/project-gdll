@@ -16,7 +16,9 @@ struct ZombieMeleeContact {
 // after a sever changes its living/physical pose; never retain across updates.
 class ZombieMeleeQuery {
 public:
-    ZombieMeleeQuery(ZombieLayer* layer, const std::vector<std::size_t>& ids, double seconds);
+    // Melee weapons can strike the same spot again even after opening a wound.
+    ZombieMeleeQuery(ZombieLayer* layer, const std::vector<std::size_t>& ids, double seconds,
+                     ZombieBodySurface surface = ZombieBodySurface::Intact);
     void refresh(std::size_t id);
     // For blunt downward strikes, include current loose bodies as impulse-only targets.
     void includeCorpses(glm::vec3 center, float radius);
@@ -33,6 +35,7 @@ private:
     struct Target { std::size_t id; std::vector<Part> parts; };
     ZombieLayer* layer_;
     double seconds_;
+    ZombieBodySurface surface_;
     std::vector<Target> targets_;
 };
 } // namespace viewer

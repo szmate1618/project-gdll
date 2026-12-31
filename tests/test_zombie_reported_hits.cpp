@@ -122,17 +122,21 @@ void jointClaimsPreserveDismemberment() {
         "A trusted joint hit must use the existing authoritative dismemberment path");
 }
 
-viewer::ZombieLayer woundableHead() {
+viewer::ZombieLayer woundableBox(viewer::ZombieWoundRegion region) {
     auto layer = fixture();
     auto& asset = layer.assets[0];
-    asset.skeleton[1].inverseBind = translation({0, -1.65f, 0});
+    asset.skeleton[0].name = "torso";
+    asset.ragdollBones[std::size_t(viewer::RagdollPart::torso)] = 0;
+    const int bone = region == viewer::ZombieWoundRegion::head ? 1 : 0;
+    const glm::vec3 center(asset.skeleton[bone].referenceWorld[3]);
+    asset.skeleton[bone].inverseBind = translation(-center);
     auto& primitive = asset.model.primitives.emplace_back();
     auto& animation = asset.animation.emplace_back();
-    for (const auto point : {glm::vec3(-.12f, 1.5f, -.1f), {.12f, 1.5f, -.1f},
-            {.12f, 1.8f, -.1f}, {-.12f, 1.8f, -.1f}, {-.12f, 1.5f, .1f},
-            {.12f, 1.5f, .1f}, {.12f, 1.8f, .1f}, {-.12f, 1.8f, .1f}}) {
-        viewer::Vertex vertex; vertex.position = point; primitive.vertices.push_back(vertex);
-        viewer::SkinningVertex skin; skin.joints[0] = 1; skin.weights[0] = 1;
+    for (const auto point : {glm::vec3(-.12f, -.15f, -.1f), {.12f, -.15f, -.1f},
+            {.12f, .15f, -.1f}, {-.12f, .15f, -.1f}, {-.12f, -.15f, .1f},
+            {.12f, -.15f, .1f}, {.12f, .15f, .1f}, {-.12f, .15f, .1f}}) {
+        viewer::Vertex vertex; vertex.position = center + point; primitive.vertices.push_back(vertex);
+        viewer::SkinningVertex skin; skin.joints[0] = bone; skin.weights[0] = 1;
         animation.skinning.push_back(skin);
     }
     primitive.indices = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
@@ -144,7 +148,7 @@ void cuttingAndBluntSurfaces() {
     const viewer::CollisionWorld world(viewer::Model{});
     const glm::vec3 origin(.09f,1.77f,0), direction(0,0,-1);
     for (const auto surface : {viewer::MeleeSurface::Blunt, viewer::MeleeSurface::Blade, viewer::MeleeSurface::ThrustPoint}) {
-        auto layer=woundableHead();
+        auto layer=woundableBox(viewer::ZombieWoundRegion::head);
         const auto trace=layer.traceMeleeBody(0,origin,origin+direction*4.f,0);
         require(trace && trace->claim.woundRegion==viewer::ZombieWoundRegion::head,
                 "All strikes must contact the same woundable surface");
@@ -158,21 +162,45 @@ void cuttingAndBluntSurfaces() {
     }
 }
 
+void weaponsKeepIntactContacts() {
+    using viewer::ZombieWoundRegion;
+    for (const auto region : {ZombieWoundRegion::head, ZombieWoundRegion::torso}) {
+        auto layer = woundableBox(region);
+        // Move the posed box entirely clear of its bind position.
+        for (auto& frame : layer.assets[0].boneFrames.edit()) frame[3].x += .25f;
+        const glm::vec3 start(.25f, region == ZombieWoundRegion::head ? 1.65f : .9f, 0);
+        const auto end = start + glm::vec3(0, 0, -4);
+        const glm::vec3 point(0);
+        const auto blade = viewer::meleeSweep(&point, 1, translation(start), translation(end));
+        viewer::ZombieMeleeQuery weapon(&layer, {0}, 0);
+        require(!weapon.cast(blade, false).empty(), "Weapon sweep missed the intact surface");
+        layer.setWoundMask(0, {255}); // Remove both the front and back faces.
+        weapon.refresh(0);
+        const auto hits = weapon.cast(blade, false);
+        require(!hits.empty() && hits.front().body && hits.front().body->woundRegion == region,
+            "A refreshed weapon sweep must still contact the wounded region");
+        const auto line = layer.traceMeleeBody(0, start, end, 0);
+        require(line && line->claim.woundRegion == region && std::abs(line->distance - 2.9f) < .0001f,
+            "A blade segment must still hit the original front face");
+        require(!layer.traceMeleeBody(0, start, start + glm::vec3(0, 0, -2.8f), 0),
+            "A wound must not extend melee reach");
+        const auto masked = viewer::ZombieBodySurface::WithWounds;
+        viewer::ZombieMeleeQuery other(&layer, {0}, 0, masked);
+        require(other.cast(blade, false).empty() && !layer.traceMeleeBody(0, start, end, 0, masked) &&
+                !layer.traceShot(0, layer.instances[0], start, end - start, 0),
+            "Kicks, thrown bottles, stakes and bullets must still pass through a clear opening");
+    }
+}
+
 void displayedWoundMaskStaysIndependent() {
-    auto layer=woundableHead();
+    auto layer=woundableBox(viewer::ZombieWoundRegion::head);
     const auto displayed = layer.instances[0];
     const glm::vec3 origin(0, 1.65f, 0), direction(0, 0, -1);
     require(layer.traceShot(0, displayed, origin, direction, 0).has_value(),
         "Intact head surface must yield a displayed claim");
-    const glm::vec3 bladePoint(0);
-    const auto blade = viewer::meleeSweep(&bladePoint, 1, translation(origin), translation({0, 1.65f, -4}));
-    viewer::ZombieMeleeQuery intact(&layer, {0}, 0);
-    require(!intact.cast(blade, false).empty(), "Axe volume queries must hit the intact anatomical head surface");
     layer.setWoundMask(0, {255});
     require(!layer.traceShot(0, displayed, origin, direction, 0),
         "Current wound mask must remove the complete head surface");
-    viewer::ZombieMeleeQuery opened(&layer, {0}, 0);
-    require(opened.cast(blade, false).empty(), "Axe volume queries must preserve existing head openings");
     require(layer.traceShot(0, displayed, origin, direction, 0, nullptr).has_value(),
         "A newer source wound must not remove a surface that was displayed intact");
     const auto displayedHole = *layer.wounds().find(0);
@@ -187,7 +215,7 @@ int main() {
     try {
         displayedPoseAndReadOnlyQuery(); trustedIntersectionFollowsMovingActor(); invalidReportsAreIgnored();
         jointClaimsPreserveDismemberment(); cuttingAndBluntSurfaces();
-        displayedWoundMaskStaysIndependent();
+        weaponsKeepIntactContacts(); displayedWoundMaskStaysIndependent();
         std::cout << "Read-only displayed tracing and trusted authoritative hit effects passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

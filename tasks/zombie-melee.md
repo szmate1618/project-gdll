@@ -24,10 +24,29 @@ wait for an opening.
   health remaining. Remove the missing limb's ability to block or strike.
   The zombie can still attack with its remaining arm, leaving the injured
   side exposed. Keep decapitation lethal.
-- [ ] **Repeated strikes at a wound.** Investigate how [melee contact](../src/zombie_melee_query.cpp)
-  should work inside an [open wound](../src/zombie_wounds.cpp). A well-aimed
-  follow-up that reaches tissue should still deal damage. Preserve visible
-  holes and the ability for shots to pass through clear openings.
+- [x] **Repeated strikes at a wound.** Use the intact, animated head and
+  torso for all melee weapons. Keep visible wounds and projectile collision
+  unchanged.
+
+## Future internal damage colliders
+
+- [ ] Fit small colliders to the brain, upper torso, lower torso and pelvis
+  of each zombie model. Attach them to the animated skeleton. Use them for
+  damage checks independently of the loose pieces inside a wound.
+- [ ] Reward [melee strikes](../src/zombie_melee_query.cpp) and
+  [firearm hits](../src/zombie_shot_query.cpp) that reach an internal target
+  through an [existing opening](../src/zombie_wounds.cpp). The hit that
+  opens the wound deals ordinary damage. Apply one multiplier per hit.
+  Playtest 3× base damage for the brain, 1.5× for either torso region and
+  1.25× for the pelvis.
+- [ ] Preserve clear paths through the body. Check the actual attack angle
+  and reach. A bullet passing through aligned openings without hitting
+  tissue should continue to the next target. A blade passing through empty
+  space should deal no damage. Test the same opening from an angle where
+  the weapon catches the rim or reaches intact tissue.
+- [ ] Explore giving each internal structure its own durability. Once
+  destroyed, it should stop blocking attacks while nearby structures
+  remain vulnerable.
 
 ## Playtest
 
@@ -36,4 +55,5 @@ crosshair on the chest and compare a horizontal cut, an upward cut and a
 thrust. Repeat during a swipe and recovery. Check that the player can tell
 which body part stopped the weapon and whether the zombie took damage.
 Test repeated strikes separately so an existing wound doesn't skew the
-comparison.
+comparison. Check whether a blade stopping at a visible hole feels acceptable
+in exchange for consistent follow-up hits.

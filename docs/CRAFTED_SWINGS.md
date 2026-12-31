@@ -442,6 +442,11 @@ Dogs receive the same base model. The [stagger and knockdown rules](VIEWER.md#li
 use the actual impulse. A sharp feature changes damage without multiplying momentum.
 Each crafted cut stops at its first solid contact outside these initial exclusions.
 
+All melee weapons test swings and thrusts against the intact head and torso
+in the zombie's current pose. A follow-up strike can hit the same spot for
+normal damage even through a visible hole. An arm in the way can still
+intercept the weapon. Bullets still pass through clear openings.
+
 Firearms use the same regional health multipliers. Low-caliber bullets and
 shotgun pellets deal 20% head, 10% torso and 5% limb damage; high-caliber bullets
 deal 40%, 20% and 10%, respectively. Standalone and reported multiplayer hits
