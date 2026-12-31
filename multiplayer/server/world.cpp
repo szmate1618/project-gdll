@@ -237,9 +237,7 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
         if (!missionOptions_.enabled || missionOptions_.campaignRun.empty()) throw std::runtime_error("Campaign requires a host save and briefing");
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).read(missionOptions_.campaignRun);
         campaign_=std::make_unique<CampaignSession>(scene,*campaignRun_);
-        checkpoint_=decodeCheckpoint(campaignRun_->checkpoint);
-        if (!campaignRun_->checkpoint.empty() && checkpoint_.fingerprint!=scene_.fingerprint)
-            throw std::runtime_error("Campaign checkpoint belongs to a different world configuration");
+        checkpoint_=restoreCheckpoint(campaignRun_->checkpoint);
         held_=checkpoint_.deployedCount!=0;
         baseline_=campaignRun_->baseline;
     }

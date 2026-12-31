@@ -216,6 +216,88 @@ void fixture(Scene& scene) {
     auto mesh = test_navmesh::splitQuad({{-500,-2000},{500,-2000},{500,2000},{-500,2000}});
     scene.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),scene.zombies.instances.size()));
 }
+void savedWeaponCooldowns(const Options& options,const std::filesystem::path& directory) {
+    CampaignSaves saves(directory);
+    const auto run=saves.create("Weapon cooldowns");
+    saves.complete(run.id,0);
+    saves.complete(run.id,1);
+    auto& clock=viewer::SimulationClock::instance();
+    std::string smg;
+    for (bool reopening:{false,true}) {
+        Scene scene(options);
+        fixture(scene);
+        World world(scene,{true,"Campaign","",run.id,directory});
+        const auto id=world.join("Leader","host","one",true);
+        const auto revision=world.missionStatus(id).revision;
+        world.missionControl(id,{MissionAction::Ready,revision,true});
+        world.missionControl(id,{MissionAction::Start,revision});
+        require(world.missionStatus(id).running,"Could not start the weapon save fixture");
+        auto& player=const_cast<ServerPlayer&>(world.players().at(id));
+        auto& weapons=player.weapons;
+        if (!reopening) {
+            for (const auto& pose:scene.groundItems->poses()) {
+                const auto& item=pose.entry.item;
+                if (item.prototype()=="submachine_gun") smg=item.id();
+                else if (item.prototype()!="smg_rounds") continue;
+                const auto place=viewer::pickupPlacement(player.inventory,item,pose.entry.quantity);
+                require(place && scene.groundItems->take(pose.entry.id,player.inventory,weapons,*place,pose.body.center),
+                        "Could not pick up the Basilica SMG and ammunition");
+            }
+            clock.advance(1810);
+            require(!smg.empty() && weapons.equip(1,smg),"Missing SMG before saving");
+            weapons.trigger(true);
+            require(weapons.fire(clock.seconds()) && player.weaponReload.begin(weapons,player.inventory,clock.seconds()),
+                    "Could not fire and start reloading the SMG");
+            clock.advance(50);
+            require(player.weaponReload.update(weapons,player.inventory,clock.seconds())==1,
+                    "Could not refill the SMG before saving");
+            const auto spare=player.inventory.find(smg)->renamed("spare");
+            const auto place=viewer::pickupPlacement(player.inventory,spare,0);
+            require(place && player.inventory.insert(spare,0,*place) &&
+                    weapons.storeWeapon(spare,{1,7,clock.seconds()+.05}),"Could not stow a cooling spare");
+            scene.groundItems->add(scene.initialInventory.definition("pistol")->renamed("dropped"),0,
+                viewer::WeaponItem{0,6,clock.seconds()+.25},player.controller.feet()+glm::vec3(0,.3f,1));
+            world.closeSession();
+
+            // Seed a rollback point with the stale deadline written by the original host.
+            const auto held=saves.read(run.id);
+            auto baseline=decodeCheckpoint(held.checkpoint);
+            baseline.positions.clear();
+            baseline.deployedCount=baseline.issued=0;
+            for (auto& item:baseline.operators.at("host:one").inventory.items) if (item.id==smg) {
+                require(item.weapon && item.weapon->readyAt==0,"The save kept an expired firing deadline");
+                item.weapon->readyAt=1810.08;
+            }
+            saves.checkpoint(held,held.checkpoint,encodeCheckpoint(baseline),false);
+            continue;
+        }
+        require(clock.seconds()==0 && weapons.equip(1,smg) && weapons.equipped().loaded==30,
+                "The reopened campaign lost the loaded SMG");
+        weapons.trigger(true);
+        require(weapons.fire(clock.seconds()) && weapons.equipped().loaded==29,
+                "A cooled SMG could not fire immediately after restarting the campaign");
+        require(weapons.equip(1,"spare") && weapons.equipped().loaded==7,"The spare SMG lost its magazine");
+        weapons.trigger(true);
+        clock.advance(.04);
+        require(!weapons.fire(clock.seconds()),"Restarting let a cooling spare fire early");
+        clock.advance(.02);
+        require(weapons.fire(clock.seconds()),"The spare SMG stayed locked after its cooldown");
+        const auto drops=scene.groundItems->poses();
+        require(std::any_of(drops.begin(),drops.end(),[](const auto& pose) {
+            const auto& entry=pose.entry;
+            return entry.item.id()=="dropped" && entry.weapon && entry.weapon->loaded==6 && entry.weapon->readyAt==.25;
+        }),"The dropped pistol lost its remaining cooldown");
+        world.missionControl(id,{MissionAction::Retreat,world.missionStatus(id).revision});
+        clock.advance(60);
+        world.missionControl(id,{MissionAction::Reset,world.missionStatus(id).revision});
+        require(!world.missionStatus(id).onHold && weapons.equip(1,smg) && weapons.equipped().loaded==30,
+                "Reset did not restore the original magazine");
+        weapons.trigger(true);
+        require(weapons.fire(clock.seconds()),"A stale firing deadline blocked a saved SMG after reset");
+        require(std::abs(weapons.carriedWeapon("spare").value().readyAt-clock.seconds()-.05)<1e-9,
+                "Reset did not restore the spare's cooldown on the current clock");
+    }
+}
 void traceEncounter(const std::filesystem::path& map, const std::filesystem::path& directory) {
     Options options;
     options.map = map;
@@ -1098,6 +1180,7 @@ int main(int argc,char** argv) {
         if (argc==3) options.zombieAssets=TEST_ZOMBIE_MODEL;
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
         options.zombieCount=campaignConfig().slots;
+        if (argc==3) savedWeaponCooldowns(options,std::filesystem::path(argv[2])/"weapon-cooldowns");
         furnishedStarts(options,std::filesystem::path(argv[2])/"furnished-starts",argc>3);
         seatedReload(options,std::filesystem::path(argv[2])/"seated-reload",argc>3);
         CharacterAppearance look;

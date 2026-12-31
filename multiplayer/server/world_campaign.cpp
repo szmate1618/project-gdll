@@ -5,8 +5,38 @@
 #include "window_layer.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
+#include <cmath>
 
 namespace multiplayer {
+namespace {
+// Disk deadlines use the clock of a freshly opened world (zero). The live
+// checkpoint keeps ticking, including for operators who already withdrew.
+void rebaseWeaponCooldowns(CampaignCheckpoint& state,const viewer::Weapons& definitions,
+                           double fromSeconds,double toSeconds) {
+    const auto rebase=[&](std::size_t slot,auto readyAt) -> double {
+        if (!std::isfinite(readyAt) || readyAt<0) throw std::runtime_error("Invalid campaign weapon deadline");
+        const double interval=definitions.state(slot).config.shotIntervalSeconds;
+        // A deadline more than one shot ahead belongs to a previous session.
+        // Compare in the record's precision (ground records use floats).
+        using Seconds=decltype(readyAt);
+        if (readyAt<=static_cast<Seconds>(fromSeconds) || readyAt>static_cast<Seconds>(fromSeconds+interval))
+            return 0;
+        return toSeconds+std::min(readyAt-fromSeconds,interval);
+    };
+    for (auto& [key,op]:state.operators)
+        for (auto& item:op.inventory.items)
+            if (auto& gun=item.weapon) gun->readyAt=rebase(gun->slot,gun->readyAt);
+    for (auto& item:state.ground)
+        if (item.slot!=255) item.readyAt=rebase(item.slot,item.readyAt);
+}
+}
+CampaignCheckpoint World::restoreCheckpoint(const std::vector<std::uint8_t>& image) const {
+    auto state=decodeCheckpoint(image);
+    if (!image.empty() && state.fingerprint!=scene_.fingerprint)
+        throw std::runtime_error("Campaign checkpoint belongs to a different world configuration");
+    rebaseWeaponCooldowns(state,scene_.initialWeapons,0,viewer::SimulationClock::instance().seconds());
+    return state;
+}
 void World::loadOperator(ServerPlayer& p) {
     p.vitals={};
     p.weapons=scene_.initialWeapons;
@@ -160,6 +190,7 @@ bool World::saveCampaign(bool advance) {
         if (auto* windows=scene_.collision->windows())
             for (const auto& change:windows->changes()) checkpoint_.windows.push_back(windows->state(change.second));
         auto disk=checkpoint_;
+        rebaseWeaponCooldowns(disk,scene_.initialWeapons,viewer::SimulationClock::instance().seconds(),0);
         if (advance || won_ || (!missionRunning_ && !held_)) {
             disk.positions.clear();
             disk.deployedCount=disk.issued=disk.collected=0;
@@ -199,9 +230,7 @@ void World::closeSession() {
 }
 void World::resetMission() {
     try {
-        auto restored=decodeCheckpoint(baseline_);
-        if (!baseline_.empty() && restored.fingerprint!=scene_.fingerprint)
-            throw std::runtime_error("Campaign reset belongs to a different world configuration");
+        auto restored=restoreCheckpoint(baseline_);
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,baseline_,{},false);
         checkpoint_=std::move(restored);
         held_=liveWorld_=false;

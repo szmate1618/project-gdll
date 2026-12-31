@@ -145,6 +145,7 @@ private:
     void withdraw(std::uint32_t id);
     enum class FieldEnd { Pause, Retry, Victory };
     void finishField(const std::string& reason, FieldEnd end);
+    CampaignCheckpoint restoreCheckpoint(const std::vector<std::uint8_t>& image) const;
     bool saveCampaign(bool advance = false);
     void resetMission();
     void restoreEnvironment();

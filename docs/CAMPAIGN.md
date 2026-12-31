@@ -128,6 +128,12 @@ A pause saves positions and each seated survivor's vehicle, seat and driving
 state. A retry clears the positions. The host saves on withdrawal, mission
 completion and orderly shutdown. A failed save offers **Retry saving**.
 
+Carried weapons, spare copies and guns on the ground keep their magazines and
+only the remaining time until the next shot. The host writes firing deadlines
+on the clock of a fresh session, which starts at zero. Resetting a mission
+applies that same delay to the current clock. A saved deadline more than one
+shot interval ahead is stale, so the weapon is ready immediately.
+
 The run header records `last_item_id`. The server issues consecutive
 numbers across all campaign kits and supplies, including crates and lids.
 Each item keeps its prototype, so several hunting knives can share a model
