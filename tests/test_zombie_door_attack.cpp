@@ -1,6 +1,9 @@
 #include "zombie_active_attack_fixture.hpp"
 #include "zombie_doorway_fixture.hpp"
 #include "zombie_door_collision.hpp"
+#include "zombie_door_pressure.hpp"
+#include "zombie_animation.hpp"
+#include "zombie_wound_skinning.hpp"
 #include "house_fixture.hpp"
 #include "door_layer.hpp"
 #include "floorplan_layer.hpp"
@@ -13,6 +16,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 
@@ -67,12 +71,22 @@ struct DoorScene {
         if (multiplayer) zombies.updateBehaviorForPlayers(dt, {player}, world, clock.seconds());
         else zombies.updateBehavior(dt, player, world, clock.seconds());
     }
+
+    void stepAttack(viewer::PhysicsScene& scene, viewer::ZombieDoorCollision& blockers) {
+        step(true);
+        zombies.prepareAttackPhysics(scene, &doors);
+        physics->step(dt, [&](float) { blockers.prepare(doors, zombies, world); },
+                      [&](float) { blockers.resolve(zombies, viewer::SimulationClock::instance().seconds()); });
+        zombies.synchronizePhysics();
+    }
 };
 
 void repeatedDoorSwings(ZombieState initial, bool multiplayer) {
     DoorScene scene;
     const glm::vec3 target{0, 0, -4};
-    addZombie(scene.zombies, {0, 0, .5f}, initial, target);
+    const float start = initial == ZombieState::chasing ? 2.f : .5f;
+    addZombie(scene.zombies, {0, 0, start}, initial, target);
+    float previousZ = start, plantedZ = 0, nearestHand = 10;
     bool finished = false, recovered = false, playerChanged = false;
     int starts = 0;
     unsigned previousClip = 0, lastStartedClip = 0;
@@ -84,6 +98,17 @@ void repeatedDoorSwings(ZombieState initial, bool multiplayer) {
         require(behavior && behavior->state == initial && behavior->target == target,
                 "Door swings must retain the original chase/investigation state and destination");
         require(scene.zombies.attackHits().empty(), "A door swing injured a player through the closed panel");
+        const float z = zombie.restRoot[3].z;
+        require(std::abs(z - previousZ) <= (initial == ZombieState::chasing ? 3.f : 1.2f) * dt + .0001f,
+                "Making room to swing must respect the movement speed limit");
+        previousZ = z;
+        if (zombie.attackClip) {
+            if (!plantedZ) plantedZ = z;
+            const auto pose = viewer::sampleZombiePose(scene.zombies.assets[0], zombie, 0);
+            for (const int hand : {11, 12})
+                nearestHand = std::min(nearestHand, (zombie.transform * pose[hand][3]).z);
+        }
+        if (plantedZ) require(std::abs(z - plantedZ) < .001f, "Cooldown let the attacker walk into a closed door");
         if (zombie.attackClip && !previousClip) {
             const double now = viewer::SimulationClock::instance().seconds();
             if (starts) {
@@ -107,6 +132,8 @@ void repeatedDoorSwings(ZombieState initial, bool multiplayer) {
     }
     require(starts >= 2 && recovered && finished,
             "A hidden player must not cancel door windup, recovery or subsequent swings");
+    require(nearestHand >= .10f && nearestHand < .14f,
+            "The authored hand must reach the panel without passing through it");
     require(!multiplayer || playerChanged, "The multiplayer fixture must replace a player during door windup");
 
     scene.player.feet.z = -5;
@@ -119,11 +146,12 @@ void repeatedDoorSwings(ZombieState initial, bool multiplayer) {
 
 void glancingContactStillTriggers() {
     DoorScene scene;
-    const glm::vec3 start{-.15f, 0, .322f};
+    // 30 cm body, 2 cm door half-depth, 2 cm proxy clearance and 2 mm skin.
+    const glm::vec3 start{-.15f, 0, .342f};
     addZombie(scene.zombies, start, ZombieState::investigating, {3, 0, -1});
     scene.step();
     const auto& zombie = scene.zombies.instances[0];
-    require(zombie.restRoot[3].x > start.x + .01f && zombie.restRoot[3].z > .31f,
+    require(zombie.restRoot[3].x > start.x + .01f && zombie.restRoot[3].z > .33f,
             "The glancing fixture must successfully slide sideways along the panel");
     require(zombie.attackClip != 0,
             "The prototype must swing on a door contact even when sliding made progress");
@@ -141,7 +169,6 @@ void physicalSwingsPushDoor() {
     zombies.setPerceptionEnabled(true); zombies.setPerceptionStaggering(false);
     addZombie(zombies, {0, 0, .5f}, ZombieState::investigating, {0, 0, -4});
     viewer::ZombiePlayer player{{0, 0, -5}, 1.7f, 1.8f, 7};
-    doors.activateNear({0, 0, 0});
     auto& clock = viewer::SimulationClock::instance(); clock.reset();
     bool physicalAttack = false;
     bool impactNoise = false;
@@ -150,7 +177,7 @@ void physicalSwingsPushDoor() {
         clock.advance(dt); zombies.updateBehavior(dt, player, world, clock.seconds());
         const auto& zombie = zombies.instances[0];
         physicalAttack |= zombie.attackClip && zombie.activeRagdoll && !zombie.ragdoll;
-        zombies.prepareAttackPhysics(scene);
+        zombies.prepareAttackPhysics(scene, &doors);
         physics->step(dt);
         for (const auto& impact : physics->impacts().take())
             impactNoise |= impact.audience == viewer::NoiseAudience::playersOnly;
@@ -162,9 +189,74 @@ void physicalSwingsPushDoor() {
     require(impactNoise,"Physical zombie strikes on a door must produce player-only impact noise");
 }
 
-void sustainedWalkingPressure() {
-    // The longer approach lets the door-only proxy sleep before reaching the
-    // panel. Accepted movement must wake it and sustain the same physical load.
+void breakIn(const std::filesystem::path& model = {}) {
+    DoorScene scene;
+    auto& zombies = scene.zombies;
+    const glm::vec3 start{0, 0, 2};
+    if (model.empty()) {
+        zombies.assets[0] = zombie_attack_fixture::humanoid();
+        addZombie(zombies, start, ZombieState::chasing, {0, 0, -4});
+    } else {
+        const auto root = glm::rotate(glm::translate(glm::mat4(1), start), glm::radians(180.f), {0, 1, 0});
+        zombies = viewer::loadZombieLayer(model, {root});
+        zombies.setPerceptionEnabled(true);
+        zombies.setPerceptionStaggering(false);
+        zombies.instances[0].chaseNormalization = glm::inverse(root) * zombies.instances[0].restTransform;
+        auto& behavior = zombies.behaviors.create(0, 0, start);
+        behavior.state = ZombieState::chasing;
+        behavior.target = {0, 0, -4};
+    }
+    zombies.attachPhysics(scene.physics);
+    viewer::PhysicsScene physics(scene.physics, scene.world, {-30, 0, -30}, {30, 3, 30});
+    viewer::ZombieDoorCollision blockers(scene.physics);
+    scene.player.feet.z = -5;
+    const auto& zombie = zombies.instances[0];
+    bool left = false, right = false;
+    for (int tick = 0; tick < 60 * 50 && zombie.restRoot[3].z > -.5f; ++tick) {
+        scene.stepAttack(physics, blockers);
+        if (scene.doors.restraint(0).broken) continue;
+        left |= zombie.activeRagdoll && zombie.attackClip == 1;
+        right |= zombie.activeRagdoll && zombie.attackClip == 2;
+        require(zombie.restRoot[3].z > .6f, "A planted attacker crowded the closed panel");
+        if (model.empty() || !zombie.attackClip) continue;
+
+        // Check the actual skinned surface during every swing against the
+        // moving rendered plane, including toes and fingertips beyond joints.
+        require(zombie.activeRagdoll, "Prepared door attacks must use the solved rig");
+        const auto& asset = zombies.assets[0];
+        const auto toDoor = glm::inverse(scene.doors.transform(0)) * zombie.transform;
+        const float halfWidth = scene.doors.panel(0).halfExtents.x;
+        for (std::size_t p = 0; p < asset.model.primitives.size(); ++p)
+            for (std::size_t v = 0; v < asset.model.primitives[p].vertices.size(); ++v) {
+                const auto point = viewer::posedWoundVertex(asset, p, v, zombie.ragdollBones);
+                const auto local = toDoor * glm::vec4(point, 1);
+                if (std::abs(local.x) <= halfWidth && local.z < -.001f)
+                    throw std::runtime_error("Mesh crossed the closed panel during a swing: " + model.string());
+            }
+    }
+    require(left && right && scene.doors.restraint(0).broken && zombie.restRoot[3].z < -.5f,
+            "Sustained physical swings must release the restraint and allow entry");
+}
+
+int breachTicks(int count) {
+    DoorScene scene;
+    scene.zombies.assets[0] = zombie_attack_fixture::humanoid();
+    scene.player.feet.z = -4;
+    for (int i = 0; i < count; ++i)
+        addZombie(scene.zombies, {0, 0, 2.f + .61f * i}, ZombieState::investigating, scene.player.feet);
+    scene.zombies.attachPhysics(scene.physics);
+    viewer::PhysicsScene physics(scene.physics, scene.world, {-30, 0, -30}, {30, 3, 30});
+    viewer::ZombieDoorCollision blockers(scene.physics);
+    for (int tick = 1; tick <= 50 * 60; ++tick) {
+        scene.stepAttack(physics, blockers);
+        if (scene.doors.restraint(0).broken) return tick;
+    }
+    throw std::runtime_error("Door failed to yield in the single-file pursuit fixture");
+}
+
+void walkingAloneCannotBreach() {
+    // A walker can stop against the panel without pushing the collision
+    // margin through it, even after its nearby proxy has gone to sleep.
     for (const float start : {.5f, 1.2f}) {
         DoorScene scene;
         scene.zombies.attachPhysics(scene.physics);
@@ -174,17 +266,66 @@ void sustainedWalkingPressure() {
         addZombie(scene.zombies, {0, 0, start}, ZombieState::investigating, {0, 0, -4});
         viewer::ZombieDoorCollision blockers(scene.physics);
         scene.doors.activateNear({0, 0, 0});
-        double brokenAt = -1;
+        const auto initial = scene.doors.restraint(0).maxFlexMeters;
         for (int tick = 0; tick < 40 * 60; ++tick) {
             scene.step();
-            scene.physics->step(dt, [&](float) { blockers.prepare(scene.doors, scene.zombies); });
+            scene.physics->step(dt, [&](float) { blockers.prepare(scene.doors, scene.zombies, scene.world); });
             require(!scene.zombies.instances[0].attackClip,
                     "The walking-pressure fixture must not gain help from melee attacks");
-            if (scene.doors.restraint(0).broken) { brokenAt = (tick + 1) * double(dt); break; }
         }
-        require(brokenAt >= 27 && brokenAt <= 35,
-                "A sustained walking push must take roughly thirty seconds to release the restraint");
+        const auto z = scene.zombies.instances[0].restRoot[3].z;
+        require(z > .33f && z < .35f, "The walker must actually reach the panel");
+        require(!scene.doors.restraint(0).broken && scene.doors.restraint(0).maxFlexMeters == initial,
+                "A lone walker without a strike must not stretch the door restraint");
     }
+}
+
+// Measure the actual first-step deflection of a fresh panel. Use a fixed
+// front contact so animation timing cannot obscure the followers' effect.
+enum class Interruption { none, gap, wall, retreat, stagger, stop };
+float queueDeflection(int followers, Interruption interruption = Interruption::none) {
+    DoorScene scene;
+    viewer::ZombieCrowd crowd;
+    viewer::ZombieDoorPressure pressure;
+    crowd.reset(followers + 1);
+    for (int i = 0; i <= followers; ++i) {
+        const glm::vec3 feet(0, 0, .5f + .601f * i);
+        addZombie(scene.zombies, feet, ZombieState::investigating, {0, 0, -4});
+        crowd.update(i, feet);
+    }
+    const auto apply = [&] {
+        pressure.contact(0, 0, scene.doors.panel(0).center);
+        pressure.apply(scene.doors, scene.zombies, crowd, scene.world);
+    };
+    apply(); // Cache the local roster before anyone pushes.
+    for (int i = 1; i <= followers; ++i) {
+        auto feet = glm::vec3(scene.zombies.instances[i].restRoot[3]);
+        feet.z += i == 1 && interruption == Interruption::retreat ? .02f : -.02f;
+        crowd.constrain(i, feet);
+    }
+    // Break an existing chain between neighborhood queries.
+    if (interruption == Interruption::gap) scene.zombies.instances[1].restRoot[3].z += .05f;
+    if (interruption == Interruption::wall) {
+        viewer::test::quad(scene.model, "building_partition_walls",
+                           {-1, 0, .8f}, {1, 0, .8f}, {1, 2, .8f}, {-1, 2, .8f});
+        scene.world = viewer::CollisionWorld(scene.model, {}, &scene.doors);
+    }
+    if (interruption == Interruption::stagger) scene.zombies.instances[1].activeRagdoll = true;
+    if (interruption == Interruption::stop) crowd.beginStep();
+    scene.physics->step(dt, [&](float) { apply(); });
+    return -scene.doors.angle(0);
+}
+
+void localPressure() {
+    const float one = queueDeflection(1), two = queueDeflection(2), three = queueDeflection(3);
+    require(queueDeflection(0) == 0 && one > 0 && two > one && three > two,
+            "Each connected pushing row should add force behind a planted attacker");
+    require(three - two < two - one && queueDeflection(4) == three,
+            "Pressure must taper with depth and stop after the third following row");
+    for (auto interruption : {Interruption::gap, Interruption::wall, Interruption::retreat,
+                              Interruption::stagger, Interruption::stop})
+        require(queueDeflection(3, interruption) == 0,
+                "A gap, wall, retreat, stagger or stop must cut off rear pressure immediately");
 }
 
 void onlyDoorContactsTrigger() {
@@ -196,6 +337,15 @@ void onlyDoorContactsTrigger() {
             require(!scene.zombies.instances[0].attackClip,
                     "An idle, hidden or midnight zombie must not start a door attack");
         }
+    }
+    {
+        DoorScene scene;
+        addZombie(scene.zombies, {-.3f, 0, .5f}, ZombieState::investigating, {.4f, 0, .5f});
+        for (int tick = 0; tick < 60; ++tick) {
+            scene.step();
+            require(!scene.zombies.instances[0].attackClip, "Passing alongside a door started a swing");
+        }
+        require(scene.zombies.instances[0].restRoot[3].x > .39f, "Arm clearance blocked a parallel route");
     }
     {
         DoorScene scene(false);
@@ -279,14 +429,29 @@ void houseRouteSurvivesDoorSwing() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
         repeatedDoorSwings(ZombieState::chasing, false);
         repeatedDoorSwings(ZombieState::investigating, false);
         repeatedDoorSwings(ZombieState::investigating, true);
         glancingContactStillTriggers();
         physicalSwingsPushDoor();
-        sustainedWalkingPressure();
+        breakIn();
+        if (argc > 1) {
+            int checked = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(argv[1])) {
+                if (entry.path().extension() != ".glb") continue;
+                breakIn(entry.path());
+                ++checked;
+            }
+            require(checked > 0, "No prepared zombie models found");
+            std::cout << "Checked all door swings on " << checked << " prepared models\n";
+        }
+        walkingAloneCannotBreach();
+        localPressure();
+        const auto solo = breachTicks(1), packed = breachTicks(8);
+        require(packed > 4 * 60 && packed + 60 < solo,
+                "A packed approach should accelerate a breach while leaving time to respond");
         onlyDoorContactsTrigger();
         houseRouteSurvivesDoorSwing();
         std::cout << "Zombie door-contact attacks, cooldowns, player shielding and investigation resumption passed\n";

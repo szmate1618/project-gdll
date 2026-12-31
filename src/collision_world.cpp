@@ -1233,10 +1233,14 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     wallRegion.high += glm::vec3(wallClearance);
     if (const auto* limits = mapLimits(); limits &&
         !visitMapWalls(*limits, (p+q)*.5f, glm::vec2(reach+wallClearance), visitor)) return;
-    if (cache) prepareContactCandidates(wallRegion.low,wallRegion.high,*cache);
     // The static triangles already have doorways. A standing zombie cannot
     // traverse standard windows, but can touch a leaf swung into the room.
     const bool zombieWalk=policy==ContactPolicy::zombie || policy==ContactPolicy::zombieEnvironment;
+    const float doorPadding = zombieWalk ? zombieDoorPadding : 0.f;
+    if (cache) {
+        const auto margin = glm::vec3(std::max(0.f, doorPadding - wallClearance));
+        prepareContactCandidates(wallRegion.low - margin, wallRegion.high + margin, *cache);
+    }
     const bool solidWindows=zombieWalk && impl_->windows && impl_->windows->blocksWalkingHeight(height);
     const auto contactTriangle=[&](const Triangle& t) {
         const float triangleReach = reach + (t.wall ? wallClearance : 0.f);
@@ -1324,7 +1328,7 @@ void CollisionWorld::visitContacts(glm::vec3 feet,float radius,float height,floa
     std::vector<Contact> dynamic;
     if (impl_->doors && (!cache || !cache->doorFree_)) {
         zombie_profile::Timer doorTimer(zombie_profile::Stage::contactDoors);
-        appendDoorContacts(*impl_->doors,feet,radius,height,skin,dynamic);
+        appendDoorContacts(*impl_->doors,feet,radius,height,skin + doorPadding,dynamic);
         for (const auto& contact:dynamic) if (!visitor(contact)) return;
         dynamic.clear();
     }
@@ -1530,6 +1534,7 @@ std::vector<glm::vec3> CollisionWorld::debugLines(glm::vec3 near, float distance
 
 const CollisionStats& CollisionWorld::stats() const { return impl_->stats; }
 const std::vector<CrawlOpening>& CollisionWorld::crawlOpenings() const { return impl_->crawlOpenings; }
+const DoorLayer* CollisionWorld::doors() const { return impl_->doors; }
 std::vector<DoorwayAperture> CollisionWorld::nearbyDoorways(glm::vec3 feet, float range) const {
     std::vector<DoorwayAperture> result;
     if (!finite(feet) || !std::isfinite(range) || range <= 0) return result;
@@ -1537,11 +1542,13 @@ std::vector<DoorwayAperture> CollisionWorld::nearbyDoorways(glm::vec3 feet, floa
         const auto extent = glm::vec3(range, 1.8f, range);
         for (const auto& collider : impl_->doors->colliders(feet - extent, feet + extent)) {
             const auto& panel = impl_->doors->panel(collider.door);
+            const float angle = std::abs(impl_->doors->angle(collider.door));
             result.push_back({identity(), collider.door, panel.center,
                 glm::cross(glm::vec3(0, 1, 0), panel.outward), panel.outward,
                 panel.halfExtents.x * 2, panel.center.y - panel.halfExtents.y,
                 panel.center.y + panel.halfExtents.y,
-                std::abs(impl_->doors->angle(collider.door)) >= 1.3962634f}); // 80 degrees.
+                angle >= glm::radians(80.f),
+                impl_->doors->restraint(collider.door).broken ? std::optional{angle} : std::nullopt});
         }
     }
     if (impl_->runtime) {

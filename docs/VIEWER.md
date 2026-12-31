@@ -2767,17 +2767,19 @@ contact and fresh obstruction checks determine whether they hit or miss.
 Death, ragdoll, disabling perception and the existing disconnect handling can
 still interrupt attacks.
 
-Chasing and investigating zombies (including house investigations) also swing
-at door panels contacted during attempted movement. This prototype reacts to
-any such panel contact, including glancing contacts or successful slides; it
-does not require a complete movement stop. The swing faces the contact point,
-uses the normal alternating hands and cooldown, and retains the pursuit state,
-remembered destination and house route. Door swings finish without requiring
-visibility of a player. Ordinary movement retries afterward, continuing through
-an open passage or swinging again on another contact. Physical hands can push
-and strain the panel through the shared door physics; player injury still
-requires the normal fresh contact and visibility checks. Idle/hiding zombies
-and custom rigs without authored melee clips do not initiate door swings.
+Chasing and investigating zombies (including house investigations) stop at
+arm's reach when the route crosses a door panel. The shorter of the two
+authored wrist reaches plus the hand radius sets the distance to the live
+panel face, capped at **88 cm**. A zombie already too close steps back at its
+normal speed where the scene and crowd permit. It holds that spacing through
+cooldown and resumes movement when the passage clears. Glancing body contacts
+can still trigger a swing while sliding along a door.
+
+Door swings face the contact point, alternate hands and retain the pursuit
+state, remembered destination and house route. They finish even without a
+visible player. Physical hands can push and strain the panel. Player injury
+still requires the usual fresh contact and visibility checks. Idle or hiding
+zombies and custom rigs without authored melee clips do not initiate door swings.
 
 Player-attack eligibility is sampled at **10 Hz**, with stable-ID phases in simulation
 time, independently of normal perception and `--no-zombie-staggering`. Entering
@@ -2820,7 +2822,10 @@ the bodies, hand colliders and local floor on cancellation or recovery. Death
 releases the same rig's supports and springs, preserving its solved pose and
 velocity for the corpse handoff.
 
-Each lower arm carries a **10 cm hand sphere**. During the forward swing
+Each lower arm carries a **10 cm hand sphere**. Prepared rigs also cover the
+fingers with a **9 cm sphere** at the captured knuckle and use continuous
+collision detection to keep fast swipes on the near side of doors and jambs.
+Player damage uses the original wrist sphere. During the forward swing
 (25–55% of the clip), the solved hand path from successive physics steps is
 swept against current player body capsules. Hits use physical deflection rather
 than the desired animation path. Assets with named hands/clips but no complete
@@ -2932,10 +2937,14 @@ the opening and wait to either side, rather than entering it abreast. Each
 door coordinates at most **64 requesters**; excess requests retain ordinary
 collision-constrained movement. Missing requests expire after one skipped step,
 removed bodies release immediately, and a winner stalled for **2 seconds**
-yields priority for a second. Panels opened at least **80 degrees** can admit
-crossings; an established queue holds outside the swing if the panel closes,
-and resumes when it reopens. Current panel and wall collisions always remain
-authoritative. This local guidance adds no behavior states or visibility rays,
+yields priority for a second. Intact panels opened at least **80 degrees** can
+admit crossings. An established queue waits outside an intact closing panel.
+After the restraint breaks, zombies give one attacker room to finish opening
+the door at **40 degrees**, or from **15 degrees** if the group fails to gain
+another **2 degrees in 8 seconds**. Below 15 degrees they resume pushing
+together. The leader can line up laterally inside a packed entrance.
+Current panel and wall collisions always remain authoritative.
+This local guidance adds no behavior states or visibility rays,
 and never changes the remembered player location. It does not find another
 entrance around a building or make a physically obstructed doorway passable.
 
@@ -2985,8 +2994,9 @@ Zombies keep an additional **0.05 m clearance from steep building wall faces**
 on either side, including doorway jambs. This leaves room for animated limbs
 without changing wall meshes, rendering cost or the 0.30 m crowd body radius.
 The same margin applies during step-up and crowd-slide validation. Player
-collision, horizontal floors/foundation caps, door panels and other props retain
-their existing clearance. A 1 m doorway still accommodates the 0.60 m body plus
+collision, horizontal floors/foundation caps and other props retain their
+existing clearance. Door panels use the separate 2 cm margin described below.
+A 1 m doorway still accommodates the 0.60 m body plus
 the two 0.05 m wall margins.
 
 Zombies and grounded players can step onto walkable surfaces up to **0.30 m**
@@ -3017,20 +3027,42 @@ and terrain-only placement retain their previous cap exclusion. Ceiling and
 roof undersides are not reclassified as floors. Road clearance, map geometry,
 and the generator configuration are unchanged.
 
-Doors and boxes block at their current physical poses without living-zombie
-forces or impulses. Opening a door reveals the existing doorway without rebuilding the
-collision world. Living zombies near activated door sweeps also have lightweight
+The movement solver treats doors and boxes as obstacles at their current
+physical poses. Opening a door reveals the existing doorway without rebuilding
+the collision world. Living zombies near activated door sweeps also have lightweight
 kinematic capsules in the shared physics world. Door forces still apply normally;
 the existing hinge/contact solver stops the panel against a zombie instead of
 swinging through it. This includes idle zombies. An outward-opening door may
 remain blocked until the zombie clears its swing path.
 
-`ZombieDoorCollision::prepare()` runs after door activation and before physics,
-using the existing zombie spatial index. Only zombies near activated door sweeps
-receive proxies; stable ID order and shared proxies for adjacent doors keep
-updates deterministic. Proxies follow accepted zombie feet and are removed when
-the zombie leaves, dies or is removed. They contact door panels only, with a 2 cm
-numerical pad outside the movement body for contact slop and impulse compression.
+`ZombieDoorCollision::prepare()` runs after door activation and before each
+fixed solve. It selects nearby living bodies from the zombie spatial index,
+sharing a proxy across adjacent doors and moving props. Proxies follow
+accepted zombie feet in stable ID order. Both walking and the door proxy
+reserve **2 cm** for contact slop and impulse compression. A lone walker
+can stand against a closed panel without continuously loading its hinge.
+
+A door swing uses the living rig's physical arm. Once the striking forearm
+or hand transfers an impulse to the intended panel, one short follow-through
+adds **1,700 N** for up to four fixed steps (67 ms). This is a gameplay
+estimate of the torso's contribution. Each swing can trigger it once. A
+released panel moving away faster than **0.45 m/s** loses that support.
+
+Crowd pressure can pass through a front body at the panel or an attacker
+braced within reach after a confirmed swing. Each mover records the body
+that stopped the largest fraction of its attempted step. Only the blocked
+component toward the panel counts. A step back to make swinging room adds
+no pressure. A fully blocked follower supplies **230 N**. The first three
+following rows contribute at **100%, 70% and 49%**, capped at **800 N** per
+door. The load builds over **0.2 s** and drops immediately when contact
+breaks. The combined force acts at the weighted contact point on the panel.
+
+Each engaged door refreshes its local candidates within **3 m** at **10 Hz**
+and considers up to **16** bodies including the front row. Each physics
+step checks current movement, spacing, height and intervening obstacles.
+Gaps, falls and staggers break the chain. Distant members of a horde and
+nearby bystanders contribute nothing.
+
 Living zombies retain their scene/crowd-constrained movement near vehicles.
 They do not acquire dynamic Box3D capsules or native crowd motors. Car impacts
 use the swept-chassis contacts described below; door-only blockers and melee
@@ -5406,7 +5438,10 @@ load drives creep at up to **0.9 mm/s**, with a smooth load-dependent rate;
 **5% of newly reached overstretch** also remains permanent after loading.
 Unloading and rebound do not themselves add this loading contribution. Weak
 loads within the elastic allowance and props preventing that movement cause no
-damage. There is no hit counter or elapsed-pressure breaking rule.
+damage. During a zombie strike's brief follow-through, measured free-edge
+tension above **400 N** adds **0.065 mm per N·s** of excess load, capped at
+1,500 N of excess and limited by actual overstretch. A rigid support can
+therefore protect the restraint even against repeated blows.
 
 At `break_flex_m = 0.05` (**5 cm of permanent allowance**, including the initial
 elastic travel), the spring and closed-side stop release. A momentary 5 cm
@@ -5416,13 +5451,13 @@ limit. The attached hinge then allows a **±110° swing**; the panel stays rigid
 and the hinge anchor stays fixed. The layer keeps a panel awake while its
 material is creeping and restores normal sleeping when that flow stops.
 
-Calibration uses 60 Hz fixed physics with four substeps. A walking zombie
-starting 0.5 m from a 0.8–1.2 m panel releases it in about **30 seconds**, for
-both hinge directions. Prepared male/female A attacks at center and ±0.2 m
-release a 1 m panel after **8–11 contact-bearing swings** with normal body
-contacts enabled. A separate constant **180 N** push near the free edge takes
-about **41 seconds**. These are physical calibration cases; force, placement
-and simultaneous body pressure change the result.
+Calibration uses 60 Hz fixed physics with four substeps. Allow roughly
+**30–45 seconds** for a lone prepared attacker to get through an unblocked
+exterior door. A packed crowd can cut that to **10–20 seconds**. A separate
+constant **180 N** push near the free edge takes about **41 seconds** to
+release the restraint. A barricade can keep blocking the swing long after
+the restraint breaks. Entry depends on leverage, floor friction, room to
+move the prop and how the attackers line up.
 
 Set `break_flex_m = 0` to disable yielding and breaking; `max_closed_flex_m` then
 sets the fixed reverse travel limit with the original 5 Hz return spring.
@@ -5442,9 +5477,10 @@ approximate the building as closed.
 
 `DoorLayer` owns the bodies in a shared `PhysicsWorld`. `activateNear(position,
 radius)` uses a grid to instantiate local hinges (32 m by default); the app
-calls it around the camera and ragdolls. Other future physics actors must call
-it around their positions before stepping, with a radius covering their next
-movement. Activated exterior doors retain their pose and can sleep as the camera leaves.
+calls it around the camera and ragdolls, including a 3 m radius around active
+attacks. Other physics actors must call it around their positions before
+stepping, with a radius covering their next movement. Activated exterior
+doors retain their pose and can sleep as the camera leaves.
 Streamed interior doors are removed with their floorplan. Their movement resets
 on regeneration, but permanent stretch and release state survive for the session.
 `applyForce(door, force, worldPoint)` and
@@ -6381,9 +6417,16 @@ and passage/opening after the obstruction clears. It checks zero body/panel
 overlap, identical position/angle replays, 10/30/60/144 Hz opening attempts at the
 player interaction's maximum force, corpse proxy removal, floor separation and
 door-local selection with 10,000 remote
-zombies. Boxes remain outside the proxy collision filter. Optional CSV position,
+zombies. A resting box stays outside the proxy collision filter. Optional CSV position,
 orientation, animation frame, door angle and overlap logs:
 `./build/test_zombie_door_collision build/zombie-door-trace`.
+
+`viewer_zombie_door_attack` checks approach and retreat, spacing between
+alternating swings, glancing contacts, player shielding, a lone walker
+without attacks, interrupted pressure chains and entry after release. Run
+`./build/test_zombie_door_attack assets/zombies/models` to also check each
+prepared model's skinned vertices against the moving panel during every swing
+until the restraint releases.
 
 `viewer_zombie_attack` covers each independently exposed body point, solid cover,
 3D range/FOV, dead attackers, pre/post-movement attack transitions, stale sight
@@ -6568,7 +6611,8 @@ src/player_vitals.hpp      Player-owned health and reserved weariness
 src/player_exertion.hpp    Stamina, independent strain, recent load and recovery tuning
 src/zombie_perception.{hpp,cpp} Simulation-thread sight scheduling and ray classification
 src/zombie_spatial_index.{hpp,cpp} Stable-ID spatial grid for activation, hearing, and shooting
-src/zombie_door_collision.{hpp,cpp} Nearby living capsules blocking hinged door motion
+src/zombie_door_collision.{hpp,cpp} Nearby living capsules and contact-confirmed door strikes
+src/zombie_door_pressure.{hpp,cpp} Local pressure from connected, blocked followers
 src/noise.{hpp,cpp}        Noise events, source levels, and distance attenuation
 src/player_noise.{hpp,cpp} Fixed-step footsteps and landing noise emission
 src/simulation_clock.hpp   Global simulation-thread in-game clock

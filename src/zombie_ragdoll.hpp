@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <array>
 #include <cstdint>
 #include <box3d/id.h>
@@ -23,6 +24,8 @@ class ZombieDetachedParts;
 struct RagdollPose {
     std::array<glm::mat4, ragdollPartCount> bones{};
     std::array<glm::vec3, ragdollPartCount> tips{};
+    // Distal knuckles on the captured attack pose, left then right.
+    std::array<std::optional<glm::vec3>, 2> fingers{};
 };
 
 // Box3D-backed corpse and living attack rigs. New rigs have a small flat

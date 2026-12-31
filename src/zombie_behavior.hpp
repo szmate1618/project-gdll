@@ -48,6 +48,9 @@ struct ZombieBehavior {
     bool perceptionSuspended = false;
     std::uint32_t targetPlayer = 0; // Zero in the original single-player path.
     ZombieLunge lunge{};
+    // World-space panel point held during a swing, refreshed by movement
+    // between swings so the pressure stops as soon as the route clears.
+    std::optional<glm::vec3> doorContact{};
     ZombieFlanking flanking{};
     // Static candidates belong to sparse behavior entries, not every population
     // slot. Covered patches retain candidates; exact support and live props are

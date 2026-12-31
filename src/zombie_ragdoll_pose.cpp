@@ -65,6 +65,15 @@ bool makeZombieRagdollPoses(const ZombieInstance& instance, const AnimatedModel&
     for (const auto part : {RagdollPart::lowerLegLeft, RagdollPart::lowerLegRight})
         ends[index(part)] = limbEnd(asset, bone(part), "foot");
 
+    current.fingers = {};
+    if (instance.attackClip) {
+        for (std::size_t i = 0; i < asset.skeleton.size(); ++i) {
+            const auto& name = asset.skeleton[i].name;
+            if (name == "bip L Finger11" || name == "bip R Finger11")
+                current.fingers[name == "bip R Finger11"] = glm::vec3(instance.restTransform * instance.activationPose[i][3]);
+        }
+    }
+
     const auto torsoTip = glm::vec3(asset.skeleton[static_cast<std::size_t>(ends[index(RagdollPart::torso)])].referenceWorld[3]);
     const float headLength = 0.36f * glm::length(torsoTip - glm::vec3(asset.skeleton[static_cast<std::size_t>(torso)].referenceWorld[3]));
     for (std::size_t part = 0; part < ragdollPartCount; ++part) {

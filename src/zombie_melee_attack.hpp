@@ -11,6 +11,9 @@ constexpr float zombieHandRadius = .10f; // World meters, on the attacking wrist
 // root stationary. Mapped rigs drive joint springs from the non-looping clip;
 // custom rigs without physical mappings use its baked hand path.
 bool hasZombieMeleeAttack(const AnimatedModel& asset);
+// Maximum distance from the feet to the panel face, in world meters.
+constexpr float maximumZombieDoorReach = .88f;
+float zombieDoorReach(const AnimatedModel& asset, const ZombieInstance& instance);
 bool beginZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
                            const AnimatedModel& asset, const ZombiePlayer& player, double now);
 // Snapshot a movement contact point in world meters. Uses the same authored

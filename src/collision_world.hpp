@@ -246,6 +246,7 @@ public:
     // Spatially selected aperture geometry and current opening hints.
     // Includes streamed geometry, without activating doors or casting sight rays.
     std::vector<DoorwayAperture> nearbyDoorways(glm::vec3 feet, float range) const;
+    const DoorLayer* doors() const;
     const std::vector<CrawlOpening>& crawlOpenings() const;
     // Borrowed dynamic props must outlive this world. Queries remain read-only.
     void setBoxes(BoxLayer* boxes);

@@ -73,7 +73,7 @@ std::vector<float> followingDoor(const std::filesystem::path& trace, bool outwar
     float maxOverlap = 0;
     std::vector<float> replay;
     for (int step = 0; step < 900; ++step) {
-        blockers.prepare(doors, layer);
+        blockers.prepare(doors, layer, world);
         drive(doors, *physics, step < 8 || step >= 128, dt);
         replay.push_back(doors.angle(0));
         std::vector<glm::vec3> previous;
@@ -146,15 +146,15 @@ void idleBlockerAndSelection() {
         }
         layer.rebuildSpatialIndex();
         viewer::ZombieDoorCollision blockers(physics);
-        blockers.prepare(doors, layer);
+        blockers.prepare(doors, layer, world);
         require(blockers.count() == 0, "Inactive doors must not allocate zombie physics bodies");
         doors.activateNear({0, 0, 0});
-        blockers.prepare(doors, layer);
+        blockers.prepare(doors, layer, world);
         require(blockers.count() == 1 && layer.behaviors.entries().empty(),
                 "Door-local selection must include idle zombies but exclude other floors and the rest of the city");
         const float dt = 1.f / fps;
         for (int step = 0; step < 3 * fps; ++step) {
-            blockers.prepare(doors, layer);
+            blockers.prepare(doors, layer, world);
             drive(doors, *physics, true, dt, true);
             const auto depth = overlap({0, 0, .5f}, world);
             if (depth >= .001f) std::cerr << "Opening contact: fps=" << fps << ", step=" << step
@@ -173,17 +173,17 @@ void idleBlockerAndSelection() {
         layer.instances[0].restRoot[3].z = 4;
         layer.instances[0].transform = layer.instances[0].restTransform = layer.instances[0].restRoot;
         layer.rebuildSpatialIndex();
-        blockers.prepare(doors, layer);
+        blockers.prepare(doors, layer, world);
         require(blockers.count() == 0, "Leaving all door sweeps must release the proxy");
         for (int step = 0; step < 3 * fps; ++step) drive(doors, *physics, true, dt, true);
         require(doors.angle(0) > 1.5f, "The same opening force must work after the zombie moves away");
         layer.instances[0].restRoot[3].z = .5f;
         layer.instances[0].transform = layer.instances[0].restTransform = layer.instances[0].restRoot;
         layer.rebuildSpatialIndex();
-        blockers.prepare(doors, layer);
+        blockers.prepare(doors, layer, world);
         require(blockers.count() == 1, "Returning to a doorway must recreate its proxy");
         require(viewer::test::shootToKill(layer, {2, .9f, .5f}, {-1, 0, 0}), "The door obstruction must remain shootable");
-        blockers.prepare(doors, layer);
+        blockers.prepare(doors, layer, world);
         require(blockers.count() == 0, "Ragdoll handoff must remove the living proxy before the next physics step");
         layer.removeRagdoll(0);
     }

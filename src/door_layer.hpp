@@ -6,6 +6,8 @@
 #include <memory>
 #include <optional>
 
+struct b3BodyId;
+
 namespace viewer {
 class PhysicsWorld;
 struct DoorDrawPose { std::size_t draw; glm::mat4 transform; };
@@ -45,12 +47,16 @@ public:
     // and are rendered by their owning streamed layer, rather than scene poses().
     std::size_t reserveRuntimeDoors(std::size_t count);
     bool present(std::size_t door) const;
+    bool ownsBody(std::size_t door, b3BodyId body) const;
     void installRuntimeDoor(std::size_t door, const DoorPanel& panel);
     void evictRuntimeDoor(std::size_t door);
     void activateNear(glm::vec3 position, float radius = 32);
     // World-space forces in N, impulses in N*s, application points in meters.
     // Force applies to the next physics step; continuous force must be reapplied.
     void applyForce(std::size_t door, glm::vec3 force, glm::vec3 point);
+    // Short, contact-confirmed follow-through in N for the next solve.
+    // A hard blow can accelerate yielding only under actual hinge overload.
+    void applyBashForce(std::size_t door, glm::vec3 force, glm::vec3 point);
     void applyImpulse(std::size_t door, glm::vec3 impulse, glm::vec3 point);
     // Bounded hinge assistance in radians/s for the next fixed solve only.
     void swing(std::size_t door, float radiansPerSecond);

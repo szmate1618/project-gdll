@@ -72,6 +72,22 @@ bool hasZombieMeleeAttack(const AnimatedModel& asset) {
     return asset.attackLeftClip && asset.attackRightClip && handBone(asset, false) >= 0 && handBone(asset, true) >= 0;
 }
 
+float zombieDoorReach(const AnimatedModel& asset, const ZombieInstance& instance) {
+    // Leave room for the running hands and the forward step in the swing.
+    // Shorter custom clips must still be able to touch the panel.
+    float reach = maximumZombieDoorReach;
+    for (bool right : {false, true}) {
+        const auto& clip = right ? asset.attackRightClip : asset.attackLeftClip;
+        const int hand = handBone(asset, right);
+        if (!clip || hand < 0) return 0;
+        float forward = 0;
+        for (std::size_t i = hand; i < clip->boneFrames.size(); i += asset.skeleton.size())
+            forward = std::max(forward, (instance.chaseNormalization * clip->boneFrames[i][3]).z);
+        reach = std::min(reach, forward + zombieHandRadius);
+    }
+    return reach;
+}
+
 namespace {
 bool beginMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
                       const AnimatedModel& asset, glm::vec3 target, double now) {

@@ -8,7 +8,7 @@
 
 namespace viewer {
 ZombieDoorwayGuidance::ZombieDoorwayGuidance()
-    : DoorwayGuidance(ZombieCrowd::bodyRadius, ZombieCrowd::bodyHeight) {}
+    : DoorwayGuidance(ZombieCrowd::bodyRadius, ZombieCrowd::bodyHeight, true) {}
 
 std::optional<glm::vec3> ZombieCrowd::doorwayDestination(std::size_t id, glm::vec3 target,
                                                        const CollisionWorld& world) {
@@ -30,7 +30,7 @@ std::size_t ZombieCrowd::Hash::operator()(const Cell& cell) const {
 }
 
 ZombieCrowd::ZombieCrowd(const ZombieCrowd& other)
-    : cells_(other.cells_), bodies_(other.bodies_), stats_(other.stats_), doorways_(other.doorways_) {
+    : cells_(other.cells_), bodies_(other.bodies_), pushes_(other.pushes_), stats_(other.stats_), doorways_(other.doorways_) {
     // Rebuild ownership and leave the copied grid's candidate tables cold.
     sectors_.reserve(other.sectors_.size());
     for (auto& body : bodies_) if (body.present) {
@@ -54,7 +54,31 @@ void ZombieCrowd::reset(std::size_t population) {
 
 void ZombieCrowd::erase(std::size_t id) {
     doorways_.erase(id);
+    if (id < bodies_.size()) bodies_[id].pushIndex = SIZE_MAX;
     eraseBody(id);
+}
+
+const ZombieCrowd::Push* ZombieCrowd::push(std::size_t id) const {
+    if (id >= bodies_.size() || !bodies_[id].present) return nullptr;
+    const auto index = bodies_[id].pushIndex;
+    // Old indices are harmless when the vector is reused in a new step.
+    if (index >= pushes_.size() || pushes_[index].from != id) return nullptr;
+    const auto& push = pushes_[index];
+    return bodies_[push.against].present ? &push : nullptr;
+}
+
+void ZombieCrowd::recordPush(std::size_t id, std::size_t contact, glm::vec2 effort) {
+    auto& index = bodies_[id].pushIndex;
+    const auto* previous = push(id);
+    if (!previous) {
+        index = pushes_.size();
+        pushes_.push_back({id, contact, effort});
+        return;
+    }
+    const auto old = glm::dot(previous->effort, previous->effort);
+    const auto next = glm::dot(effort, effort);
+    if (next > old || (next == old && contact < previous->against))
+        pushes_[index] = {id, contact, effort};
 }
 
 void ZombieCrowd::Sector::setBucket(Cell sector, Cell cell, const Bucket* bucket) {
@@ -153,7 +177,8 @@ glm::vec3 ZombieCrowd::constrainFrom(std::size_t id, glm::vec3 start, glm::vec3 
     zombie_profile::Timer timer(zombie_profile::Stage::crowdSweep);
     if (id >= bodies_.size() || !bodies_[id].present || !finite(start) || !finite(desired)) return start;
     glm::dvec2 position(start.x, start.z);
-    glm::dvec2 remaining = glm::dvec2(desired.x, desired.z) - position;
+    const glm::dvec2 requested = glm::dvec2(desired.x, desired.z) - position;
+    auto remaining = requested;
     if (glm::dot(remaining, remaining) < 1e-16) return desired;
     ++stats_.moves;
     // Three contacts suffice for a slide, then a corner/packed crowd stops.
@@ -236,7 +261,10 @@ glm::vec3 ZombieCrowd::constrainFrom(std::size_t id, glm::vec3 start, glm::vec3 
         position += remaining * fraction;
         if (contact == bodies_.size()) break;
         remaining *= 1 - fraction;
-        remaining -= normal * std::min(0.0, glm::dot(remaining, normal));
+        const double lost = std::max(0.0, -glm::dot(remaining, normal));
+        if (lost > .0001)
+            recordPush(id, contact, glm::vec2(requested * (lost / glm::dot(requested, requested))));
+        remaining += normal * lost;
     }
     return {float(position.x), desired.y, float(position.y)};
 }

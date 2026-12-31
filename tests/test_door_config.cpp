@@ -152,6 +152,15 @@ void physicalRestraint() {
             for (int frame = 0; frame < 40 * 60; ++frame) fixture.pressure(360.f);
             require(!fixture.doors.restraint(0).broken && fixture.doors.restraint(0).maxFlexMeters == initial,
                     "Strong pressure must not weaken a panel physically blocked before its elastic travel");
+            for (int strike = 0; strike < 12; ++strike) {
+                for (int tick = 0; tick < 4; ++tick) {
+                    fixture.doors.applyBashForce(0, -fixture.direction * fixture.panel.outward * 1700.f, fixture.edge());
+                    fixture.world->step(1.f / 60);
+                }
+                fixture.settle(60);
+            }
+            require(fixture.doors.restraint(0).maxFlexMeters == initial,
+                    "Even repeated blows must leave a rigidly supported panel intact");
             b3DestroyBody(blocker);
         }
         {

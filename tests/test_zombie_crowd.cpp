@@ -46,6 +46,26 @@ void sweepSlideAndMembership() {
     require(near(crowd.constrain(0, {-1, 0, 0}), {-1, 0, 0}), "Existing overlap must allow outward escape");
 }
 
+void blockedMovement() {
+    viewer::ZombieCrowd crowd;
+    crowd.reset(2);
+    crowd.update(0, {0, 0, .61f});
+    crowd.update(1, {});
+    crowd.constrain(0, {0, 0, .59f});
+    const auto* push = crowd.push(0);
+    require(push && push->against == 1 && push->effort.x == 0 &&
+            push->effort.y < -.5f && push->effort.y > -.6f && !crowd.push(1),
+            "A partially blocked step must retain only its lost fraction in the requested direction");
+    crowd.constrain(0, {0, 0, .60f});
+    require(crowd.push(0)->effort.y < -.5f, "A weaker contact must not replace a stronger one");
+    crowd.beginStep();
+    crowd.constrain(1, {0, 0, .02f});
+    require(!crowd.push(0) && crowd.push(1) && crowd.push(1)->effort.y > .5f,
+            "Reusing a contact slot must not revive the previous step's push");
+    crowd.erase(0);
+    require(!crowd.push(1), "Removing a blocker must break the contact");
+}
+
 void emptySectorInvalidation() {
     viewer::ZombieCrowd crowd;
     crowd.reset(2);
@@ -420,6 +440,7 @@ void packedCrowd() {
 int main() {
     try {
         sweepSlideAndMembership();
+        blockedMovement();
         emptySectorInvalidation();
         liveCandidateBuckets();
         opposingMoversAndDenseBudget();

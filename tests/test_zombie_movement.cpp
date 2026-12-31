@@ -216,8 +216,17 @@ void boxesAndDoorPoses() {
     const viewer::CollisionWorld doorWorld(model, {}, &doors);
     require(doors.count() == 1, "Fixture must have a physical door panel");
     const auto closed = viewer::moveZombieBody({0, 0, 2}, {0, 0, -2}, doorWorld);
-    require(closed.feet.z >= .319f && closed.feet.z < .33f && doors.activeCount() == 0,
-            "A closed door must block without collision queries activating its physics");
+    // The closed panel extends 2 cm from its plane. Leave 30 cm for the
+    // torso, 2 cm for the physics proxy and 2 mm for movement clearance.
+    require(std::abs(closed.feet.z - .342f) < .002f,
+            "A walker must stop just outside the padded door collision proxy");
+    const auto touchesDoor = [&](viewer::ContactPolicy policy) {
+        const auto contacts = doorWorld.contacts({0, 0, .33f}, .3f, 1.8f, 0, 0, policy);
+        return std::any_of(contacts.begin(), contacts.end(), [](const auto& c) { return c.door; });
+    };
+    require(touchesDoor(viewer::ContactPolicy::zombie) && touchesDoor(viewer::ContactPolicy::zombieEnvironment)
+            && !touchesDoor(viewer::ContactPolicy::player), "Only zombies need the door proxy margin");
+    require(doors.activeCount() == 0, "Collision queries must leave dormant panels inactive");
     const auto& panel = doors.panel(0);
     const auto edge = panel.center + glm::cross(glm::vec3(0, 1, 0), panel.outward) * (panel.halfExtents.x * .9f);
     for (int step = 0; step < 180; ++step) {

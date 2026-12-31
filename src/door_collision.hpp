@@ -6,6 +6,10 @@
 
 namespace viewer {
 
+// Walking must reserve the same compression margin as the upright physics
+// proxy. Otherwise the solver sees a permanent overlap at an idle door.
+inline constexpr float zombieDoorPadding = .02f;
+
 struct DoorOpening {
     glm::vec3 hinge, right, outward;
     float width, bottom, top;

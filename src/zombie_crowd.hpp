@@ -37,8 +37,13 @@ public:
     void reset(std::size_t population);
     void update(std::size_t id, glm::vec3 feet);
     void erase(std::size_t id);
-    void beginStep(float seconds = 0) { stats_ = {}; doorways_.beginStep(seconds); }
+    void beginStep(float seconds = 0) { stats_ = {}; pushes_.clear(); doorways_.beginStep(seconds); }
     const ZombieCrowdStats& stats() const { return stats_; }
+    // Strongest body obstruction since beginStep. The X/Z vector points
+    // along the attempted step, scaled by the fraction lost to this body.
+    // Borrowed until the next movement or membership change.
+    struct Push { std::size_t from, against; glm::vec2 effort; };
+    const Push* push(std::size_t id) const;
     // Preferred unit X/Z direction for direct pursuit. targetOffset is in
     // meters from the indexed feet. Uses only local body positions, with a
     // stable ID-based passing side; no visibility or scene queries. Collision
@@ -48,9 +53,8 @@ public:
     // retains its original target and validates movement through collisions.
     std::optional<glm::vec3> doorwayDestination(std::size_t id, glm::vec3 target,
                                                const CollisionWorld& world);
-    // Sweep toward desired feet, stopping/sliding at other bodies. No mutation:
-    // the caller can apply terrain support or future scene collision before
-    // publishing the accepted position. Existing overlaps may escape outward.
+    // Sweep toward desired feet, recording blocks without moving indexed
+    // bodies. The caller publishes accepted feet after scene collision.
     glm::vec3 constrain(std::size_t id, glm::vec3 desired);
     // Multiple short segments of one movement share the same neighbor budget.
     // The indexed body stays at its published position until the caller commits.
@@ -58,6 +62,7 @@ public:
                             std::size_t& checks);
 
 private:
+    void recordPush(std::size_t id, std::size_t contact, glm::vec2 effort);
     void eraseBody(std::size_t id); // Grid relocation must retain passage requests.
     static constexpr double cellSize = 1.0;
     static constexpr std::size_t sectorCells = 8;
@@ -84,12 +89,14 @@ private:
         Cell cell, sector;
         Sector* owner = nullptr;
         std::size_t slot = 0;
+        std::size_t pushIndex = SIZE_MAX;
         bool present = false;
     };
     bool isolated(const Body& body, Cell low, Cell high) const;
     const Bucket* candidateBucket(Cell cell, Candidates* table, std::size_t slot);
     std::unordered_map<Cell, Bucket, Hash> cells_;
     std::vector<Body> bodies_;
+    std::vector<Push> pushes_; // Sparse, reused each step. No population-wide clearing.
     // Coarse counts certify empty fine-grid neighborhoods. Nodes stay valid
     // through map rehash; a live body owns one count in its referenced node.
     std::unordered_map<Cell, Sector, Hash> sectors_;

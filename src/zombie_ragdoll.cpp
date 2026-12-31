@@ -163,8 +163,12 @@ public:
             bodies_[part] = addBody(center, liveRotation, radius, halfLength, masses[part], collisionGroup);
             simulation_.waterForces().limb(bodies_[part], radius, halfLength,
                                            part == torso || part == pelvis ? 880.f : 1080.f);
-            if (part == lowerArmLeft || part == lowerArmRight)
-                handPoints_[part == lowerArmRight] = b3Body_GetLocalPoint(bodies_[part], toB3Pos(current.tips[part]));
+            if (part == lowerArmLeft || part == lowerArmRight) {
+                const auto hand = part == lowerArmRight;
+                handPoints_[hand] = b3Body_GetLocalPoint(bodies_[part], toB3Pos(current.tips[part]));
+                if (current.fingers[hand])
+                    fingerPoints_[hand] = b3Body_GetLocalPoint(bodies_[part], toB3Pos(*current.fingers[hand]));
+            }
         }
 
         // Joint rotation frames come from the reference anatomy. Positional
@@ -434,8 +438,18 @@ public:
             b3ShapeId existing{};
             b3Body_GetShapes(bodies_[part], &existing, 1);
             shape.filter = b3Shape_GetFilter(existing);
-            const b3Sphere sphere{handPoints_[part == lowerArmRight], .10f};
-            handShapes_[part == lowerArmRight] = b3CreateSphereShape(bodies_[part], &shape, &sphere);
+            const auto hand = part == lowerArmRight;
+            const b3Sphere sphere{handPoints_[hand], .10f};
+            handShapes_[hand] = b3CreateSphereShape(bodies_[part], &shape, &sphere);
+            // Fingers retain their captured pose relative to the forearm.
+            // Cover the panel and jamb so a fast swipe cannot hook behind
+            // the free edge. This does not increase reach against players.
+            if (fingerPoints_[hand]) {
+                shape.filter.maskBits = doorBodyCategory | ordinaryBodyCategory;
+                const b3Sphere fingers{*fingerPoints_[hand], .09f};
+                handShapes_[2 + hand] = b3CreateSphereShape(bodies_[part], &shape, &fingers);
+                b3Body_SetBullet(bodies_[part], true);
+            }
             simulation_.impacts().trackZombieImpact(bodies_[part]);
         }
     }
@@ -553,6 +567,7 @@ public:
         if (!poseHeld_) return;
         for (const auto shape : handShapes_) if (b3Shape_IsValid(shape)) b3DestroyShape(shape, true);
         handShapes_ = {};
+        for (const auto part : {lowerArmLeft, lowerArmRight}) b3Body_SetBullet(bodies_[part], false);
         for (const auto body : bodies_) {
             simulation_.impacts().untrack(body);
             b3Body_SetType(body, b3_dynamicBody);
@@ -764,7 +779,8 @@ private:
     std::array<b3Quat, partCount> referenceRotations_{};
     std::array<glm::mat4, partCount> boneToBody_{};
     std::array<b3Vec3, 2> handPoints_{};
-    std::array<b3ShapeId, 2> handShapes_{};
+    std::array<std::optional<b3Vec3>, 2> fingerPoints_{};
+    std::array<b3ShapeId, 4> handShapes_{};
     bool poseHeld_ = false;
     bool driven_ = false;
     bool sceneSupported_ = false;

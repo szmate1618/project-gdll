@@ -131,6 +131,7 @@ void ZombieLayer::prepareAttackPhysics(PhysicsScene& scene, DoorLayer* doors) {
         physics_->world.prepareScenePhysics(instances.at(id).ragdollHandle, scene);
         const auto feet = livingPosition(id);
         if (doors && instances[id].downed()) doors->activateNear(feet);
+        else if (doors && instances[id].attackClip) doors->activateNear(feet, 3.f);
         // Supported rigs cannot travel away from their root. Include floor
         // height even while both authored hands are above a flat scene's AABB.
         scene.ensureNear(feet - glm::vec3(3), feet + glm::vec3(3));

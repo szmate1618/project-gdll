@@ -75,7 +75,7 @@ bool ZombieHouseInvestigation::beginSearch(ZombieBehavior& behavior, const Zombi
 
 bool ZombieHouseInvestigation::stepSearch(ZombieBehavior& behavior, ZombieInstance& instance, float seconds,
                                           double now, const CollisionWorld& world, ZombieCrowd& crowd,
-                                          std::optional<glm::vec3>& doorContact) {
+                                          std::optional<glm::vec3>& doorContact, const AnimatedModel* asset) {
     const auto found = routes_.find(behavior.zombie);
     if (found == routes_.end() || behavior.perceptionSuspended) return true;
     auto& route = found->second;
@@ -84,7 +84,7 @@ bool ZombieHouseInvestigation::stepSearch(ZombieBehavior& behavior, ZombieInstan
     if (!graph || graph->generation() != route.generation || now >= search.deadline) return true;
 
     if (route.next < route.path.points.size()) {
-        if (move(behavior, instance, seconds, world, crowd, &doorContact)) {
+        if (move(behavior, instance, seconds, world, crowd, &doorContact, asset)) {
             stopZombieLocomotion(instance);
             search.forward = facing(instance);
             search.scanStart = now;

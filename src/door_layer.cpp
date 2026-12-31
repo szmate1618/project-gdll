@@ -10,6 +10,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <utility>
 
 namespace viewer {
 namespace {
@@ -27,6 +28,11 @@ constexpr float restraintFlowSpeed = .0009f; // Maximum creep extension, meters/
 // reference force to keep the same creep rate with the corrected torque.
 constexpr float restraintLoadScale = 50.f; // Hinge reaction torque / panel width, N.
 constexpr float restraintLoadingFraction = .05f; // Irreversible share of newly reached overstretch.
+// During a blow the latch can yield faster than under a steady pull. Use
+// measured reaction at the free edge so props taking the load protect it.
+constexpr float bashLoadThreshold = 400.f; // N
+constexpr float bashCompliance = .000065f; // m per N*s above threshold
+constexpr float maximumBashOverload = 1500.f; // N, bound solver spikes
 float flexAngle(float meters, const DoorPanel& panel) {
     return std::asin(std::min(meters / (2 * panel.halfExtents.x), 1.f));
 }
@@ -44,6 +50,7 @@ struct DoorLayer::Impl {
         glm::mat4 inverseRest{1};
         DoorRestraintState restraint;
         float previousStretch = 0; // Last solved reverse free-edge displacement, meters.
+        bool bashing = false;
         DoorSlamState slam;
     };
     // The slot's index fixes its ID even before a floorplan exists. While
@@ -121,6 +128,7 @@ struct DoorLayer::Impl {
         if (replica || config.breakFlexMeters == 0) return;
         for (const auto index : active) {
             auto& e = resident(index);
+            const bool bashing = std::exchange(e.bashing, false);
             if (e.restraint.broken || !b3Body_IsAwake(e.body)) continue;
             const float opening = b3RevoluteJoint_GetAngle(e.joint) * (e.panel.inward ? -1.f : 1.f);
             const float stretch = 2 * e.panel.halfExtents.x * std::sin(std::clamp(-opening, 0.f, B3_PI / 2));
@@ -138,7 +146,9 @@ struct DoorLayer::Impl {
             const float loadFraction = tension / (restraintLoadScale + tension);
             // Creep responds to sustained load; fresh loading retains a small
             // irreversible fraction even when the force is a brief impact.
-            const float extension = restraintFlowSpeed * loadFraction * PhysicsWorld::fixedStepSeconds +
+            const float overload = bashing ? std::clamp(tension - bashLoadThreshold, 0.f, maximumBashOverload) : 0.f;
+            const float extension = (restraintFlowSpeed * loadFraction + bashCompliance * overload) *
+                PhysicsWorld::fixedStepSeconds +
                 (tension > 0 ? restraintLoadingFraction * newLoading : 0);
             const float previousAllowance = e.restraint.maxFlexMeters;
             e.restraint.maxFlexMeters = std::min({stretch, config.breakFlexMeters, previousAllowance + extension});
@@ -338,6 +348,10 @@ void DoorLayer::applyForce(std::size_t door, glm::vec3 force, glm::vec3 point) {
     if (!finite(force) || !finite(point)) throw std::invalid_argument("Door force must be finite");
     b3Body_ApplyForce(impl_->activate(door).body, vector(force), position(point), true);
 }
+void DoorLayer::applyBashForce(std::size_t door, glm::vec3 force, glm::vec3 point) {
+    applyForce(door, force, point);
+    impl_->resident(door).bashing = true;
+}
 void DoorLayer::applyImpulse(std::size_t door, glm::vec3 impulse, glm::vec3 point) {
     if (!finite(impulse) || !finite(point)) throw std::invalid_argument("Door impulse must be finite");
     b3Body_ApplyLinearImpulse(impl_->activate(door).body, vector(impulse), position(point), true);
@@ -354,6 +368,10 @@ void DoorLayer::swing(std::size_t door, float radiansPerSecond) {
 float DoorLayer::angle(std::size_t door) const {
     const auto& e = impl_->geometry(door);
     return b3Body_IsValid(e.body) ? b3RevoluteJoint_GetAngle(e.joint) : 0;
+}
+bool DoorLayer::ownsBody(std::size_t door, b3BodyId body) const {
+    const auto* entry = impl_->find(door);
+    return entry && B3_IS_NON_NULL(body) && B3_ID_EQUALS(entry->body, body);
 }
 void DoorLayer::setAngle(std::size_t door, float radians) {
     if (!std::isfinite(radians) || std::abs(radians) > 4)
@@ -378,7 +396,7 @@ void DoorLayer::reset() {
     const DoorRestraintState intact{impl_->config.maxClosedFlexMeters, false};
     const auto clear = [&](Impl::Entry& entry) {
         entry.restraint = intact;
-        entry.previousStretch=0; entry.slam={};
+        entry.previousStretch=0; entry.slam={}; entry.bashing=false;
     };
     for (auto& entry : impl_->exterior) clear(entry);
     for (auto& slot : impl_->runtime) {

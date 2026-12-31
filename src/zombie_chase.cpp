@@ -2,6 +2,8 @@
 #include "zombie_chase.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_movement.hpp"
+#include "zombie_melee_attack.hpp"
+#include "door_layer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -84,7 +86,64 @@ void applyZombieLocomotion(ZombieInstance& instance, glm::vec2 desiredVelocity,
     if (speed > 0 && instance.walking && locomotion) instance.walkSeconds += movement.travel / speed;
 }
 
-bool moveZombieToward(ZombieInstance& instance, const AnimatedModel& /*asset*/,
+bool approachZombieDoor(ZombieInstance& instance, const AnimatedModel& asset,
+                        glm::vec3 destination, float step, const CollisionWorld& world,
+                        ZombieCrowd& crowd, std::size_t id, std::optional<glm::vec3>& contact) {
+    const auto* doors = world.doors();
+    if (!doors || !asset.attackLeftClip || !asset.attackRightClip || step <= 0) return false;
+    const auto feet = glm::vec3(instance.restRoot[3]);
+    const auto chest = feet + glm::vec3(0, 1.2f, 0);
+    destination.y = chest.y;
+    const float limit = maximumZombieDoorReach + step;
+    std::optional<glm::vec3> face;
+    float distance = limit;
+    const glm::vec3 extent(limit, 0, limit);
+    for (const auto& door : doors->colliders(chest - extent, chest + extent)) {
+        // Check the intended crossing of the live panel, on either side.
+        // A door beside the route must not narrow an open passage.
+        const auto inverse = glm::conjugate(door.rotation);
+        const auto from = inverse * (chest - door.center);
+        const auto to = inverse * (destination - door.center);
+        const auto half = door.halfExtents;
+        const float side = from.z >= 0 ? 1.f : -1.f;
+        const float gap = std::abs(from.z) - half.z;
+        const float into = side * (from.z - to.z);
+        const bool released = doors->restraint(door.door).broken;
+        if (gap <= 0 || gap > distance || std::abs(from.y) > half.y || (!released && std::abs(from.x) > half.x) ||
+            into <= 0 || into + ZombieCrowd::bodyRadius < gap ||
+            std::abs(glm::mix(from.x, to.x, std::min(1.f, gap / into))) > half.x) continue;
+        const auto normal = door.rotation * glm::vec3(0, 0, side);
+        // Follow the obstruction along the route as a loose panel swings
+        // away. The closest point alone draws the attacker toward the hinge.
+        const auto point = released ? glm::mix(chest, destination, gap / into) : chest - normal * gap;
+        const float reachDistance = glm::length(point - chest);
+        if (reachDistance < 1e-5f || reachDistance > distance) continue;
+        // Stop just short of the panel so world-coordinate rounding cannot
+        // turn the door itself into an intervening obstacle.
+        if (!world.lineOfSight(chest, point + normal * .005f)) continue;
+        distance = reachDistance;
+        face = point;
+    }
+    if (!face) return false;
+    const float reach = zombieDoorReach(asset, instance);
+    if (reach <= ZombieCrowd::bodyRadius || distance > reach + step) return false;
+
+    // A closing door may already be inside arm's reach. Take bounded steps
+    // away from it, respecting the same walls, support and crowd as pursuit.
+    const auto direction = (*face - chest) / distance;
+    const float travel = std::clamp(distance - reach, -step, step);
+    const auto movement = moveZombieBody(feet, feet + direction * travel, world, &crowd, id);
+    if (movement.overDrop) return false;
+    stopZombieLocomotion(instance);
+    instance.restRoot[3] = glm::vec4(movement.feet, 1);
+    instance.transform = instance.restTransform = instance.restRoot * instance.chaseNormalization;
+    const float remaining = distance - glm::dot(movement.feet - feet, direction);
+    if (remaining <= reach + .001f && (remaining >= reach - .001f || movement.travel < .001f))
+        contact = face;
+    return true;
+}
+
+bool moveZombieToward(ZombieInstance& instance, const AnimatedModel& asset,
                       glm::vec3 target, float speed, float seconds,
                       const CollisionWorld& world, double /*animationSeconds*/,
                       ZombieCrowd* crowd, std::size_t id,
@@ -119,6 +178,8 @@ bool moveZombieToward(ZombieInstance& instance, const AnimatedModel& /*asset*/,
     // never a new line-of-sight observation or a change to target memory.
     if (direction != forward && !zombieHasPassingClearance(start, world)) direction = forward;
     const float step = std::min(speed * zombieWaterSpeed(start,world,direction) * seconds, distance);
+    if (doorContact && crowd && approachZombieDoor(instance, asset, destination, step, world, *crowd, id, *doorContact))
+        return false;
     const auto movement = moveZombieBody(start,
         start + glm::vec3(direction.x * step, 0, direction.y * step), world, crowd, id, groundCache, contactCache);
     if (doorContact) *doorContact = movement.doorContact;

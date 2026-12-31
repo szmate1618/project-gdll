@@ -109,6 +109,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
                   ZombieHouseInvestigation& houses,
                   const std::vector<ZombiePlayer>* players,
                   bool scenarioFallback, std::vector<ZombieAttackHit>& hits, std::vector<NoiseEvent>& noises) {
+    if (behavior.lunge.phase == ZombieLunge::Phase::ready) behavior.doorContact.reset();
     if (behavior.state == ZombieState::midnight) {
         stopZombieLocomotion(instance);
         return true; // No perception, hearing-driven turns, attacks or travel before midnight.
@@ -266,12 +267,12 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     const bool searching = behavior.state == ZombieState::searching;
     const bool houseRoute = searching || houses.prepare(behavior, feet);
     std::optional<glm::vec3> flank;
-    std::optional<glm::vec3> doorContact;
+    auto& doorContact = behavior.doorContact;
     bool arrived;
     if (houseRoute) {
         behavior.flanking.cancel();
-        arrived = searching ? houses.stepSearch(behavior, instance, seconds, now, world, crowd, doorContact) :
-                              houses.move(behavior, instance, seconds, world, crowd, &doorContact);
+        arrived = searching ? houses.stepSearch(behavior, instance, seconds, now, world, crowd, doorContact, &asset) :
+                              houses.move(behavior, instance, seconds, world, crowd, &doorContact, &asset);
     } else {
         const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
         flank = zombieFlankDestination(behavior, instance, world, seconds, now);
@@ -614,6 +615,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             auto& behavior = *behaviors.find(entry.zombie);
             wakeInteriorBehavior(behavior, now);
             behavior.holdingAttackPosition = false;
+            behavior.doorContact.reset();
             behavior.flanking.cancel();
             if (behavior.lunge.phase == ZombieLunge::Phase::ready) continue;
             if (entry.zombie < instances.size()) {

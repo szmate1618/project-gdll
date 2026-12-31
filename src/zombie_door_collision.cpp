@@ -1,5 +1,8 @@
 #include "zombie_door_collision.hpp"
-#include "zombie_layer.hpp"
+#include "zombie_layer_physics.hpp"
+#include "zombie_door_pressure.hpp"
+#include "door_collision.hpp"
+#include "zombie_melee_attack.hpp"
 #include "door_layer.hpp"
 #include "box_layer.hpp"
 #include "physics_world.hpp"
@@ -15,14 +18,93 @@ namespace {
 constexpr float radius = ZombieCrowd::bodyRadius, height = ZombieCrowd::bodyHeight;
 // Absorb contact slop and the transient compression from a capped player
 // impulse at the app's maximum 0.1 s timestep, outside the movement body.
-constexpr float contactPadding = .02f;
+constexpr float contactPadding = zombieDoorPadding;
+constexpr float bashForce = 1700.f; // N during the brief transfer of momentum from the torso.
+constexpr int bashSteps = 4; // 67 ms at the fixed 60 Hz solve.
+constexpr float releaseSpeed = .45f; // m/s away from the hands
 }
 struct ZombieDoorCollision::Impl {
-    struct Entry { b3BodyId body; b3ShapeId shape; glm::vec3 feet; };
+    struct Entry {
+        b3BodyId body;
+        b3ShapeId shape;
+        glm::vec3 feet;
+        std::size_t planted = SIZE_MAX;
+        std::uint32_t lastStrike = 0;
+        int followThrough = 0;
+    };
     std::shared_ptr<PhysicsWorld> world;
     std::map<std::size_t, Entry> bodies;
     std::vector<std::size_t> candidates, selected, movingProps;
     std::vector<b3ContactData> contacts;
+    ZombieDoorPressure pressure;
+
+    bool pressingDoor(b3BodyId arm, const DoorLayer& doors, std::size_t door) {
+        contacts.resize(b3Body_GetContactCapacity(arm));
+        const int count = b3Body_GetContactData(arm, contacts.data(), static_cast<int>(contacts.size()));
+        for (int i = 0; i < count; ++i) {
+            const auto& c = contacts[i];
+            const auto other = B3_ID_EQUALS(b3Shape_GetBody(c.shapeIdA), arm) ? c.shapeIdB : c.shapeIdA;
+            // A wide swipe can also hit an adjacent leaf.
+            if (!doors.ownsBody(door, b3Shape_GetBody(other))) continue;
+            for (int m = 0; m < c.manifoldCount; ++m)
+                for (int p = 0; p < c.manifolds[m].pointCount; ++p)
+                    if (c.manifolds[m].points[p].totalNormalImpulse > 0) return true;
+        }
+        return false;
+    }
+
+    void updateBrace(Entry& entry, DoorLayer& doors, const ZombieLayer& zombies, std::size_t id,
+                     const CollisionWorld& scene) {
+        const auto& z = zombies.instances[id];
+        const auto* behavior = zombies.behaviors.find(id);
+        const auto chest = entry.feet + glm::vec3(0, 1.2f, 0);
+        const auto forward = glm::vec3(z.restRoot[2]);
+        const bool holding = behavior && behavior->doorContact && !behavior->perceptionSuspended &&
+            !z.staggered() && !z.falling && glm::dot(*behavior->doorContact - chest, forward) > radius;
+        const auto hit = holding ? doors.raycast(chest, forward, maximumZombieDoorReach + .05f) : std::nullopt;
+        if (!hit || hit->door != entry.planted) {
+            entry.planted = SIZE_MAX;
+            entry.followThrough = 0;
+        }
+        if (!hit) return;
+        const auto& panel = doors.panel(hit->door);
+        const auto into = glm::angleAxis(-doors.angle(hit->door), glm::vec3(0, 1, 0)) *
+                          (panel.inward ? panel.outward : -panel.outward);
+        if (glm::dot(forward, into) < .35f || !scene.lineOfSight(chest, hit->point - forward * .005f)) {
+            entry.planted = SIZE_MAX;
+            entry.followThrough = 0;
+            return;
+        }
+
+        // Arm contact can lag the clip. Verify the actual panel and count a
+        // single follow-through per attack, independent of player hit timing.
+        if (z.activeRagdoll && behavior->lunge.targetsDoor &&
+            behavior->lunge.phase != ZombieLunge::Phase::windup && z.attackRevision != entry.lastStrike) {
+            const auto part = z.attackClip == 1 ? RagdollPart::lowerArmLeft : RagdollPart::lowerArmRight;
+            if (pressingDoor(zombies.physics_->world.bodyId(z.ragdollHandle, part), doors, hit->door)) {
+                entry.lastStrike = z.attackRevision;
+                entry.planted = hit->door;
+                entry.followThrough = bashSteps;
+            }
+        }
+        const bool released = doors.restraint(hit->door).broken;
+        // A free panel can outrun the hands. Stop transferring momentum
+        // before it slams into the opposite stop and rebounds into the queue.
+        if (released && glm::dot(doors.pointState(hit->door, hit->localPoint).velocity, forward) > releaseSpeed) {
+            entry.followThrough = 0;
+            return;
+        }
+        if (entry.followThrough > 0) {
+            if (released) doors.applyForce(hit->door, into * bashForce, hit->point);
+            else doors.applyBashForce(hit->door, forward * bashForce, hit->point);
+            --entry.followThrough;
+        }
+        // At arm's length require a real hit first. A packed front row
+        // already against the door can also transmit load through the body.
+        if (entry.planted == hit->door || hit->distance <= radius + contactPadding + .005f)
+            pressure.contact(hit->door, id, hit->point);
+    }
+
     ~Impl() {
         for (const auto& item : bodies) b3DestroyBody(item.second.body);
     }
@@ -35,7 +117,7 @@ ZombieDoorCollision::ZombieDoorCollision(std::shared_ptr<PhysicsWorld> world) : 
 ZombieDoorCollision::~ZombieDoorCollision() = default;
 std::size_t ZombieDoorCollision::count() const { return impl_->bodies.size(); }
 
-void ZombieDoorCollision::prepare(const DoorLayer& doors, ZombieLayer& zombies,
+void ZombieDoorCollision::prepare(DoorLayer& doors, ZombieLayer& zombies, const CollisionWorld& scene,
                                   const BoxLayer* boxes, const BoxLayer* items) {
     zombies.ensureSpatialIndex();
     auto& data = *impl_;
@@ -110,6 +192,7 @@ void ZombieDoorCollision::prepare(const DoorLayer& doors, ZombieLayer& zombies,
                 b3Body_SetAwake(found->second.body, true);
                 found->second.feet = feet;
             }
+            data.updateBrace(found->second, doors, zombies, id, scene);
             continue;
         }
         auto definition = b3DefaultBodyDef();
@@ -132,6 +215,7 @@ void ZombieDoorCollision::prepare(const DoorLayer& doors, ZombieLayer& zombies,
             throw;
         }
     }
+    data.pressure.apply(doors, zombies, zombies.crowd_, scene);
 }
 
 void ZombieDoorCollision::resolve(ZombieLayer& zombies, double animationSeconds) {

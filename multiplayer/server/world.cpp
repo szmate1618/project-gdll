@@ -967,7 +967,8 @@ void World::step(Clock::time_point wallTime) {
         for (const auto i : scene_.vehicles->simulatedCars()) {
             scene_.doors->activateNear(scene_.vehicles->pose(i).chassis.center, 10);
         }
-        zombieDoors_.prepare(*scene_.doors, scene_.zombies, scene_.boxes.get(), &scene_.groundItems->collisionBodies());
+        zombieDoors_.prepare(*scene_.doors, scene_.zombies, *scene_.collision,
+                             scene_.boxes.get(), &scene_.groundItems->collisionBodies());
         melee_.prepare(bodies.data(),bodies.size(),&scene_.zombies,now);
         for (const auto& player : bodies) player.body.beforeStep(seconds);
         vehicleZombies_.capture(*scene_.vehicles);

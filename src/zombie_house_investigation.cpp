@@ -122,7 +122,7 @@ bool ZombieHouseInvestigation::waitForStair(const Route& route, std::size_t id, 
 
 bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& instance, float seconds,
                                     const CollisionWorld& world, ZombieCrowd& crowd,
-                                    std::optional<glm::vec3>* doorContact) {
+                                    std::optional<glm::vec3>* doorContact, const AnimatedModel* asset) {
     if (doorContact) doorContact->reset();
     const auto found = routes_.find(behavior.zombie);
     if (found == routes_.end()) { stopZombieLocomotion(instance); return false; }
@@ -152,6 +152,8 @@ bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& in
         const float speed = behavior.state != ZombieState::chasing ? 1.2f :
                             route.path.points[next].stair ? 2.f : 3.f;
         const auto velocity = offset / distance * std::min(speed*zombieWaterSpeed(start,world,offset/distance), distance / seconds);
+        if (asset && doorContact && approachZombieDoor(instance, *asset, destination, glm::length(velocity) * seconds,
+                                                       world, crowd, behavior.zombie, *doorContact)) return false;
         const auto movement = moveZombieBody(start, start + glm::vec3(velocity.x, 0, velocity.y) * seconds, world, &crowd, behavior.zombie,
                                             &behavior.groundCache, &behavior.contactCache);
         if (doorContact) *doorContact = movement.doorContact;

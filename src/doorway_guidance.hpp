@@ -20,7 +20,8 @@ DoorwayApproach streetDoorwayApproach(const CollisionWorld& world,glm::vec3 cent
 // request passage; stale requests expire, including actors entering attacks.
 class DoorwayGuidance {
 public:
-    DoorwayGuidance(float radius, float height) : bodyRadius_(radius), bodyHeight_(height) {}
+    DoorwayGuidance(float radius, float height, bool canPushDoors = false)
+        : bodyRadius_(radius), bodyHeight_(height), canPushDoors_(canPushDoors) {}
     void beginStep(float seconds);
     void erase(std::size_t id);
     void reset();
@@ -29,6 +30,7 @@ public:
 
 private:
     float bodyRadius_, bodyHeight_;
+    bool canPushDoors_;
     struct Key {
         std::uint64_t source;
         std::size_t door;

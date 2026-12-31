@@ -167,7 +167,7 @@ void propContact(bool propHitEvents) {
         // A door or prop without an impact sound must still transfer momentum.
         if (!propHitEvents) b3Shape_EnableHitEvents(boxes.colliderShape(0, 0), false);
         for (int i = 0; i < 6; ++i) {
-            contacts.prepare(doors, f.zombies, &boxes);
+            contacts.prepare(doors, f.zombies, f.collision, &boxes);
             f.physics->step(dt);
             contacts.resolve(f.zombies, i * dt);
             f.zombies.synchronizePhysics();
@@ -176,7 +176,7 @@ void propContact(bool propHitEvents) {
         require(boxes.velocity(0).z > -4.f, "Moving crate missed the upright collision proxy");
         require(f.z().downed() == (mass > 1), "Moving props ignored transferred momentum");
         if (f.z().downed()) {
-            contacts.prepare(doors, f.zombies, &boxes);
+            contacts.prepare(doors, f.zombies, f.collision, &boxes);
             require(contacts.count() == 0, "Fallen body kept its upright proxy");
         }
     }

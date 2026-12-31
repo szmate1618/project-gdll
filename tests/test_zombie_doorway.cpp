@@ -74,6 +74,44 @@ void streetAccess() {
             "An open panel against another building's wall must not grant passage");
 }
 
+void queueAtReleasedDoor() {
+    Scene scene;
+    const glm::vec3 feet(0, 0, .5f), target(0, 0, -4);
+    viewer::ZombieDoorwayGuidance zombies;
+    viewer::DoorwayGuidance walkers(.3f, 1.8f);
+    scene.doors.setAngle(0, glm::radians(45.f));
+    require(!zombies.destination(0, feet, target, scene.world),
+            "An intact half-open door must still follow the normal opening threshold");
+    scene.doors.setRestraint(0, {.05f, true});
+    require(!walkers.destination(0, feet, target, scene.world),
+            "Walkers unable to push a door must wait for clearance");
+    const auto first = zombies.destination(0, feet, target, scene.world);
+    const auto next = zombies.destination(1, {.65f, 0, .5f}, target, scene.world);
+    require(first && first->z < 0 && next && next->z > 1,
+            "A loose panel needs one attacker in the opening and others yielding");
+    scene.doors.setAngle(0, glm::radians(32.f));
+    const auto rebound = zombies.destination(0, feet, target, scene.world);
+    require(rebound && rebound->z < 0, "A small rebound must not strand the entire queue outside");
+    scene.doors.setAngle(0, 0);
+    require(!zombies.destination(0, feet, target, scene.world),
+            "A closed loose door must return to the ordinary attack approach");
+    zombies.reset();
+    scene.doors.setAngle(0, glm::radians(20.f));
+    for (int step = 0; step < 100; ++step) {
+        if (step == 50) scene.doors.setAngle(0, glm::radians(25.f));
+        zombies.beginStep(.1f);
+        require(!zombies.destination(0, feet, target, scene.world),
+                "A crowd making progress against a barricade must keep pushing together");
+    }
+    bool reserved = false;
+    for (int step = 0; step < 40; ++step) {
+        zombies.beginStep(.1f);
+        const auto next = zombies.destination(0, feet, target, scene.world);
+        reserved |= next && next->z < 0;
+    }
+    require(reserved, "A stalled partly open door must give a single attacker room to reposition");
+}
+
 void eligibilityAndLifecycle() {
     Scene scene;
     viewer::ZombieDoorwayGuidance guidance;
@@ -237,6 +275,7 @@ void gridRelocationAndRemoval() {
 int main() {
     try {
         streetAccess();
+        queueAtReleasedDoor();
         eligibilityAndLifecycle();
         arrivalUsesOriginalTarget();
         gridRelocationAndRemoval();

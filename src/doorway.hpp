@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <glm/vec3.hpp>
+#include <optional>
 
 namespace viewer {
 
@@ -15,6 +16,7 @@ struct DoorwayAperture {
     glm::vec3 center{0}, right{1, 0, 0}, outward{0, 0, 1};
     float width = 0, bottom = 0, top = 0;
     bool open = false; // At least 80 degrees; collision remains authoritative.
+    std::optional<float> releasedAngle; // Absolute radians, only after the restraint breaks.
 };
 
 } // namespace viewer

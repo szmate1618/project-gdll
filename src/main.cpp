@@ -3042,7 +3042,7 @@ int run(const Options& options) {
                 doors.activateNear(cars.pose(i).chassis.center, 10);
             }
             if (zombies) {
-                zombieDoorCollision.prepare(doors, *zombies, &boxes, &groundItems.collisionBodies());
+                zombieDoorCollision.prepare(doors, *zombies, collision, &boxes, &groundItems.collisionBodies());
             }
             vehicleZombies.capture(cars);
         };

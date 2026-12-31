@@ -23,6 +23,7 @@ bool clearOpening(const CollisionWorld& world,glm::vec3 center,glm::vec3 outward
     return true;
 }
 constexpr float clearedDistance = .8f, stallSeconds = 2.f;
+constexpr double stalledPushSeconds = 8.; // Give the group several swings to move a barricade.
 constexpr std::size_t participantLimit = 64;
 
 float horizontalSquared(glm::vec3 offset) { return offset.x * offset.x + offset.z * offset.z; }
@@ -125,16 +126,19 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
     auto approach=DoorwayApproach::direct;
     float side = 0, best = std::numeric_limits<float>::max();
     const auto previous = requests_.find(id);
-    for (const auto& door : doors) {
+    for (auto door : doors) {
         if (door.width < bodyRadius_ * 2 + .12f ||
             feet.y < door.bottom - 1.2f || feet.y + bodyHeight_ > door.top + .02f) continue;
         const float from = glm::dot(feet - door.center, door.outward);
         const float to = glm::dot(target - door.center, door.outward);
         const Key key{door.source, door.door};
         const bool retained = previous != requests_.end() && previous->second.key == key;
-        // A closing panel releases its crossing reservation, but an existing
-        // queue keeps yielding outside the swing instead of pinning it shut.
-        if (!door.open && !retained && passages_.find(key) == passages_.end()) continue;
+        if (canPushDoors_ && door.releasedAngle) {
+            // Track partly open panels before asking the crowd to yield.
+            // A loose panel that closes needs everyone pushing again.
+            if (*door.releasedAngle < glm::radians(15.f)) continue;
+            door.open = *door.releasedAngle >= glm::radians(40.f);
+        } else if (!door.open && !retained && passages_.find(key) == passages_.end()) continue;
         const float approachSide = retained ? previous->second.entrySide : (from >= 0 ? 1.f : -1.f);
         if (to * approachSide >= -.05f || from * approachSide < -clearedDistance) continue;
         const float across = std::abs(glm::dot(feet - door.center, door.right));
@@ -165,7 +169,10 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
     if (previous != requests_.end() && !(previous->second.key == key)) erase(id);
     auto [passageIt, inserted] = passages_.try_emplace(key);
     auto& passage = passageIt->second;
-    if (inserted) passage.opening = *selected;
+    if (inserted) {
+        passage.opening = *selected;
+        passage.progressSeconds = seconds_;
+    }
     // Streamed slots can acquire new geometry without changing the door ID.
     if (passage.opening.center != selected->center || passage.opening.outward != selected->outward ||
         passage.opening.width != selected->width) {
@@ -183,6 +190,20 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
     }
     auto& request = requestIt->second;
     request.feet = feet; request.step = step_; request.approach=approach;
+    if (canPushDoors_ && selected->releasedAngle) {
+        // Until the first reservation, measure progress by panel angle.
+        // Preserve pressure while the box moves. If the front rank wedges,
+        // make space for one attacker to get within reach. Small rebounds
+        // must not send the whole queue back to waiting outside.
+        if (!selected->open && !passage.opening.open) {
+            if (*selected->releasedAngle > passage.opening.releasedAngle.value_or(0.f) + glm::radians(2.f)) {
+                passage.opening.releasedAngle = selected->releasedAngle;
+                passage.progressSeconds = seconds_;
+            }
+            if (seconds_ - passage.progressSeconds < stalledPushSeconds) return std::nullopt;
+        }
+        passage.opening.open = selected->open = true;
+    }
     if (!selected->open) passage.owner.reset();
 
     const bool ramp=request.approach!=DoorwayApproach::direct;
@@ -237,7 +258,11 @@ std::optional<glm::vec3> DoorwayGuidance::destination(
         const float laneHalfWidth = std::max(.02f, selected->width * .5f - bodyRadius_ - .06f);
         const bool aligned = across <= laneHalfWidth && along <= approachDistance + .05f;
         if (aligned) passage.committed = true;
-        destination = selected->center + selected->outward * side * (passage.committed ? -exitDistance : approachDistance);
+        // In a packed queue the leader cannot retreat to the far approach
+        // point. Align laterally at the current depth, leaving room to swing.
+        const bool pushing = canPushDoors_ && selected->releasedAngle && along >= 0;
+        const float alignDistance = pushing ? std::clamp(along, .85f, approachDistance) : approachDistance;
+        destination = selected->center + selected->outward * side * (passage.committed ? -exitDistance : alignDistance);
         if (passage.committed && std::abs(glm::dot(target - selected->center, selected->right)) <= laneHalfWidth &&
             -glm::dot(target - selected->center, selected->outward) * side < exitDistance)
             destination = target; // A close remembered goal must not be overshot by the exit hint.

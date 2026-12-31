@@ -11,6 +11,7 @@ class FloorplanLayer;
 class CollisionWorld;
 class ZombieCrowd;
 struct ZombieInstance;
+struct AnimatedModel;
 
 // Sparse active routes. Graphs are looked up by building/generation on each
 // update, so streaming never leaves a borrowed graph pointer in an actor.
@@ -19,14 +20,15 @@ public:
     void setFloorplans(const FloorplanLayer* floorplans);
     void updatePlayers(const ZombiePlayer& player, const std::vector<ZombiePlayer>* players);
     bool prepare(ZombieBehavior& behavior, glm::vec3 feet);
-    // Optional output receives a door contact from this movement only.
+    // With an attack model, also stop at arm's reach of a blocking door.
     bool move(ZombieBehavior& behavior, ZombieInstance& instance, float seconds,
               const CollisionWorld& world, ZombieCrowd& crowd,
-              std::optional<glm::vec3>* doorContact = nullptr);
+              std::optional<glm::vec3>* doorContact = nullptr, const AnimatedModel* asset = nullptr);
     bool beginSearch(ZombieBehavior& behavior, const ZombieInstance& instance, double now);
     // Returns true when the search is over, including loss of the resident graph.
     bool stepSearch(ZombieBehavior& behavior, ZombieInstance& instance, float seconds, double now,
-                    const CollisionWorld& world, ZombieCrowd& crowd, std::optional<glm::vec3>& doorContact);
+                    const CollisionWorld& world, ZombieCrowd& crowd, std::optional<glm::vec3>& doorContact,
+                    const AnimatedModel* asset = nullptr);
     void followNoise(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 sound, double now);
     void erase(std::size_t id) { routes_.erase(id); }
     void clear() { routes_.clear(); flights_.clear(); }
