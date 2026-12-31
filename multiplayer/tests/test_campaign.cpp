@@ -50,6 +50,29 @@ void checkpointSupplies() {
     state.collected=1u<<28;
     rejects([&] { encodeCheckpoint(state); });
 }
+void checkpointWindows() {
+    CampaignCheckpoint state;
+    constexpr std::uint32_t impactTick=1810*60;
+    state.windows={{5,6000},{4,1200,3700,91,157,true,impactTick}};
+    auto encoded=encodeCheckpoint(state);
+    require(state.windows.back().breakTick==impactTick,"Saving stopped a live window break");
+    state.windows.back().breakTick=0;
+    require(encoded==encodeCheckpoint(state),"Campaign saved a session-relative glass break tick");
+
+    // Reproduce an existing checkpoint. The final window tick precedes four
+    // empty lists (doors, boxes, furnished buildings and furnished apartments).
+    const auto offset=encoded.size()-5*sizeof(std::uint32_t);
+    for (unsigned i=0;i<sizeof(impactTick);++i)
+        encoded.at(offset+i)=static_cast<std::uint8_t>(impactTick>>(8*i));
+    const auto restored=decodeCheckpoint(encoded);
+    const auto& pane=restored.windows.at(1);
+    require(pane.breakTick==0 && pane.id==4 && pane.angle==1200 && pane.breakAngle==3700 &&
+            pane.u==91 && pane.v==157 && pane.outward && restored.windows.at(0).angle==6000,
+            "Restored glass must be settled with the original impact and hinge angles");
+
+    state.windows.front().breakTick=impactTick;
+    rejects([&] { encodeCheckpoint(state); }); // An intact pane cannot have a break tick.
+}
 void checkpointHealth() {
     // Both records have identical float scores. Only the first is lethal.
     CampaignCheckpoint state;
@@ -1165,6 +1188,7 @@ int main(int argc,char** argv) {
         }
         checkpointHealth();
         checkpointSupplies();
+        checkpointWindows();
         saveManagement(argv[2]);
         CampaignSaves saves(argv[2]);
         auto run=saves.create("Friday group <&>");

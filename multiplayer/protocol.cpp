@@ -1680,6 +1680,12 @@ void payload(Wire& w, ZombieSetupAck& ack) {
     });
     uniqueIds(ack.zombies);
 }
+// Shard flight uses the live server's tick. Zero reconstructs the settled
+// debris on both fresh saves and checkpoints written by an earlier host.
+void settleCheckpointGlass(CampaignCheckpoint& state) {
+    for (auto& window:state.windows)
+        if (window.broken()) window.breakTick=0;
+}
 // Disk format version is independent of the session protocol. Only the durable
 // record codecs are shared. Packet budgets never apply to a whole campaign.
 void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
@@ -1766,6 +1772,7 @@ void payload(Wire& w, CharacterAppearanceChunk& chunk) {
 }
 std::vector<std::uint8_t> encodeCheckpoint(const CampaignCheckpoint& checkpoint) {
     auto state=checkpoint;
+    settleCheckpointGlass(state);
     Wire w;
     w.capacity=checkpointLimit;
     checkpointRecords(w,state);
@@ -1779,6 +1786,7 @@ CampaignCheckpoint decodeCheckpoint(const std::vector<std::uint8_t>& encoded) {
     CampaignCheckpoint state;
     checkpointRecords(w,state);
     if (w.offset!=w.size) throw std::runtime_error("Trailing campaign checkpoint data");
+    settleCheckpointGlass(state);
     return state;
 }
 std::vector<std::uint8_t> encode(const Message& message) {

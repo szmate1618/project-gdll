@@ -134,6 +134,10 @@ on the clock of a fresh session, which starts at zero. Resetting a mission
 applies that same delay to the current clock. A saved deadline more than one
 shot interval ahead is stale, so the weapon is ready immediately.
 
+Broken windows keep their hinge angles and impact details. When you reopen
+a campaign or reset a mission, glass fragments are already settled on nearby
+surfaces. Fresh breaks still animate for players in the live session.
+
 The run header records `last_item_id`. The server issues consecutive
 numbers across all campaign kits and supplies, including crates and lids.
 Each item keeps its prototype, so several hunting knives can share a model
