@@ -9,6 +9,8 @@ working agreements and verification steps.
 | Work area | Start here |
 | --- | --- |
 | Visual effects backlog | [Remaining weather, lighting and vehicle ideas](../tasks/visual-effects.md) |
+| Zombie melee backlog | [Arm interception, injuries, attack timing and repeated wound hits](../tasks/zombie-melee.md) |
+| Player attribute backlog | [Anatomical Knowledge and visibility of zombie joints](../tasks/anatomical-knowledge.md) |
 | Firearm handling backlog | [Automatic weapon resting](../tasks/automatic-weapon-resting.md), [realistic reloads](../tasks/realistic-reloads.md) |
 | Firearm audio backlog | [Audible ammunition feedback](../tasks/audible-ammunition-feedback.md), [environment-dependent gunshot audio](../tasks/environmental-gunshot-audio.md) |
 | Map generation backlog | [Walls and retaining walls in Gödöllő and Máriabesnyő](../tasks/mapped-walls.md) |
