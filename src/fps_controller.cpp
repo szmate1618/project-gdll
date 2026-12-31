@@ -579,7 +579,11 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
     const double accumulated = accumulator_;
     while (accumulator_ + 1.0e-9 >= static_cast<double>(config_.fixedDt)) {
         PlayerNoiseMotion before{feet_, grounded_, water_.swimming};
-        step(config_.fixedDt, input, world, jumpQueued_, landing);
+        const bool vaulting = vault_.has_value();
+        // Audio follows each touchdown. Damage uses the strongest in the update.
+        PlayerLanding impact;
+        step(config_.fixedDt, input, world, jumpQueued_, impact);
+        if (impact.speed > landing.speed) landing = impact;
         lean_ = posture_ > 1 || vault_ ? 0 : updatePlayerLean(lean_, input.lean, config_.fixedDt,
             feet_ + glm::vec3(0, eyeHeight(), 0), eyeHeight(), bodyYawDegrees_, world);
         const bool effort = input.run && (input.forward || input.right || input.jump || input.crouch);
@@ -589,8 +593,9 @@ PlayerLanding FPSController::update(float dt, const FPSInput& input, const Colli
             if (before.grounded && grounded_)
                 before.feet += glm::vec3(vehicleCarry_.x, 0, vehicleCarry_.y) * config_.fixedDt;
             const bool quiet = stance_ != PlayerStance::Standing;
+            const bool vaultLanding = vaulting && grounded_ && impact.speed == 0;
             const auto emitted = noiseEmitter_.update(config_.fixedDt, before,
-                {feet_, grounded_, water_.swimming, quiet, bodyYawDegrees_},
+                {feet_, grounded_, water_.swimming, quiet, bodyYawDegrees_, impact.speed, vaultLanding},
                 input.run && (water_.swimming || !quiet), world.water().immersion(feet_),
                 input.forward || input.right || input.jump || input.crouch);
             noises_.insert(noises_.end(), emitted.begin(), emitted.end());

@@ -155,6 +155,24 @@ int main(int argc, char** argv) {
             }
         }
         require(audio.stats().effects > 6, "Remote movement did not synthesize local footsteps without sound events");
+        // Use exact remote samples so interpolation does not change the test speeds.
+        const auto remoteTouchdown = [&](float speed) {
+            const auto before = audio.stats().effects;
+            for (const bool grounded : {false, true}) {
+                multiplayer::Snapshots samples;
+                auto sample = next;
+                auto& pose = sample.players[1].movement;
+                pose.grounded = grounded;
+                pose.verticalVelocity = grounded ? 0.f : -speed;
+                if (!grounded) pose.feet.y += speed / 60.f;
+                samples.push(sample, 1.5);
+                samples.apply(scene, 1.5);
+                audio.update(camera, scene, samples, 1, 1.f/60, 1.5);
+            }
+            return audio.stats().effects - before;
+        };
+        require(remoteTouchdown(.7f) == 0 && remoteTouchdown(4.f) == 1,
+                "Only the hard remote landing should play a sound");
         scene.zombies.assets.emplace_back().skeleton.resize(1);
         scene.zombies.instances.emplace_back().removed = true;
         multiplayer::ZombieSetup setup; setup.version = 1;

@@ -2666,9 +2666,9 @@ the server's simulation.
 at an X/Y/Z position. Source levels are dB at **one meter**. Perceived level is
 `source dB - 20 * log10(max(distance in meters, 1))`, using 3D distance. This is
 a simple game model: walls, vegetation, and materials do not attenuate noise.
-The tunable levels in `src/noise.hpp` are **40 dB walking**, **50 dB running**,
-and **55 dB landing**, with a **20 dB hearing threshold**. These make walking
-audible at 10 m, running at roughly 32 m, and landing at roughly 56 m.
+At the **20 dB hearing threshold**, **40 dB walking** carries 10 m and
+**48 dB running** carries about 25 m. A running [twig snap](AUDIO.md#undergrowth-contact)
+can carry about 40 m. Footsteps and brush contact are separate stimuli.
 Standalone and multiplayer firearm shots emit **110 dB**, independently of audio
 playback, once per accepted shot including shotgun volleys. Misses and cover do
 not suppress this noise. Grenades emit **130 dB** on detonation, not on throwing.
@@ -2711,11 +2711,15 @@ At steady forward speeds of 3 and 6 m/s, successive steps are about 290 and
 sideways speed, so the server can reproduce the cadence without rendering
 a character. Crouching, crawling, standing still, pushing against a wall,
 jumping, falling and free flight produce no footsteps. Water splashes and
-foliage contacts have separate triggers. A transition from airborne to grounded emits one landing noise,
-including after a jump or fall. Spawning or switching into walking mode does
-not emit landing noise. The same actions also drive footsteps/landing playback
-through the separate [audio layer](AUDIO.md); muting or unavailable audio never
-changes these perception events.
+foliage contacts have separate triggers.
+
+Dry landings use the downward speed immediately before contact. The
+[landing curve](../src/noise.cpp) converts that speed to an equivalent drop
+in metres using `speed² / (2 × 9.81)`. Settling below 5 cm is silent. The level
+interpolates between 35 dB at 5 cm, 40 dB at 20 cm, 47 dB at 50 cm, 52 dB at
+1 m and a maximum of 60 dB at 3 m. A scripted vault or pull-up plants the
+feet once at running-step volume. The separate [audio layer](AUDIO.md)
+plays these actions independently of AI hearing.
 
 Investigating zombies walk at **1.2 m/s** and chasing zombies run at **3 m/s**
 with faster strides. When sight is lost, they continue to the last seen position.

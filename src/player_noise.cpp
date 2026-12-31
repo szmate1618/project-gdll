@@ -38,7 +38,10 @@ std::vector<NoiseEvent> PlayerNoiseEmitter::update(float seconds, const PlayerNo
         return noises;
     }
     if (!before.grounded && after.grounded) {
-        noises.push_back({after.feet, landingDecibels, NoiseEvent::Kind::landing});
+        if (after.vaultLanding)
+            noises.push_back({after.feet, runningFootstepDecibels, NoiseEvent::Kind::landing});
+        else if (const auto landing = playerLandingNoise(after.feet, after.landingSpeed))
+            noises.push_back(*landing);
         reset();
         return noises;
     }

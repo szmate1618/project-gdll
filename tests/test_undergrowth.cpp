@@ -55,12 +55,15 @@ void cadence() {
                 "Moving shrubs must rustle with bounded cadence at every refresh rate");
         bool crack=false;
         for (const auto& event:running) {
-            require(event.noise.decibels>50,"Running dry undergrowth must exceed normal running steps");
-            crack|=event.noise.kind==viewer::NoiseEvent::Kind::twigSnap;
+            const bool snapped=event.noise.kind==viewer::NoiseEvent::Kind::twigSnap;
+            require((snapped || event.noise.kind==viewer::NoiseEvent::Kind::dryRustle) &&
+                    event.noise.decibels==(snapped?52.f:49.f),"Wrong dry running contact level");
+            crack|=snapped;
         }
         require(crack,"Running through dry shrubs never snapped a twig");
         for (const auto& event:walking)
-            require(event.noise.kind==viewer::NoiseEvent::Kind::dryRustle,"Walking produced a running-only twig snap");
+            require(event.noise.kind==viewer::NoiseEvent::Kind::dryRustle && event.noise.decibels==47.f,
+                    "Dry walking contact should rustle at 47 dB");
     }
     auto overlap=source;
     for (int i=0;i<20;++i) overlap.instances.push_back(source.instances[0]);

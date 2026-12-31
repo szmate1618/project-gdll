@@ -97,8 +97,14 @@ void ClientAudio::remoteMovement(const Scene& scene, const Snapshots& snapshots,
                 glm::length(glm::vec2(delta.x, delta.z)) / seconds > 4;
             // Water strokes and entries arrive as authoritative, deduplicated sound events.
             if (scene.collision->water().immersion(state.feet) > .04f) audio.steps.reset();
-            else movementSounds(audio.steps.update(seconds, {audio.previous.feet, audio.previous.grounded},
-                {state.feet, state.grounded, false, state.stance != viewer::PlayerStance::Standing, state.bodyYawDegrees}, running));
+            else {
+                // The grounded snapshot has already zeroed the vertical velocity.
+                // Use the last airborne sample for remote playback only.
+                const auto& previous = audio.previous;
+                movementSounds(audio.steps.update(seconds, {previous.feet, previous.grounded},
+                    {state.feet, state.grounded, false, state.stance != viewer::PlayerStance::Standing,
+                     state.bodyYawDegrees, -previous.verticalVelocity, previous.vault && state.grounded}, running));
+            }
             if (const auto event = audio.shrubs.update(seconds,
                     shrubMotion(audio.previous, false), shrubMotion(state, running), scene.undergrowth))
                 viewer::playUndergrowth(system_, *event);

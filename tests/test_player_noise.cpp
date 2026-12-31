@@ -21,10 +21,10 @@ void propagation() {
             "Tenfold distance loses twenty decibels");
     require(viewer::noiseLevelAt(walk, {0, 0, 0}) == walk.decibels &&
             viewer::noiseLevelAt(walk, {0.1f, 0, 0}) == walk.decibels, "Near-source levels remain finite");
-    require(viewer::noiseLevelAt({walk.position, viewer::runningFootstepDecibels}, {30, 0, 0}) >=
-                viewer::zombieHearingThresholdDecibels, "Running is audible farther than walking");
-    require(viewer::noiseLevelAt({walk.position, viewer::landingDecibels}, {50, 0, 0}) >=
-                viewer::zombieHearingThresholdDecibels, "Landing is louder than running");
+    const viewer::NoiseEvent run{walk.position, viewer::runningFootstepDecibels};
+    require(viewer::noiseLevelAt(run, {25, 0, 0}) >= viewer::zombieHearingThresholdDecibels &&
+            viewer::noiseLevelAt(run, {26, 0, 0}) < viewer::zombieHearingThresholdDecibels,
+            "Running should carry about 25 meters");
     const float nan = std::numeric_limits<float>::quiet_NaN();
     require(viewer::noiseLevelAt(walk, {nan, 0, 0}) == -std::numeric_limits<float>::infinity(),
             "Invalid listener cannot hear noise");
@@ -68,11 +68,24 @@ void cadenceAndMovement() {
     require(emitter.update(1.0f / 6, {{1, 0, 0}, true}, {{2, 0, 0}, true}, true).size() == 1,
             "Changing speed retains fractional cadence and applies the new rate");
     emitter.reset();
-    const auto landing = emitter.update(0.1f, {{0, 1, 0}, false}, {{0, 0, 0}, true}, true);
-    require(landing.size() == 1 && landing[0].decibels == viewer::landingDecibels && landing[0].position == glm::vec3(0),
-            "Landing emits exactly one louder noise at the landing feet");
+    viewer::PlayerNoiseMotion landed{{0, 0, 0}, true};
+    landed.landingSpeed = 4.43f;
+    const auto landing = emitter.update(0.01f, {{0, .002f, 0}, false}, landed, true);
+    require(landing.size() == 1 && std::abs(landing[0].decibels - 52) < .1f && landing[0].position == glm::vec3(0),
+            "The speed at impact determines loudness even when the last step barely moves");
     require(landing[0].kind == viewer::NoiseEvent::Kind::landing, "Landing action is explicit for playback routing");
     require(emitter.update(1, {{0, 0, 0}, true}, {{0, 0, 0}, true}, true).empty(), "A landing event is not repeated");
+}
+
+void landingLevels() {
+    for (float speed : {-1.f, 0.f, .98f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+        require(!viewer::playerLandingNoise({}, speed), "Settling or invalid speed should be silent");
+    struct Sample { float speed, db; };
+    for (const auto sample : {Sample{1.f, 35.f}, Sample{1.98f, 40.f}, Sample{2.5f, 42.8f},
+                              Sample{3.13f, 47.f}, Sample{3.8f, 49.4f}, Sample{6.26f, 56.f}, Sample{45.f, 60.f}}) {
+        const auto sound = viewer::playerLandingNoise({}, sample.speed);
+        require(sound && std::abs(sound->decibels - sample.db) < .1f, "Unexpected landing noise curve");
+    }
 }
 
 viewer::Model ground() {
@@ -92,6 +105,19 @@ viewer::Model ground() {
 
 void physicsIntegration() {
     const viewer::CollisionWorld world(ground());
+    // Campaign deployment starts airborne even a few centimetres above support.
+    for (const float dt : {1.f/30, 1.f/60, 1.f/240}) {
+        viewer::FPSController player;
+        require(player.startFalling({0, player.config().eyeHeight + .025f, 0}, world),
+                "Could not start just above the ground");
+        bool touched = false;
+        for (int i = 0; i < 60; ++i) {
+            const auto impact = player.update(dt, {}, world);
+            touched |= impact.speed > 0;
+            require(player.noises().empty(), "Campaign spawn settling alerted nearby listeners");
+        }
+        require(touched && player.grounded(), "The settling case must actually touch down");
+    }
     for (const bool running : {false, true}) {
         // Exercise render updates both faster and slower than fixed physics.
         for (const float dt : {1.0f / 30, 1.0f / 240}) {
@@ -102,7 +128,7 @@ void physicsIntegration() {
             for (int frame = 0; frame < frames; ++frame) {
                 player.update(dt, {1, 0, 0, running, false}, world);
                 for (const auto& event : player.noises()) {
-                    require(event.decibels != viewer::landingDecibels, "Spawning is not a landing noise");
+                    require(event.kind == viewer::NoiseEvent::Kind::footstep, "Spawning is not a landing noise");
                     ++steps;
                 }
             }
@@ -132,7 +158,9 @@ void physicsIntegration() {
         for (int frame = 0; frame < 240; ++frame) {
             player.update(1.0f / 120, {0, 0, 0, false, jump && frame == 0}, world);
             for (const auto& event : player.noises()) {
-                require(event.decibels == viewer::landingDecibels, "Stationary jump/fall only emits landing noise");
+                require(event.kind == viewer::NoiseEvent::Kind::landing, "Stationary jump/fall only emits landing noise");
+                require(jump ? event.decibels > 48 && event.decibels < 51 : event.decibels == 60,
+                        "A normal jump should land more quietly than a four-meter drop");
                 require(std::abs(event.position.y) < 0.01f, "Landing noise uses the actual supporting ground");
                 ++landings;
             }
@@ -165,6 +193,7 @@ int main() {
     try {
         propagation();
         cadenceAndMovement();
+        landingLevels();
         physicsIntegration();
         std::cout << "Player noise tests passed\n";
         return 0;

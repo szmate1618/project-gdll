@@ -59,6 +59,7 @@ void crossing(int rate, float z) {
         const auto state = player.movementState();
         for (const auto& event : player.noises()) if (event.kind == NoiseEvent::Kind::landing) {
             ++landings;
+            require(event.decibels == runningFootstepDecibels, "A controlled vault should land at running-step volume");
             require(glm::distance(event.position, glm::vec3(0,.002f,-.94f)) < .001f,
                     "Vault missed the selected landing");
         }

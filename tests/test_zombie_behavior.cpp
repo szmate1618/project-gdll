@@ -312,14 +312,16 @@ void hearingThresholdAndEligibility() {
     invalid.makeNoise({0, 0, 0}, 100);
     require(state(invalid) == ZombieState::idle, "Invalid or horizontally coincident noises cannot set a direction");
 
-    auto farther = crowd({{0, 0, 30}, {0, 0, 50}});
+    auto farther = crowd({{0, 0, 25}, {0, 0, 50}, {0, 0, 26}});
     farther.chase(0.1f, {0, 0, -20}, clear);
     farther.makeNoise({0, 0, 0}, viewer::runningFootstepDecibels);
-    require(state(farther, 0) == ZombieState::looking && state(farther, 1) == ZombieState::idle,
-            "Running wakes a zombie at 30 m but not 50 m");
-    farther.makeNoise({0, 0, 0}, viewer::landingDecibels);
+    require(state(farther, 0) == ZombieState::looking && state(farther, 1) == ZombieState::idle &&
+            state(farther, 2) == ZombieState::idle, "Running should reach 25 m and fall below threshold by 26 m");
+    const auto landing = viewer::playerLandingNoise({}, 6.26f);
+    require(landing.has_value(), "A hard landing must make noise");
+    farther.makeNoise(*landing);
     require((state(farther, 1) == ZombieState::looking || state(farther, 1) == ZombieState::investigating) &&
-            farther.instances[1].heardNoiseRevision == 1, "Landing must trigger a normal hearing reaction at 50 m");
+            farther.instances[1].heardNoiseRevision == 1, "A hard landing must trigger a normal hearing reaction at 50 m");
 }
 
 void radioAttraction() {

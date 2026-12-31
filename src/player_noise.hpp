@@ -11,6 +11,8 @@ struct PlayerNoiseMotion {
     bool grounded = false, swimming = false;
     bool quiet = false; // Crouched or prone.
     float yawDegrees = 0;
+    float landingSpeed = 0; // Downward m/s at touchdown in this step.
+    bool vaultLanding = false; // Scripted foot plant without a ballistic impact.
 };
 
 // Silent simulation events, driven by actual movement in player physics steps.

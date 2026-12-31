@@ -143,7 +143,8 @@ std::optional<UndergrowthEvent> UndergrowthEmitter::update(float seconds,const U
     sinceEvent_=0; contactDistance_=0;
     const bool crack=combined.dry&&after.running&&((events_+seed_)%3==0);
     const auto kind=crack?NoiseEvent::Kind::twigSnap:combined.dry?NoiseEvent::Kind::dryRustle:NoiseEvent::Kind::rustle;
-    float decibels=crack?58.f:combined.dry?(after.running?55.f:47.f):(after.running?52.f:45.f);
+    float decibels = combined.dry ? 47.f : 45.f;
+    if (after.running) decibels = crack ? 52.f : combined.dry ? 49.f : 46.f;
     if (after.height<.8f) decibels-=10; else if (after.height<1.4f) decibels-=6;
     const float gainScale=after.height<.8f?.32f:after.height<1.4f?.5f:1.f;
     return UndergrowthEvent{{combined.position,decibels,kind},after.running,events_++,gainScale};

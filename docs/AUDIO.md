@@ -502,11 +502,11 @@ or leaving schedules no new sounds; the current one-shot finishes naturally.
 No per-shrub loop or per-contact file decoding is created. Existing fixed effect
 voice limits apply.
 
-Mapped plants use the leafy walk/run levels of 45/52 dB at one meter.
+Mapped plants use the leafy walk/run levels of 45/46 dB at one meter.
 A stable 25% subset of generated forest shrubs is tagged dry independently of
-position, size or forest visibility. Dry walk/run rustle is 47/55 dB.
+position, size or forest visibility. Dry walk/run rustle is 47/49 dB.
 Every third running dry contact, offset by player ID
-in multiplayer, produces a 58 dB twig snap. Crouching reduces noise by 6 dB and
+in multiplayer, produces a 52 dB twig snap. Crouching reduces noise by 6 dB and
 prone movement by 10 dB. These are game tuning values, separate from audio gain.
 
 Single player routes each event independently to playback and zombie hearing.
@@ -540,8 +540,7 @@ they are not a whole-game FPS benchmark.
 
 `NoiseEvent` retains simulation position and game-tuned decibels. Footstep and
 landing events also identify their action, so presentation can select a sound
-without interpreting AI hearing levels. The existing AI handler receives the same
-events and propagation values as before. The audio backend has no dependency on
+without interpreting [AI hearing levels](VIEWER.md#zombie-crowd). The audio backend has no dependency on
 hearing thresholds or AI state and never calls `ZombieLayer::makeNoise`.
 
 Muting, missing files, playback voice limits, and device failures cannot suppress
@@ -584,6 +583,10 @@ can vary on stairs, slopes and turns. Crouched and prone movement is silent
 for footsteps, while splashes, landings and rustling remain audible.
 Other players' footsteps/landings and foliage contacts are reconstructed from
 interpolated movement, with initial baselines and teleport/vehicle resets.
+For remote landing playback the last airborne velocity approximates the impact.
+Local prediction and the server use the measured speed before ground contact.
+Small settling motions produce no landing cue. Audible landings retain the same
+playback gain regardless of how far the simulation noise travels.
 No movement-sound packets are sent.
 
 Every 0.2 s, the client samples at most ten tracked zombie IDs to fill a small

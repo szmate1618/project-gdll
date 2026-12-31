@@ -124,7 +124,7 @@ void movement(const Masks& masks) {
                 after.feet.z -= .2f;
                 if (auto event = emitter.update(.05f,before,after,index)) {
                     require(event->noise.kind==NoiseEvent::Kind::rustle &&
-                            event->noise.decibels==(running ? 52 : 45),
+                            event->noise.decibels==(running ? 46 : 45),
                             "Mapped foliage must use leafy bush noise levels");
                     heard = true;
                 }
