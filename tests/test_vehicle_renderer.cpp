@@ -432,9 +432,15 @@ void remoteHeadlights(const viewer::Model& model) {
             std::abs(rangeAt(25) - 55.3125f) < .01f && std::abs(rangeAt(30) - 45) < .01f &&
             std::abs(rangeAt(35) - 34.6875f) < .01f && std::abs(rangeAt(40) - 30) < .01f && rangeAt(80) == 30,
             "Remote beams must shorten smoothly from 60 m to 30 m between 20 m and 40 m from the lamps");
-    for (const int meters : {2, 10, 30}) {
+    renderer.setRemoteHeadlightRange(30);
+    require(rangeAt(10) == 30 && std::abs(rangeAt(20) - 30) < .01f &&
+            std::abs(rangeAt(25) - 27.65625f) < .01f && std::abs(rangeAt(30) - 22.5f) < .01f &&
+            std::abs(rangeAt(35) - 17.34375f) < .01f && std::abs(rangeAt(40) - 15) < .01f && rangeAt(80) == 15,
+            "The 30 m preset must shorten smoothly to 15 m between 20 m and 40 m from the lamps");
+    for (const int meters : {2, 10}) {
         renderer.setRemoteHeadlightRange(meters);
-        require(rangeAt(10) == meters && rangeAt(80) == meters, "Shorter presets must cap nearby and distant beams");
+        require(rangeAt(10) == meters && rangeAt(30) == meters && rangeAt(80) == meters,
+                "The 2 m and 10 m presets must stay fixed at every camera distance");
     }
     renderer.setRemoteHeadlightRange(2);
     renderer.render(camera);

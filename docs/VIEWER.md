@@ -776,8 +776,9 @@ view. Choose **Off**, **2 m**, **10 m**, **30 m** or **60 m** under
 **F12 → Graphics**. Off hides their headlamps' glow and removes their beams
 from surfaces and rain. It leaves brake and reverse lights alone. Your car
 keeps its full 60 m beam as a driver or passenger. When you get out, the
-limit applies to that car too. The default **60 m** uses the
-[distance-based range](#prototype-vehicles). Shorter presets cap that range.
+limit applies to that car too. The **30 m** and **60 m** presets
+[shorten distant beams](#prototype-vehicles) to 15 m and 30 m respectively.
+The **2 m** and **10 m** presets stay fixed.
 The game saves `graphics.remote_headlight_range_meters` in metres, with
 `0` for Off. Older settings keep the 60 m default.
 
@@ -3781,11 +3782,12 @@ half power. The [beam profile](../shaders/headlight.glsl) spreads down
 and sideways near the bumper, blending into a 25° half-angle cone at 8 m.
 All beams aim about three degrees down and fade over the last quarter
 of their range, except for the 2 m preset which starts fading at 1.06 m.
-Your car always gets 60 m. By default, other drivers' beams reach
-60 m when their working lamps are within 20 m of the camera. As the
-camera-to-lamp distance increases from 20 to 40 m, their range shortens
-smoothly to 30 m and stays there beyond 40 m. You can shorten or disable
-other cars' headlights in [Graphics](#settings). Empty cars keep their
+Your car always gets 60 m. For other cars, the 30 m and 60 m presets
+use their full range when the working lamps are within 20 m of the camera.
+As the lamps move from 20 to 40 m away, the range shortens smoothly
+to half the selected distance and stays there beyond 40 m. The 2 m
+and 10 m presets stay fixed. Choose a range or turn off other cars'
+headlights in [Graphics](#settings). Empty cars keep their
 headlights off. The beam follows the chassis day and night, illuminates
 rain and uses no separate shadow map. Sitting in a car switches off your
 handheld flashlight.
@@ -6325,7 +6327,7 @@ at noon. `viewer_vehicle_renderer`
 compares a shaded wall at noon with both lights off, the flashlight on and
 headlights on, including a check with the surface buffer enabled. It
 also checks empty cars, continuous coverage ahead of the bumper,
-overlapping beams, the 30–60 m headlight transition, the 2 m brake and
+overlapping beams, both adaptive and fixed headlight ranges, the 2 m brake and
 reverse light limit, switching cars and disabling vehicle lighting.
 For synthetic flashlight captures, run
 `./build/test_shadow_renderer build/flashlight-check`; it writes `.on.ppm` and

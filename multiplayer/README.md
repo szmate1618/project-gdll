@@ -1721,15 +1721,17 @@ retained/resubmitted normally but never replayed as walking movement. Lighting
 uses the shared server tick and matching day/night settings. Headlights work at
 any hour, even when stopped. Empty cars keep their headlights off.
 Your car's headlights share a single 60 m beam. If one breaks, the beam
-moves to the working lamp at half power. Other drivers also get 60 m beams
-when their lamps are within 20 m of your camera. Their range shortens
-smoothly to 30 m as the lamps move from 20 to 40 m away and stays at
-30 m beyond that. Brake and reverse lights reach 2 m.
+moves to the working lamp at half power. Brake and reverse lights reach 2 m.
+
 Under **F12 → Graphics**, set **Other cars' headlights** to **Off**, **2 m**,
-**10 m**, **30 m** or **60 m** (default) to limit these beams locally. Off
-also hides their headlamp glow. Your car keeps its full range while you
-drive or ride as a passenger. As soon as you get out, the limit applies
-to that car too. Brake and reverse lights are unaffected.
+**10 m**, **30 m** or **60 m** (default) to limit these beams locally.
+The 30 m and 60 m presets keep their full range within 20 m of your camera.
+As the lamps move from 20 to 40 m away, their beams shorten smoothly to
+half the selected range. Beyond 40 m they stay at 15 m and 30 m respectively.
+The 2 m and 10 m presets stay fixed. Off also hides other cars' headlamp glow.
+Your car keeps its full range while you drive or ride as a passenger.
+As soon as you get out, the limit applies to that car too. Brake and
+reverse lights are unaffected.
 **Vehicle lights illuminate surroundings** under **Meshes and lighting**
 controls projected light from all vehicles, including yours, while leaving
 enabled lenses lit. Beams follow each car's

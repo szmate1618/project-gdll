@@ -14,6 +14,12 @@
 
 namespace viewer {
 namespace {
+float remoteBeamRange(float preset, float distanceToLamps) {
+    // The 2 m and 10 m beams already stop short of the foreground on distant cars.
+    if (preset < 30.f) return preset;
+    return glm::mix(preset, .5f * preset, glm::smoothstep(20.f, 40.f, distanceToLamps));
+}
+
 // Cache the same lattice as stainNoise in basic.frag. The entire fleet
 // shares one 512 KiB texture. The grid covers the fitted panel coordinates
 // at both the chip and scratch frequencies, including the Ural.
@@ -563,13 +569,10 @@ void Renderer::addVehicleLights(SceneBeams& beams, std::size_t index, glm::vec3 
         const float spread = working == 2 ? 5.5f * glm::dot(gap, gap) : 0.f;
         const auto direction = box.rotation * glm::normalize(glm::vec3(0, -.055f, -1));
         const auto down = box.rotation * glm::normalize(glm::vec3(0, -1, .055f));
-        // Shorten distant oncoming beams before they cover the foreground.
         // Measure from the working lamps so the same rule applies on foot.
         const auto offset = origin - eye;
         const float distance = glm::length(offset);
-        constexpr float fullRange = remoteHeadlightRanges.back();
-        const float range = occupied ? fullRange : std::min(float(remoteHeadlightRange_),
-            glm::mix(fullRange, 30.f, glm::smoothstep(20.f, 40.f, distance)));
+        const float range = occupied ? remoteHeadlightRanges.back() : remoteBeamRange(remoteHeadlightRange_, distance);
         SceneBeams::HeadlightBeam beam{{origin, range}, {direction, float(working)}, {down, spread}};
         if (vehicleLighting_ && weather_.rain > 0.f) beams.rainHeadlights[index] = beam;
 
