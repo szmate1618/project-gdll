@@ -38,6 +38,8 @@ public:
     std::vector<viewer::GrenadeExplosion> explosions(double now) const;
     const viewer::FireEffects& fireEffects() const { return fire_; }
     double animationSeconds() const { return renderTick_ / 60; }
+    // Calendar and weather at the same buffered instant as the rendered scene.
+    double worldSeconds() const { return worldTick_ / 60; }
     // Unbuffered server time used by the vehicles and the FM broadcast.
     double estimatedServerSeconds(double now) const;
     // Stable IDs in ascending order, including entries waiting for their first
@@ -71,7 +73,7 @@ private:
     BloodPlayback blood_;
     viewer::FireEffects fire_;
     ZombiePresentationClock zombieClock_;
-    double received_ = 0, renderTick_ = 0, propRenderTick_ = 0, transitSeconds_ = 0;
+    double received_ = 0, renderTick_ = 0, worldTick_ = 0, propRenderTick_ = 0, transitSeconds_ = 0;
     // Direct stable-ID lookup lives on the heap. Replica payloads are allocated
     // lazily; frame work visits only the sorted, bounded tracked-ID list.
     std::vector<std::unique_ptr<ZombieReplica>> zombies_;

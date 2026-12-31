@@ -352,7 +352,9 @@ public:
     void setDayNightLighting(const DayNightLighting& lighting) { dayNight_ = lighting; }
     // Prepare optional passes once at load. Only enabled effects need resources.
     void configureWeather(const WeatherOptions& options, const CollisionWorld& world, bool sky, RainEffects rain);
-    void setWeather(const WeatherState& state);
+    // Match cloud positions to the clock used to sample sunlight and moonlight.
+    // Without an explicit time the viewer uses its animation clock.
+    void setWeather(const WeatherState& state, std::optional<double> weatherSeconds = {});
     void setSky(bool enabled, bool clouds = false);
     // The static world must outlive the effect. Pass nullptr to release it.
     void setFogPatches(const CollisionWorld* world);
@@ -1252,6 +1254,7 @@ private:
     struct GroundEffects;
     std::unique_ptr<GroundEffects> groundEffects_;
     WeatherState weather_;
+    std::optional<double> weatherSeconds_;
     std::unique_ptr<RainRenderer> rain_;
     bool flashlightDustEnabled_ = false;
     std::unique_ptr<FlashlightDust> flashlightDust_;

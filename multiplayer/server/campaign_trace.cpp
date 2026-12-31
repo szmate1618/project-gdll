@@ -145,10 +145,10 @@ public:
                       << " write_error=" << !output_ << '\n';
     }
 
-    void step(std::uint64_t tick, double seconds, std::uint32_t mission, std::uint32_t attempt) override {
+    void step(std::uint64_t tick, double seconds, double hour, std::uint32_t mission, std::uint32_t attempt) override {
         if (attempt != time_.attempt) std::fill(nextIdle_.begin(), nextIdle_.end(), 0);
         samplePositions = attempt != time_.attempt || tick % 30 == 0;
-        time_ = {tick, seconds, scene_.dayNight.hourAt(seconds), mission, attempt};
+        time_ = {tick, seconds, hour, mission, attempt};
         if (!samplePositions) return;
         for (const auto& [id, player] : players_) if (player.playing()) {
             Row row;

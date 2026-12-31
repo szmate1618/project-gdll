@@ -21,7 +21,7 @@ void Snapshots::resetConnection(Scene& scene) {
     zombies_.clear();
     frames_.clear();
     earliestPoseTick_ = 0;
-    renderTick_ = propRenderTick_ = 0;
+    renderTick_ = worldTick_ = propRenderTick_ = 0;
     playerPlayback_ = {};
     vehicles_ = {};
     woundContents_.clear();
@@ -139,7 +139,10 @@ bool Snapshots::push(Snapshot snapshot, double receivedSeconds, double transitSe
     }
     for (const auto& state:snapshot.windows) pendingWindows_[state.id]=state;
     trackZombies(snapshot, receivedSeconds);
-    if (frames_.empty()) playerPlayback_ = {};
+    if (frames_.empty()) {
+        playerPlayback_ = {};
+        worldTick_ = static_cast<double>(snapshot.worldTick());
+    }
     frames_.push_back(std::move(snapshot));
     if (frames_.size() > 32) frames_.pop_front();
     received_ = receivedSeconds;
@@ -248,8 +251,13 @@ void Snapshots::apply(Scene& scene, double now) {
     while (world + 2 < frames_.size() && frames_[world+1].tick <= renderTick_) ++world;
     const auto& a = frames_[world];
     const auto& b = frames_.size() > 1 ? frames_[world+1] : a;
-    const float t = b.tick == a.tick ? 1.0f : static_cast<float>(std::clamp(
-        (renderTick_ - static_cast<double>(a.tick)) / static_cast<double>(b.tick - a.tick), 0.0, 1.0));
+    const double fraction = b.tick == a.tick ? 1. : std::clamp(
+        (renderTick_ - static_cast<double>(a.tick)) / static_cast<double>(b.tick - a.tick), 0.0, 1.0);
+    // Equal samples hold the calendar in briefing. A reset is a jump, never
+    // a backwards sweep through the intervening days.
+    const double from = static_cast<double>(a.worldTick()), to = static_cast<double>(b.worldTick());
+    worldTick_ = to < from ? to : from + (to - from) * fraction;
+    const float t = static_cast<float>(fraction);
     // Binding sections are exact world-space cuts from the newest snapshot.
     // Present their moving surfaces at that same tick while a preview is live;
     // blending only the surfaces leaves the lines floating off their geometry.

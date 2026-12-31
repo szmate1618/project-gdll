@@ -125,6 +125,14 @@ void checkClouds(viewer::Renderer& renderer, viewer::Camera camera, const Image&
     for (std::size_t i = 0; i < moved.size(); i += 3)
         if (std::abs(moved[i] - clouds[i]) > 20) ++changed;
     require(changed > 5000, "Clouds must drift as animation time advances");
+    viewer::WeatherState restored;
+    restored.clouds = 1.f;
+    renderer.setWeather(restored, 12.);
+    draw(0);
+    const auto resumed = pixels();
+    require(std::equal(moved.begin(), moved.end(), resumed.begin(), [](int a, int b) { return std::abs(a-b) <= 1; }),
+            "Reopening a campaign shifted clouds back to the session clock");
+    renderer.setWeather(restored);
     draw(0);
     require(sameClouds(pixels()), "Rewinding animation time must restore the same clouds");
     // An existing full-viewport scissor gives an uncropped reference draw.

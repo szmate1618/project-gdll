@@ -10,8 +10,31 @@ next connected player if the leader leaves.
 
 Late arrivals also enter briefing and choose **Join mission** to deploy into the
 running attempt. Players still in briefing do not move, receive damage, or become
-AI targets. Physics, AI and vitals stop when the entire session is in briefing;
-the shared network/event clock and day/night clock continue to advance.
+AI targets. Physics, AI and vitals stop when the entire session is in briefing.
+The network clock keeps running.
+
+## Campaign time
+
+A new run starts on Day 1 at the configured hour. With the default settings
+the clock starts at noon and a day lasts 20 minutes in the field. After 31
+minutes the sleep panel shows Day 3 at 01:12. Saving then and reopening the
+run resumes at that time, however long the server was closed.
+
+The campaign clock advances only while the field simulation runs. It pauses
+when everyone is in briefing or deciding what to do after victory. If a
+teammate is still playing, time continues for the whole group.
+
+The host saves elapsed simulation ticks with each checkpoint. The calendar,
+sun, moon, guard sight range and changing weather use that time. Clients
+receive it with every snapshot, including after a late join or reconnect.
+Sleep advances the same clock at 30× speed. Fixed time keeps the configured
+hour and disables sleep.
+
+Retry and the next mission continue the calendar. **Reset mission** restores
+the time of the original deployment. Closing an already paused briefing
+leaves the last checkpoint intact.
+Network ticks, physics, animations and temporary action deadlines stay on
+the current server's clock throughout a reset.
 
 ## Operators and drivers
 
@@ -118,7 +141,8 @@ completion. A new run has no played time until launched. The server uses
 stable library and character IDs to keep operator records separate across
 players and runs. Clients never receive save paths.
 
-Only checkpoint version 7 is supported. A saved world must match the current
+Only checkpoint version 8 is supported. Earlier runs lack the campaign clock
+and are skipped with their files left intact. A saved world must match the current
 scene fingerprint, including protocol, map, resources and campaign definition.
 Start a new run after changing these inputs. Checkpoints retain operator health
 and equipment, living enemies, fallen operators, issued kits, all 28 pickup
@@ -462,7 +486,7 @@ report to inspect its timeline, for example
 ```
 
 - Times are server ticks and simulation seconds since session start, including
-  briefing time. `hour` is the game clock. Coordinates are metres, X east,
+  briefing time. `hour` follows the saved campaign calendar. Coordinates are metres, X east,
   Y up, Z south. Compare the player's feet (`px,py,pz`) with the remembered
   goal (`target_x,target_y,target_z`) and `target_age_s`. An increasing age
   during pursuit can explain a zombie running after a player behind cover.

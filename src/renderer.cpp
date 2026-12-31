@@ -761,6 +761,7 @@ void Renderer::render(const Camera& camera, double animationSeconds, const std::
 void Renderer::renderFrame(const Camera& camera, double animationSeconds, const std::function<void()>& drawOpaque,
                            std::optional<double> presentationSeconds,
                            const std::function<void(const glm::mat4&)>& drawNpcSunShadows, bool warmZombieShadow) {
+    const double weatherSeconds = weatherSeconds_.value_or(animationSeconds);
     staticPass_ = StaticPass::All;
     vegetationStats_ = {};
     liveVegetation_.reset();
@@ -965,7 +966,7 @@ void Renderer::renderFrame(const Camera& camera, double animationSeconds, const 
         prepareCameraProgram();
         glUniform2f(road.wetness, weather_.roadWetness, weather_.rain);
         if (wetAsphalt_->puddles)
-            puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, animationSeconds);
+            puddleMap.emplace(*rain_, camera.position(), road.shelterMap, road.shelter, road.time, weatherSeconds);
         selectBasicShader();
     }
     backgroundSrgb_ = atmosphere.backgroundSrgb();
@@ -1404,7 +1405,7 @@ void Renderer::renderFrame(const Camera& camera, double animationSeconds, const 
         glDepthMask(GL_FALSE);
         glDisable(GL_CULL_FACE);
         if (sky_) sky_->draw(view, projection, lighting, {backgroundSrgb_, atmosphere, camera.position().y},
-                             weather_, animationSeconds);
+                             weather_, weatherSeconds);
         if (bolt) rain_->lightning.draw(camera, projectionView, lighting.lightning, atmosphere);
         if (cache) {
             distantCache_->composite(camera, projection);
@@ -1564,15 +1565,15 @@ void Renderer::renderFrame(const Camera& camera, double animationSeconds, const 
         const auto matrix = gpuProjection * view;
         if (groundEffects_->debris && weather_.debris > 0)
             groundEffects_->debris->draw(camera.position(), matrix, dayNightDisplayTint(lighting),
-                                          animationSeconds, weather_.debris);
+                                          weatherSeconds, weather_.debris);
         if (groundEffects_->fog && weather_.mist > 0) {
             // Lift the mist slightly above the horizon color so it remains visible in dense haze.
             const auto tint = glm::mix(glm::vec3(.94f, .97f, 1.f), glm::vec3(.20f, .25f, .32f), lighting.nightBlend);
             groundEffects_->fog->draw(camera.position(), matrix, glm::mix(backgroundSrgb_, tint, .5f),
-                                      animationSeconds, weather_.mist);
+                                      weatherSeconds, weather_.mist);
         }
     }
-    if (rain_ && weather_.rain > 0) drawRain(camera, animationSeconds, lighting, beams);
+    if (rain_ && weather_.rain > 0) drawRain(camera, weatherSeconds, lighting, beams);
     if (waterline) drawWaterline(*waterline,gpuProjection);
     glBindVertexArray(0);
 }

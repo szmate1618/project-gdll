@@ -127,7 +127,10 @@ void campaignSessions(const std::filesystem::path& map) {
         Peer returning(ready(reopened),fingerprint,true);
         returning.hello=player.hello;
         returning.hello.operatorId="other";
-        waitFor([&] { returning.poll(); return returning.id && returning.mission.revision; },"Could not reopen saved game");
+        waitFor([&] { returning.poll(); return returning.id && returning.mission.revision && returning.snapshotState; },
+                "Could not reopen saved game");
+        require(saved.elapsedTicks>0 && returning.snapshotState->worldTick()==saved.elapsedTicks,
+                "The reopened server did not synchronize the campaign clock in briefing");
         require(returning.mission.paused && returning.mission.rejoining && returning.mission.onHold,
             "Reopened game did not offer to resume the same operator");
         // A host may also close an already paused lobby. Exercise the normal

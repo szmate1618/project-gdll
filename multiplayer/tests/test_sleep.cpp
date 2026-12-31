@@ -342,6 +342,26 @@ void server(const char* map) {
     auto awake = guarded; awake.tick = 6006; awake.sleepPlan.sleeping = false;
     buffer.push(awake,.1); buffer.apply(scene,.1);
     require(std::abs(buffer.animationSeconds() - 6006./60) < .001, "Waking retained a stale presentation clock");
+    require(buffer.worldSeconds()==buffer.animationSeconds(),"A scenario unexpectedly offset the calendar");
+    Snapshots campaign;
+    Snapshot frame;
+    frame.tick=6000; frame.campaignTick=12000;
+    campaign.push(frame,0); campaign.apply(scene,0);
+    require(campaign.worldSeconds()==200,"A late join missed the campaign clock");
+    frame.tick+=12; *frame.campaignTick+=12;
+    campaign.push(frame,.2); campaign.apply(scene,.2);
+    require(std::abs(campaign.worldSeconds()-200.1)<1e-8 && std::abs(campaign.animationSeconds()-100.1)<1e-8,
+            "Calendar and animation did not use the same presentation delay");
+    frame.tick+=12;
+    campaign.push(frame,.4); campaign.apply(scene,.4);
+    require(campaign.worldSeconds()==200.2 && campaign.animationSeconds()==100.3,
+            "The calendar drifted while field time was paused");
+    frame.tick+=12; frame.campaignTick=3000;
+    campaign.push(frame,.6); campaign.apply(scene,.6);
+    require(campaign.worldSeconds()==50 && campaign.animationSeconds()==100.5,
+            "Rolling back the calendar also rewound the session or interpolated backwards");
+    campaign.resetConnection(scene);
+    require(campaign.worldSeconds()==0,"A replacement connection inherited another campaign's time");
     world.leave(first);
     require(!world.snapshot(second).sleepPlan.proposer, "Disconnected proposer notification persisted");
     command.sequence = 3; command.movement = {}; command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest,world.snapshot(second).sleepPlan.revision,30};

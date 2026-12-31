@@ -64,7 +64,7 @@ Snapshot Replication::snapshot(Scene& scene, glm::vec3 feet, Snapshot s,
         const auto p = scene.boxes->pose(i);
         s.boxes.push_back({static_cast<std::uint32_t>(i), p.center, p.halfExtents, p.rotation, !scene.boxes->active(i)});
     }
-    const auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(double(s.tick) / 60));
+    const auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(double(s.worldTick()) / 60));
     const std::optional<glm::vec3> sun = glm::any(glm::greaterThan(lighting.sun.color, glm::vec3(0))) ?
         std::optional<glm::vec3>(lighting.sun.direction) : std::nullopt;
     selectZombieInterest(scene.zombies, feet, view, interested_, selected_, sun);

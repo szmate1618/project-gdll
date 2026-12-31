@@ -317,13 +317,18 @@ void bindingLineProtocol() {
     const auto bytes=encode(snapshot);
     require(std::get<Snapshot>(decode(bytes.data(),bytes.size())).bindingLines==snapshot.bindingLines,
         "Binding snapshots must retain complete world-space endpoint pairs exactly");
-    const auto countOffset=bytes.size()-snapshot.bindingLines.size()*12-4;
+    // Locate the binding count independently of the variable campaign and body records that follow it.
+    auto empty=snapshot; empty.bindingLines.clear();
+    const auto cleared=encode(empty);
+    const auto countOffset=std::mismatch(cleared.begin(),cleared.end(),bytes.begin(),bytes.end()).second-bytes.begin();
+    require(bytes.at(countOffset)==4,"Could not locate the binding line count");
     const auto writeInteger=[](std::vector<std::uint8_t>& data,std::size_t offset,std::uint32_t value) {
         for(int byte=0;byte<4;++byte) data[offset+byte]=static_cast<std::uint8_t>(value>>(8*byte));
     };
     auto odd=snapshot; odd.bindingLines.pop_back();
     rejects([&] { encode(odd); },"An unpaired binding endpoint was encoded");
-    auto malformed=bytes; malformed.resize(malformed.size()-12);
+    auto malformed=bytes;
+    malformed.erase(malformed.begin()+countOffset+4,malformed.begin()+countOffset+4+12);
     writeInteger(malformed,countOffset,3);
     rejects([&] { decode(malformed.data(),malformed.size()); },"An unpaired binding endpoint was decoded");
     for(const float value : {std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}) {
@@ -332,18 +337,16 @@ void bindingLineProtocol() {
     }
     malformed=bytes; writeInteger(malformed,countOffset+4,0x7fc00000u);
     rejects([&] { decode(malformed.data(),malformed.size()); },"A nonfinite binding endpoint was decoded");
-    Snapshot full; full.bindingLines.resize(maxBindingLineVertices,glm::vec3(0));
+    auto full=empty; full.bindingLines.resize(maxBindingLineVertices,glm::vec3(0));
     const auto maximum=encode(full);
     require(std::get<Snapshot>(decode(maximum.data(),maximum.size())).bindingLines.size()==maxBindingLineVertices,
         "The bounded maximum binding geometry must round trip");
     full.bindingLines.resize(maxBindingLineVertices+2);
     rejects([&] { encode(full); },"Oversized binding geometry was encoded");
-    malformed=maximum; const auto maximumCount=maximum.size()-maxBindingLineVertices*12-4;
-    malformed.resize(malformed.size()+24);
-    writeInteger(malformed,maximumCount,static_cast<std::uint32_t>(maxBindingLineVertices+2));
+    malformed=maximum;
+    malformed.insert(malformed.begin()+countOffset+4,24,0);
+    writeInteger(malformed,countOffset,static_cast<std::uint32_t>(maxBindingLineVertices+2));
     rejects([&] { decode(malformed.data(),malformed.size()); },"Oversized binding geometry was decoded");
-    snapshot.bindingLines.clear();
-    const auto cleared=encode(snapshot);
     require(std::get<Snapshot>(decode(cleared.data(),cleared.size())).bindingLines.empty(),
         "An empty binding snapshot must clear stale replicated lines");
 }

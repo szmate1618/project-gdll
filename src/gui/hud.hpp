@@ -31,7 +31,8 @@ std::string movementStatus(const FPSController& player);
 struct HudState {
     HudScreen screen = HudScreen::Gameplay;
     double seconds = 0; // Monotonic simulation/session time; continues in menus.
-    double gameSeconds = 0; // Authoritative elapsed time for the game calendar.
+    double gameSeconds = 0; // Session time for sleep deadlines and wake notices.
+    double calendarOffsetSeconds = 0; // Campaign time minus session time, possibly negative after reset.
     DayNightCycle dayNight;
     std::uint32_t localPlayer = 0;
     SleepPlanState sleepPlan;

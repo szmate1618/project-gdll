@@ -26,6 +26,8 @@ struct CampaignPosition {
     bool driving = false;
 };
 struct CampaignCheckpoint {
+    // Elapsed 60 Hz field simulation ticks across sessions, including sleep.
+    std::uint64_t elapsedTicks = 0;
     std::map<std::string,CampaignOperator> operators;
     std::vector<GroundItemState> ground;
     std::vector<VehicleState> vehicles;
@@ -41,7 +43,7 @@ struct CampaignCheckpoint {
     std::map<std::string,CampaignPosition> positions;
     std::string fingerprint;
 };
-inline constexpr std::uint32_t checkpointVersion = 7;
+inline constexpr std::uint32_t checkpointVersion = 8;
 inline constexpr std::size_t checkpointLimit = 15*1024*1024;
 std::vector<std::uint8_t> encodeCheckpoint(const CampaignCheckpoint& checkpoint);
 CampaignCheckpoint decodeCheckpoint(const std::vector<std::uint8_t>& encoded);

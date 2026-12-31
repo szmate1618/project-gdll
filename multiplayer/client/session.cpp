@@ -1870,18 +1870,18 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         if (options.bot) in.camera.setOrientation(0, 0);
 #ifdef MP_GRAPHICS
         if (graphics.window && (!feedback || prediction.ready())) {
-            const double seconds = snapshots.animationSeconds();
-            auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(seconds));
-            if (lighting.sun.direction.y < 0) lighting.moonPhase = scene.dayNight.moonPhaseAt(seconds);
-            const auto weather = graphics.weather.at(seconds);
-            weather.applyLighting(lighting, seconds, options.lightning);
+            const double worldSeconds = snapshots.worldSeconds();
+            auto lighting = viewer::dayNightLighting(scene.dayNight.hourAt(worldSeconds));
+            if (lighting.sun.direction.y < 0) lighting.moonPhase = scene.dayNight.moonPhaseAt(worldSeconds);
+            const auto weather = graphics.weather.at(worldSeconds);
+            weather.applyLighting(lighting, worldSeconds, options.lightning);
+            graphics.renderer->setWeather(weather, worldSeconds);
             if (graphics.weather.changing) {
-                graphics.renderer->setWeather(weather);
                 graphics.renderer->setAtmosphere(weather.atmosphere(graphics.atmosphere));
                 graphics.audio->setWeather(weather);
             }
             if (lighting.lightning.brightness > 0) graphics.audio->lightning(lighting.lightning);
-            viewer::applyMoonlight(lighting, weather, seconds);
+            viewer::applyMoonlight(lighting, weather, worldSeconds);
             const auto listener = in.driver.occupied() ? in.driver.eyePosition(*scene.vehicles) : prediction.eye();
             graphics.audio->setUnderwater(viewer::waterExposure(*scene.collision,listener,in.driver.car()).submerged());
             const auto radio = ownState.health > 0 && !in.inSleepSession
@@ -2038,6 +2038,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 viewer::HudState hudState;
                 hudState.seconds = now;
                 hudState.gameSeconds = snapshots.animationSeconds();
+                hudState.calendarOffsetSeconds = worldSeconds - hudState.gameSeconds;
                 hudState.dayNight = scene.dayNight;
                 hudState.localPlayer = self;
                 hudState.voiceChat = self != 0 && voiceRoster.players.size() > 1;

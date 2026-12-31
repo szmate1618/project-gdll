@@ -2246,15 +2246,15 @@ int main(int argc, char** argv) {
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-pain.ppm").c_str(), pixels(1280,720),1280,720);
             click(1015, 341);
             auto* sleepPage = Rml::GetContext("game-hud")->GetDocument(0);
-            const auto careText = [&](const char* id) { return sleepPage->GetElementById(id)->GetInnerRML(); };
+            const auto sleepText = [&](const char* id) { return sleepPage->GetElementById(id)->GetInnerRML(); };
             require(!hud.takeSleepAction() && inventory.quantity("bandages") == 4 && inventory.quantity("painkillers") == 3 &&
-                    careText("sleep-care-before").find("2 painkillers") != std::string::npos &&
-                    careText("sleep-care-after").find("1 painkiller") != std::string::npos,
+                    sleepText("sleep-care-before").find("2 painkillers") != std::string::npos &&
+                    sleepText("sleep-care-after").find("1 painkiller") != std::string::npos,
                     "Preview the minimum doses to sleep and at most one more at wake-up without consuming anything");
             if (argc > 1) capture((std::string(argv[1]) + "-sleep-care.ppm").c_str(), pixels(1280,720),1280,720);
             inventory.setQuantity("painkillers", 1);
             draw(); click(1195, 257);
-            require(!hud.takeSleepAction() && careText("sleep-care-before").find("Need 1 more painkiller") != std::string::npos &&
+            require(!hud.takeSleepAction() && sleepText("sleep-care-before").find("Need 1 more painkiller") != std::string::npos &&
                     inventory.quantity("painkillers") == 1, "The drawer must explain an insufficient supply and block sleep");
             inventory.setQuantity("painkillers", 3);
             draw();
@@ -2319,9 +2319,15 @@ int main(int argc, char** argv) {
             rest.sleepPlan = plan.state(); draw();
             require(!hud.takeSleepAction(), "Queued consent approved a counterproposal that had not been displayed");
             viewer::SleepPlan sleeping; sleeping.join(1);
+            rest.dayNight = {12, 1200};
+            rest.calendarOffsetSeconds = 1760;
             sleeping.apply(1,{viewer::SleepActionKind::Suggest,0,480}); sleeping.begin(0,rest.dayNight);
             rest.sleepPlan = sleeping.state(); rest.gameSeconds = 100; rest.mouseCaptured = true;
             draw(); draw();
+            require(sleepText("sleep-rest-day") == "DAY 3" && sleepText("sleep-rest-clock") == "01:12" &&
+                    sleepText("sleep-wake").find("07:12") != std::string::npos &&
+                    sleepText("sleep-rest-remaining") == "06:00 remaining",
+                    "A restored calendar must shift wake time without changing the sleep countdown");
             require(isColor(colorAt(pixels(1280,720),1280,720,1210,60),{0,0,0}),
                 "Sleep blackout must cover the world and ordinary HUD");
             if(argc>1) capture((std::string(argv[1])+"-sleep-blackout.ppm").c_str(),pixels(1280,720),1280,720);

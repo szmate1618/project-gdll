@@ -3,6 +3,7 @@
 #include "server/world.hpp"
 #include "session_settings.hpp"
 #include "simulation_clock.hpp"
+#include "weather.hpp"
 #include "model_merge.hpp"
 #include "building_footprints.hpp"
 #include "house_navigation.hpp"
@@ -321,6 +322,111 @@ void savedWeaponCooldowns(const Options& options,const std::filesystem::path& di
                 "Reset did not restore the spare's cooldown on the current clock");
     }
 }
+void campaignCalendar(const Options& options,const std::filesystem::path& directory) {
+    CampaignCheckpoint invalid;
+    invalid.elapsedTicks=UINT64_MAX;
+    rejects([&] { encodeCheckpoint(invalid); });
+    Snapshot malformed;
+    malformed.campaignTick=UINT64_MAX;
+    rejects([&] { encode(malformed); });
+
+    CampaignSaves saves(directory);
+    const auto run=saves.create("Campaign calendar");
+    for (int session=0;session<3;++session) {
+        Scene scene(options);
+        fixture(scene);
+        if (session==0) {
+            // Start the mission during the opening storm, with a nonzero rollback point.
+            CampaignCheckpoint previous;
+            previous.fingerprint=scene.fingerprint;
+            previous.elapsedTicks=100*60;
+            saves.checkpoint(run,encodeCheckpoint(previous),{},false);
+        }
+        World world(scene,{true,"Campaign","",run.id,directory});
+        const auto id=world.join("Leader","host","one",true);
+        const auto control=[&](MissionAction action) {
+            world.missionControl(id,{action,world.missionStatus(id).revision,true});
+        };
+        const auto start=[&] {
+            control(MissionAction::Ready);
+            control(MissionAction::Start);
+            require(world.missionStatus(id).running,"Could not start calendar fixture");
+        };
+        if (session==0) {
+            while (world.tick()<100*60) world.step();
+            start();
+            require(world.snapshot(id).worldTick()==100*60,"Briefing advanced the field clock");
+            const auto waiting=world.join("Still in briefing");
+            world.step();
+            require(world.snapshot(waiting).worldTick()==100*60+1,"One player in briefing paused a deployed teammate");
+            world.leave(waiting);
+            control(MissionAction::Retreat);
+            while (world.tick()<1860*60) world.step();
+            start();
+            require(world.snapshot(id).worldTick()==100*60+1,"Retry or hold changed the campaign clock");
+            world.closeSession();
+            // Seed the last tick before 31 minutes without running 111,599 physics steps.
+            const auto saved=saves.read(run.id);
+            auto field=decodeCheckpoint(saved.checkpoint);
+            field.elapsedTicks=1860*60-1;
+            saves.checkpoint(saved,encodeCheckpoint(field),saved.baseline,false);
+            continue;
+        }
+        if (session==1) {
+            start();
+            world.step();
+            control(MissionAction::SaveAndExit);
+            const auto saved=saves.read(run.id);
+            require(world.savedAndExiting() && decodeCheckpoint(saved.checkpoint).elapsedTicks==1860*60 &&
+                    decodeCheckpoint(saved.baseline).elapsedTicks==100*60,"Save lost elapsed time or the first deployment");
+            continue;
+        }
+
+        start();
+        Snapshots playback;
+        const auto receive=[&] {
+            const auto packet=encode(world.snapshot(id));
+            require(playback.push(std::get<Snapshot>(decode(packet.data(),packet.size())),double(world.tick())/60),
+                    "Calendar snapshot rejected");
+        };
+        receive();
+        const auto now=viewer::gameCalendarTime(scene.dayNight,playback.worldSeconds());
+        require(playback.animationSeconds()==0 && playback.worldSeconds()==1860 && now.day==3 && now.clock=="01:12" &&
+                scene.dayNight.moonPhaseAt(playback.worldSeconds())==1 &&
+                viewer::sleepGuardSightRange(scene.dayNight.hourAt(playback.worldSeconds()))==50,
+                "Reopening changed the date, moon or night watch range");
+
+        // Sleep on the fixture's open ground, out of earshot of settling furniture.
+        const_cast<ServerPlayer&>(world.players().at(id)).controller.teleport({0,.04f,0});
+        for (std::size_t z=0;z<scene.zombies.instances.size();++z) scene.zombies.setInteriorSleeping(z,true);
+        Command sleep;
+        sleep.sequence=1;
+        sleep.sleepAction=viewer::SleepAction{viewer::SleepActionKind::Suggest,playback.latest().sleepPlan.revision,30};
+        Commands commands{{sleep}};
+        commands.missionAttempt=playback.latest().missionAttempt;
+        world.submit(id,commands);
+        for (int i=0;i<30;++i) world.step();
+        receive();
+        require(world.simulationRate()==30 && playback.latest().sleepPlan.sleeping,"Campaign sleep was interrupted");
+        require(playback.latest().sleepPlan.endsAt>25 && playback.latest().sleepPlan.endsAt<26,
+                "The sleep deadline used the saved calendar instead of the session clock");
+        require(playback.animationSeconds()==.5 && playback.worldSeconds()==1860.5,
+                "Campaign sleep counted acceleration twice");
+        control(MissionAction::Retreat);
+        while (world.tick()<125*60) world.step();
+        const auto late=world.join("Late arrival");
+        require(world.snapshot(late).worldTick()==1860*60+30,"Late arrival lost the paused calendar");
+        world.leave(late);
+        control(MissionAction::Reset);
+        require(decodeCheckpoint(saves.read(run.id).checkpoint).elapsedTicks==100*60,
+                "Reset did not persist the original deployment time");
+        start();
+        receive();
+        require(playback.animationSeconds()==125 && playback.worldSeconds()==100 &&
+                viewer::WeatherOptions{}.at(playback.worldSeconds()).rain>.9f,
+                "Reset did not restore the original storm independently of the session clock");
+    }
+}
 void traceEncounter(const std::filesystem::path& map, const std::filesystem::path& directory) {
     Options options;
     options.map = map;
@@ -543,6 +649,13 @@ void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
     strike(viewer::kickSlot);
     strike(viewer::punchSlot);
 }
+const viewer::GroundItemPose& supplyCrate(const std::vector<viewer::GroundItemPose>& poses,glm::vec3 supply) {
+    const auto crate=std::find_if(poses.begin(),poses.end(),[&](const auto& box) {
+        return box.entry.item.hasTag("crate") && glm::distance(supply,box.body.center)<1.f;
+    });
+    require(crate!=poses.end(),"A loose supply was outside its crate");
+    return *crate;
+}
 glm::vec3 besideCrate(const Scene& scene,glm::vec3 position) {
     position.z+=1.15f; // Approach from the truck, clear of the loose lid.
     const auto floor=scene.collision->groundAt(position.x,position.z,position.y-2,position.y+1,true);
@@ -587,12 +700,9 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
     const auto poses=scene.groundItems->poses();
     for (const auto& pose : poses) {
         if (glm::distance(pose.body.center,cache.target)>16 || pose.entry.item.hasTag("furniture")) continue;
-        const auto crate=std::find_if(poses.begin(),poses.end(),[&](const auto& box) {
-            return box.entry.item.hasTag("crate") && glm::distance(pose.body.center,box.body.center)<1.f;
-        });
-        require(crate!=poses.end(),"A loose supply was outside its crate");
-        if (firearmsOnly && crate->entry.item.prototype()!="supply_firearms_crate") continue;
-        player.controller.teleport(besideCrate(scene,crate->body.center));
+        const auto& crate=supplyCrate(poses,pose.body.center);
+        if (firearmsOnly && crate.entry.item.prototype()!="supply_firearms_crate") continue;
+        player.controller.teleport(besideCrate(scene,crate.body.center));
         const auto& entry = pose.entry;
         const auto placement = [&]() -> viewer::InventoryDragAction {
             auto candidate = inventory;
@@ -1205,6 +1315,7 @@ int main(int argc,char** argv) {
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
         options.zombieCount=campaignConfig().slots;
         if (argc==3) savedWeaponCooldowns(options,std::filesystem::path(argv[2])/"weapon-cooldowns");
+        if (argc==3) campaignCalendar(options,std::filesystem::path(argv[2])/"calendar");
         furnishedStarts(options,std::filesystem::path(argv[2])/"furnished-starts",argc>3);
         seatedReload(options,std::filesystem::path(argv[2])/"seated-reload",argc>3);
         CharacterAppearance look;
@@ -1320,6 +1431,9 @@ int main(int argc,char** argv) {
             players.at(b).controller.teleport(extract+glm::vec3(1,0,0)); world.step();
             if (!world.missionStatus(a).choosingVictory || saves.read(run.id).completed!=1)
                 throw std::runtime_error("Extraction did not persist campaign progress: "+world.missionStatus(a).notice);
+            const auto atExtraction=world.snapshot(a).worldTick();
+            world.step();
+            require(world.snapshot(a).worldTick()==atExtraction,"Victory decisions advanced the suspended field");
             send(b,MissionAction::KeepPlaying);
             send(a,MissionAction::AcceptVictory);
             require(world.missionStatus(a).completed==1 && world.missionStatus(b).completed==0 &&
@@ -1340,7 +1454,11 @@ int main(int argc,char** argv) {
                     players.at(a).missionReady && !players.at(b).missionReady && saves.read(run.id).completed==1,
                     "Timed recall changed the waiting team or started the next mission");
             const auto prior=scene.groundItems->count();
+            const auto victoryTime=decodeCheckpoint(saves.read(run.id).checkpoint).elapsedTicks;
+            world.step();
             start();
+            require(victoryTime>0 && world.snapshot(a).worldTick()==victoryTime,
+                    "The next mission changed the time saved at victory");
             const auto supplySpawn=players.at(a).controller.feet();
             require(scene.vehicles->count()==1 && scene.vehicles->config(0).id=="japanese_kei_truck_1990s","Supply mission did not create kei truck");
             constexpr auto dropsPerRun=9+9+28;
@@ -1400,6 +1518,7 @@ int main(int argc,char** argv) {
                 "Retry duplicated supply equipment");
             retreat();
             send(a,MissionAction::Reset);
+            require(world.snapshot(a).worldTick()==victoryTime,"Mission reset did not restore the time at victory");
             require(!world.missionStatus(a).onHold && players.at(a).inventory.items().size()==1 &&
                 players.at(a).inventory.owns(starter) && saves.read(run.id).lastItemId==cacheSerial &&
                 players.at(a).vitals.health()<1 && saves.read(run.id).completed==1,
@@ -1418,9 +1537,11 @@ int main(int argc,char** argv) {
                 "The truck needs its own destination and an optional tally");
             // Have the second operator keep a medical stack for the Basilica.
             auto& friendPlayer=players.at(b);
-            for (const auto& pose:scene.groundItems->poses()) {
+            const auto yard=scene.groundItems->poses();
+            for (const auto& pose:yard) {
                 if (!pose.entry.item.hasTag("campaign_supply_27")) continue;
-                friendPlayer.controller.teleport(besideCrate(scene,pose.body.center));
+                // Supplies can settle off-center, putting the approach inside the loose lid.
+                friendPlayer.controller.teleport(besideCrate(scene,supplyCrate(yard,pose.body.center).body.center));
                 const auto place=viewer::pickupPlacement(friendPlayer.inventory,pose.entry.item,pose.entry.quantity);
                 require(place && scene.groundItems->take(pose.entry.id,friendPlayer.inventory,friendPlayer.weapons,
                     *place,friendPlayer.controller.feet()),"Could not take dressing packs from the fenced yard");

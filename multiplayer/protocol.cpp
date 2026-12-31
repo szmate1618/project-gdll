@@ -1222,6 +1222,11 @@ void bulletRecords(Wire& w,Snapshot& s) {
     }
     uniqueIds(s.bulletHoles);
 }
+void campaignTime(Wire& w, std::uint64_t& ticks) {
+    w.integer(ticks);
+    // The client interpolates ticks as doubles. Keep individual ticks distinguishable.
+    if (ticks >= (std::uint64_t{1} << 53)) throw std::runtime_error("Invalid campaign clock");
+}
 void payload(Wire& w, Snapshot& s) {
     w.integer(s.tick);
     w.list(s.players, maxPlayers, [&](PlayerState& p) {
@@ -1576,6 +1581,12 @@ void payload(Wire& w, Snapshot& s) {
     w.list(s.bindingLines,maxBindingLineVertices,[&](glm::vec3& point) { w.vector(point); });
     if (s.bindingLines.size() % 2) throw std::runtime_error("Incomplete binding line endpoint pair");
     w.integer(s.missionRevision); w.integer(s.missionAttempt);
+    bool campaign=s.campaignTick.has_value();
+    w.flag(campaign);
+    if (campaign) {
+        if (w.reading) s.campaignTick.emplace();
+        campaignTime(w,*s.campaignTick);
+    }
     w.list(s.fallen,maxNearbyBodies,[&](OperatorBody& body) {
         w.integer(body.appearanceId);
         if (body.appearanceId && body.appearanceId<firstBodyAppearance)
@@ -1693,6 +1704,7 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
     w.integer(version);
     if (version!=checkpointVersion) throw std::runtime_error("Unsupported campaign checkpoint");
     w.text(state.fingerprint,64);
+    campaignTime(w,state.elapsedTicks);
     w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
     if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<campaignSupplyCount)
         throw std::runtime_error("Invalid campaign deployment");

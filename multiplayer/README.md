@@ -570,8 +570,9 @@ Use `--scalar-scenery-occlusion` to force the portable CPU path.
 The sun test requires sunlight shadows. Neither affects the server or map fingerprint.
 
 [Changing weather](../docs/VIEWER.md#changing-weather) is on by default
-outside the enclosed arena. Clients follow the session clock, including
-after a late join. The same clock drives the [eight-night moon cycle](../docs/VIEWER.md#sky)
+outside the enclosed arena. Clients follow the [saved campaign calendar](../docs/CAMPAIGN.md#campaign-time)
+or, in other modes, the session clock, including after a late join.
+The same clock drives the [eight-night moon cycle](../docs/VIEWER.md#sky)
 and road drying after showers. Use `--no-weather` to turn off the local forecast or
 `--no-lightning` to disable storm flashes, bolts and thunder. Neither requires
 a host setting. [Thunder](../docs/AUDIO.md#thunder) follows each strike after
@@ -995,7 +996,8 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 143. Rebuild both client and server together.
+The current wire protocol is version 144. Rebuild both client and server together.
+Campaign snapshots carry elapsed campaign ticks alongside the session tick.
 Commands carry the **X** hold. During a fall the server sends eleven rigid
 body transforms and owns impacts and recovery. The client keeps sending
 stance input and suspends walking prediction until the player gets up.
@@ -1235,7 +1237,7 @@ group starts resting. On natural completion it checks remaining injuries for
 splints and at most one additional dose. Guards joining sleep later get their
 own check at that point.
 
-Live snapshots and campaign checkpoint version 7 preserve the strength and
+Live snapshots and campaign checkpoint version 8 preserve the strength and
 remaining duration of each active dose independently.
 
 Once everyone agrees, sleepers see a black screen with the remaining time

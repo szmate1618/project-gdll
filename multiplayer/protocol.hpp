@@ -63,7 +63,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 143; // Campaign pause and host save-and-exit.
+constexpr std::uint32_t protocolVersion = 144; // Persistent campaign calendar in snapshots.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -374,6 +374,9 @@ struct OperatorBody {
 struct Snapshot {
     std::vector<OperatorBody> fallen;
     std::uint64_t tick = 0;
+    // The 60 Hz campaign calendar pauses with the field and rewinds on mission reset.
+    std::optional<std::uint64_t> campaignTick;
+    std::uint64_t worldTick() const { return campaignTick.value_or(tick); }
     std::vector<PlayerState> players;
     std::vector<DogState> dogs;
     std::vector<ZombieState> zombies;

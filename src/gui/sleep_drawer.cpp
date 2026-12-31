@@ -121,7 +121,10 @@ void SleepDrawer::update(const HudState& state) {
             text("sleep-care-after", "Use splints and other pain relief on waking.");
         }
     }
-    const auto now = gameCalendarTime(state.dayNight, state.gameSeconds);
+    const auto calendar = [&](double sessionSeconds, int addMinutes = 0) {
+        return gameCalendarTime(state.dayNight, std::max(0., sessionSeconds + state.calendarOffsetSeconds), addMinutes);
+    };
+    const auto now = calendar(state.gameSeconds);
     text("sleep-rest-title", guarding ? "STANDING GUARD" : "RESTING");
     text("sleep-rest-clock", now.clock); text("sleep-rest-day", dayLabel(now.day));
     const double remaining = state.dayNight.dayLengthSeconds > 0 ? std::max(0., plan.endsAt - state.gameSeconds) * 1440 / state.dayNight.dayLengthSeconds : 0;
@@ -154,7 +157,7 @@ void SleepDrawer::update(const HudState& state) {
     }
     text("sleep-wake-reason", wakeMessage);
     text("sleep-wake-status", wakeMessage.empty() ? "" : "Sleep ended");
-    const auto wake = plan.sleeping ? gameCalendarTime(state.dayNight, plan.endsAt) : gameCalendarTime(state.dayNight, state.gameSeconds, minutes_);
+    const auto wake = plan.sleeping ? calendar(plan.endsAt) : calendar(state.gameSeconds, minutes_);
     text("sleep-day", dayLabel(now.day));
     text("sleep-clock", now.clock);
     text("sleep-duration", sleepDurationLabel(minutes_));
@@ -190,7 +193,7 @@ void SleepDrawer::update(const HudState& state) {
     if (text_["sleep-roster"] != roster.str()) {
         text_["sleep-roster"] = roster.str(); elements_.at("sleep-roster")->SetInnerRML(roster.str());
     }
-    const auto proposalWake = gameCalendarTime(state.dayNight, state.gameSeconds, plan.minutes);
+    const auto proposalWake = calendar(state.gameSeconds, plan.minutes);
     text("sleep-notice-text", "Player " + std::to_string(plan.proposer) + " suggests " + sleepDurationLabel(plan.minutes));
     text("sleep-notice-wake", "Rest until " + proposalWake.clock + " · " + dayLabel(proposalWake.day));
 }

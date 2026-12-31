@@ -46,7 +46,8 @@ void Renderer::configureWeather(const WeatherOptions& options, const CollisionWo
     setWeather(options.at(0));
 }
 
-void Renderer::setWeather(const WeatherState& state) {
+void Renderer::setWeather(const WeatherState& state, std::optional<double> weatherSeconds) {
+    weatherSeconds_ = weatherSeconds;
     const float wetness = glm::max(state.rain, state.roadWetness);
     if (distantCache_ && wetAsphalt_ && (wetness > 0) != (weather_.roadWetness > 0))
         distantCache_->invalidate();

@@ -357,8 +357,7 @@ void World::emitNoise(const viewer::NoiseEvent& noise, double now) {
 }
 void World::step(Clock::time_point wallTime) {
     ++tick_;
-    // Network ticks and animation/event timestamps share this clock, including
-    // time spent in briefing. Physics, AI and vitals remain suspended below.
+    // Network ticks and animation/event timestamps keep running in briefing.
     auto& clock = viewer::SimulationClock::instance();
     clock.advance(tickSeconds);
     if (missionOptions_.enabled) {
@@ -370,9 +369,13 @@ void World::step(Clock::time_point wallTime) {
         }
         if (!missionRunning_ || (won_ && std::none_of(players_.begin(),players_.end(),[](const auto& p){return p.second.playing();}))) return;
     }
+    // Count only steps that simulate the field. Sleep schedules more such steps.
+    if (campaign_) ++checkpoint_.elapsedTicks;
+    const double worldSeconds = campaign_ ? double(checkpoint_.elapsedTicks) / 60 : clock.seconds();
 #if GD_CAMPAIGN_TRACE
     viewer::ZombieTrace::Scope capture(trace_.get());
-    if (trace_) trace_->step(tick_, clock.seconds(), campaignRun_->completed + (won_ ? 0u : 1u), missionAttempt_);
+    if (trace_) trace_->step(tick_, clock.seconds(), scene_.dayNight.hourAt(worldSeconds),
+                             campaignRun_->completed + (won_ ? 0u : 1u), missionAttempt_);
 #endif
     sounds_.expire(tick_);
     std::vector<glm::vec3> interiorObservers;
@@ -1065,7 +1068,7 @@ void World::step(Clock::time_point wallTime) {
         if (!sleepPlan_.state().guarding(id)) { player.sleepWatch.reset(); continue; }
         if (player.vitals.health() <= 0 || player.vitals.damageEvents() != player.sleepDamageEvents) continue;
         const auto sighting = player.sleepWatch.update(scene_.zombies, *scene_.collision,
-            player.controller.feet(), player.controller.eyePosition(), now, scene_.dayNight.hourAt(now));
+            player.controller.feet(), player.controller.eyePosition(), now, scene_.dayNight.hourAt(worldSeconds));
         if (!sighting) continue;
         const auto angles = viewer::sleepGuardLookAngles(player.controller.eyePosition(), sighting->head);
         player.camera.setOrientation(angles.x, angles.y);
@@ -1150,6 +1153,7 @@ PlayerState World::playerPoseState(std::uint32_t playerId,const ServerPlayer& pl
 Snapshot World::snapshot(std::uint32_t id) {
     auto& observer = players_.at(id);
     Snapshot s; s.tick = tick_;
+    if (campaign_) s.campaignTick = checkpoint_.elapsedTicks;
     if (missionOptions_.enabled) { s.missionRevision=missionRevision_; s.missionAttempt=missionAttempt_; }
     s.fallen=fallen_.nearby(observer.controller.feet());
     s.sleepPlan = sleepPlan_.state();
