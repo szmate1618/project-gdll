@@ -421,7 +421,13 @@ void stanceContacts(const CollisionWorld& world, int rate) {
         PlayerUpperBody body;
         body.lean = playerLeanTransform(player.eyePosition() - player.leanOffset(),
                                         player.eyeHeight(), input.yawDegrees, player.lean());
-        const auto head = playerSkinMatrices(pose, body)[playerRig::head];
+        const auto skin = playerSkinMatrices(pose, body);
+        const auto head = skin[playerRig::head];
+        const auto sight = playerSightPoints(skin);
+        const auto neutral = playerSightPoints(playerSkinMatrices(pose));
+        require(glm::distance(sight.points[0], neutral.points[0]) > .12f &&
+                glm::distance(sight.points[2], neutral.points[2]) < .02f,
+                "A crouching lean must expose the rig's head while the pelvis stays behind cover");
         const auto face = glm::vec3(head * glm::vec4(0, 1.68f, .16f, 1));
         require(player.feet().z < .32f && player.lean() < -.7f && face.z > .02f,
                 "Diagonal crouch pushed the face through the wall");
@@ -443,6 +449,10 @@ void stanceContacts(const CollisionWorld& world, int rate) {
         require(bool(hit), "Missing surface under prone body");
         return p.y - hit->height;
     };
+    const auto sight = playerSightPoints(playerSkinMatrices(prone));
+    for (const auto point : sight.points)
+        require(clearance(point) > 0 && clearance(point) < .75f,
+                "Prone sight points must follow the player down to the ramp");
     for (int i = 0; i < 2; ++i) {
         const auto ankle = clearance(prone.legs[i].ankle);
         const auto wrist = clearance(prone.supports[i].wrist);

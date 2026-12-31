@@ -206,6 +206,21 @@ PlayerPalette firstPersonPunchMatrices(const PlayerBodyPose& body, vec3 viewDire
     return skin;
 }
 
+PlayerSightPoints playerSightPoints(const PlayerPalette& bones) {
+    using namespace playerRig;
+    PlayerSightPoints result;
+    auto& p = result.points;
+    p[0] = joint(bones[head], {0, 1.67f, .025f});
+    p[1] = joint(bones[chest], {0, 1.35f, -.025f});
+    p[2] = joint(bones[pelvis], {0, .89f, -.025f});
+    for (int i = 0; i < 2; ++i) {
+        const Side side(i);
+        p[3+i] = joint(bones[side.arm], side.shoulder);
+        p[5+i] = joint(bones[side.shin], side.knee);
+    }
+    return result;
+}
+
 PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerUpperBody& body) {
     using namespace playerRig;
     PlayerPalette result;

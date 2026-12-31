@@ -67,7 +67,8 @@ void hidingAndOrdinary() {
     auto ordinary = spawn(ZombieState::idle);
     ambusher.chase(.1f, {0, 0, 10}, partial);
     ordinary.chase(.1f, {0, 0, 10}, partial);
-    require(ambusher.behaviors.find(0)->sight == viewer::ZombieSight::partial && state(ambusher) == ZombieState::hiding &&
+    require(ambusher.behaviors.find(0)->awareness.previous == viewer::ZombieSight::partial &&
+            ambusher.behaviors.find(0)->sight == viewer::ZombieSight::none && state(ambusher) == ZombieState::hiding &&
             glm::vec3(ambusher.instances[0].restRoot[3]) == glm::vec3(0),
             "A partial sighting must never make an undiscovered ambusher investigate");
     require(state(ordinary) == ZombieState::investigating && ordinary.instances[0].walking,

@@ -17,7 +17,7 @@ struct ZombieTrace {
     enum class Event { sight, chase, state, position, heard, follow, radio, removed, damage };
     struct Probe {
         const char* reason = "range";
-        std::array<SightBarrier, 4> rays{};
+        std::array<SightBarrier, 7> rays{};
         std::size_t count = 0;
     };
 

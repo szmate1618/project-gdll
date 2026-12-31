@@ -16,6 +16,8 @@
 #include "grip_placement.hpp"
 #include "torch_item.hpp"
 #include "player_eyesight.hpp"
+#include "player_fall_pose.hpp"
+#include "player_pose.hpp"
 #include "resources.hpp"
 #include <random>
 #include <algorithm>
@@ -440,9 +442,15 @@ void World::step(Clock::time_point wallTime) {
         if (!player.fall.active()) applyInventoryActions(player, scene_, player.held, vehicleSeats_, id, campaign_.get());
         grabDoorFeedback(id, player, previousDoor);
         bodies.push_back({player.body, id});
-        if (!arena_ || player.vitals.health()>0) targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
-                           id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
-                           sleepPlan_.state().guarding(id), player.controller.leanOffset()});
+        if (!arena_ || player.vitals.health()>0) {
+            targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
+                               id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
+                               sleepPlan_.state().guarding(id), player.controller.leanOffset()});
+            if (campaign_ || (scene_.zombies.perceptionEnabled() && !scene_.zombies.instances.empty())) {
+                player.sightPoints = viewer::playerSightPoints(advancePlayerPose(id, player));
+                targets.back().rigSight = &player.sightPoints;
+            }
+        }
         scentEmitters.push_back({player.controller.feet(),player.vitals.bleeding(),player.house.outside()});
     }
     // Advance living poses from the start-of-tick player state before aim and
@@ -1097,6 +1105,26 @@ std::optional<BirdFrame> World::birdFrame(std::uint32_t id) const {
 }
 void World::birdFrameSent(std::uint32_t id, std::uint64_t tick) { players_.at(id).birdTick=tick; }
 void World::requestBirdCheckpoint(std::uint32_t id) { players_.at(id).birdTick.reset(); }
+// Solve once from the same authoritative movement sample as the AI targets.
+// The death handoff uses the same solver with the final movement sample.
+viewer::PlayerPalette World::advancePlayerPose(std::uint32_t id, ServerPlayer& p) {
+    if (p.fall.active()) {
+        p.gait.reset();
+        return viewer::physicalPalette(p.fall.pose().parts);
+    }
+    const auto state = playerPoseState(id, p);
+    if (const auto fixed = physicalOrSeatedPose(state, scene_.vehicles.get(), seatFits_)) {
+        p.gait.reset();
+        return *fixed;
+    }
+    const viewer::PlayerGround ground(*scene_.collision, &scene_.floorplans->stairs());
+    const PlayerPoseSources sources{scene_.vehicles.get(), scene_.boxes.get(), scene_.groundItems.get()};
+    if (!p.gait) p.gait = std::make_unique<viewer::PlayerLocomotion>(playerGaits_);
+    p.gait->update(tickSeconds, poseMovement(state, sources.vehicles), ground);
+    viewer::PlayerUpperBody upper;
+    return locomotionPalette(state, p.gait->pose(), upper, ground, sources, 0, true, {});
+}
+
 PlayerState World::playerPoseState(std::uint32_t playerId,const ServerPlayer& player) const {
     const auto& weapon = player.weapons.equipped();
     PlayerState state{playerId, player.resolved, player.vitals.health(), player.controller.movementState(),

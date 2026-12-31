@@ -37,6 +37,8 @@ struct Row {
     std::size_t zombie = 0;
     viewer::ZombieState state{};
     viewer::ZombieSight sight{};
+    viewer::ZombieSight observed{};
+    double awareness = 0;
     bool suspended = false;
     glm::vec3 feet{}, forward{}, target{};
     double targetAge = 0;
@@ -99,6 +101,10 @@ void writeRow(std::ostream& out, const Row& row) {
     } else emptyFields(11);
     out << ',';
     if (row.event == Event::sight || row.event == Event::chase) out << row.probe.reason;
+    out << ',';
+    if (row.event) out << row.awareness;
+    out << ',';
+    if (row.event == Event::sight || row.event == Event::chase) out << sights[std::size_t(row.observed)];
     for (std::size_t i = 0; i < row.probe.rays.size(); ++i) {
         out << ',';
         if (i < row.probe.count) out << barriers[std::size_t(row.probe.rays[i])];
@@ -120,10 +126,11 @@ public:
         if (!output_) throw std::runtime_error("cannot open events.csv.zst");
         batch_.imbue(std::locale::classic());
         batch_ << std::fixed << std::setprecision(3)
-                << "# gd-campaign-trace-v1\n"
+                << "# gd-campaign-trace-v2\n"
                 << "tick,seconds,hour,mission,attempt,event,zombie,state,sight,suspended,x,y,z,forward_x,forward_z,"
                    "target_x,target_y,target_z,target_age_s,player,px,py,pz,eye_height,indoors,speed_m_s,distance_m,"
-                   "in_view,view_limit_m,interested,reason,head,torso,feet,shoulder,noise,nx,ny,nz,source_db,heard_db\n";
+                   "in_view,view_limit_m,interested,reason,awareness,observed,head,chest,pelvis,"
+                   "left_shoulder,right_shoulder,left_knee,right_knee,noise,nx,ny,nz,source_db,heard_db\n";
         std::cerr << "Campaign trace: " << file << '\n';
         worker_ = std::thread([this] { drain(); });
     }
@@ -160,7 +167,7 @@ public:
         if (b.zombie < nextIdle_.size()) {
             auto& next = nextIdle_[b.zombie];
             if (event == Event::sight && b.state == viewer::ZombieState::idle &&
-                b.sight == viewer::ZombieSight::none && !actor.walking) {
+                b.awareness.previous == viewer::ZombieSight::none && b.awareness.level == 0 && !actor.walking) {
                 if (time_.tick < next) return;
                 next = time_.tick + 300;
             } else next = 0;
@@ -173,6 +180,8 @@ public:
         row.forward = root[2];
         row.state = b.state;
         row.sight = b.sight;
+        row.observed = b.awareness.previous;
+        row.awareness = b.awareness.level;
         row.suspended = b.perceptionSuspended;
         row.target = b.target;
         row.targetAge = b.targetObservedSeconds > 0 ? time_.seconds - b.targetObservedSeconds : -1;

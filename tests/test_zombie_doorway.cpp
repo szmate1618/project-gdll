@@ -206,8 +206,9 @@ std::vector<glm::vec3> sideBySide(bool outward, float yaw, bool reversePool) {
             require(glm::length(feet - previous[id]) <= 3 * dt + .0002f,
                     "Queue yielding and passage must preserve the running speed limit");
             const auto* behavior = layer.behaviors.find(id);
-            require(behavior && behavior->target == target && behavior->state == viewer::ZombieState::chasing,
-                    "Doorway waypoints must leave the remembered target and chasing state unchanged");
+            const auto expected = clock.seconds() < 3 ? viewer::ZombieState::chasing : viewer::ZombieState::investigating;
+            require(behavior && behavior->target == target && behavior->state == expected,
+                    "Doorway waypoints must preserve the goal and the ordinary pursuit timeout");
             for (const auto& contact : scene.world.contacts(feet, .3f, 1.8f, 0, .05f))
                 require(contact.terrainSupport || contact.depth <= .001f || contact.normal.y > .7f,
                         "Doorway guidance must not pass through a panel or jamb");

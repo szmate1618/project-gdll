@@ -30,6 +30,7 @@
 #include "crafted_combat.hpp"
 #include "player_kick.hpp"
 #include "player_fall.hpp"
+#include "player_rig.hpp"
 #include "vehicle_seat_fit.hpp"
 #include "vehicle_zombie_collision.hpp"
 #include "sleep_watch.hpp"
@@ -44,7 +45,8 @@ struct ServerPlayer {
                  std::shared_ptr<viewer::PhysicsWorld> world);
     viewer::FPSController controller;
     viewer::PlayerFall fall;
-    std::unique_ptr<viewer::PlayerLocomotion> campaignGait;
+    std::unique_ptr<viewer::PlayerLocomotion> gait;
+    viewer::PlayerSightPoints sightPoints{};
     viewer::PlayerVitals vitals;
     viewer::CombatFeedbackState combatFeedback;
     glm::vec3 velocity{0}; // Measured over the last complete solved server tick, m/s.
@@ -135,6 +137,7 @@ private:
     void finishSleep(double now);
     void prepareMission();
     PlayerState playerPoseState(std::uint32_t id,const ServerPlayer& player) const;
+    viewer::PlayerPalette advancePlayerPose(std::uint32_t id, ServerPlayer& player);
     void releaseRagdoll(std::uint32_t id,ServerPlayer& player);
     void loadOperator(ServerPlayer& player);
     void storeOperator(std::uint32_t id, ServerPlayer& player);

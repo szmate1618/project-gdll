@@ -51,6 +51,13 @@ struct PlayerUpperBody {
 using PlayerPalette = std::array<glm::mat4, 20>;
 PlayerPalette playerSkinMatrices(const PlayerLocomotionPose& pose, const PlayerUpperBody& body = {});
 
+// World metres. The three central landmarks come first, followed by
+// left/right shoulders and left/right knees for testing partial cover.
+struct PlayerSightPoints {
+    std::array<glm::vec3, 7> points;
+};
+PlayerSightPoints playerSightPoints(const PlayerPalette& bones);
+
 struct PlayerSkinVertex {
     glm::vec3 position;
     glm::vec4 joints{}, weights{1, 0, 0, 0};

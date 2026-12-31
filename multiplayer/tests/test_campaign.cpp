@@ -232,7 +232,7 @@ void traceEncounter(const std::filesystem::path& map, const std::filesystem::pat
     options.zombieCount = campaignConfig().slots;
     Scene scene(options);
     fixture(scene);
-    scene.collision->installTrunks({{{0,0,40}, .65f, 4.f}, {{8.9f,0,40}, .6f, 1.55f}});
+    scene.collision->installTrunks({{{0,0,40}, .65f, 4.f}, {{8.7f,0,40}, .6f, 1.55f}, {{-5,0,15}, .8f, 4.f}});
     const auto run = CampaignSaves(directory).create("Private campaign name");
     World world(scene, {true,"Campaign","",run.id,directory});
     const auto host = world.join("Private operator name","host","one",true);
@@ -253,22 +253,30 @@ void traceEncounter(const std::filesystem::path& map, const std::filesystem::pat
     };
     place({4,0,80});
     world.step();
-    require(zombies.behaviors.find(0)->state == viewer::ZombieState::chasing, "Expected immediate distant chase");
+    require(zombies.behaviors.find(0)->state == viewer::ZombieState::idle, "Distant player must remain unnoticed");
+    place({0,0,10});
+    while (world.tick()<7) world.step();
+    require(zombies.behaviors.find(0)->state == viewer::ZombieState::chasing, "Expected immediate close chase");
     place({0,1,80}); // A real landing for the nearby listener behind the player.
     while (world.tick()<65) world.step();
     const auto& b = *zombies.behaviors.find(0);
-    require(b.sight == viewer::ZombieSight::none && b.target.x == 4 && b.state == viewer::ZombieState::chasing,
+    require(b.sight == viewer::ZombieSight::none && b.target.z == 10 && b.state == viewer::ZombieState::chasing,
             "Trunk must block sight without refreshing the target");
     place({-5,0,80});
     while (world.tick()<125) world.step();
     require(b.sight == viewer::ZombieSight::full && b.target.x == -5, "Reacquisition must refresh memory");
     place({20,0,80});
     while (world.tick()<185) world.step();
-    require(b.sight == viewer::ZombieSight::partial && b.target.x == 20 && b.state == viewer::ZombieState::chasing,
-            "A clear head above low cover must refresh pursuit");
+    require(b.awareness.previous == viewer::ZombieSight::partial && b.sight == viewer::ZombieSight::none &&
+            b.target.x == -5 && b.state == viewer::ZombieState::chasing,
+            "A distant head above low cover must not refresh pursuit");
     place({20,0,180});
     world.step();
     require(b.perceptionSuspended && b.target.z == 80, "Suspension must keep the last sighting");
+    place({-9,0,20});
+    world.step();
+    require(!b.perceptionSuspended && b.awareness.previous == viewer::ZombieSight::none && b.target.x == -5,
+            "Nearby cover must hide the whole rig on reentry");
 }
 
 void furnishedStarts(const Options& options,const std::filesystem::path& directory,bool actualMap) {
@@ -1440,7 +1448,7 @@ int main(int argc,char** argv) {
             require(survivor.controller.stance()==viewer::PlayerStance::Prone,"Operator did not go prone");
             // Obstructions can stop a prone transition partway. Compare the
             // actual head and hip positions, including that partial stance.
-            const auto live=survivor.campaignGait->pose();
+            const auto live=survivor.gait->pose();
             const auto skin=viewer::playerSkinMatrices(live);
             const auto head=glm::vec3(skin[viewer::playerRig::head]*glm::vec4(0,1.78f,0,1));
             survivor.vitals.applyDamage(1,viewer::InjuryBodyPart::UpperTorso);

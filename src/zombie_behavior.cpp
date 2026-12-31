@@ -48,7 +48,7 @@ void updatePerceptionRange(ZombieBehavior& behavior, float squaredDistance) {
     if (squaredDistance > suspensionDistance * suspensionDistance) {
         behavior.perceptionSuspended = true;
         // A cached clear view must not shorten the approach to the last target.
-        // Suspension loses visibility, not target memory or pursuit state.
+        // The remembered position survives suspension and the normal pursuit timeout.
         behavior.sight = ZombieSight::none;
     } else if (behavior.perceptionSuspended && squaredDistance <= activationDistance * activationDistance) {
         behavior.perceptionSuspended = false;
@@ -103,6 +103,111 @@ bool attackEligible(ZombieBehavior& behavior, const ZombieInstance& instance, co
     return behavior.attackVisible;
 }
 
+struct Observation {
+    ZombieObservation view;
+    float squaredDistance;
+};
+
+Observation chooseObservation(const ZombieBehavior& behavior, const ZombieInstance& instance,
+                              ZombiePlayer& player, const std::vector<ZombiePlayer>* players,
+                              const CollisionWorld& world, std::size_t& rays) {
+    auto* trace = ZombieTrace::active;
+    const auto feet = glm::vec3(instance.restRoot[3]);
+    const bool pursuing = behavior.state == ZombieState::chasing || behavior.state == ZombieState::attacking;
+    const auto sample = [&](const ZombiePlayer& candidate) {
+        const auto delta = candidate.feet - feet;
+        const float squaredDistance = glm::dot(delta, delta);
+        const bool retained = candidate.id == behavior.targetPlayer;
+        const bool tracking = pursuing && retained && squaredDistance <= suspensionDistance * suspensionDistance;
+        const auto view = observeZombiePlayer(instance, candidate, world, squaredDistance, tracking, rays);
+        return Observation{view, squaredDistance};
+    };
+    if (!players || behavior.lunge.phase != ZombieLunge::Phase::ready) {
+        const auto result = sample(player);
+        if (trace) trace->selected = trace->probe;
+        return result;
+    }
+
+    // Prefer a reliable view over a lone glimpse. Retain the current player
+    // within each class, then prefer the nearest visible alternative.
+    if (trace) trace->selected = {};
+    Observation best{};
+    int priority = 0;
+    for (const auto& candidate : *players) {
+        const auto result = sample(candidate);
+        if (!result.view.clear) {
+            if (trace && !priority && candidate.id == player.id) trace->selected = trace->probe;
+            continue;
+        }
+        const int rank = (result.view.reliable(result.squaredDistance) ? 3 : 1) +
+                         (candidate.id == behavior.targetPlayer);
+        if (rank < priority || (rank == priority && result.squaredDistance >= best.squaredDistance)) continue;
+        player = candidate;
+        best = result;
+        priority = rank;
+        if (trace) trace->selected = trace->probe;
+        if (rank == 4) break;
+    }
+    return best;
+}
+
+void observePlayer(ZombieBehavior& behavior, ZombieInstance& instance, ZombiePlayer& player,
+                   const std::vector<ZombiePlayer>* players, const CollisionWorld& world, double now,
+                   ZombieBehaviorStats& stats, ZombieHouseInvestigation& houses) {
+    ++stats.perceptionChecks;
+    const auto [view, squaredDistance] = chooseObservation(behavior, instance, player, players, world, stats.sightRays);
+    // A disconnect behind cover supplies no new visual evidence. Keep moving
+    // toward the old sighting until timeout or a visible replacement.
+    if (behavior.targetPlayer != player.id && (view.clear || behavior.state != ZombieState::chasing)) {
+        behavior.awareness = {};
+        behavior.attackClock = {};
+        behavior.attackVisible = false;
+        behavior.holdingAttackPosition = false;
+        behavior.flanking.cancel();
+        if (behavior.state == ZombieState::chasing) changeState(behavior, ZombieState::investigating, now);
+        behavior.targetPlayer = player.id;
+    }
+
+    const bool pursuing = behavior.state == ZombieState::chasing || behavior.state == ZombieState::attacking;
+    auto& awareness = behavior.awareness;
+    awareness.observe(view, squaredDistance, now, pursuing);
+    behavior.sight = ZombieSight::none;
+    if (behavior.state == ZombieState::hiding) {
+        // Undiscovered ambushers never walk out to investigate.
+        if (view.sight != ZombieSight::full || !awareness.recognized()) return;
+    }
+    if (!view.reliable(squaredDistance) || !awareness.investigating()) {
+        if (view.clear && awareness.alert() &&
+            (behavior.state == ZombieState::idle || behavior.state == ZombieState::looking)) {
+            const auto delta = player.feet - glm::vec3(instance.restRoot[3]);
+            const glm::vec2 heading(delta.x, delta.z);
+            if (glm::dot(heading, heading) > 1e-8f) {
+                behavior.lookDirection = glm::normalize(heading);
+                changeState(behavior, ZombieState::looking, now);
+            }
+        }
+        return;
+    }
+
+    if (behavior.state == ZombieState::searching) {
+        houses.erase(behavior.zombie);
+        changeState(behavior, ZombieState::investigating, now);
+    }
+    behavior.radioStopDistance = 0;
+    behavior.sight = view.sight;
+    behavior.target = player.feet;
+    behavior.targetVelocity = {player.velocity.x, player.velocity.z};
+    behavior.targetObservedSeconds = now;
+    if (awareness.recognized() && !pursuing) {
+        changeState(behavior, ZombieState::chasing, now);
+        ++instance.chaseRevision;
+        instance.chaseSeconds = now;
+        if (zombie_profile::activeProfile) ++zombie_profile::activeProfile->chaseStarts;
+    } else if (behavior.state == ZombieState::idle || behavior.state == ZombieState::looking) {
+        changeState(behavior, ZombieState::investigating, now);
+    }
+}
+
 bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const AnimatedModel& asset,
                   ZombiePlayer player, const CollisionWorld& world,
                   float seconds, double now, double animationSeconds,
@@ -117,7 +222,8 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     if (behavior.state == ZombieState::hiding && glm::dot(behavior.lookDirection, behavior.lookDirection) > 0 &&
         turnZombieToward(instance, behavior.lookDirection, seconds)) behavior.lookDirection = glm::vec2(0);
-    if (behavior.state == ZombieState::looking && turnZombieToward(instance, behavior.lookDirection, seconds))
+    if (behavior.state == ZombieState::looking && turnZombieToward(instance, behavior.lookDirection, seconds) &&
+        !behavior.awareness.alert())
         changeState(behavior, ZombieState::idle, now);
     const auto offset = player.feet - glm::vec3(instance.restRoot[3]);
     const float squaredDistance = glm::dot(offset, offset);
@@ -131,68 +237,13 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         (!staggerPerception || behavior.perception.due(now, scheduleDistance, behavior.zombie));
     auto* trace = ZombieTrace::active;
     const auto chaseBeforeSight = instance.chaseRevision;
-    if (observed) {
-        if (trace) trace->selected = {};
-        ++stats.perceptionChecks;
-        // Scheduled observations retain none/partial/full for later attack
-        // transitions. Every-step chasing only needs the first clear ray.
-        if (players && behavior.lunge.phase == ZombieLunge::Phase::ready) {
-            // Keep a visible target; otherwise select the nearest visible player.
-            ZombieSight bestSight = ZombieSight::none;
-            float bestDistance = std::numeric_limits<float>::max();
-            for (const auto& candidate : *players) {
-                const auto delta = candidate.feet - glm::vec3(instance.restRoot[3]);
-                const float distance = glm::dot(delta, delta);
-                if (distance > suspensionDistance * suspensionDistance) continue;
-                const auto sight = sampleZombieSight(instance, candidate, world, stats.sightRays);
-                if (sight == ZombieSight::none) {
-                    // Retain this miss if no other player is visible.
-                    if (trace && candidate.id == player.id) trace->selected = trace->probe;
-                    continue;
-                }
-                const bool retained = candidate.id == behavior.targetPlayer;
-                if (!retained && distance >= bestDistance) continue;
-                player = candidate;
-                bestSight = sight;
-                bestDistance = distance;
-                if (trace) trace->selected = trace->probe;
-                if (retained) break;
-            }
-            if (behavior.targetPlayer != player.id) {
-                behavior.attackClock = {};
-                behavior.attackVisible = false;
-                behavior.holdingAttackPosition = false;
-                behavior.flanking.cancel();
-            }
-            behavior.targetPlayer = player.id;
-            behavior.sight = bestSight;
-        } else {
-            behavior.sight = sampleZombieSight(instance, player, world, stats.sightRays,
-                                               !staggerPerception && behavior.state == ZombieState::chasing);
-            if (trace) trace->selected = trace->probe;
-        }
-    }
-    const bool visible = !behavior.perceptionSuspended && behavior.sight != ZombieSight::none;
-    if (observed && visible && (behavior.state != ZombieState::hiding || behavior.sight == ZombieSight::full)) {
-        if (behavior.state == ZombieState::searching) {
-            houses.erase(behavior.zombie);
-            changeState(behavior, ZombieState::investigating, now);
-        }
-        // Even a partial sighting can replace a radio without changing state.
-        behavior.radioStopDistance = 0;
-        behavior.target = player.feet;
-        behavior.targetVelocity = {player.velocity.x, player.velocity.z};
-        behavior.targetObservedSeconds = now;
-        if (behavior.sight == ZombieSight::full &&
-            (behavior.state == ZombieState::idle || behavior.state == ZombieState::looking ||
-             behavior.state == ZombieState::investigating || behavior.state == ZombieState::houseInvestigating ||
-             behavior.state == ZombieState::hiding)) {
-            changeState(behavior, ZombieState::chasing, now);
-            ++instance.chaseRevision;
-            instance.chaseSeconds = now;
-            if (zombie_profile::activeProfile) ++zombie_profile::activeProfile->chaseStarts;
-        } else if (behavior.state == ZombieState::idle || behavior.state == ZombieState::looking)
-            changeState(behavior, ZombieState::investigating, now);
+    if (observed) observePlayer(behavior, instance, player, players, world, now, stats, houses);
+    else if (behavior.perceptionSuspended) behavior.awareness.observe({}, scheduleDistance, now, true);
+    // Loss of contact is timed independently of the staggered sample clock.
+    if (behavior.state == ZombieState::chasing && behavior.sight == ZombieSight::none &&
+        now - behavior.targetObservedSeconds >= 3.) {
+        behavior.flanking.cancel();
+        changeState(behavior, ZombieState::investigating, now);
     }
     if (trace && observed)
         trace->record(behavior, instance.chaseRevision != chaseBeforeSight ? ZombieTrace::Event::chase :
@@ -480,6 +531,7 @@ void ZombieLayer::interruptForStagger(std::size_t id, std::optional<std::uint32_
     if (behavior.state == ZombieState::attacking) changeState(behavior, ZombieState::chasing, now);
     if (source == collisionPlayers_.end()) return;
 
+    if (behavior.targetPlayer != *attacker) behavior.awareness = {};
     behavior.targetPlayer = *attacker;
     behavior.radioStopDistance = 0;
     behavior.target = source->feet;
@@ -611,6 +663,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
     if (!std::isfinite(seconds) || seconds <= 0) return;
     if (players) collisionPlayers_ = *players;
     else collisionPlayers_.assign(1, player);
+    for (auto& saved : collisionPlayers_) saved.rigSight = nullptr;
     crowd_.beginStep(seconds);
     advanceFalls(seconds, world);
     advanceStaggers(seconds, world, animationSeconds);
@@ -641,6 +694,8 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
         for (const auto& entry : behaviors.entries()) {
             auto& behavior = *behaviors.find(entry.zombie);
             wakeInteriorBehavior(behavior, now);
+            behavior.awareness = {};
+            behavior.sight = ZombieSight::none;
             behavior.holdingAttackPosition = false;
             behavior.doorContact.reset();
             behavior.flanking.cancel();
@@ -715,7 +770,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
         const bool scenarioFallback = scenarioDestination(id) && !scenarioFinished(id);
         const bool wasWalking = id < instances.size() && instances[id].walking;
         if (id >= instances.size() || instances[id].removed || instances[id].ragdoll || instances[id].asset >= assets.size() ||
-            (behavior.state == ZombieState::idle && now - behavior.idleSinceSeconds >= idleLifetime)) {
+            (behavior.state == ZombieState::idle && behavior.awareness.level == 0 && now - behavior.idleSinceSeconds >= idleLifetime)) {
             if (!scenarioFallback) {
                 if (id < instances.size()) stopZombieLocomotion(instances[id]);
                 if (wasWalking) markRenderChanged(id, false);
@@ -742,7 +797,9 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             }
             if (!retained) {
                 selectedPlayer = rangePlayer;
-                behavior.perception = {};
+                if (behavior.sight != ZombieSight::none || behavior.awareness.previous != ZombieSight::none)
+                    behavior.perception = {};
+                behavior.awareness = {};
                 behavior.attackClock = {};
                 behavior.sight = ZombieSight::none;
                 behavior.holdingAttackPosition = false;

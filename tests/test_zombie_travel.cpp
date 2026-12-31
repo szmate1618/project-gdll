@@ -237,7 +237,7 @@ void modesAndGround() {
 }
 void profileSeparatesTravelAndPursuit() {
     const viewer::CollisionWorld world(terrain());
-    const viewer::ZombiePlayer player{{0,0,20}};
+    const viewer::ZombiePlayer player{{-10,0,1}}; // Inside immediate recognition range for all 120 profiled steps.
     for (const bool perception : {false,true}) {
         auto control=traveler({-10,0,-10},{100,0,-10});
         auto measured=traveler({-10,0,-10},{100,0,-10});

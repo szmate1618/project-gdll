@@ -25,7 +25,7 @@ def latest(path):
 
 def records(path):
     with zstandard.open(path, "rt", encoding="utf-8", newline="") as stream:
-        if stream.readline().strip() != "# gd-campaign-trace-v1":
+        if stream.readline().strip() not in ("# gd-campaign-trace-v1", "# gd-campaign-trace-v2"):
             raise ValueError("Unsupported campaign trace format")
         reader = csv.DictReader(stream)
         for row in reader:
@@ -41,7 +41,9 @@ def records(path):
 
 def detail(row):
     if row["reason"] == "rays":
-        return " ".join(f"{key}={row[key]}" for key in ("head", "torso", "feet", "shoulder") if row[key])
+        points = ("head", "chest", "pelvis", "left_shoulder", "right_shoulder", "left_knee", "right_knee",
+                  "torso", "feet", "shoulder")
+        return " ".join(f"{key}={row[key]}" for key in points if row.get(key))
     if row["noise"]:
         return f'{row["noise"]} {row["heard_db"]} dB at zombie'
     return "suspended" if row["suspended"] == "1" else row["reason"]
@@ -61,7 +63,10 @@ def timeline(row):
     target = ""
     if row["target_age_s"]:
         target = f' goal=({row["target_x"]},{row["target_z"]}) age={row["target_age_s"]}s'
-    print(f'{label(row)}  {row["event"]:<8} {row["state"]:<18} {row["sight"]:<7} {distance} '
+    awareness = f'awareness={row["awareness"]} ' if row.get("awareness") else ""
+    if row.get("observed"):
+        awareness += f'observed={row["observed"]} '
+    print(f'{label(row)}  {row["event"]:<8} {row["state"]:<18} {row["sight"]:<7} {awareness}{distance} '
           f'xz=({row["x"]},{row["z"]}){target} {detail(row)}')
 
 
@@ -74,6 +79,7 @@ def summarize(rows, zombie=None, attempt=None):
     seen, blind, target = set(), {}, {}
     sound_tick, audiences, largest = None, {}, None
     partial = offscreen = outside_range = views = unselected = reacquired = 0
+    glimpses = ignored = 0
     longest = None
     attempts = set()
     for row in rows:
@@ -110,6 +116,9 @@ def summarize(rows, zombie=None, attempt=None):
                 audiences[source] = (count, maximum)
                 if largest is None or count > largest[0]:
                     largest = (count, now, row["noise"], row["source_db"], maximum)
+        if row.get("observed") == "partial":
+            glimpses += 1
+            ignored += row["sight"] == "none"
         if row["state"] == "chasing" and row["sight"] == "partial" and event == "sight":
             partial += 1
 
@@ -147,6 +156,8 @@ def summarize(rows, zombie=None, attempt=None):
         print(f"{unselected} starts without prior snapshot interest")
         for distance, where, indoors in farthest:
             print(f'  {where}  {distance:.1f} m  {"indoors" if indoors == "1" else "outside"}')
+    if glimpses:
+        print(f"Partial sightings  {glimpses}    Without target update  {ignored}")
     print(f"Partial chase refreshes  {partial}    Reacquisitions  {reacquired}")
     print("Sight losses during pursuit ", counts(losses))
     if longest:

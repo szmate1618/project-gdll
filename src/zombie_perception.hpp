@@ -9,6 +9,25 @@ class CollisionWorld;
 
 enum class ZombieSight { none, partial, full };
 
+struct ZombieObservation {
+    ZombieSight sight = ZombieSight::none;
+    unsigned clear = 0;
+    bool reliable(float squaredDistance) const;
+};
+
+// One score for the selected player. Sample times are SimulationClock seconds.
+struct ZombieAwareness {
+    double level = 0;
+    double lastCheck = -1;
+    ZombieSight previous = ZombieSight::none;
+
+    void observe(ZombieObservation view, float squaredDistance, double now, bool pursuing);
+    // Fixed steps accumulate floating point error at exact threshold times.
+    bool alert() const { return level >= 20 - 1e-6; }
+    bool investigating() const { return level >= 50 - 1e-6; }
+    bool recognized() const { return level >= 100 - 1e-6; }
+};
+
 // Polled synchronously from the simulation step. No timers, tasks, or threads.
 struct ZombiePerceptionClock {
     bool initialized = false;
@@ -20,8 +39,12 @@ struct ZombiePerceptionClock {
 };
 
 double zombiePerceptionPeriod(double squaredDistance);
-// anyClearEnough is for every-step chasing only: partial then means at least
-// one clear ray, and must not be reused as a complete cached classification.
+// Scheduled visual evidence. Range and cover apply before suspicion changes.
+ZombieObservation observeZombiePlayer(const ZombieInstance& instance, const ZombiePlayer& player,
+                                       const CollisionWorld& world, float squaredDistance,
+                                       bool pursuing, std::size_t& rayCount);
+// Controller-only visibility, also used for attack eligibility. With
+// anyClearEnough a single clear ray can terminate the check.
 ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer& player,
                              const CollisionWorld& world, std::size_t& rayCount,
                              bool anyClearEnough = false);

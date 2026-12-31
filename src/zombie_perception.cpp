@@ -1,5 +1,6 @@
 #include "zombie_perception.hpp"
 #include "zombie_layer.hpp"
+#include "player_rig.hpp"
 #include "zombie_trace.hpp"
 
 #include <algorithm>
@@ -47,31 +48,95 @@ bool ZombiePerceptionClock::dueEvery(double now, double nextPeriod, std::size_t 
     return true; // At most one observation; never replay missed checks after a stall.
 }
 
-ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer& player,
-                             const CollisionWorld& world, std::size_t& rayCount, bool anyClearEnough) {
-    const auto feet = glm::vec3(instance.restRoot[3]);
+namespace {
+constexpr float closeRange2 = 12 * 12;
+constexpr float detailRange2 = 30 * 30;
+constexpr float detectionRange2 = 50 * 50;
+
+ZombieObservation sample(const ZombieInstance& instance, const ZombiePlayer& player,
+                         const CollisionWorld& world, float squaredDistance, std::size_t& rayCount,
+                         bool scheduled, bool anyClearEnough) {
     auto* trace = ZombieTrace::active;
     if (trace) trace->probe = {"fov"};
+    const auto feet = glm::vec3(instance.restRoot[3]);
+    const bool rig = scheduled && player.rigSight;
+    std::array<glm::vec3, 4> fallback;
+    if (!rig) fallback = player.sightPoints();
+    const auto* points = rig ? player.rigSight->points.data() : fallback.data();
     if (!zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.feet) &&
         (player.leanOffset == glm::vec3(0) ||
-         !zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.sightPoints()[0]))) return ZombieSight::none;
+         !zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), points[0]))) return {};
     const auto eyes = feet + glm::vec3(0, 1.65f, 0);
-    int clear = 0, blocked = 0;
-    const auto points = player.sightPoints();
     if (trace) trace->probe.reason = "water";
-    if (world.water().obscures(eyes,points[0])) return ZombieSight::none;
-    for (std::size_t i = 0; i < player.sightPointCount(); ++i) {
-        const auto point = points[i];
+    if (world.water().obscures(eyes, points[0])) return {};
+    if (trace) trace->probe.reason = "rays";
+    const auto count = rig ? (squaredDistance <= detailRange2 ? 7u : 3u) : player.sightPointCount();
+    unsigned clear = 0;
+    for (std::size_t i = 0; i < count; ++i) {
         ++rayCount;
-        const auto barrier = world.perceptionBarrier(eyes, point);
-        if (trace) {
-            trace->probe.reason = "rays";
-            trace->probe.rays[trace->probe.count++] = barrier;
-        }
+        const auto barrier = world.perceptionBarrier(eyes, points[i]);
+        if (trace) trace->probe.rays[trace->probe.count++] = barrier;
         if (barrier == SightBarrier::clear) ++clear;
-        else ++blocked;
-        if ((anyClearEnough && clear) || (clear && blocked)) return ZombieSight::partial;
+        // A clear head, chest and pelvis are enough. Even a completely
+        // blocked centre can leave a shoulder or knee visible at a corner.
+        if (rig && clear == 3 && i == 2) return {ZombieSight::full, clear};
+        if (!scheduled && clear && (anyClearEnough || clear < i + 1)) return {ZombieSight::partial, clear};
     }
-    return clear == static_cast<int>(player.sightPointCount()) ? ZombieSight::full : ZombieSight::none;
+    return {clear == count ? ZombieSight::full : clear ? ZombieSight::partial : ZombieSight::none, clear};
+}
+} // namespace
+
+ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer& player,
+                              const CollisionWorld& world, std::size_t& rayCount, bool anyClearEnough) {
+    return sample(instance, player, world, 0, rayCount, false, anyClearEnough).sight;
+}
+
+ZombieObservation observeZombiePlayer(const ZombieInstance& instance, const ZombiePlayer& player,
+                                       const CollisionWorld& world, float squaredDistance,
+                                       bool pursuing, std::size_t& rayCount) {
+    if (!pursuing && squaredDistance > detectionRange2) {
+        if (auto* trace = ZombieTrace::active) trace->probe = {"range"};
+        return {};
+    }
+    return sample(instance, player, world, squaredDistance, rayCount, true, false);
+}
+
+bool ZombieObservation::reliable(float squaredDistance) const {
+    return clear >= 2 || (clear == 1 && squaredDistance <= closeRange2);
+}
+
+void ZombieAwareness::observe(ZombieObservation view, float squaredDistance, double now, bool pursuing) {
+    // Don't award a whole distant observation period for a first glimpse,
+    // a missed slot, or a switch to an entirely different player.
+    const double elapsed = lastCheck < 0 ? 0 : std::max(0., now - lastCheck);
+    const auto prior = previous;
+    previous = view.sight;
+    lastCheck = now;
+    // A weak glimpse cannot sustain a fix. Let prior evidence fade at the
+    // normal rate instead of erasing it faster than complete concealment.
+    const bool reliable = view.reliable(squaredDistance);
+    if (view.sight == ZombieSight::none || (!reliable && (pursuing || investigating()))) {
+        level = std::max(0., level - 20 * elapsed);
+        return;
+    }
+    const bool close = squaredDistance <= closeRange2;
+    const bool full = view.sight == ZombieSight::full;
+    if (pursuing || (close && full)) {
+        level = 100;
+        return;
+    }
+    // Preserve the immediate close-range response to a partially exposed player.
+    if (close) level = std::max(level, 50.);
+    const double rate = full ? 100 : view.clear >= 2 ? 35 : 8;
+    const double scale = squaredDistance <= detailRange2 ? 1 : squaredDistance <= 40 * 40 ? .6 : .3;
+    const double duration = prior == ZombieSight::none ? 0 :
+        std::min(elapsed, zombiePerceptionPeriod(squaredDistance) + 1./60);
+    level = std::min(100., level + rate * scale * duration);
+    // A single exposed point can draw a look, never supply a distant target.
+    // Far recognition additionally needs two consecutive complete views.
+    if (!reliable) level = std::min(level, 49.);
+    else if (!full && view.clear == 1) level = std::min(level, 99.);
+    else if (squaredDistance > detailRange2 && (!full || prior != ZombieSight::full || elapsed > 1.05))
+        level = std::min(level, 99.);
 }
 } // namespace viewer

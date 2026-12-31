@@ -80,7 +80,11 @@ void applyZombieLocomotion(ZombieInstance& instance, glm::vec2 desiredVelocity,
             instance.transform = instance.restTransform = instance.restRoot * instance.chaseNormalization;
         }
     }
-    instance.running = speed > 1.2f;
+    // A door can reopen just as pursuit expires. Hold the run clip briefly
+    // during the slowdown so a fresh sighting doesn't flash a few walk frames.
+    const bool running = speed > 1.2f;
+    if (instance.walking && running) instance.animationRestartSeconds = animationHoldSeconds;
+    if (!instance.walking || running || instance.animationRestartSeconds == 0) instance.running = running;
     // Advance the selected authored clip by actual travel time, excluding any
     // leftover step after arrival. No per-character skeleton is evaluated here.
     if (speed > 0 && instance.walking && locomotion) instance.walkSeconds += movement.travel / speed;

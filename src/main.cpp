@@ -69,7 +69,10 @@
 #include "weapon_overlay.hpp"
 #include "player_body.hpp"
 #include "player_body_renderer.hpp"
+#include "player_body_ik.hpp"
 #include "player_fall_pose.hpp"
+#include "player_lean.hpp"
+#include "player_seated.hpp"
 #include "player_model.hpp"
 #include "application_paths.hpp"
 #include <cstdlib>
@@ -782,7 +785,8 @@ struct AppState {
     viewer::WeaponAim weaponAim;
     viewer::CombatCameraFeedback combatCamera;
     std::uint64_t lastMeleeHitEvents = 0;
-    viewer::PlayerGaits kickGaits{VIEWER_PLAYER_GAITS};
+    viewer::PlayerGaits playerGaits{VIEWER_PLAYER_GAITS};
+    std::optional<viewer::PlayerLocomotion> sightGait;
     viewer::PlayerKick kick;
     viewer::SprayEmitter spray;
     viewer::PaintLayer paint;
@@ -1353,7 +1357,7 @@ bool updateWeapons(AppState& app, double seconds) {
         const auto player = app.rig.player().movementState();
         const viewer::PlayerGround ground(app.world, app.floorplans ? &app.floorplans->stairs() : nullptr);
         app.weapons.fireAttempt(seconds, [&] {
-            return app.kick.start(app.rig, player, seconds, app.rig.camera().pitchDegrees(), app.kickGaits, ground);
+            return app.kick.start(app.rig, player, seconds, app.rig.camera().pitchDegrees(), app.playerGaits, ground);
         });
         const auto contact = app.kick.update(seconds, player, ground, app.zombies, app.displayedAnimationSeconds);
         if (contact && app.audio) {
@@ -1529,6 +1533,38 @@ void moveCamera(AppState& app, float dt) {
     }
 }
 
+// Fixed-step full-body pose, independent of the displayed first-person arms.
+std::optional<viewer::PlayerSightPoints> playerSightPose(AppState& app, float seconds) {
+    const auto& camera = app.rig.camera();
+    if (app.fall.active() || app.driver.occupied() || !app.rig.walking()) {
+        app.sightGait.reset();
+        if (app.fall.active()) return viewer::playerSightPoints(viewer::physicalPalette(app.fall.pose().parts));
+        if (const auto car = app.driver.cabinCar()) {
+            const auto& access = app.driver.access();
+            const auto eye = viewer::vehicleCabinEye(app.cars->config(*car), app.driver.seat(),
+                                                     access.climb ? access.climb->progress : 0);
+            const viewer::PlayerSeatFit seat{std::clamp(eye.y + viewer::vehiclePivotHeight - .16f, .88f, 1.21f)};
+            return viewer::playerSightPoints(viewer::vehiclePlayerSkinMatrices(
+                app.cars->pose(*car), eye, seat, app.driver.seat() == 0, camera.direction(), app.driver.lean(),
+                access.strike ? &*access.strike : nullptr));
+        }
+        return std::nullopt;
+    }
+    const auto& player = app.rig.player();
+    const auto movement = player.movementState();
+    const viewer::PlayerGround ground(app.world, app.floorplans ? &app.floorplans->stairs() : nullptr);
+    if (!app.sightGait) app.sightGait.emplace(app.playerGaits);
+    app.sightGait->update(seconds, movement, ground);
+    auto pose = app.sightGait->pose();
+    viewer::playerRig::applyKick(pose, app.kick.pose(viewer::SimulationClock::instance().seconds()), ground);
+    viewer::PlayerUpperBody upper;
+    upper.yawOffset = std::remainder(camera.yawDegrees() - pose.torsoYaw, 360.f);
+    upper.pitch = camera.pitchDegrees();
+    upper.lean = viewer::playerLeanTransform(movement.feet + glm::vec3(0, player.eyeHeight(), 0),
+                                            player.eyeHeight(), movement.bodyYawDegrees, movement.lean);
+    return viewer::playerSightPoints(viewer::playerSkinMatrices(pose, upper));
+}
+
 void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
                           viewer::zombie_profile::Profile* profile) {
     const auto& player = app.rig.player();
@@ -1571,7 +1607,11 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
         for (const auto& hit : app.dogs->attackHits()) receiveAttack(hit);
     }
     viewer::zombie_profile::Capture capture(profile);
-    if (app.zombies) app.zombies->updateBehavior(seconds, target, app.world, animationSeconds);
+    if (app.zombies) {
+        const auto sight = app.zombies->perceptionEnabled() ? playerSightPose(app, seconds) : std::nullopt;
+        if (sight) target.rigSight = &*sight;
+        app.zombies->updateBehavior(seconds, target, app.world, animationSeconds);
+    }
     if (app.zombies) for (const auto& hit : app.zombies->attackHits()) receiveAttack(hit);
 }
 

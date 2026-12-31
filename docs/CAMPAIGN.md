@@ -481,15 +481,22 @@ report to inspect its timeline, for example
   scheduled check of the selected player. `reason` distinguishes a range,
   field-of-view or water rejection from an actual ray test. Ray columns
   report the first rejecting test in query order. `geometry` includes static
-  buildings and ground, `interior` covers streamed interiors. Empty rays were
-  skipped, including after a mixed result already established partial sight.
-  A partial sighting can refresh a chase. A `state` or `position` row carries
-  cached sight. `removed` ends a behavior entry, which can expire while alive.
+  buildings and ground, `interior` covers streamed interiors. Empty rays were skipped.
+- In version 2 recordings, `observed` is the raw result across head, chest,
+  pelvis and, when needed within 30 m, both shoulders and knees. `awareness`
+  is the zombie's [suspicion from 0 to 100](VIEWER.md#zombie-vision-and-pursuit).
+  `sight` indicates which observations
+  updated the remembered goal. For example, a distant head above cover can
+  produce `observed=partial` with `sight=none` while the goal keeps aging.
+  The report counts accepted observations for reacquisition. It also reads
+  version 1 recordings with the original controller ray columns.
+- A `state` or `position` row carries cached sight. `removed` ends a behavior
+  entry, which can expire while alive.
 - `heard`, `follow` and `radio` mark sound reactions. For discrete sounds,
   `nx,ny,nz` locate the source, `source_db` is the level at one metre and
   `heard_db` is the level at the zombie. The summary groups reactions to the
   same sound kind at the same tick and position. Look for a turn or
-  investigation followed by a fresh full sighting.
+  investigation followed by visual recognition.
 - `in_view` estimates whether the torso fell inside the last reported camera
   view. `view_limit_m` includes the player's eyesight and optical zoom.
   `interested` reports selection for the previous server snapshot and starts

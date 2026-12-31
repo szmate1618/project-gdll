@@ -57,8 +57,9 @@ home. Movement, AI resets, index rebuilds and later trips never change it.
 `dog_behavior.cpp` handles idle, noise-directed looking, investigation, pursuit,
 attacks, wandering and fetching. Ordinary activation is within
 100 meters, perception suspends beyond 150 meters and resumes within 100 meters.
-Observations use the same distance-dependent cadence (10/5/1 Hz), horizontal
-100-degree field of view, three occlusion rays and remembered target position.
+Observations use the same distance-dependent cadence (10/5/1 Hz) and horizontal
+100-degree field of view as zombies. Dogs retain their own three occlusion rays
+and remembered target position.
 Dog eye height is 0.55 meters. Investigation walks at 1.2 m/s; pursuit runs at
 3 m/s. Investigation selects **walk**, pursuit selects **run**, and bites take
 priority over locomotion. Legacy models lacking run retain the walk fallback.

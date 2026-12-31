@@ -104,6 +104,7 @@ void World::prepareMission() {
         player.spray={};
         player.swordCombat={}; player.axeCombat={}; player.craftedCombat={};
         player.controller=viewer::FPSController{};
+        player.gait.reset();
         player.controller.setDayLengthSeconds(scene_.dayNight.dayLengthSeconds);
         player.started=false; player.triggerNeedsRelease=true;
         if (!player.pending.empty()) player.resolved=player.pending.rbegin()->first;
@@ -349,13 +350,6 @@ void World::updateMission() {
             withdraw(id);
             continue;
         }
-        // Retain the stride and foot plants for a death mid-step. Only solve
-        // the skin and upper-body contacts once, at the actual handoff.
-        if (campaign_ && !player.fall.active() && vehicleSeats_.car(id)==noVehicle) {
-            if (!player.campaignGait) player.campaignGait=std::make_unique<viewer::PlayerLocomotion>(playerGaits_);
-            player.campaignGait->update(tickSeconds,player.controller.movementState(),
-                                        {*scene_.collision,&scene_.floorplans->stairs()});
-        } else player.campaignGait.reset();
         participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory,&player.weapons});
     }
     if (!campaign_) {

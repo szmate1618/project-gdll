@@ -95,8 +95,9 @@ void repeatedDoorSwings(ZombieState initial, bool multiplayer) {
         scene.step(multiplayer);
         const auto& zombie = scene.zombies.instances[0];
         const auto* behavior = scene.zombies.behaviors.find(0);
-        require(behavior && behavior->state == initial && behavior->target == target,
-                "Door swings must retain the original chase/investigation state and destination");
+        const auto expected = viewer::SimulationClock::instance().seconds() < 3 ? initial : ZombieState::investigating;
+        require(behavior && behavior->state == expected && behavior->target == target,
+                "Door swings must preserve the destination without refreshing a blind chase");
         require(scene.zombies.attackHits().empty(), "A door swing injured a player through the closed panel");
         const float z = zombie.restRoot[3].z;
         require(std::abs(z - previousZ) <= (initial == ZombieState::chasing ? 3.f : 1.2f) * dt + .0001f,

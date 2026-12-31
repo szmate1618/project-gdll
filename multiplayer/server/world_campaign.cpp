@@ -1,6 +1,5 @@
 #include "world.hpp"
 #include "inventory_state.hpp"
-#include "player_pose.hpp"
 #include "player_fall_pose.hpp"
 #include "simulation_clock.hpp"
 #include "window_layer.hpp"
@@ -51,20 +50,9 @@ void World::storeOperator(std::uint32_t id,ServerPlayer& p) {
     }
 }
 void World::releaseRagdoll(std::uint32_t id,ServerPlayer& p) {
-    const auto state=playerPoseState(id,p);
     OperatorBody body;
     body.appearance=p.appearance;
-    if (state.physical) body.parts=state.physical->parts;
-    else if (const auto fixed=physicalOrSeatedPose(state,scene_.vehicles.get(),seatFits_))
-        body.parts=viewer::physicalParts(*fixed);
-    else {
-        const viewer::PlayerGround ground(*scene_.collision,&scene_.floorplans->stairs());
-        const PlayerPoseSources sources{scene_.vehicles.get(),scene_.boxes.get(),scene_.groundItems.get()};
-        if (!p.campaignGait) p.campaignGait=std::make_unique<viewer::PlayerLocomotion>(playerGaits_);
-        p.campaignGait->update(tickSeconds,poseMovement(state,sources.vehicles),ground);
-        viewer::PlayerUpperBody upper;
-        body.parts=viewer::physicalParts(locomotionPalette(state,p.campaignGait->pose(),upper,ground,sources,0,true,{}));
-    }
+    body.parts=p.fall.active() ? p.fall.pose().parts : viewer::physicalParts(advancePlayerPose(id,p));
     fallen_.add(scene_.physics,body,p.velocity);
 }
 void World::dropOperator(std::uint32_t player,ServerPlayer& p) {
@@ -91,7 +79,7 @@ void World::withdraw(std::uint32_t id) {
     if (!p.deployed) return;
     // Sample before releasing the grip, resetting the fall or leaving the seat.
     if (p.vitals.health()<=0) releaseRagdoll(id,p);
-    p.campaignGait.reset();
+    p.gait.reset();
     p.handInventory.release(p.interaction,*scene_.groundItems,p.weapons);
     p.inventoryDrag.cancel();
     p.pendingInventoryActions.clear();

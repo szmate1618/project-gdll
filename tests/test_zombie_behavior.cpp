@@ -225,7 +225,7 @@ void targetMemoryAndEveryIdleTimeout() {
     // Keep the unseen player inside 150 m to isolate the ordinary idle timer.
     layer.chase(0.1f, {0, 0, 10}, clear);
     clock.advance(20);
-    layer.chase(4, {0, 0, -120}, clear);
+    layer.chase(10, {0, 0, -120}, clear); // Long out of sight, it walks the remaining distance.
     require(state(layer) == ZombieState::idle && layer.instances[0].restRoot[3].z == 10,
             "Lost sight follows last seen feet and returns to idle on arrival");
     require(layer.behaviors.find(0)->idleSinceSeconds == 20 && !layer.instances[0].walking,
@@ -449,15 +449,77 @@ void lookingTurnAndIdleTimer() {
     require(!layer.behaviors.contains(0), "Looking-to-idle expires after ten seconds");
 }
 
+void recognitionAndLoss() {
+    auto& clock = viewer::SimulationClock::instance();
+    clock.reset();
+    const viewer::CollisionWorld clear(viewer::Model{}), headOnly(wall(1.55f));
+    auto layer = crowd();
+    layer.setPerceptionStaggering(true);
+    layer.chase(.01f, {0, 0, 20}, clear);
+    require(state(layer) == ZombieState::idle && layer.instances[0].chaseRevision == 0,
+            "The first midrange glimpse must not start a chase");
+    for (int step = 1; step <= 60; ++step) {
+        clock.advance(1. / 60);
+        layer.chase(1.f / 60, {0, 0, 20}, clear);
+        if (step == 12) require(state(layer) == ZombieState::looking && !layer.instances[0].walking,
+                                "Suspicion first prompts a stationary turn");
+        if (step == 36) require(state(layer) == ZombieState::investigating && !layer.instances[0].running,
+                                "A suspected location prompts walking");
+    }
+    require(state(layer) == ZombieState::chasing && layer.instances[0].chaseRevision == 1,
+            "One second of sustained full midrange sight starts a single chase");
+    const auto& memory = *layer.behaviors.find(0);
+    const auto seen = memory.targetObservedSeconds;
+    for (int step = 1; step <= 31; ++step) {
+        clock.advance(.1);
+        // Keep the observer on the near side of the test wall.
+        layer.chase(.01f, {3, 0, 20}, headOnly);
+        if (step == 29) require(state(layer) == ZombieState::chasing, "Brief cover preserves pursuit");
+    }
+    require(memory.awareness.previous == viewer::ZombieSight::partial && memory.sight == viewer::ZombieSight::none &&
+            memory.target == glm::vec3(0,0,20) && memory.targetObservedSeconds == seen,
+            "A distant visible head cannot refresh target position or age");
+    require(state(layer) == ZombieState::investigating && layer.instances[0].walking &&
+            glm::length(layer.instances[0].locomotionVelocity) < 1.21f,
+            "Three seconds without a reliable sighting changes running to walking toward the last sighting");
+
+    auto glimpse = crowd();
+    for (int i = 0; i < 80; ++i) {
+        clock.advance(.2);
+        glimpse.chase(.2f, {3,0,20}, headOnly);
+    }
+    require(state(glimpse) == ZombieState::looking && !glimpse.instances[0].walking &&
+            glimpse.behaviors.find(0)->sight == viewer::ZombieSight::none && !glimpse.instances[0].chaseRevision,
+            "Even sustained distant head-only visibility can draw a look but cannot drive pursuit");
+
+    auto group = crowd();
+    viewer::ZombiePlayer first{{0,0,20}}, second{{1,0,20}};
+    first.id = 1;
+    second.id = 2;
+    for (int i = 0; i < 5; ++i) {
+        clock.advance(.2);
+        group.updateBehaviorForPlayers(.01f, {first}, clear, 0);
+    }
+    require(state(group) == ZombieState::investigating, "The original player has built suspicion");
+    first.feet.z = -20;
+    clock.advance(.2);
+    group.updateBehaviorForPlayers(.01f, {first, second}, clear, 0);
+    const auto& changed = *group.behaviors.find(0);
+    require(changed.targetPlayer == second.id && changed.awareness.level == 0 &&
+            changed.sight == viewer::ZombieSight::none && !group.instances[0].chaseRevision,
+            "A new player cannot inherit the suspicion of another player");
+}
+
 void staggeredObservationsAndContinuousMovement() {
     auto& clock = viewer::SimulationClock::instance();
     clock.reset();
     const viewer::CollisionWorld clear(viewer::Model{}), blocked(wall(2));
     auto layer = crowd();
+    layer.chase(.01f, {0, 0, 10}, clear); // Start a real chase before isolating the 1 Hz band.
     layer.setPerceptionStaggering(true);
     layer.chase(0.01f, {0, 0, 50}, clear);
     require(state(layer) == ZombieState::chasing && layer.behaviorStats().perceptionChecks == 1,
-            "Production staggering gives activation an immediate observation");
+            "The first staggered observation runs immediately");
     const auto oldFeet = glm::vec3(layer.instances[0].restRoot[3]);
     clock.advance(0.05);
     layer.chase(0.05f, {5, 0, 50}, clear);
@@ -528,21 +590,22 @@ void distantPursuitRetainsTargetAndEvictsOnArrival() {
                     "Behavior eviction must preserve the living zombie");
             layer.chase(.01f, {0, 0, 60}, clear);
             require(layer.behaviorStats().activationCandidates == 1 && layer.behaviorStats().perceptionChecks == 1 &&
-                    state(layer) == ZombieState::chasing && layer.behaviors.find(0)->target == glm::vec3(0, 0, 60) &&
+                    state(layer) == ZombieState::idle && layer.behaviors.find(0)->awareness.previous == viewer::ZombieSight::full &&
+                    layer.behaviors.find(0)->awareness.level == 0 &&
                     !layer.behaviors.find(0)->perceptionSuspended,
                     "Evicted arrivals must reactivate through their updated spatial cell with a fresh observation");
         }
     }
     clock.reset();
     auto moved = crowd();
-    moved.chase(.01f, {0, 0, 50}, clear);
+    moved.chase(.01f, {0, 0, 10}, clear);
     moved.chase(.01f, {0, 0, 150}, clear); // Existing entry still observes inside the outer boundary.
     moved.chase(100, {0, 0, 600}, clear);
     require(!moved.behaviors.contains(0) && moved.instances[0].restRoot[3].z == 150,
             "Arrival can evict a pursuer after travelling across several spatial cells");
-    moved.chase(.01f, {0, 0, 180}, clear);
+    moved.chase(.01f, {0, 0, 160}, clear);
     require(moved.behaviorStats().activationCandidates == 1 && moved.behaviors.contains(0) &&
-            moved.behaviors.find(0)->target == glm::vec3(0, 0, 180),
+            moved.behaviors.find(0)->target == glm::vec3(0, 0, 160),
             "Evicted arrivals must be indexed at their destination, beyond the original activation-query cells");
 }
 
@@ -551,6 +614,7 @@ void perceptionRangeHysteresisAndImmediateResume() {
     const viewer::CollisionWorld clear(viewer::Model{});
     clock.reset();
     auto layer = crowd();
+    layer.chase(.01f, {0, 0, 10}, clear);
     layer.setPerceptionStaggering(true);
     layer.chase(.01f, {0, 0, 50}, clear);
     layer.chase(.01f, {0, 0, 300}, clear);
@@ -610,6 +674,7 @@ void movingPursuerResumesAndIdleBandRetainsTimeout() {
     clock.reset();
     const viewer::CollisionWorld clear(viewer::Model{});
     auto moving = crowd();
+    moving.chase(.01f, {0, 0, 10}, clear);
     moving.setPerceptionStaggering(true);
     moving.chase(.01f, {0, 0, 50}, clear);
     moving.chase(.01f, {0, 0, 300}, clear);
@@ -624,6 +689,7 @@ void movingPursuerResumesAndIdleBandRetainsTimeout() {
 
     clock.reset();
     auto idle = crowd();
+    idle.chase(.01f, {0, 0, 10}, clear);
     idle.setPerceptionStaggering(true);
     idle.chase(.01f, {0, 0, 20}, clear);
     idle.chase(.01f, {0, 0, 300}, clear);
@@ -689,7 +755,7 @@ void indexedMovementAndImmediateHearing() {
     const viewer::CollisionWorld clear(viewer::Model{});
     auto layer = crowd({{19.9f, 0, 0}});
     layer.setPerceptionStaggering(true);
-    layer.chase(1, {40, 0, 40}, clear);
+    layer.chase(1, {25, 0, 9}, clear);
     const auto feet = glm::vec3(layer.instances[0].restRoot[3]);
     require(feet.x > 20, "The moving fixture crosses a spatial cell boundary");
     layer.behaviors.find(0)->state = ZombieState::idle;
@@ -864,6 +930,7 @@ int main() {
         radioPriority();
         lookingTurnAndIdleTimer();
         lookingPerceptionAndShortestTurn();
+        recognitionAndLoss();
         staggeredObservationsAndContinuousMovement();
         distantPursuitRetainsTargetAndEvictsOnArrival();
         perceptionRangeHysteresisAndImmediateResume();

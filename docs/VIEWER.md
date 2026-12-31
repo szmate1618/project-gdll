@@ -2563,6 +2563,8 @@ the existing pose-revision check, so unchanged poses still skip reconstruction.
 The list is updated synchronously and adds no concurrency. Its borrowed view is
 invalidated by corpse creation/removal or an explicit index rebuild.
 
+### Zombie vision and pursuit
+
 Living zombies normally play idle. Within **100 m**, including the boundary,
 each receives an initially idle behavior object. Distance uses player feet in
 3D; free-fly supplies a virtual body with its eyes at the camera. The dense
@@ -2585,8 +2587,19 @@ a rebuild automatically.
 
 Only members of this pool perform perception. A **100-degree horizontal FOV**
 uses the character's forward direction (+Z), ignoring height for the cone test.
-Inside the cone, three finite rays run from zombie eye height (1.65 m) to player
-head, torso, and feet. The scene and trunk collision BVHs test occlusion by
+New visual detection is limited to **50 m**. An existing chaser can keep
+tracking the same player beyond that distance. Darkness limits the player's
+view. Zombies use identical sight rules at every hour.
+
+The simulation samples the player's full-body pose once per step and shares
+the world-space points across all zombies. The first three rays run from the
+zombie's eyes (1.65 m) to the head, chest and pelvis. If any ray is blocked
+within **30 m**, both shoulders and both knees are checked too. This catches
+a player peeking around a corner even when all three central points are hidden.
+Limbs crossing a ray provide no cover. A virtual player without a rig, such
+as in free-fly, uses the controller's head, middle and feet instead.
+
+The scene and trunk collision BVHs test occlusion by
 double-sided triangle surfaces and trunk capsules. Runtime forest bushes also
 provide cover where a sight ray intersects an opaque texel on one of their
 cards; transparent gaps remain clear. The bush's material alpha cutoff applies
@@ -2603,10 +2616,30 @@ and authoritative multiplayer zombies use it, including attack eligibility.
 When mapped plants are enabled, zombies also check individual scrub bushes,
 hedges, reeds and planted rows. Gaps and the height of each plant matter.
 All this cover remains passable and allows bullets, melee contacts and blasts through.
-One or two clear rays store the current player feet
-and change idle, looking or searching to **investigating**. Three clear rays store the same target and
-change idle, looking, searching or investigating to **chasing**. Partial sight refreshes a chasing
-zombie's target without downgrading its state.
+
+Each zombie accumulates suspicion for one player at a time. Changing players
+resets it. The first glimpse establishes the sample time. Continued exposure
+adds points per simulated second, up to 100.
+
+| Clear points | Through 30 m | Over 30 through 40 m | Over 40 through 50 m |
+| --- | ---: | ---: | ---: |
+| All three central points | 100 | 60 | 30 |
+| At least two, with some cover | 35 | 21 | 10.5 |
+| One | 8 | 4.8 | 2.4 |
+
+At **20** the zombie turns to look. At **50** it walks to the suspected
+position. At **100** it runs. Beyond 30 m, starting a chase also requires
+two consecutive full views. Within **12 m**, a full view starts a chase
+immediately and a partial view prompts at least an investigation. A single
+point cannot start a chase. Hidden ambushers need a full view and recognition
+to leave hiding in response to sight.
+
+Beyond 12 m a lone visible point can draw a look, but cannot update the
+remembered position or velocity. During pursuit it counts as lost contact.
+Missing contact costs 20 points per second. After **three seconds** without
+a reliable sighting, a chaser slows to a walk toward its last known goal.
+Reaching the goal earlier can end pursuit sooner. A reliable view during
+the chase refreshes the goal and restores full recognition.
 
 Sight observations run at **10 Hz within 10 m**, **5 Hz over 10 m through 30 m**,
 and **1 Hz beyond 30 m**, using 3D distance between feet. Activation gets an
@@ -2618,10 +2651,10 @@ thread using `SimulationClock`; there are no worker threads, background tasks,
 or timer callbacks.
 
 Perception has a separate **100/150 m** activation/suspension boundary, using
-3D distance between feet in both walking and free-fly. An active entry keeps
+3D distance between feet in both walking and free-fly. A chaser can keep
 observing through 150 m, including that boundary. Beyond 150 m it suspends all
-sight checks and clears cached visibility, retaining its last seen target and
-pursuit state. Investigating/chasing zombies continue terrain-following movement
+sight checks and clears cached visibility. The remembered goal and normal
+three-second timeout still apply. Investigating/chasing zombies continue terrain-following movement
 and their walk/run animation toward that target, without tracking the current
 player or stopping short based on a stale clear view. Looking zombies finish
 their existing turn. Idle entries beyond 150 m are evicted immediately, including
@@ -2645,8 +2678,8 @@ still run every simulation step. Attack visibility has its own fixed 10 Hz
 schedule within 1.5 m. Zombies hear individual noise events immediately. Sight can
 take up to roughly 100/200/1000 ms plus frame scheduling to react, and brief
 glimpses between checks may be missed. `--no-zombie-staggering` restores
-every-step sight checks for comparison. Rays stop once partial visibility is
-known; every-step chasing can stop at the first clear ray.
+every-step sight checks for comparison. Both modes use the same exposure rates
+and count all clear points when testing partial cover.
 
 `--no-zombie-perception` disables the perception-driven behavior system entirely:
 no nearby activation scans, sight/hearing queries, pursuit or
@@ -2661,6 +2694,8 @@ activation. Interior encounters still record their spawn behavior, but it does
 not execute while disabled. Pending hiding/midnight policies survive behavior
 clearing. The same flag is available on the multiplayer server; clients follow
 the server's simulation.
+
+### Zombie hearing and investigation
 
 `ZombieLayer::makeNoise(position, decibels)` creates a silent simulation noise
 at an X/Y/Z position. Source levels are dB at **one meter**. Perceived level is
@@ -2701,7 +2736,7 @@ to the sound's room. While the player is out of sight, a new audible sound in
 that building can redirect an investigator or searcher to another reachable
 room. Footsteps in the destination room update the remembered position without
 restarting the walk. During a scan, sounds in that room turn the sweep toward
-the source without resetting the timer. A full sighting switches the zombie
+the source without resetting the timer. Recognizing the player switches the zombie
 to ordinary chasing. See
 [interior navigation and membership](FLOORPLANS.md#interior-navigation-and-player-house-membership).
 
@@ -2739,14 +2774,14 @@ Searchers favor doorways along the last observed direction of travel and avoid
 immediately doubling back. They give up early if there is no suitable exit.
 Outside a loaded interior, or with perception suspended, arrival still returns
 the zombie to idle. Every return to idle starts a fresh **10-second**
-countdown, including initial creation. Within 150 m, remaining idle for that
-interval removes the behavior object; beyond 150 m, idle eviction is immediate.
+countdown, including initial creation. Within 150 m, an idle entry can expire
+after that interval once suspicion reaches zero. Beyond 150 m, idle eviction is immediate.
 Leaving idle cancels the countdown. A nearby zombie can receive a new idle
 object on the step after expiration. Active zombies within **1.5 m** of the
 player can start attacks only when the player is in the normal horizontal FOV
 and a fresh ray to the head/eye height, middle of the body or feet is clear.
-The check stops at the first clear point, using at most three rays against
-current walls, doors and props. Eligible zombies approach to **1 m** before
+The check stops at the first clear point. It also checks the exposed shoulder
+when the player leans. Eligible zombies approach to **1 m** before
 playing an authored left/right hand attack, keeping their physical root stationary.
 Once they reach that spacing, they hold position through cooldown and small
 retreats, resuming pursuit beyond **1.2 m** or when attack eligibility is lost.
@@ -2780,8 +2815,9 @@ normal speed where the scene and crowd permit. It holds that spacing through
 cooldown and resumes movement when the passage clears. Glancing body contacts
 can still trigger a swing while sliding along a door.
 
-Door swings face the contact point, alternate hands and retain the pursuit
-state, remembered destination and house route. They finish even without a
+Door swings face the contact point, alternate hands and retain the remembered
+destination and house route. The pursuit timeout continues during swings.
+They finish even without a
 visible player. Physical hands can push and strain the panel. Player injury
 still requires the usual fresh contact and visibility checks. Idle or hiding
 zombies and custom rigs without authored melee clips do not initiate door swings.

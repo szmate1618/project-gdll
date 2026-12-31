@@ -20,6 +20,7 @@
 
 namespace viewer {
 
+struct PlayerSightPoints;
 enum class ZombieState { idle, looking, investigating, chasing, attacking, hiding, midnight, houseInvestigating, searching };
 struct ZombieReactionEvent {
     std::size_t zombie = 0;
@@ -39,7 +40,8 @@ struct ZombieBehavior {
     double targetObservedSeconds = 0;
     float radioStopDistance = 0; // Metres from the car center. Zero for all other targets.
     glm::vec2 lookDirection{0, 1}; // Noise/hit source direction; zero for a hiding actor with no pending turn.
-    ZombieSight sight = ZombieSight::none; // Last observation, never a live player tracker.
+    ZombieSight sight = ZombieSight::none; // Last sight accepted for tracking. Weak glimpses do not move the goal.
+    ZombieAwareness awareness{};
     ZombiePerceptionClock perception{};
     ZombiePerceptionClock attackClock{}; // 10 Hz, independent of distant sight scheduling.
     bool attackVisible = false; // Eligibility cache only; never authority for damage.
@@ -80,8 +82,7 @@ private:
     ZombieSpatialIndex hearingIndex_;
 };
 
-// Player feet and body dimensions in meters. Free-fly uses a virtual body
-// below the camera eye so the same three perception rays apply in both modes.
+// Player feet and body dimensions in metres. Free-fly uses a virtual body.
 struct ZombiePlayer {
     glm::vec3 feet{0};
     float eyeHeight = 1.7f;
@@ -96,6 +97,8 @@ struct ZombiePlayer {
     std::optional<CollisionBox> collisionBox = std::nullopt;
     bool sleepGuard = false; // Automatic watch uses sight checks rather than the sleeper proximity tripwire.
     glm::vec3 leanOffset{0}; // Head position relative to neutral; hips/feet stay fixed.
+    // Borrowed for this update only. Dogs and attack checks keep the controller points below.
+    const PlayerSightPoints* rigSight = nullptr;
     std::size_t sightPointCount() const { return glm::dot(leanOffset, leanOffset) > 1e-6f ? 4 : 3; }
     std::array<glm::vec3, 4> sightPoints() const {
         const auto eye = feet + glm::vec3(0, eyeHeight, 0);

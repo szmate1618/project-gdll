@@ -1,5 +1,6 @@
 #include "zombie_perception.hpp"
 #include "zombie_layer.hpp"
+#include "player_rig.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -53,7 +54,7 @@ void sightClassification() {
             "Full visibility requires all three clear rays");
     rays = 0;
     require(viewer::sampleZombieSight(zombie, {{0, 0, 10}}, world, rays, true) == viewer::ZombieSight::partial && rays == 1,
-            "Every-step chasing can stop at the first clear ray");
+            "Attack checks can stop at the first clear ray");
     viewer::Model model;
     viewer::Primitive wall;
     for (const auto point : {glm::vec3(-20, 0, 5), glm::vec3(20, 0, 5), glm::vec3(20, 1.5f, 5), glm::vec3(-20, 1.5f, 5)}) {
@@ -99,10 +100,72 @@ void sightClassification() {
     require(viewer::sampleZombieSight(zombie,player,corner,rays) == viewer::ZombieSight::none,
         "Releasing the lean must restore cover occlusion");
 
+    viewer::PlayerSightPoints rig;
+    rig.points = {{{0,1.7f,10}, {0,1.3f,10}, {0,1,10}, {-.2f,1.4f,10},
+                   {.4f,1.4f,10}, {-.1f,.5f,10}, {.1f,.5f,10}}};
+    player.rigSight = &rig;
+    const auto observe = [&](const viewer::CollisionWorld& scene, float distance, bool pursuing = false) {
+        rays = 0;
+        // Move the observer back to exercise the distance bands with the same cover.
+        zombie.restRoot[3].z = 10 - distance;
+        return viewer::observeZombiePlayer(zombie, player, scene, distance * distance, pursuing, rays);
+    };
+    require(observe(world, 20).sight == viewer::ZombieSight::full && rays == 3,
+            "Clear central rig points must skip all four detail rays");
+    const auto shoulder = observe(corner, 30);
+    require(shoulder.clear == 1 && shoulder.sight == viewer::ZombieSight::partial && rays == 7 &&
+            !shoulder.reliable(900), "A lone shoulder at 30 m draws attention without giving a position");
+    rig.points[6].x = .35f;
+    const auto side = observe(corner, 30);
+    require(side.clear == 2 && side.reliable(900) && rays == 7,
+            "A knee and shoulder together are reliable partial evidence even with all central points blocked");
+    require(observe(corner, 31).sight == viewer::ZombieSight::none && rays == 3,
+            "Distant cover must not trigger detail rays");
+    require(observe(world, 50).clear == 3 && rays == 3 && observe(world, 51).clear == 0 && rays == 0,
+            "New recognition stops beyond 50 m before casting rays");
+    require(observe(world, 51, true).clear == 3 && rays == 3, "The same chase can track beyond 50 m");
+}
+
+void awareness() {
+    using viewer::ZombieSight;
+    const viewer::ZombieObservation full{ZombieSight::full, 3}, pair{ZombieSight::partial, 2};
+    viewer::ZombieAwareness near;
+    near.observe(full, 144, 0, false);
+    require(near.recognized(), "A full view at 12 m is immediate");
+    viewer::ZombieAwareness middle;
+    for (int step = 0; step <= 10; ++step) middle.observe(pair, 400, step * .2, false);
+    require(middle.investigating() && !middle.recognized(), "Two exposed points take time to identify");
+    auto hidden = middle, glimpse = middle;
+    hidden.observe({}, 400, 2.2, false);
+    glimpse.observe({ZombieSight::partial, 1}, 400, 2.2, false);
+    require(glimpse.level >= hidden.level && glimpse.level < middle.level,
+            "A glimpse should let evidence fade no faster than a complete miss");
+    for (int step = 11; step <= 15; ++step) middle.observe(pair, 400, step * .2, false);
+    require(middle.recognized(), "Sustained reliable partial sight at 20 m can start a chase");
+
+    viewer::ZombieAwareness far;
+    for (int step = 0; step <= 6; ++step) far.observe(pair, 1600, step, false);
+    require(far.investigating() && !far.recognized(), "Distant partial views can suggest a location");
+    far.observe(full, 1600, 7, false);
+    require(!far.recognized(), "One full distant sighting cannot confirm a partial silhouette");
+    far.observe({}, 1600, 8, false);
+    far.observe(full, 1600, 9, false);
+    require(!far.recognized(), "A miss must break distant confirmation");
+    far.observe(full, 1600, 10, false);
+    require(far.recognized(), "Consecutive full views confirm an accumulated suspicion");
+    viewer::ZombieAwareness edge;
+    for (int step = 0; step <= 3; ++step) edge.observe(full, 2500, step, false);
+    require(edge.investigating() && !edge.recognized(), "An exposed player at 50 m takes over three seconds to recognize");
+    edge.observe(full, 2500, 4, false);
+    require(edge.recognized(), "Steady full sight at the acquisition boundary must eventually trigger pursuit");
+    viewer::ZombieAwareness stalled;
+    stalled.observe(full, 400, 0, false);
+    stalled.observe(full, 400, 10, false);
+    require(!stalled.investigating(), "A long simulation stall cannot stand in for repeated exposure");
 }
 }
 
 int main() {
-    try { schedules(); sightClassification(); std::cout << "Zombie perception tests passed\n"; return 0; }
+    try { schedules(); sightClassification(); awareness(); std::cout << "Zombie perception tests passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

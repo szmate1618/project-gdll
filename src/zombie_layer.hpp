@@ -73,8 +73,8 @@ struct ZombieInstance {
     // timestamps let audio discard old reactions when a source enters range.
     std::uint64_t heardNoiseRevision = 0, chaseRevision = 0;
     double heardNoiseSeconds = -1, chaseSeconds = -1;
-    // Presentation hysteresis for intermittent crowd/door contact. Neither
-    // timer changes physical movement or evaluates a per-character skeleton.
+    // Presentation only. Delay restarting the walk clip after an obstruction
+    // or a brief loss of pursuit, without delaying changes in physical speed.
     float blockedAnimationSeconds = 0, animationRestartSeconds = 0;
     bool ragdoll = false;
     bool removed = false; // Hidden dormant/sleeping slot or corpse tombstone; IDs stay stable.
@@ -230,6 +230,7 @@ struct ZombieLayer {
     // Disabling clears active behaviors and bypasses activation/sight/hearing
     // scans. Authored scenario routes, shooting and physics remain independent.
     void setPerceptionEnabled(bool enabled);
+    bool perceptionEnabled() const { return perceptionEnabled_; }
     const ZombieBehaviorStats& behaviorStats() const { return behaviorStats_; }
     // Hits from the latest behavior update only; consume before updating again.
     const std::vector<ZombieAttackHit>& attackHits() const { return attackHits_; }

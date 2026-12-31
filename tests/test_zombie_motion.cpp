@@ -210,6 +210,14 @@ void locomotionTransitions() {
     for (const int fps : {30, 60, 144}) {
         viewer::ZombieInstance instance;
         const float dt = 1.f / fps;
+        viewer::ZombieInstance slowing;
+        viewer::moveZombieToward(slowing, asset, {0, 0, 10}, 3, dt, clear, 0);
+        viewer::moveZombieToward(slowing, asset, {0, 0, 10}, 1.2f, dt, clear, 0);
+        require(slowing.running && std::abs(slowing.locomotionVelocity.z - 1.2f) < .001f,
+                "Losing pursuit should slow the body immediately while retaining the run clip briefly");
+        for (int step = 0; step < fps / 5; ++step)
+            viewer::moveZombieToward(slowing, asset, {0, 0, 10}, 1.2f, dt, clear, 0);
+        require(slowing.walking && !slowing.running, "Sustained investigation must settle into the walk clip");
         viewer::moveZombieToward(instance, asset, {0, 0, 10}, 3, dt, clear, 0);
         viewer::Model model;
         const float wallZ = instance.restRoot[3].z + .352f; // Body + wall clearance + collision skin.

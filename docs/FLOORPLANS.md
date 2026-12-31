@@ -808,8 +808,9 @@ policy below. Standalone and multiplayer authority use the same placement code.
 Every activated interior actor immediately receives a behavior entry. On the
 ground floor, doorway, beside-door and corner placements start **hiding**:
 they turn in place toward audible noises, but never investigate noise or partial
-sightings. A full player sighting ends hiding permanently and starts ordinary
-chasing. Ground-floor center groups start as ordinary idle zombies.
+sightings. Once the ambusher [recognizes the player](VIEWER.md#zombie-vision-and-pursuit)
+with a full view, it leaves hiding permanently and starts chasing.
+Ground-floor center groups start as ordinary idle zombies.
 
 All actors above the ground floor instead start in **midnight**, regardless of
 placement kind. They remain visible and damageable, but do not turn to noise,
