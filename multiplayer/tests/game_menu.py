@@ -209,17 +209,20 @@ def capture(name):
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
-# Seed the former single-save format to check non-destructive import and reuse.
-profile = directory / "character.json"
-if not profile.exists():
-    profile.write_text(json.dumps({"schema":"godollo.character", "version":1, "resolution":256,
-        "face":"clown", "base":[70,178,190], "brush":[235,67,112], "ink":[18,28,36], "paint":[[],[],[],[],[],[]]}))
 base = [asset, "--no-trees", "--zombie-count", "0"]
 log = directory / "game.log"
 children = []
 with tempfile.TemporaryDirectory(dir=directory) as app, log.open("w") as output:
     # Replays live beside the executable. Keep the two test clips out of user saves.
     test_client = shutil.copy(client, app)
+    library = Path(app) / "userdata/characters"
+    (library / "current").mkdir(parents=True, exist_ok=True)
+    (library / "current/test.json").write_text(json.dumps({
+        "schema": "godollo.character", "version": 2, "resolution": 256, "name": "Survivor", "outfit": {},
+        "face": "clown", "base": [70, 178, 190], "brush": [235, 67, 112], "ink": [18, 28, 36],
+        "paint": [[], [], [], [], [], []]}))
+    (library / "library.json").write_text(json.dumps({
+        "schema": "godollo.characters", "version": 1, "library": "menu", "active": "test"}))
     # Desktop input methods may consume synthetic XSendEvent text without
     # delivering GLFW character callbacks. Use local XIM for this ASCII test.
     # Keep captures small and let Mesa present even when the desktop only
@@ -228,7 +231,7 @@ with tempfile.TemporaryDirectory(dir=directory) as app, log.open("w") as output:
                              "--windowed", "--resolution", "960x540"],
                             stdout=output, stderr=subprocess.STDOUT,
                             env=dict(os.environ, XMODIFIERS="@im=none", vblank_mode="0",
-                                     GD_CHARACTER_PROFILE=str(directory / "character.json")))
+                                     GD_CHARACTER_PROFILE=str(library.parent / "character.json")))
     children.append(game)
     try:
         window = wait_for(lambda: owned_window(game.pid), "Game window not found")

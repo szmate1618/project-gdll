@@ -30,12 +30,11 @@ struct StorageBodyAnchor {
 struct StorageSlot {
     std::string id;
     std::string name;
-    // At a body anchor these order the pockets across and down the gear.
-    // Otherwise they are normalized panel coordinates (right and down).
+    // Local pocket order on body gear, normalized panel coordinates on backpacks.
     double x = 0;
     double y = 0;
     StorageGrid grid;
-    std::optional<StorageBodyAnchor> bodyAnchor{}; // Resolved from gear or slot.
+    std::optional<StorageBodyAnchor> bodyAnchor{}; // Required on body gear, absent on backpacks.
 };
 
 struct StorageEquipment {

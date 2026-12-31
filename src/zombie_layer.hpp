@@ -245,7 +245,6 @@ struct ZombieLayer {
     // Cold scenario setup. Preplan every leg for each traveler.
     // Travel runs without nearby players. Perception can permanently hand an
     // actor to original behavior movement, releasing its route without a search.
-    void setScenarioDestinations(const std::vector<glm::vec3>& destinations);
     // Optional destinations retain global IDs while only travel members own
     // route/cache state. All-null input requires no navigation mesh.
     void setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations);

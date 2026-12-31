@@ -1,4 +1,4 @@
-# Configurable storage prototype (v1)
+# Configurable storage
 
 Physical item impact profiles live in separate `name.acoustics.toml` files under
 `weapons/`, `ammo/`, `items/`, `medical/`, `furniture/`, `doodads/` and `props/`.
@@ -25,7 +25,8 @@ values produce an error naming the source file and field.
 
 ## Catalog fields
 
-Each storage catalog and loadout file has integer `schema_version = 1`. Each `[[equipment]]` or
+`equipment.toml` requires `schema_version = 2`. The backpack catalog and
+loadout each use `schema_version = 1`. Each `[[equipment]]` or
 `[[backpacks]]` entry has a unique nonempty `id`, a nonempty display `name`, and
 `[[equipment.slots]]` / `[[backpacks.slots]]` compartment tables. To define no
 external compartments, set `slots = []` directly on the backpack entry.
@@ -34,8 +35,8 @@ Each compartment has:
 | Field | Meaning |
 | --- | --- |
 | `id`, `name` | ID unique within its parent, and display label |
-| `body_anchor` | Optional body position `[x, y]` on equipment or one of its slots. A slot overrides its parent. |
-| `x`, `y` | Finite pair in `[-1, 1]` for local pocket order or legacy panel position. Anchored slots may omit both, defaulting to `0, 0`. |
+| `body_anchor` | Required for every body slot. The slot inherits `[x, y]` from its equipment unless it supplies its own anchor. |
+| `x`, `y` | Finite pair in `[-1, 1]` for local pocket order on body gear or panel position on backpacks. Body slots may omit both, defaulting to `0, 0`. |
 | `width`, `height` | Integer grid dimensions, 1–16 cells per axis |
 | `access_time` | Finite nonnegative compartment access time in seconds |
 
@@ -119,15 +120,13 @@ left to right the slots are `outer_left`, `inner_left`, `inner_right` and
 
 Each compartment may specify `allowed_tags = ["handgun"]` alongside its width,
 height and access time. An item must have at least one of the listed tags in its
-`*.tags.txt` definition. Omit the field or use `[]` to accept any item. Entries
+`*.inventory.toml` descriptor. Omit the field or use `[]` to accept any item. Entries
 must be unique, nonempty strings containing lowercase letters, digits or underscores.
 The same optional field works inside a backpack's main `grid` table.
 
-Item descriptors may provide `tags = ["crafting", "bind"]` inline. The array
-must be nonempty, contain only unique strings, and use lowercase letters,
-digits and underscores without spaces. If present it is authoritative and
-replaces the legacy `<id>.tags.txt` source; an absent inline field retains
-the sidecar parser and its validation.
+Item descriptors must include a top-level array such as `tags = ["crafting", "bind"]`.
+The array must be nonempty and contain unique strings using only lowercase
+letters, digits and underscores.
 
 The hip holster accepts `handgun`, both shoulder slings accept `long_gun`, and the
 tactical backpack's scabbard accepts `sword`. Quick pickup chooses the lowest
@@ -138,7 +137,7 @@ items. Rotation never changes item tags. The item must also fit the grid.
 
 ## Equippable item quantities and models
 
-Item descriptors use `schema_version = 2`. Equipment in `storage/items/`
+Item descriptors use `schema_version = 3`. Equipment in `storage/items/`
 defaults to a single item. A stackable supply adds `stackable = true` and a
 positive `max_stack`; its `[equipment.<instance-id>]` entry in `inventory.toml`
 must then include `quantity`. Nonstackable equipment omits that field.
@@ -242,7 +241,7 @@ retrieval and tip placement.
 
 ### Body storage
 
-Set `body_anchor = [x, y]` on `[[equipment]]` in [equipment.toml](equipment.toml).
+Set `body_anchor = [x, y]` on the gear or each slot in [equipment.toml](equipment.toml).
 The anchor is the preferred center on the same standing figure as Health.
 Both numbers must be finite. X ranges from the wearer's left hand (`-1`) through
 the centerline (`0`) to the right hand (`1`). The front view puts the player's
@@ -285,12 +284,10 @@ foot anchors extend the figure below the initial view. Only equipped storage
 affects layout, so picking up an item leaves its grid in place. Hover a cell
 to see its slot name, size, access time and contents, including during a drag.
 
-### Panel coordinates and backpacks
+### Backpack panel coordinates
 
-Older body slots without an anchor still use their `x`, `y` pair as a preferred
-panel position. Each participates in collision avoidance independently.
-External backpack pockets keep their original panel layout. For both, `(0, 0)`
-is the inner panel center, `(-1, -1)` the top left and `(1, 1)` the bottom right.
+External backpack pockets use `x` and `y` for their panel positions. The inner
+panel center is `(0, 0)`, the top left is `(-1, -1)` and the bottom right is `(1, 1)`.
 The backpack's inner rectangle is 388×344 design dp. Its main grid is centered
 and scales to fit. Authors still position external pockets clear of that grid
 and of one another.
@@ -318,15 +315,13 @@ storage descriptor have no effect.
 
 The equipment/backpack catalogs and `loadout.toml` configure the storage view.
 Their bytes are included in multiplayer fingerprints because weapon switch
-timing uses the configured storage layout. The weapon
-files in the `weapons/` subfolder are shared content: gameplay TOMLs, inventory
-TOMLs and tag sidecars are included in fingerprints and content packs. See
+timing uses the configured storage layout. Multiplayer fingerprints and content packs
+include inventory descriptors and weapon gameplay TOMLs. See
 [weapon configuration](weapons/README.md) for their independent schemas.
 
-Root `inventory.toml` continues to control ownership, ammunition, placements and
-shortcuts. Gameplay behavior is defined in `storage/weapons/*.gameplay.toml`;
-inventory names and footprints use `*.inventory.toml`, and tags use an inline
-array or the legacy `*.tags.txt` fallback.
+Root `inventory.toml` controls ownership, ammunition, placements and shortcuts.
+Each `*.inventory.toml` defines the item's name, footprint and tags.
+Weapon behavior is defined in `storage/weapons/*.gameplay.toml`.
 Ammo stack descriptors live in `storage/ammo/`; each `[ammo.<instance-id>]`
 in the root config names an `item` descriptor and `quantity` from zero to
 `max_stack`, plus its own `[placements.<instance-id>]`. Zero stacks stay in
@@ -347,7 +342,7 @@ and acoustic profiles are fingerprinted, packaged and kept in LF form.
 
 ## Liquid container definitions and fill
 
-Ordinary containers use inventory schema 2 with `type = "liquid_container"`.
+Ordinary containers use inventory schema 3 with `type = "liquid_container"`.
 They cannot stack. Weapon bottles and reserve bottle ammo may retain their
 `weapon`/`ammo` category while declaring the same capability. Nonstackable
 liquid ammo has a single reload unit; reloading consumes the whole instance.

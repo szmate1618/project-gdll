@@ -230,7 +230,7 @@ void scenarioKeepsNormalMovement() {
     auto mesh=Mesh({{-70,-70},{70,-70},{70,70},{-70,70}},{{0,4}},
                    {{0,noPolygon},{1,noPolygon},{2,noPolygon},{3,noPolygon}});
     f.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),1));
-    f.zombies.setScenarioDestinations({{8,0,-4}}); f.zombies.setPerceptionEnabled(false);
+    f.zombies.setScenarioRoutes({glm::vec3{8,0,-4}}); f.zombies.setPerceptionEnabled(false);
     const auto before=b3World_GetCounters(f.physics->id()).bodyCount;
     for(int n=0;n<120;++n) {
         viewer::SimulationClock::instance().advance(1.f/60);

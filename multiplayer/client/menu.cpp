@@ -2,6 +2,7 @@
 #include "scene_preload.hpp"
 #include "menu_view.hpp"
 #include "character_creation.hpp"
+#include "character_library.hpp"
 #include "window.hpp"
 #include "resources.hpp"
 #include "audio.hpp"
@@ -116,8 +117,16 @@ CharacterCreation* GameMenu::characters() {
 }
 bool GameMenu::prepareCharacter() {
     try {
+        const auto selected = characterSelection(characterProfilePath());
+        if (selected.profile) {
+            try {
+                readCharacterProfileInfo(*selected.profile);
+                return true;
+            } catch (const std::exception& error) {
+                std::cerr << "Active character unavailable. " << error.what() << '\n';
+            }
+        }
         view_->editCharacter(*characters());
-        if (!characterCreation_->library().activeId().empty()) return true;
         status_ = "Create or choose a character before playing.";
         subpage_ = MenuScreen::Character; glfwSetWindowTitle(window_, "Godollo | Characters");
     } catch (const std::exception& error) { status_ = error.what(); }
@@ -177,8 +186,7 @@ GameMode GameMenu::choose(const std::string& message, const Options& defaults, S
         glfwPollEvents();
         if (subpage_ == MenuScreen::Character) {
             try {
-                if (!characterCreation_) characterCreation_ = std::make_unique<CharacterCreation>();
-                view_->editCharacter(*characterCreation_);
+                view_->editCharacter(*characters());
             }
             catch (const std::exception& error) {
                 status_ = error.what(); std::cerr << "Characters: " << status_ << '\n';

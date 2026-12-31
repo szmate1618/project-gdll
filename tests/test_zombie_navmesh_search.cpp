@@ -1,11 +1,12 @@
 #include "zombie_navmesh_search.hpp"
+#include "navmesh_fixture.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-#include <map>
+#include <set>
 #include <new>
 #include <queue>
 #include <stdexcept>
@@ -42,70 +43,16 @@ struct Fixture {
     Mesh mesh;
 };
 
-Mesh connectedMesh(std::vector<Point> vertices, std::vector<Triangle> triangles) {
-    using Edge = std::pair<std::uint32_t, std::uint32_t>;
-    std::map<Edge, std::pair<std::uint32_t, unsigned>> edges;
-    for (std::uint32_t index = 0; index < triangles.size(); ++index) {
-        for (unsigned edge = 0; edge < 3; ++edge) {
-            const auto a = triangles[index].vertex[edge];
-            const auto b = triangles[index].vertex[(edge + 1) % 3];
-            const Edge key{std::min(a, b), std::max(a, b)};
-            const auto old = edges.find(key);
-            if (old == edges.end()) edges.emplace(key, std::make_pair(index, edge));
-            else {
-                triangles[index].neighbor[edge] = old->second.first;
-                triangles[old->second.first].neighbor[old->second.second] = index;
-                edges.erase(old);
-            }
-        }
-    }
-    return Mesh(std::move(vertices), std::move(triangles));
-}
-
-Mesh connectedPolygonMesh(std::vector<Point> vertices,
-                          const std::vector<std::vector<std::uint32_t>>& rings) {
-    using EdgeKey = std::pair<std::uint32_t, std::uint32_t>;
-    std::map<EdgeKey, std::pair<std::uint32_t, std::uint32_t>> shared;
-    std::vector<Polygon> polygons;
-    std::vector<Edge> edges;
-    for (std::uint32_t polygonId = 0; polygonId < rings.size(); ++polygonId) {
-        const auto& ring = rings[polygonId];
-        polygons.push_back({std::uint32_t(edges.size()), std::uint32_t(ring.size())});
-        for (std::uint32_t edge = 0; edge < ring.size(); ++edge) {
-            const auto a = ring[edge], b = ring[(edge + 1) % ring.size()];
-            const auto edgeId = std::uint32_t(edges.size());
-            edges.push_back({a, noTriangle});
-            const EdgeKey key{std::min(a, b), std::max(a, b)};
-            const auto old = shared.find(key);
-            if (old == shared.end()) shared.emplace(key, std::make_pair(polygonId, edgeId));
-            else {
-                edges[edgeId].neighbor = old->second.first;
-                edges[old->second.second].neighbor = polygonId;
-                shared.erase(old);
-            }
-        }
-    }
-    return Mesh(std::move(vertices), std::move(polygons), std::move(edges));
-}
-
 Fixture gridMesh(std::vector<std::string> cells) {
     const auto height = std::uint32_t(cells.size());
     const auto width = std::uint32_t(cells.front().size());
-    std::vector<Point> vertices;
-    for (std::uint32_t z = 0; z <= height; ++z)
-        for (std::uint32_t x = 0; x <= width; ++x) vertices.push_back({double(x), double(z)});
-    std::vector<Triangle> triangles;
+    std::set<std::pair<unsigned, unsigned>> holes;
     for (std::uint32_t z = 0; z < height; ++z) {
         require(cells[z].size() == width, "ragged grid fixture");
-        for (std::uint32_t x = 0; x < width; ++x) {
-            if (cells[z][x] == '#') continue;
-            const auto a = z * (width + 1) + x;
-            const auto b = a + 1, d = a + width + 1, c = d + 1;
-            triangles.push_back({{a, b, c}});
-            triangles.push_back({{a, c, d}});
-        }
+        for (std::uint32_t x = 0; x < width; ++x)
+            if (cells[z][x] == '#') holes.emplace(x, z);
     }
-    return {std::move(cells), connectedMesh(std::move(vertices), std::move(triangles))};
+    return {std::move(cells), test_navmesh::squares(width, height, holes)};
 }
 
 // Independent coverage oracle: intersect the segment with the fixture's free
@@ -181,7 +128,7 @@ double dijkstra(const Mesh& mesh, Point start, Point goal) {
         const auto& polygon = mesh.polygons()[polygonId];
         for (unsigned edge = 0; edge < polygon.edgeCount; ++edge) {
             const auto neighbor = mesh.edges()[polygon.firstEdge + edge].neighbor;
-            if (neighbor == noTriangle) continue;
+            if (neighbor == noPolygon) continue;
             const auto next = mesh.centroid(neighbor);
             const auto distance = cost + std::hypot(center.x - next.x, center.z - next.z);
             if (distance < distances[neighbor]) {
@@ -251,7 +198,7 @@ GreedyReference linearGreedy(const Mesh& mesh, Point start, Point goal) {
 
 void straightAndCorners() {
     Fixture empty{{".....", ".....", ".....", "....."},
-        connectedMesh({{0, 0}, {5, 0}, {5, 4}, {0, 4}}, {{{0, 1, 2}}, {{0, 2, 3}}})};
+        test_navmesh::splitQuad({{0, 0}, {5, 0}, {5, 4}, {0, 4}})};
     Search openSearch(empty.mesh);
     const Point start{.13, .27}, goal{4.81, 3.76};
     const auto open = openSearch.find(start, goal);
@@ -260,8 +207,8 @@ void straightAndCorners() {
     require(openSearch.find(start, start).size == 1, "identical endpoints not collapsed");
 
     Fixture bend{{"..###", "..###", "..###", ".....", "....."},
-        connectedMesh({{0, 0}, {2, 0}, {2, 3}, {5, 3}, {5, 5}, {0, 5}},
-                      {{{0, 1, 2}}, {{0, 2, 5}}, {{2, 4, 5}}, {{2, 3, 4}}})};
+        test_navmesh::fromRings({{0, 0}, {2, 0}, {2, 3}, {5, 3}, {5, 5}, {0, 5}},
+                                {{0, 1, 2}, {0, 2, 5}, {2, 4, 5}, {2, 3, 4}})};
     Search cornerSearch(bend.mesh);
     const Point a{.2, .2}, b{4.8, 4.2};
     const auto corner = cornerSearch.find(a, b);
@@ -290,7 +237,7 @@ void straightAndCorners() {
 
 void convexPolygonCorridors() {
     Fixture empty{{".....", ".....", ".....", "....."},
-        connectedPolygonMesh({{0, 0}, {5, 0}, {5, 4}, {0, 4}}, {{0, 1, 2, 3}})};
+        test_navmesh::fromRings({{0, 0}, {5, 0}, {5, 4}, {0, 4}}, {{0, 1, 2, 3}})};
     Search single(empty.mesh, 1, 8);
     const Point start{.13, .27}, goal{4.81, 3.76};
     const auto direct = single.find(start, goal);
@@ -302,7 +249,7 @@ void convexPolygonCorridors() {
     // The same L-shaped free space as the triangle regression, partitioned into
     // two convex quadrilaterals. The reverse search crosses the fourth edge.
     Fixture bend{{"..###", "..###", "..###", ".....", "....."},
-        connectedPolygonMesh({{0, 0}, {2, 0}, {2, 3}, {5, 3}, {5, 5}, {0, 5}},
+        test_navmesh::fromRings({{0, 0}, {2, 0}, {2, 3}, {5, 3}, {5, 5}, {0, 5}},
                              {{0, 1, 2, 5}, {2, 3, 4, 5}})};
     const Point a{.2, .2}, b{4.8, 4.2};
     const auto expected = std::hypot(2 - a.x, 3 - a.z) + std::hypot(b.x - 2, b.z - 3);
@@ -327,7 +274,7 @@ void convexPolygonCorridors() {
     // Both endpoints are in corner triangles; their only graph route crosses
     // the hexagon's fifth and sixth edges, beyond the old triangle loop bound.
     Fixture hexagon{{"....", "...."},
-        connectedPolygonMesh({{1, 0}, {3, 0}, {4, 1}, {3, 2}, {1, 2}, {0, 1},
+        test_navmesh::fromRings({{1, 0}, {3, 0}, {4, 1}, {3, 2}, {1, 2}, {0, 1},
                               {0, 0}, {4, 0}, {4, 2}, {0, 2}},
                              {{0, 1, 2, 3, 4, 5}, {6, 0, 5}, {1, 7, 2},
                               {2, 8, 3}, {5, 4, 9}})};
@@ -379,7 +326,7 @@ void splitCollinearPortals() {
             auto left = quad, right = pentagon;
             std::rotate(left.begin(), left.begin() + quadRotation, left.end());
             std::rotate(right.begin(), right.begin() + pentagonRotation, right.end());
-            const auto mesh = connectedPolygonMesh(vertices, {left, right});
+            const auto mesh = test_navmesh::fromRings(vertices, {left, right});
             Search search(mesh, 2, 8), reference(mesh, 2, 8, true);
             allocations = 0;
             countAllocations = true;

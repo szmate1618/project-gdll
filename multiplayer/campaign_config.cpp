@@ -67,7 +67,7 @@ CampaignBounds bounds(const Table& t, const char* key) {
     require(result[0] < result[2] && result[1] < result[3],key);
     return result;
 }
-void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t version, const std::filesystem::path& path) {
+void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesystem::path& path) {
     auto& m = c.missions[i];
     constexpr const char* ids[] = {"escape","supply","basilica"};
     expect(t,"id",ids[i]);
@@ -79,9 +79,9 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
     m.briefing = text(t,"briefing",480);
     if (t.contains("debriefing")) m.debriefing = text(t,"debriefing",240);
     if (t.contains("failure_debriefing")) m.failureDebriefing = text(t,"failure_debriefing",240);
-    expect(t,"finish",version>=8 && !i ? "extraction" : "checkpoint");
+    expect(t,"finish",!i ? "extraction" : "checkpoint");
     if (i) {
-        expect(t,"start",version>=8 && i==1 ? "ridge" : "checkpoint");
+        expect(t,"start",i==1 ? "ridge" : "checkpoint");
         expect(t,"target",i == 1 ? "cache" : "basilica");
     }
     std::size_t required = 0;
@@ -89,62 +89,46 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
         keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","finish","houses","zombies"});
         const auto& h = table(t,"houses");
         keys(h,{"bounds","pool_size","max_separation_m","interior_per_house","safe_room","min_enemy_distance_m",
-                "starting_item","equipped_item","house_item","spray_cans","neighbor_weapons"});
+                "equipped_item","house_item","spray_cans","neighbor_weapons"});
         c.houses = bounds(h,"bounds");
-        if (version >= 6) c.housePoolSize = count(h,"pool_size",maxPlayers);
-        else require(!h.contains("pool_size"),"pool_size requires version 6");
-        if (version>=8) {
-            c.neighborWeapons=flag(h,"neighbor_weapons");
-            // Each slot picks two of the nearest four unreserved homes.
-            require(!c.neighborWeapons || c.housePoolSize>=3*maxPlayers+2,"pool_size for neighboring weapons");
-        } else require(!h.contains("neighbor_weapons"),"neighbor_weapons requires version 8");
+        c.housePoolSize = count(h,"pool_size",maxPlayers);
+        c.neighborWeapons=flag(h,"neighbor_weapons");
+        // Each slot picks two of the nearest four unreserved homes.
+        require(!c.neighborWeapons || c.housePoolSize>=3*maxPlayers+2,"pool_size for neighboring weapons");
         c.separation = positive(h,"max_separation_m");
         c.perHouse = count(h,"interior_per_house");
         c.enemyDistance = positive(h,"min_enemy_distance_m");
         require(h["safe_room"].value_exact<bool>() == true, "safe_room");
-        if (version >= 7) {
-            require(!h.contains("starting_item"),"use equipped_item and house_item in version 7");
-            c.equippedItem = text(h,"equipped_item");
-            c.houseItem = text(h,"house_item");
-            require(c.equippedItem=="hunting_knife" && c.houseItem=="reference_axe","escape melee items");
-            const auto* cans = h["spray_cans"].as_array();
-            require(cans && cans->size()<=maxPlayers,"spray_cans");
-            for (const auto& entry : *cans) {
-                auto id = entry.value_or(std::string{});
-                require(viewer::sprayColorIndex(id)!=viewer::noSprayColor,"spray can "+id);
-                c.sprayCans.push_back(std::move(id));
-            }
-        } else {
-            require(!h.contains("equipped_item") && !h.contains("house_item") && !h.contains("spray_cans"),
-                    "escape loadout requires version 7");
-            c.houseItem = text(h,"starting_item");
-            require(c.houseItem=="hunting_knife","starting_item");
+        c.equippedItem = text(h,"equipped_item");
+        c.houseItem = text(h,"house_item");
+        require(c.equippedItem=="hunting_knife" && c.houseItem=="reference_axe","escape melee items");
+        const auto* cans = h["spray_cans"].as_array();
+        require(cans && cans->size()<=maxPlayers,"spray_cans");
+        for (const auto& entry : *cans) {
+            auto id = entry.value_or(std::string{});
+            require(viewer::sprayColorIndex(id)!=viewer::noSprayColor,"spray can "+id);
+            c.sprayCans.push_back(std::move(id));
         }
         required = maxPlayers * c.perHouse;
     } else if (i == 1) {
         keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","start","target","finish","truck","zombies"});
         const auto& truck = table(t,"truck");
         expect(truck,"route","home");
-        if (version>=8) {
-            keys(truck,{"route","cargo_layout","supplies_optional","stops"});
-            expect(truck,"cargo_layout","nine_crates");
-            c.optionalSupplies=flag(truck,"supplies_optional");
-            const auto* stops=truck["stops"].as_array();
-            require(stops && stops->size()==3,"three supply stops");
-            for (const auto& entry:*stops) {
-                const auto* stop=entry.as_table();
-                require(stop,"supply stop");
-                keys(*stop,{"label","crates"});
-                const auto* pair=(*stop)["crates"].as_array();
-                require(pair && pair->size()==2,"two crates per stop");
-                CampaignSupplyStop site{text(*stop,"label",32),{point(pair->get(0)),point(pair->get(1))}};
-                const auto gap=glm::distance(site.crates[0],site.crates[1]);
-                require(gap>=3 && gap<=12,"crate separation");
-                c.supplyStops.push_back(std::move(site));
-            }
-        } else {
-            keys(truck,{"route","cargo_layout"});
-            expect(truck,"cargo_layout","three_racks");
+        keys(truck,{"route","cargo_layout","supplies_optional","stops"});
+        expect(truck,"cargo_layout","nine_crates");
+        c.optionalSupplies=flag(truck,"supplies_optional");
+        const auto* stops=truck["stops"].as_array();
+        require(stops && stops->size()==3,"three supply stops");
+        for (const auto& entry:*stops) {
+            const auto* stop=entry.as_table();
+            require(stop,"supply stop");
+            keys(*stop,{"label","crates"});
+            const auto* pair=(*stop)["crates"].as_array();
+            require(pair && pair->size()==2,"two crates per stop");
+            CampaignSupplyStop site{text(*stop,"label",32),{point(pair->get(0)),point(pair->get(1))}};
+            const auto gap=glm::distance(site.crates[0],site.crates[1]);
+            require(gap>=3 && gap<=12,"crate separation");
+            c.supplyStops.push_back(std::move(site));
         }
     } else {
         keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","start","target","finish","sanctuary","zombies"});
@@ -152,14 +136,10 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
         keys(s,{"reverse_route","reverse_until","kit","garrison_solo","garrison_extra_per_survivor","garrison_cap",
                 "last_seen_threshold","last_seen_delay_seconds"});
         expect(s,"reverse_route","home");
-        auto end = c.road.rend();
-        if (version >= 6) {
-            const auto stop = point(s.get("reverse_until"));
-            const auto found = std::find(c.road.rbegin()+1,c.road.rend(),stop);
-            require(found != c.road.rend(),"reverse_until must be a waypoint on the home route");
-            end = found+1;
-        } else require(!s.contains("reverse_until"),"reverse_until requires version 6");
-        c.basilicaRoad.assign(c.road.rbegin(),end);
+        const auto stop = point(s.get("reverse_until"));
+        const auto found = std::find(c.road.rbegin()+1,c.road.rend(),stop);
+        require(found != c.road.rend(),"reverse_until must be a waypoint on the home route");
+        c.basilicaRoad.assign(c.road.rbegin(),found+1);
         expect(s,"kit","standard_basilica");
         c.garrisonSolo = count(s,"garrison_solo");
         c.garrison = {count(s,"garrison_extra_per_survivor",0), count(s,"garrison_cap")};
@@ -169,7 +149,7 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, std::size_t versi
         required = c.garrison.cap;
     }
     if (t.contains("zombies")) {
-        m.zombies.hordes = viewer::parseZombieHordes(table(t,"zombies"),path,m.zombies.version);
+        m.zombies.hordes = viewer::parseZombieHordes(table(t,"zombies"),path);
         (void)m.zombies.count();
     }
     for (const auto& horde : m.zombies.hordes) {
@@ -210,8 +190,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     const auto root = toml::parse_file(path.u8string());
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
-    const auto version = count(root,"version");
-    require(version >= 4 && version <= 8, "version");
+    require(count(root,"version")==8, "expected version = 8");
     expect(root,"id","mariabesnyo");
     c.title = text(root,"title",48);
     c.level = text(root,"level");
@@ -225,8 +204,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     c.safeDistance = positive(d,"min_hostile_spawn_from_checkpoint_m");
     require(c.radius <= 10000 && c.safeDistance >= c.radius,"checkpoint clearance");
     const auto& locations = table(root,"location");
-    if (version>=8) keys(locations,{"extraction","checkpoint","ridge","cache","basilica"});
-    else keys(locations,{"checkpoint","cache","basilica"});
+    keys(locations,{"extraction","checkpoint","ridge","cache","basilica"});
     const auto& checkpoint = table(locations,"checkpoint");
     const auto& cache = table(locations,"cache");
     const auto& church = table(locations,"basilica");
@@ -235,16 +213,13 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     keys(church,{"building","label"});
     c.checkpoint = point(checkpoint.get("xz"));
     c.cache = point(cache.get("xz"));
-    c.extraction=c.supplyStart=c.checkpoint;
-    if (version>=8) {
-        const auto& extraction=table(locations,"extraction");
-        const auto& ridge=table(locations,"ridge");
-        keys(extraction,{"xz"});
-        keys(ridge,{"xz"});
-        c.extraction=point(extraction.get("xz"));
-        c.supplyStart=point(ridge.get("xz"));
-        require(glm::distance(c.supplyStart,c.checkpoint)>c.radius,"supply start inside field HQ");
-    }
+    const auto& extraction=table(locations,"extraction");
+    const auto& ridge=table(locations,"ridge");
+    keys(extraction,{"xz"});
+    keys(ridge,{"xz"});
+    c.extraction=point(extraction.get("xz"));
+    c.supplyStart=point(ridge.get("xz"));
+    require(glm::distance(c.supplyStart,c.checkpoint)>c.radius,"supply start inside field HQ");
     c.church = text(church,"building");
     c.checkpointLabel = text(checkpoint,"label",32);
     c.cacheLabel = text(cache,"label",32);
@@ -266,8 +241,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     require(missions && missions->size() == c.missions.size(), "mission count");
     for (std::size_t i=0; i<c.missions.size(); ++i) {
         require((*missions)[i].is_table(),"mission table");
-        c.missions[i].zombies.version = version >= 5 ? viewer::zombieRoutesVersion : viewer::namedZombieGroupsVersion;
-        mission(c,*(*missions)[i].as_table(),i,version,path);
+        mission(c,*(*missions)[i].as_table(),i,path);
     }
     return c;
 } catch (const std::exception& e) {

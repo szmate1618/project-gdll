@@ -114,7 +114,7 @@ void selectedStorage() {
 void anchorDescriptions() {
     Fixture fixture;
     fixture.write("loadout.toml", "schema_version=1\nequipment=['belt']\n");
-    fixture.write("equipment.toml", R"(schema_version=1
+    fixture.write("equipment.toml", R"(schema_version=2
 [[equipment]]
 id="belt"
 name="Utility belt"
@@ -145,10 +145,12 @@ access_time=1
         invalid.replace("equipment.toml", "body_anchor = [0.42, 0.47]", std::string("body_anchor = ") + pair);
         invalid.rejects("equipment.toml", "hip_holster.body_anchor");
     }
-    Fixture legacy;
-    legacy.replace("equipment.toml", "body_anchor = [0.42, 0.47]", "");
-    require(!viewer::loadStorageLoadout(legacy.directory).equipment[0].slots[0].bodyAnchor,
-        "Old panel-coordinate slots must load without inventing a body anchor");
+    Fixture unanchored;
+    unanchored.replace("equipment.toml", "body_anchor = [0.42, 0.47]", "");
+    unanchored.rejects("equipment.toml", "hip_holster.holster.body_anchor");
+    Fixture old;
+    old.replace("equipment.toml", "schema_version = 2", "schema_version = 1");
+    old.rejects("equipment.toml", "schema_version");
 }
 void invalidReferences() {
     Fixture fixture;

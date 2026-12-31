@@ -131,7 +131,7 @@ bool HostSetupView::selectCampaignRun(const std::string& id) {
     refresh();
     return true;
 }
-const CampaignRun* HostSetupView::latestCampaignRun() const { return campaign_->latestRun(); }
+const CampaignSummary* HostSetupView::latestCampaignRun() const { return campaign_->latestRun(); }
 std::string HostSetupView::startLabel(bool singlePlayer) const {
     return category_ == HostScenarioCategory::Campaign ? campaign_->startLabel() : singlePlayer ? "START PLAYING" : "START HOSTING";
 }

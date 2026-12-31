@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import quote
 
-from tools.download_zombies import Sources, merge_idle, merge_animations, prepare_pack
+from tools.download_zombies import Sources, merge_animations, prepare_pack
 
 
 def read_glb(data):
@@ -87,7 +87,7 @@ def fixture():
 
 
 class ZombieAssetTests(unittest.TestCase):
-    def test_attack_preparation_preserves_verified_static_collision_fits(self):
+    def test_preparation_preserves_current_collision_fits_and_rejects_old_models(self):
         rig, original = fixture()
 
         def clip(relative):
@@ -96,31 +96,30 @@ class ZombieAssetTests(unittest.TestCase):
             return result
 
         names = ("idle_220f", "walk_64f", "running_58f", "attack_left_70f", "attack_right_70f")
-        baseline = merge_animations(rig, [clip(f"ZombieFemale@{name}.gltf") for name in names[:3]])
-        with tempfile.TemporaryDirectory() as temporary:
+        clips = [clip(f"ZombieFemale@{name}.gltf") for name in names]
+        current = merge_animations(rig, clips)
+        old = merge_animations(rig, clips[:3])
+        with tempfile.TemporaryDirectory() as temporary, patch("tools.download_zombies.Sources") as sources, patch("builtins.print"):
             root = Path(temporary)
-            companion = root / "models/ZombieFemale_A.capsules.json"
-            companion.parent.mkdir()
-            old_hash = hashlib.sha256(baseline).hexdigest()
-            text = '{\n  "source_sha256": "' + old_hash + '",\n  "bones": []\n}\n'
-            companion.write_text(text)
-            with patch("tools.download_zombies.Sources") as sources, patch("builtins.print"):
-                sources.return_value.gltf.side_effect = lambda path: clip(path) if "animations-gltf" in path else rig
-                sources.return_value.records = {}
+            output = root / "models/ZombieFemale_A.glb"
+            output.parent.mkdir()
+            fit = output.with_suffix(".capsules.json")
+            definition = json.dumps({"source_sha256": hashlib.sha256(current).hexdigest(), "bones": []})
+            fit.write_text(definition)
+            sources.return_value.gltf.side_effect = lambda path: clip(path) if "animations-gltf" in path else rig
+            sources.return_value.records = {}
+            prepare_pack(root, offline=True)
+            self.assertEqual(output.read_bytes(), current)
+            self.assertEqual(fit.read_text(), definition)
+
+            stale = output.with_suffix(".hitboxes.json")
+            stale_definition = json.dumps({"source_sha256": hashlib.sha256(old).hexdigest()})
+            stale.write_text(stale_definition)
+            output.write_bytes(old)
+            with self.assertRaisesRegex(ValueError, "Stale collision companion"):
                 prepare_pack(root, offline=True)
-                output = root / "models/ZombieFemale_A.glb"
-                doc, _ = read_glb(output.read_bytes())
-                self.assertEqual([a["name"] for a in doc["animations"]],
-                                 [f"ZombieFemale@{name}" for name in names])
-                new_hash = hashlib.sha256(output.read_bytes()).hexdigest()
-                self.assertEqual(companion.read_text(), text.replace(old_hash, new_hash))
-                # Reruns retain the exact companion bytes; unrelated stale fits fail.
-                prepare_pack(root, offline=True)
-                companion.write_text(text.replace(old_hash, "0" * 64))
-                previous = output.read_bytes()
-                with self.assertRaisesRegex(ValueError, "unchanged three-clip rig"):
-                    prepare_pack(root, offline=True)
-                self.assertEqual(output.read_bytes(), previous)
+            self.assertEqual(output.read_bytes(), old)
+            self.assertEqual(stale.read_text(), stale_definition)
 
     def test_three_clips_keep_independent_accessors_and_targets(self):
         rig, idle = fixture()
@@ -150,10 +149,10 @@ class ZombieAssetTests(unittest.TestCase):
     def test_targets_bind_matrices_and_binary_offsets_survive_merge(self):
         rig, idle = fixture()
         original = copy.deepcopy((rig, idle))
-        data = merge_idle(rig, idle)
+        data = merge_animations(rig, [idle])
         document, binary = read_glb(data)
         self.assertEqual((rig, idle), original, "Preparing one variant must not mutate shared source data")
-        self.assertEqual(data, merge_idle(rig, idle), "Offline preparation must be deterministic")
+        self.assertEqual(data, merge_animations(rig, [idle]), "Offline preparation must be deterministic")
         self.assertEqual(document["skins"], rig[0]["skins"])
         self.assertEqual(document["nodes"][:4], rig[0]["nodes"])
         self.assertEqual(document["nodes"][document["scenes"][0]["nodes"][0]]["children"], [0])
@@ -190,21 +189,21 @@ class ZombieAssetTests(unittest.TestCase):
         idle[0]["nodes"][1]["children"] = []
         idle[0]["nodes"][2]["children"].append(3)
         with self.assertRaisesRegex(ValueError, "incompatible"):
-            merge_idle(rig, idle)
+            merge_animations(rig, [idle])
         rig, idle = fixture()
         rig[0]["nodes"][1]["name"] = "Hip"
         with self.assertRaisesRegex(ValueError, "unique"):
-            merge_idle(rig, idle)
+            merge_animations(rig, [idle])
 
-    def test_truncated_animation_view_and_wrong_clip_fail(self):
+    def test_truncated_animation_view_and_unnamed_clip_fail(self):
         rig, idle = fixture()
         idle[0]["bufferViews"][0]["byteLength"] += 100
         with self.assertRaisesRegex(ValueError, "exceeds"):
-            merge_idle(rig, idle)
+            merge_animations(rig, [idle])
         rig, idle = fixture()
-        idle[0]["animations"][0]["name"] = "Walk"
-        with self.assertRaisesRegex(ValueError, "idle"):
-            merge_idle(rig, idle)
+        del idle[0]["animations"][0]["name"]
+        with self.assertRaisesRegex(ValueError, "nonempty"):
+            merge_animations(rig, [idle])
 
     def test_offline_cache_checks_provenance_and_preserves_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:

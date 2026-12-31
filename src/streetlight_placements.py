@@ -82,7 +82,8 @@ def prepare_streetlights(map_path, poles_path, config_path=ROOT / "config.json",
     terrain, frame, metadata = load_tree_map(map_path, config)
     raw = poles_path.read_bytes()
     poles = json.loads(raw)
-    if (poles.get("schema") != "godollo.pole-instances" or poles.get("version") not in (1, 2)
+    if (poles.get("schema") != "godollo.pole-instances"
+            or type(poles.get("version")) is not int or poles["version"] != 2
             or poles["map"]["map_sha256"] != metadata["map_sha256"]):
         raise ValueError("Pole layer does not match the published map")
     payload, source = load_map_osm(map_path, root)

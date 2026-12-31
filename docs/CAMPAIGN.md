@@ -65,8 +65,6 @@ cooldown or quota. Random generation uses the standard starting stats.
   the body even when the engine is off. Gear drops into free space in
   the cab, with overflow on the open bed. The ground inventory grid
   includes items within 2 m of your feet, even through a closed door.
-  Loading an older save brings loose items embedded in the cab floor back
-  into reach. Items already on the road or in the bed stay where they were.
   The X-eyed expression uses their face colors and also marks the operator
   in the roster. The original character save stays intact. Equipment,
   including the item in hand, stays at the scene for recovery. Choose
@@ -106,45 +104,31 @@ Deleting a run permanently removes only its save and requires confirmation with
 the run name. Completed runs remain available for management but cannot launch;
 start a new run to play again. Starting a new run preserves every existing run.
 
-Only the host writes `userdata/campaigns/mariabesnyo/<run-id>.json`, beside the
-game executable. Each versioned save records the run ID, display name, campaign
-ID, number of completed missions, archive state, last played time and most recent
-launch mode. Last played uses Unix milliseconds and updates on launch and mission
-completion; a newly created run has no played time until launched. Older version
-1 saves remain readable and show an unknown last-played time until played again.
-Character selection is independent of the run.
-The server uses stable library and character IDs to keep operator records
-separate across players, campaigns and restarts. Clients never receive save
-paths. Versions 2 and 3 include the current checkpoint and a rollback point for
-a held mission. A checkpoint records operator health and equipment, living
-enemies, fallen operators, issued kits, supply progress, doors, windows,
-furniture, ground items and vehicle state. Changes are saved on withdrawal,
-mission completion and orderly shutdown. A save failure displays **Retry
-saving**. Malformed files are retained and reported.
+Only the host writes `userdata/campaigns/mariabesnyo/<run-id>.run` beside the
+game executable. Run format 4 stores a bounded JSON header followed by two
+binary records, the current checkpoint and the rollback point for a held
+mission. The host replaces the whole file atomically. The menu reads only
+headers and checks the declared record lengths against each file size.
+It reports skipped saves and leaves old JSON runs and broken files in place.
 
-The checkpoint inside a run has its own format version. Version 7 records
-up to 28 supply pickups in the existing mask. The low 16 bits still refer
-to the truck cache. A change to the campaign definition changes the world
-fingerprint, so start a new run to play the revised missions.
+The header identifies the campaign and run. It records the display name,
+completed missions, archive state, last played time and most recent launch
+mode. Last played uses Unix milliseconds and updates on launch and mission
+completion. A new run has no played time until launched. The server uses
+stable library and character IDs to keep operator records separate across
+players and runs. Clients never receive save paths.
 
-Since version 6, checkpoints keep current and original wound damage
-at simulation precision so a reload preserves
-the boundary between life and death. For older checkpoints the host corrects
-a rounding residual only when the operator has no field position or equipment
-and there are enough bodies to account for every suspected death. The loss
-screen uses the server's health value alongside the compact injury list.
+Only checkpoint version 7 is supported. A saved world must match the current
+scene fingerprint, including protocol, map, resources and campaign definition.
+Start a new run after changing these inputs. Checkpoints retain operator health
+and equipment, living enemies, fallen operators, issued kits, all 28 pickup
+bits, doors, windows, furniture, ground items and vehicles. Wound damage keeps
+simulation precision so a reload preserves the boundary between life and death.
+A pause saves positions and each seated survivor's vehicle, seat and driving
+state. A retry clears the positions. The host saves on withdrawal, mission
+completion and orderly shutdown. A failed save offers **Retry saving**.
 
-Version 6 also records each seated survivor's vehicle, seat and driving
-state. In a held mission, saved positions indicate a pause. A retry clears
-all positions before writing the checkpoint. Older saves with positions
-offer Resume. They store only foot positions, so an exact match to a seat
-restores that seat with driving off.
-
-Hosts can load protocol 141 and 142 campaigns on protocol 143 when the map, assets
-and world settings match. Joining a live session still requires the current
-protocol and its full fingerprint.
-
-Version 3 also stores `last_item_id` on the run. The server issues consecutive
+The run header records `last_item_id`. The server issues consecutive
 numbers across all campaign kits and supplies, including crates and lids.
 Each item keeps its prototype, so several hunting knives can share a model
 and still have separate shortcuts. Picking up, dropping or restoring an item
@@ -153,8 +137,6 @@ the counter at its highest value. New replacements get fresh IDs.
 
 The host saves a copy of each fallen operator's appearance with their body.
 Switching, editing or retiring a character leaves earlier bodies unchanged.
-Older checkpoints with poses alone use the default character colors and the
-same X-eyed icon.
 
 ## The three missions
 
@@ -244,7 +226,7 @@ home to finish the campaign.
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
 uses `godollo.campaign` version 8. Launch it through the Campaign menu.
-Standalone `--scenario` files keep their own versions 4 through 9. The
+Standalone `--scenario` files require version 9. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
 live under `output/mariabesnyo/`. Use the [level builder](../maps/mariabesnyo/README.md)
@@ -271,7 +253,7 @@ and 240 for each optional debriefing.
 | Field HQ | −478, 278 | North bank of Besnyői-patak at the end of the return drive |
 | Basilica approach | −314.7, 95.7 | Main road south of the front door, serving the original Basilica building |
 
-Versions 6 through 8 require `mission.houses.pool_size` eligible houses inside the
+The campaign requires `mission.houses.pool_size` eligible houses inside the
 bounds. The server checks supported rooms, clear capsules and street access,
 including side ramps to raised landings. Two of the mapped houses use
 low-rise interiors. The server checks floor support and clearance along
@@ -285,37 +267,33 @@ When a player first approaches a house, [furniture and fallback crates](FURNITUR
 leave a standing player's width clear from the starting point to the gear.
 This also protects a late arrival if a teammate visits their house first.
 
-In versions 7 and 8, `mission.houses.equipped_item` is the hunting knife and
+`mission.houses.equipped_item` is the hunting knife and
 `house_item` is the Reference Axe. The `spray_cans` array lists one paint
 prototype per starting house in deployment order, up to eight. Houses past
-the end of the list get no can. Earlier versions put `starting_item` on the floor.
+the end of the list get no can.
 
 Version 8 separates `location.extraction` and `location.ridge` from
 `location.checkpoint` (field HQ). The `nine_crates` layout takes three
 `[[mission.truck.stops]]` tables in driving order, each with a label and
 two X/Z crate positions 3–12 m apart. F4 marks their midpoint. The last
 stop requires pickup on foot. Set `mission.truck.supplies_optional` to
-allow extraction with any amount of cargo. Earlier definitions use one
-checkpoint and require all 16 items or stacks at the truck.
+allow extraction with any amount of cargo.
 
 `mission.sanctuary.reverse_until` names a point on `route.home`. The Basilica
 route follows the return drive in reverse from HQ through that point.
 The authority resolves height and checks the driving corridor with a padded
-truck box and four wheel support samples every 25 cm. Versions 4 and 5
-use all eligible houses and reverse the entire route.
+truck box and four wheel support samples every 25 cm.
 
 The Basilica has stacked door pairs on a hillside. The two street doors open at different
 heights and the upper pair lead to balconies. The server checks each street
 approach at its own threshold and places the garrison on the lower church
 level using reachable rooms, fixture clearance and physical support.
+Placement uses the floorplan navigation graph. The mission requires enough
+reachable positions for the configured garrison cap.
 
-Campaign version 4 uses the [version 8 group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
-for each `[mission.zombies.NAME]` table. Set the campaign's top-level
-`version` to 5 through 8 to enable [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9)
-with the same `destinations` and `route_mode` settings as standalone version 9.
-To migrate a version 3 definition, move both fields from each
-`[mission.scaling.NAME]` into its zombie table, remove the scaling tables
-and set the campaign version to 4 or 5. Omit both fields for a fixed group.
+Each `[mission.zombies.NAME]` table uses the [standalone group settings](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups),
+including [ordered destinations and patrols](ZOMBIE_NAVIGATION_RUNTIME.md#ordered-destinations-and-patrols-version-9).
+Set `extra_per_survivor` and `cap` together for a scaling group. Omit both for a fixed group.
 The server freezes counts at deployment. Late joiners receive their own
 equipment without respawning groups.
 
@@ -346,7 +324,7 @@ stay inactive.
 
 ### Density maps
 
-Versions 4 through 8 accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement-version-5-and-later)
+Campaign groups accept the same [grayscale PNG weights](ZOMBIE_NAVIGATION_RUNTIME.md#density-maps-and-nearby-placement)
 as standalone scenarios. Give each group a spawn rectangle, a spawn image
 or both. Travel groups also need a destination rectangle, a destination
 image, or an ordered list of rectangles. A single goal can combine a rectangle
@@ -413,7 +391,6 @@ All outdoor groups start with the mission. Groups set to `idle` have no
 route. Groups set to `travel` immediately follow the standard scenario
 routes, including during sleep. The campaign derives a base seed from the run
 and mission IDs. The shared generator combines it with each group name.
-This changes outdoor layouts from version 3 while preserving saved progress.
 The server picks a reachable point for each
 traveler at every stop, leaving at least one body width
 between endpoints. Ordinary perception can interrupt travel.
@@ -438,8 +415,10 @@ handles kits, pickup progress and guidance. `campaign_supplies.cpp` reads
 the bounds of the [crate and lid items](../storage/items/README.md#crates-lids-and-pallets)
 to place the boxes, drop supplies above their rims and position the loose
 lids. A run-specific seed varies the positions and orientations.
-Field saves retain the resulting poses. In compatible older saves, loose
-supplies still at the cache drop into the crates with their existing IDs.
+Only a fresh deployment places supplies. On resume the shared ground inventory
+restores every item by ID and pose, including crates, lids and loose cargo.
+Removed objects stay absent. Objective progress and map markers come from the
+pickup mask and configured stops, independently of any container's position.
 `world_mission.cpp` owns the briefing lifecycle. `world_campaign.cpp` handles deployment records, transfers
 and saves. `operator_bodies.cpp` manages fallen operators in the physics world. Mission revisions reject stale controls. Attempt changes
 clear interpolation history while retaining acknowledged asset metadata and
@@ -543,7 +522,7 @@ inputs. They verify that movement resumes after deployment, a delayed signal
 from the previous attempt never appears and a retransmitted prone toggle takes
 effect once.
 
-The fixtures also cover legacy saves, late arrivals, team extraction,
+The fixtures also cover incompatible save rejection, late arrivals, team extraction,
 neighbouring firearms, fixed map markers, crate and lid placement, cargo settling,
 empty and partial truck returns, individual pickups, patrol movement from deployment and
 during sleep, last-known positions and the distinction between patrol and

@@ -1,4 +1,4 @@
-schema_version = 2
+schema_version = 3
 id = "spray_black"
 name = "Black spray paint"
 type = "equipment"

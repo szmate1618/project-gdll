@@ -44,13 +44,18 @@ public:
     std::filesystem::path directory() const { return path_.parent_path(); }
 
     viewer::ZombieScenarioConfig parse(const std::string& text) const {
+        return parseFile("version = 9\n" + text);
+    }
+
+    viewer::ZombieScenarioConfig parseFile(const std::string& text) const {
         std::ofstream(path_) << text;
         return viewer::loadZombieScenarioConfig(path_);
     }
 
-    void invalid(const std::string& text, const std::string& expected = "") const {
+    void invalid(const std::string& text, const std::string& expected = "", bool complete = false) const {
         try {
-            (void)parse(text);
+            if (complete) (void)parseFile(text);
+            else (void)parse(text);
         } catch (const std::runtime_error& error) {
             require(std::string(error.what()).find(path_.string()) != std::string::npos,
                     "Invalid scenarios must identify their source path");
@@ -114,7 +119,7 @@ void strictConfigParsing() {
     require(!fixture.parse(zombieSettings + worldRectangle).hordes.front().destination &&
                 !fixture.parse(zombieSettings + "destination = [1,2,3,4]\n").hordes.front().spawn,
             "Spawn and destination bounds must be independently optional");
-    const auto multiple = fixture.parse("version = 4\nseed = 0\n" + zombieSettings + worldRectangle +
+    const auto multiple = fixture.parse("seed = 0\n" + zombieSettings + worldRectangle +
         "[zombies.other]\ncount = 50\nmovement = 'travel'\ndestination = [100,200,300,400]\n");
     require(multiple.seed == 0 && multiple.count() == 1050 && multiple.hordes.size() == 2 &&
                 multiple.hordes[0].spawn && !multiple.hordes[0].destination &&
@@ -126,19 +131,14 @@ void strictConfigParsing() {
     require(fixture.parse("[zombies.limit]\ncount = 100000\n").count() == 100000,
             "The maximum total population must be accepted");
 
-    for (const auto& root : {"version = 4.0\n", "version = '4'\n", "typo = 1\n",
-                             "seed = -1\n", "seed = 4294967296\n", "seed = 42.0\n", "seed = true\n"})
+    for (const auto& root : {"typo = 1\n", "seed = -1\n", "seed = 4294967296\n", "seed = 42.0\n", "seed = true\n"})
         fixture.invalid(std::string(root) + zombieSettings);
-    for (const auto* version : {"1", "2", "10"})
-        fixture.invalid(std::string("version = ") + version + "\n" + zombieSettings,
-                        "expected version = 4 through 9 with world X/Z meters only");
-    fixture.invalid("version = 3\n" + zombieSettings, "movement = 'travel'");
-    fixture.invalid("version = 3\n" + zombieSettings, "set version = 4");
-    for (const auto* version : {"", "version = 4\n"})
-        for (const auto* coordinates : {"'wgs84'", "'world'", "'meters'", "true"})
-            fixture.invalid(std::string(version) + zombieSettings + "coordinates = " + coordinates + "\n" +
-                            "spawn = [19.35,47.60,19.36,47.61]\n",
-                            "coordinates is no longer supported");
+    fixture.invalid(zombieSettings, "expected version = 9", true);
+    for (const auto* version : {"1", "2", "3", "4", "5", "6", "7", "8", "10", "9.0", "'9'"})
+        fixture.invalid(std::string("version = ") + version + "\n" + zombieSettings, "expected version = 9", true);
+    for (const auto* coordinates : {"'wgs84'", "'world'", "'meters'", "true"})
+        fixture.invalid(zombieSettings + "coordinates = " + coordinates + "\n" +
+                        "spawn = [19.35,47.60,19.36,47.61]\n", "coordinates is no longer supported");
     for (const auto* endpoint : {"spawn", "destination"}) {
         for (const auto* bounds : {"[0,0,0,10]", "[0,10,20,0]", "[0,0,20]", "[0,0,20,'40']",
                                   "[0,0,20,true]", "[0,0,20,inf]", "[0,0,20,nan]", "[0,0,20,1e100]",
@@ -165,7 +165,7 @@ void strictConfigParsing() {
 
 void routeSettings() {
     const ConfigFixture fixture;
-    const std::string group = "version = 9\n" + zombieSettings;
+    const std::string group = zombieSettings;
     const std::string stops = "destinations = [[4,2,7,5],[-8,-2,-5,9]]\n";
     const auto once = fixture.parse(group + stops);
     require(once.hordes[0].routeMode == viewer::ZombieRouteMode::once && once.needsNavigation() &&
@@ -178,46 +178,40 @@ void routeSettings() {
         viewer::ZombieRouteMode::circular, "Circular mode was lost");
     require(fixture.parse(group + "route_mode = 'once'\n").hordes[0].routeMode == viewer::ZombieRouteMode::once,
         "A mapwide single trip must remain valid");
-    for (const auto* legacy : {"", "version = 8\n"}) {
-        fixture.invalid(legacy + zombieSettings + stops, "version = 9");
-        fixture.invalid(legacy + zombieSettings + "route_mode = 'once'\n", "version = 9");
-    }
     for (const auto* value : {"[]", "[1,2,3,4]", "[[1,2,3,4],[2,1,2,3]]", "[[0,0,1,nan]]", "true"})
         fixture.invalid(group + "destinations = " + value, "destinations");
     for (const auto* value : {"true", "'loop'", "'Patrol'", "1"})
         fixture.invalid(group + "route_mode = " + value, "route_mode");
     fixture.invalid(group + stops + "destination = [1,2,3,4]", "cannot combine");
     fixture.invalid(group + stops + "destination_density = 'density.png'", "cannot combine");
-    const std::string idle = "version = 9\n[zombies.idle]\ncount = 1\n";
+    const std::string idle = "[zombies.idle]\ncount = 1\n";
     fixture.invalid(idle + stops, "movement = 'travel'");
     fixture.invalid(idle + "route_mode = 'once'", "movement = 'travel'");
     auto invalid = once;
-    invalid.version = 8;
-    rejects<std::invalid_argument>([&] { (void)invalid.count(); }, "Direct C++ callers bypassed the route version");
+    invalid.hordes.front().destination = {{1,2,3,4}};
+    rejects<std::invalid_argument>([&] { (void)invalid.count(); }, "Direct callers combined incompatible destinations");
 }
 
 void teamScaling() {
     const ConfigFixture fixture;
     const std::string group = "[zombies.bend]\ncount = 10\n";
     const std::string scaling = "extra_per_survivor = 2\ncap = 15\n";
-    const auto config = fixture.parse("version = 8\n" + group + scaling +
+    const auto config = fixture.parse(group + scaling +
         "[zombies.fixed]\ncount = 3\n[zombies.patrol]\ncount = 4\nmovement = 'travel'\n"
         "extra_per_survivor = 4\ncap = 24\n");
     require(config.count() == 17 && config.count(2) == 23 && config.count(4) == 34 && config.count(8) == 42,
             "Each group must scale independently from solo to its cap");
     require(config.count(std::numeric_limits<std::size_t>::max()) == 42, "Scaling overflowed before capping");
     rejects<std::invalid_argument>([&] { (void)config.count(0); }, "Empty teams were accepted");
-    require(fixture.parse("version = 8\n" + group + "extra_per_survivor = 0\ncap = 10\n").count(8) == 10,
+    require(fixture.parse(group + "extra_per_survivor = 0\ncap = 10\n").count(8) == 10,
             "Zero extra members must keep a group fixed");
-    for (const auto* legacy : {"", "version = 4\n", "version = 5\n", "version = 6\n", "version = 7\n"})
-        fixture.invalid(legacy + group + scaling, "version = 8");
     for (const auto* settings : {"extra_per_survivor = 1\n", "cap = 11\n",
             "extra_per_survivor = -1\ncap = 11\n", "extra_per_survivor = 2.0\ncap = 11\n",
             "extra_per_survivor = 2\ncap = true\n", "extra_per_survivor = 1\ncap = 9\n",
             "extra_per_survivor = 1\ncap = 100001\n", "extra_per_survivor = 100001\ncap = 20\n"})
-        fixture.invalid("version = 8\n" + group + settings, "zombies.bend.");
-    fixture.invalid("version = 8\n" + group + scaling + "[zombies.others]\ncount = 99986\n", "100000");
-    fixture.invalid("version = 8\n[dogs.pack]\ncount = 4\n" + scaling, "unknown scenario setting");
+        fixture.invalid(group + settings, "zombies.bend.");
+    fixture.invalid(group + scaling + "[zombies.others]\ncount = 99986\n", "100000");
+    fixture.invalid("[dogs.pack]\ncount = 4\n" + scaling, "unknown scenario setting");
     auto invalid = config;
     invalid.hordes.front().scaling->cap = 9;
     rejects<std::invalid_argument>([&] { (void)invalid.count(); }, "Direct C++ groups ignored invalid caps");
@@ -230,8 +224,8 @@ void movementModes() {
     require(defaults.count() == 100000 && !defaults.needsNavigation() &&
                 defaults.hordes.front().movement == viewer::ZombieScenarioMovement::idle &&
                 !defaults.hordes.front().spawn && !defaults.hordes.front().destination,
-            "Omitted movement/version must select idle without navigation or endpoint bounds");
-    const auto explicitIdle = fixture.parse("version = 4\n" + idle + "movement = 'idle'\n" + worldRectangle);
+            "Omitted movement must select idle without navigation or endpoint bounds");
+    const auto explicitIdle = fixture.parse(idle + "movement = 'idle'\n" + worldRectangle);
     require(!explicitIdle.needsNavigation() && explicitIdle.hordes.front().spawn &&
                 explicitIdle.hordes.front().movement == viewer::ZombieScenarioMovement::idle,
             "An explicit idle group must allow authored spawn bounds without navigation");
@@ -267,7 +261,7 @@ void movementModes() {
 
 void dogPacks() {
     const ConfigFixture fixture;
-    const auto dogs = fixture.parse("version = 6\nseed = 42\n[dogs.yards]\ncount = 80\n"
+    const auto dogs = fixture.parse("seed = 42\n[dogs.yards]\ncount = 80\n"
         "spawn = [-100,-20,100,40]\nspawn_density = '../density/houses.png'\nplacement_search_radius = 12.5\n"
         "[dogs.other]\ncount = 20\n");
     require(dogs.count() == 0 && dogs.dogCount() == 100 && dogs.hordes.empty() && !dogs.needsNavigation(),
@@ -279,8 +273,7 @@ void dogPacks() {
             "Dog packs must retain independent world bounds, relative density paths and repair radius");
     const auto mixed = fixture.parse(zombieSettings+"[dogs.yards]\ncount = 1500\n");
     require(mixed.count() == 1000 && mixed.dogCount() == 1500 && mixed.needsNavigation(),
-            "Omitted version must support mixed populations with independent capacities");
-    for (const auto* version : {"4","5"}) fixture.invalid(std::string("version = ")+version+"\n[dogs.yard]\ncount = 1\n","version = 6");
+            "Support mixed populations with independent capacities");
     for (const auto* count : {"0","-1","1501","1.5","true","'3'"})
         fixture.invalid(std::string("[dogs.yard]\ncount = ")+count+"\n","dogs.yard.count");
     require(fixture.parse("[dogs.a]\ncount=750\n[dogs.b]\ncount=750\n").dogCount() == 1500,
@@ -302,9 +295,7 @@ void densityAndNearbySettings() {
     const auto defaults = fixture.parse(zombieSettings);
     require(defaults.hordes.front().placementSearchRadius == 100,
             "Current scenarios must default to a 100 meter nearby search, including uniform targets");
-    require(fixture.parse("version = 4\n" + zombieSettings).hordes.front().placementSearchRadius == 0,
-            "Version 4 must preserve its original placement behavior");
-    const auto weighted = fixture.parse("version = 5\n" + zombieSettings +
+    const auto weighted = fixture.parse(zombieSettings +
         "spawn_density = 'density/spawn.png'\ndestination_density = '../shared/end.png'\nplacement_search_radius = 12.5\n");
     const auto& horde = weighted.hordes.front();
     require(horde.spawnDensity == fixture.directory() / "density/spawn.png" &&
@@ -316,11 +307,9 @@ void densityAndNearbySettings() {
     for (const auto* key : {"spawn_density", "destination_density"}) {
         for (const auto* value : {"''", "1", "true", "[]", "'/absolute.png'", "'C:/image.png'", "'density\\image.png'"})
             fixture.invalid(zombieSettings + key + " = " + value + "\n", key);
-        fixture.invalid("version = 4\n" + zombieSettings + key + " = 'image.png'\n", "require version = 5");
     }
     for (const auto* value : {"-1", "inf", "nan", "true", "'100'", "1e100"})
         fixture.invalid(zombieSettings + "placement_search_radius = " + value + "\n", "placement_search_radius");
-    fixture.invalid("version = 4\n" + zombieSettings + "placement_search_radius = 100\n", "require version = 5");
     fixture.invalid("[zombies.idle]\ncount = 1\ndestination_density = 'image.png'\n", "movement = 'idle'");
     auto direct = defaults;
     direct.hordes.front().placementSearchRadius = std::numeric_limits<float>::quiet_NaN();
@@ -373,7 +362,7 @@ int main(int argc, char** argv) {
         worldCoordinateFrames();
         invalidRectangles();
         for (int i = 1; i < argc; ++i)
-            require([](const auto& config) { return config.count()+config.dogCount() > 0; }(viewer::loadZombieScenarioConfig(argv[i])),
+            require([](const auto& config) { return config.race || config.count()+config.dogCount() > 0; }(viewer::loadZombieScenarioConfig(argv[i])),
                     "Checked-in scenarios must load with the current format");
         std::cout << "Zombie scenario TOML and world coordinate tests passed\n";
     } catch (const std::exception& error) {

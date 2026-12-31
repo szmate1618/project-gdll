@@ -113,7 +113,6 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
     keep_scores = np.zeros(valid.shape,dtype=float)
     keep_scores[all_matches] = precision_scores(features[all_matches],precision["model"])
     accepted = keep_scores>=precision["model"]["minimum_score"]
-    baseline_retained = sum(bool(accepted[c["row"],c["column"]]) for c in candidates[:baseline_count])
     candidates = [c for c in candidates if accepted[c["row"],c["column"]]]
     for candidate in candidates:
         candidate["negative_example_keep_score"] = float(keep_scores[candidate["row"],candidate["column"]])
@@ -123,20 +122,12 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
         raise ValueError("Candidate intersects excluded forest geometry")
     asset = load_impostor(asset_path)
     offset = raster_info["window"]["column"],raster_info["window"]["row"]
-    unsupported_ground = 0
     cleared = 0
-    if candidates:
-        east = [c['east_m'] for c in candidates]
-        north = [c['north_m'] for c in candidates]
-        supported = np.isfinite(terrain(east, north))
-        unsupported_ground = int(np.count_nonzero(~supported))
-        if clearance is not None:
-            blocked = intersects_xy(clearance, east, north)
-            cleared = int(np.count_nonzero(supported & blocked))
-            supported &= ~blocked
-        baseline_retained = sum(bool(keep) for c, keep in zip(candidates, supported)
-                                if c.get('method') != 'missed_reference_colour_and_nearby_greenness')
-        candidates = [c for c, keep in zip(candidates, supported) if keep]
+    if candidates and clearance is not None:
+        blocked = intersects_xy(clearance, [c["east_m"] for c in candidates], [c["north_m"] for c in candidates])
+        cleared = int(np.count_nonzero(blocked))
+        candidates = [c for c, remove in zip(candidates, blocked) if not remove]
+    baseline_retained = sum(c.get("method") != "missed_reference_colour_and_nearby_greenness" for c in candidates)
     instances = [make_instance(c,rgb,asset,terrain,offset) for c in candidates]
     source = {"method":"astra_recall_with_negative_colour_context_filter","forest_source":"sentinel-astra-tuned2",
               "training_forest_source":"sentinel-astra","exclusion_forest_source":"configured",
@@ -166,7 +157,6 @@ def prepare_tuned2_trees(forest_exclusions, *, config_path=ROOT/"config.json", m
               "training_forest_centre_pixels":training_forest_pixels,"forest_excluded_pixels":int((excluded&valid).sum()),
               "training_pixels":training_pixels,"matching_pixels":int(all_matches.sum()),
               "nonforest_matching_pixels":int(matches.sum()),"instances":len(instances),
-              "unsupported_ground_candidates":unsupported_ground,
               "baseline_instances_before_precision_filter":baseline_count,"baseline_instances_retained":baseline_retained,
               "tuned_instances_before_precision_filter":before_precision_count,
               "suppressed_instances":before_precision_count-len(instances),"additional_instances":len(instances)-baseline_retained}

@@ -28,8 +28,8 @@ struct ZombieSpawnExclusion {
 // across either kind of horde. A null mesh is valid for idle-only scenarios.
 // Optional density PNGs weight targets within the corresponding rectangle (or
 // scene bounds). Nearby repair preserves all endpoint constraints and uses the
-// same bounded attempt budgets, including for uniform placement. Version 8
-// gives named groups separate random streams and reserves travel endpoints.
+// same bounded attempt budgets, including for uniform placement. Named groups
+// use separate random streams and reserve travel endpoints.
 ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, const Model& scene,
                                                const navmesh_path::Mesh* mesh,
                                                const ZombieScenarioConfig& config,

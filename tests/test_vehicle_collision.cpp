@@ -584,13 +584,13 @@ void selectiveCabin(const VehicleConfig& type) {
     require(!fitted(other),"Bed cargo or a box outside a tilted door enabled the cab");
     const auto road=point({0,-.62f,-.92f});
     const auto under=f.boxes.add(road,vec3(.06f));
-    const auto buried=f.boxes.add(point({-.58f,-.425f,-1.09f}),{.03f,.30f,.05f});
-    cars.resetParked(other,saved,&f.boxes);
-    const auto recovered=glm::inverse(frame.rotation)*(f.boxes.pose(buried).center-frame.center);
-    require(fitted(other) && recovered.y>-.13f && recovered.z<-.5f && f.boxes.pose(under).center==road,
-            "Legacy gear recovery missed a buried item or moved an item on the road");
-    f.boxes.remove(buried);
-    cars.resetParked(other,saved,&f.boxes);
+    const auto floorPoint=point({-.58f,-.425f,-1.09f});
+    const auto loose=f.boxes.add(floorPoint,{.03f,.30f,.05f});
+    cars.resetParked(other,saved);
+    require(f.boxes.pose(loose).center==floorPoint && f.boxes.pose(under).center==road,
+            "Resetting a vehicle moved a separate ground item");
+    f.boxes.remove(loose);
+    cars.resetParked(other,saved);
     require(!fitted(other),"An item beneath the truck kept its cabin active");
     const auto item=f.boxes.add(point({.285f,.15f,-.79f}),vec3(.10f));
     cars.resetParked(other,saved);

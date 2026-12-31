@@ -138,6 +138,13 @@ def collect_level_assets(assets, map_path, *, trees, forests, vegetation, write_
     """Collect one level's fingerprinted companions into the shared runtime set."""
     root = assets.root
     map_document = assets.model(map_path)
+    for mesh in map_document.get("meshes", []):
+        extras = mesh.get("extras")
+        if not isinstance(extras, dict):
+            continue
+        for key in ("osm_building", "building_detail"):
+            if key in extras and (not isinstance(extras[key], dict) or extras[key].get("version") != 2):
+                raise ValueError(f"Expected {key} version 2 in {map_path}")
     map_hash = assets.files[map_path.resolve()]
     credit_base = "credits/assets/levels/" + map_path.relative_to(root).as_posix()
     map_notice = "credits/assets/MAP.txt" if write_credits else credit_base + ".map.txt"
@@ -159,6 +166,9 @@ def collect_level_assets(assets, map_path, *, trees, forests, vegetation, write_
             raise ValueError("Default trees are not the combined OSM+tuned2 layer; run tools/prepare_trees.py")
         if document["map"]["map_sha256"] != map_hash:
             raise ValueError(f"Stale map fingerprint in {path}")
+        if path != tree_path and (document.get("schema") != "godollo.pole-instances"
+                                  or type(document.get("version")) is not int or document["version"] != 2):
+            raise ValueError(f"Expected pole manifest version 2 in {path}")
         for key, record in document.get("assets", {}).items():
             source = assets.reference(path.parent, record["path"])
             assets.model(source, record["sha256"])
@@ -254,26 +264,29 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
     if dogs is not None:
         collect_dogs(assets, dogs)
     collect_vehicles(assets)
-    weapon_definitions = root / "storage/weapons"
+    storage_root = root / "storage"
     for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"):
-        for suffix in ("gameplay.toml", "inventory.toml", "tags.txt"):
-            assets.add(weapon_definitions / f"{name}.{suffix}")
-    definitions = sorted([*weapon_definitions.glob("*.toml"), *weapon_definitions.glob("*.tags.txt")])
-    ammo_definitions = root / "storage/ammo"
+        for suffix in ("gameplay.toml", "inventory.toml"):
+            assets.add(storage_root / "weapons" / f"{name}.{suffix}")
     for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "he_grenades", "molotovs"):
-        for suffix in ("inventory.toml", "tags.txt"):
-            assets.add(ammo_definitions / f"{name}.{suffix}")
-    definitions += sorted([*ammo_definitions.glob("*.toml"), *ammo_definitions.glob("*.tags.txt")])
-    medical_definitions = root / "storage/medical"
-    definitions += sorted([*medical_definitions.glob("*.toml"), *medical_definitions.glob("*.tags.txt")])
-    equipment_definitions = root / "storage/items"
-    definitions += sorted([*equipment_definitions.glob("*.toml"), *equipment_definitions.glob("*.tags.txt")])
-    definitions = sorted(set(definitions) | set((root / "storage").rglob("*.acoustics.toml")))
+        assets.add(storage_root / "ammo" / f"{name}.inventory.toml")
+    definitions = set(storage_root.rglob("*.acoustics.toml"))
+    for directory in ("weapons", "ammo", "medical", "items"):
+        definitions.update((storage_root / directory).glob("*.toml"))
+    for path in sorted(definitions):
+        assets.add(path)
+        if path.name.endswith(".inventory.toml"):
+            with path.open("rb") as stream:
+                item = tomllib.load(stream)
+            tags = item.get("tags")
+            if (type(item.get("schema_version")) is not int or item["schema_version"] != 3
+                    or not isinstance(tags, list) or not tags or not all(isinstance(tag, str) and tag for tag in tags)):
+                raise ValueError(f"Expected item schema 3 with inline tags in {path}")
     for preview in sorted((root / "storage/previews").glob("*.png")):
         assets.add(preview)
     storage = [root / "storage" / name for name in ("equipment.toml", "backpacks.toml", "loadout.toml")]
     skills = [root / "skills.toml", *sorted((root / "skills/melee").glob("*.skill.toml"))]
-    for path in [*definitions, *storage, *skills, root / "inventory.toml", root / "doors.toml"]:
+    for path in [*storage, *skills, root / "inventory.toml", root / "doors.toml"]:
         assets.add(path)
     for name in ("assets/README.md", "assets/zombies/README.md", "assets/zombies/sources.json", "assets/forests/README.md"):
         if (root / name).exists():
@@ -340,6 +353,9 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
         scenarios.append(assets.add(path).relative_to(root).as_posix())
         with path.open("rb") as stream:
             scenario = tomllib.load(stream)
+        expected_version = 8 if path.relative_to(scenario_root).parts[0] == "campaign" else 9
+        if type(scenario.get("version")) is not int or scenario["version"] != expected_version:
+            raise ValueError(f"{path} requires scenario version {expected_version}")
         if "race" in scenario:
             level = race_level_path(assets, scenario.get("level"))
             if level not in levels:

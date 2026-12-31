@@ -133,7 +133,6 @@ public:
     bool reloading() const { return reloading_; }
     std::optional<WeaponItem> discard();
     std::optional<WeaponItem> discard(std::size_t slot);
-    bool pickUp(const WeaponItem& item); // Legacy slot-only pickup and immediate equip.
     // Inventory transfers address an exact instance and never change selection on pickup.
     bool storeWeapon(const Item& item, const WeaponItem& weapon);
     std::optional<WeaponItem> carriedWeapon(const std::string& id) const;

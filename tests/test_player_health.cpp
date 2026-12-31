@@ -83,6 +83,7 @@ void globalPainRelief() {
     rejected([&] { health.restorePainkiller({std::numeric_limits<double>::quiet_NaN(), .2f}); });
     rejected([&] { health.restorePainkiller({PlayerHealth::painReliefDurationHours + 1, .2f}); });
     rejected([&] { health.restorePainkiller({1, std::numeric_limits<float>::quiet_NaN()}); });
+    rejected([&] { health.restorePainkiller({1, .5f}); });
     rejected([&] { health.restorePainkiller({1, .61f}); });
 
     health.attributes().setUpperBodyMuscleMass(.5f);

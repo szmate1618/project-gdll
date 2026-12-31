@@ -38,7 +38,7 @@ viewer::Model fixture() {
 }
 std::string serialize(const viewer::RaceScenarioConfig& race, std::uint32_t seed) {
     std::ostringstream output; output << std::setprecision(std::numeric_limits<float>::max_digits10);
-    output << "version = 7\nseed = " << seed << "\nlevel = '" << race.level.generic_string() << "'\n\n[race]\nvehicle = '" << race.vehicle
+    output << "version = 9\nseed = " << seed << "\nlevel = '" << race.level.generic_string() << "'\n\n[race]\nvehicle = '" << race.vehicle
            << "'\nlaps = " << race.laps << "\n";
     const auto gate = [&](const viewer::RaceGate& value) { output << "[[" << value.a.x << ',' << value.a.y << "],[" << value.b.x << ',' << value.b.y << "]]"; };
     output << "start_finish = "; gate(race.startFinish); output << "\ncheckpoints = [\n";
@@ -62,9 +62,9 @@ void parsing(const viewer::RaceScenarioConfig& race) {
     const auto populated = load(content+"\n[zombies.trackside]\ncount=5\n[dogs.yards]\ncount=2\n");
     require(populated.count() == 5 && populated.dogCount() == 2 && populated.race,
             "Races must reuse ordinary zombie and dog population settings");
-    rejects([&] { load("version=7\n"); }, "A normal empty scenario was accepted");
-    rejects([&] { load("version=7\nlevel='output/map.glb'\n[zombies.one]\ncount=1\n"); }, "A level without a race was accepted");
-    auto old = content; old.replace(old.find("version = 7"),11,"version = 6");
+    rejects([&] { load("version=9\n"); }, "A normal empty scenario was accepted");
+    rejects([&] { load("version=9\nlevel='output/map.glb'\n[zombies.one]\ncount=1\n"); }, "A level without a race was accepted");
+    auto old = content; old.replace(old.find("version = 9"),11,"version = 6");
     rejects([&] { load(old); }, "Old scenario versions must reject racing fields");
     const auto invalid = [&](viewer::RaceScenarioConfig value, const char* message) {
         rejects([&] { viewer::validateRaceScenarioConfig(value); },message);

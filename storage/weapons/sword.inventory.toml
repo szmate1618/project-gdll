@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "sword"
 name = "Laser Sword"
 type = "weapon"
+tags = ["sword", "melee", "bladed", "one_handed", "legendary"]
 weapon = "sword"
 width = 1
 height = 5

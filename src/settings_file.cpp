@@ -39,15 +39,10 @@ void validateGraphicsSettings(const GraphicsSettings& settings) {
 namespace {
 GraphicsSettings parseGraphics(const toml::table& table) {
     GraphicsSettings result;
-    if (table.contains("window_mode")) {
-        const auto mode = required<std::string>(table, "window_mode");
-        const auto found = std::find(windowModeNames.begin(), windowModeNames.end(), mode);
-        if (found == windowModeNames.end()) throw std::runtime_error("Invalid window mode");
-        result.windowMode = static_cast<WindowMode>(found - windowModeNames.begin());
-    } else {
-        // The old two-button menu saved Maximized as fullscreen = true.
-        result.windowMode = required<bool>(table, "fullscreen") ? WindowMode::Maximized : WindowMode::Windowed;
-    }
+    const auto mode = required<std::string>(table, "window_mode");
+    const auto found = std::find(windowModeNames.begin(), windowModeNames.end(), mode);
+    if (found == windowModeNames.end()) throw std::runtime_error("Invalid window mode");
+    result.windowMode = static_cast<WindowMode>(found - windowModeNames.begin());
     if (table.contains("opengl_version"))
         result.openGLVersion = parseOpenGLVersion(required<std::string>(table, "opengl_version"));
     result.skipHighestDetail = required<bool>(table, "skip_highest_detail");
@@ -65,12 +60,8 @@ GraphicsSettings parseGraphics(const toml::table& table) {
     }
     if (table.contains("cosmetic_detail"))
         result.cosmeticDetail = parseCosmeticDetail(required<std::string>(table, "cosmetic_detail"));
-    else if (table.contains("world_shading_cache"))
-        result.cosmeticDetail = required<bool>(table, "world_shading_cache") ? CosmeticDetail::Cached : CosmeticDetail::Full;
     if (table.contains("ambient_occlusion_quality"))
         result.ambientOcclusion = parseAmbientOcclusion(required<std::string>(table, "ambient_occlusion_quality"));
-    else if (table.contains("ambient_occlusion"))
-        result.ambientOcclusion = required<bool>(table, "ambient_occlusion") ? AmbientOcclusionQuality::Full : AmbientOcclusionQuality::BakedOnly;
     if (table.contains("vehicle_lighting")) result.vehicleLighting = required<bool>(table, "vehicle_lighting");
     if (table.contains("remote_headlight_range_meters")) {
         const auto meters = required<std::int64_t>(table, "remote_headlight_range_meters");
@@ -92,7 +83,7 @@ GraphicsSettings parseGraphics(const toml::table& table) {
 std::optional<Settings> loadSettings(const std::filesystem::path& path) {
     if (!std::filesystem::exists(path)) return {};
     const auto table = toml::parse_file(path.u8string());
-    if (required<std::int64_t>(table, "schema_version") != 1) throw std::runtime_error("Unsupported settings version");
+    if (required<std::int64_t>(table, "schema_version") != 2) throw std::runtime_error("Unsupported settings version");
     const auto* graphics = table["graphics"].as_table();
     const auto* audio = table["audio"].as_table();
     if (!graphics || !audio) throw std::runtime_error("Settings require graphics and audio sections");
@@ -120,17 +111,7 @@ std::optional<Settings> loadSettings(const std::filesystem::path& path) {
 }
 std::optional<Settings> readSettings(const std::filesystem::path& path) {
     try {
-        if (const auto saved = loadSettings(path)) return saved;
-        const auto legacy = path.parent_path() / "graphics.toml";
-        if (!std::filesystem::exists(legacy)) return {};
-        const auto table = toml::parse_file(legacy.u8string());
-        if (required<std::int64_t>(table, "schema_version") != 1)
-            throw std::runtime_error("Unsupported legacy graphics settings version");
-        auto graphics = parseGraphics(table);
-        // The legacy file predates maximized windows as the startup default.
-        // Import render preferences without retaining its old windowed default.
-        graphics.windowMode = GraphicsSettings{}.windowMode;
-        return Settings{graphics, {}};
+        return loadSettings(path);
     } catch (const std::exception& error) {
         std::cerr << "Settings: " << error.what() << "; using startup defaults (" << path.u8string() << ")\n";
         return {};
@@ -179,9 +160,7 @@ void saveSettings(const std::filesystem::path& path, const Settings& preferences
     validateSettings(preferences);
     const auto& settings = preferences.graphics;
     saveSettingsFile(path, [&](std::ostream& output) {
-        // Older clients still require the two-state field in schema 1.
-        output << "schema_version = 1\n\n[graphics]\nfullscreen = " << (settings.windowMode == WindowMode::Windowed ? "false" : "true")
-               << "\nwindow_mode = \"" << windowModeNames.at(static_cast<int>(settings.windowMode)) << '"'
+        output << "schema_version = 2\n\n[graphics]\nwindow_mode = \"" << windowModeNames.at(static_cast<int>(settings.windowMode)) << '"'
                << "\nopengl_version = \"" << openGLVersionNames.at(static_cast<int>(settings.openGLVersion)) << '"'
                << "\nrender_resolution = \"" << resolutionName(settings.resolution)
                << "\"\ndistant_scenery_meters = " << static_cast<int>(distantSceneryDistances[settings.distantScenery])

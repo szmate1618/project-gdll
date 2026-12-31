@@ -56,7 +56,7 @@ void check(const std::filesystem::path& path) {
     require(!multiplayer::loadCharacterProfile(path, original, id) && id == "unchanged", "A missing save must preserve the destination");
     original.setBaseColor({10, 20, 30, 255}); original.setBrushColor({210, 220, 230, 255}); original.setFaceColor({140, 150, 160, 255});
     for (auto point : {glm::vec3{0,.9f,.2f}, {0,.9f,-.2f}, {.3f,.9f,0}, {-.3f,.9f,0}, {0,1.8f,0}, {0,0,0}}) original.paint(point);
-    multiplayer::saveCharacterProfile(path, original, "clown");
+    multiplayer::saveCharacterProfile(path, original, "clown", "First");
     require(std::filesystem::file_size(path) < 30000, "Sparse painted profiles must remain compact");
     Canvas restored;
     require(multiplayer::loadCharacterProfile(path, restored, id) && id == "clown", "Saved icon must round-trip");
@@ -66,11 +66,11 @@ void check(const std::filesystem::path& path) {
                 "All six painting layers must round-trip exactly");
     restored.setBaseColor({80, 70, 60, 255});
     require(restored.painting()[0].rgba == original.painting()[0].rgba, "Loaded strokes must remain independent of the base");
-    multiplayer::saveCharacterProfile(path, restored, "smitten");
+    multiplayer::saveCharacterProfile(path, restored, "smitten", "First");
     Canvas replaced; multiplayer::loadCharacterProfile(path, replaced, id);
     require(id == "smitten" && replaced.base() == restored.base(), "Saving again must replace the previous profile");
     bool rejectedSave = false;
-    try { multiplayer::saveCharacterProfile(path, original, "../invalid"); }
+    try { multiplayer::saveCharacterProfile(path, original, "../invalid", "First"); }
     catch (const std::exception&) { rejectedSave = true; }
     multiplayer::loadCharacterProfile(path, replaced, id);
     require(rejectedSave && id == "smitten" && replaced.base() == restored.base(),
@@ -92,13 +92,15 @@ void check(const std::filesystem::path& path) {
     }
     viewer::ImageData icon; icon.width = 2; icon.height = 1;
     icon.rgba = {255,255,255,128,255,255,255,0}; replaced.applyFace(icon);
-    const auto appearance = multiplayer::loadSavedCharacterAppearance(root, path);
+    multiplayer::CharacterLibrary collection(path);
+    collection.use(collection.save("", "First", replaced, "smitten").id);
+    const auto active = [&] { return multiplayer::characterSelection(path).profile; };
+    const auto appearance = multiplayer::loadSavedCharacterAppearance(root, active());
     require(appearance.rgb.size() == multiplayer::characterTextureBytes, "Session appearance must contain all six RGB sides");
     std::size_t offset = 0;
     for (const auto& side : replaced.images()) for (std::size_t pixel = 0; pixel < side.rgba.size(); pixel += 4)
         for (int channel = 0; channel < 3; ++channel)
             require(appearance.rgb[offset++] == side.rgba[pixel + channel], "Session upload differs from the saved editor appearance");
-    multiplayer::CharacterLibrary collection(path);
     auto other = replaced; other.setBaseColor({9,8,7,255});
     viewer::CharacterOutfit outfit;
     for (const auto* key : {"baseballcap", "balaclava", "summit", "fingerless", "jeans", "socks"}) {
@@ -109,12 +111,12 @@ void check(const std::filesystem::path& path) {
             item.colors[i] = viewer::dye(0x0010ff + 0x010000 * i + unsigned(style.slot) * 0x100);
     }
     const auto selected = collection.save("", "Another survivor", other, "smitten", outfit);
-    require(multiplayer::loadSavedCharacterAppearance(root, path).rgb == appearance.rgb,
+    require(multiplayer::loadSavedCharacterAppearance(root, active()).rgb == appearance.rgb,
             "Saving a different character must not change the appearance uploaded for a session");
     collection.use(selected.id);
     std::string sessionName;
     std::optional<viewer::CharacterOutfit> sessionOutfit;
-    const auto nextSession = multiplayer::loadSavedCharacterAppearance(root, path, &sessionName, &sessionOutfit);
+    const auto nextSession = multiplayer::loadSavedCharacterAppearance(root, active(), &sessionName, &sessionOutfit);
     require(sessionOutfit && *sessionOutfit == outfit, "The active session must load all six equipped items and dyes");
     require(nextSession.outfit==sessionOutfit && nextSession.base==other.base() && nextSession.ink==other.ink(),
             "Appearance upload lost the original clothes or face colors");
@@ -140,14 +142,15 @@ void check(const std::filesystem::path& path) {
         id = "preserved";
         bool failed = false;
         try { multiplayer::loadCharacterProfile(path, replaced, id); } catch (const std::exception&) { failed = true; }
+        bool metadataFailed = false;
+        try { multiplayer::readCharacterProfileInfo(path); } catch (const std::exception&) { metadataFailed = true; }
+        require(metadataFailed, "Roster accepted an invalid profile");
         require(failed && id == "preserved" && replaced.base() == restored.base(), "Invalid profiles must not partially mutate the destination");
     };
-    document["version"] = 1;
-    document.erase("outfit");
-    std::ofstream(path) << document.dump();
+    document["version"] = 1; reject();
+    document = valid; document.erase("name"); reject();
     viewer::CharacterOutfit old;
-    require(multiplayer::loadCharacterProfile(path, replaced, id, nullptr, &old) && old == viewer::defaultCharacterOutfit(),
-            "Version one profiles must load with work gloves");
+    id = "smitten";
     multiplayer::saveCharacterProfile(path, replaced, id, "Empty", {});
     require(multiplayer::loadCharacterProfile(path, replaced, id, nullptr, &old) && old == viewer::CharacterOutfit{},
             "Removing the last garment must not re-equip the default on reload");

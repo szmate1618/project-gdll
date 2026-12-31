@@ -35,6 +35,7 @@ struct BriefingView::Impl : Rml::EventListener {
     bool reportsEnabled=false,reportRequested=false;
     int width=960,height=600;
     MenuView* menu=nullptr;
+    std::function<CharacterCreation&()> characters;
     CharacterCreation* creator=nullptr;
     Dialog dialog=Dialog::None;
     std::optional<Clock::time_point> hold;
@@ -96,8 +97,9 @@ struct BriefingView::Impl : Rml::EventListener {
         return record->injured ? "WOUNDED "+std::to_string(int(std::ceil(record->health*100)))+"%" : "FIT";
     }
     void open(Dialog next) {
+        if (next==Dialog::Pool && !creator) creator=&characters();
         hold.reset(); error.clear(); focusDialog=true; dialog=next;
-        if (dialog!=Dialog::Pool || !creator) return;
+        if (dialog!=Dialog::Pool) return;
         if (ready()) control=MissionControl{MissionAction::Ready,status.revision,false};
         const auto& records=creator->library().characters();
         const CharacterRecord* first=nullptr;
@@ -153,7 +155,7 @@ struct BriefingView::Impl : Rml::EventListener {
         if (id=="briefing-save" && status.savePending) control=MissionControl{MissionAction::RetrySave,status.revision};
         if (id=="briefing-return" && status.canReturn) control=MissionControl{MissionAction::ReturnToField,status.revision};
         if (status.finished || status.savePending) return;
-        if ((id=="briefing-pool" || (id=="briefing-ready" && dead())) && creator) open(Dialog::Pool);
+        if ((id=="briefing-pool" || (id=="briefing-ready" && dead())) && characters) open(Dialog::Pool);
         else if (id=="briefing-ready" && !dead())
             control=MissionControl{MissionAction::Ready,status.revision,join() || !ready()};
         if (id=="briefing-start" && !status.running && status.coordinator==self && allReady())
@@ -254,7 +256,7 @@ struct BriefingView::Impl : Rml::EventListener {
                  m.ready?"READY":"PREPARING")+"</span></div>";
         }
         html("briefing-roster",rosterRows,rows);
-        show("operator-strip",creator && !status.finished);
+        show("operator-strip",characters && !status.finished);
         text("operator-label",status.race?"YOUR DRIVER":"YOUR OPERATOR");
         if (member()) text("operator-name",member()->name+"   /   "+health(status.operatorId));
         text("briefing-pool",status.race?"SWITCH DRIVER":dead()?"CHOOSE REPLACEMENT":status.campaign?"STAND DOWN / SWITCH":"SWITCH CHARACTER");
@@ -289,7 +291,11 @@ struct BriefingView::Impl : Rml::EventListener {
 };
 BriefingView::BriefingView(const std::filesystem::path& directory) : impl_(std::make_unique<Impl>(directory)) {}
 BriefingView::~BriefingView()=default;
-void BriefingView::setEditor(MenuView* menu,CharacterCreation* creation) { impl_->menu=menu; impl_->creator=creation; }
+void BriefingView::setEditor(MenuView* menu, std::function<CharacterCreation&()> characters) {
+    impl_->menu=menu;
+    impl_->characters=std::move(characters);
+    impl_->creator=nullptr;
+}
 bool BriefingView::editing() const { return impl_->editing; }
 void BriefingView::draw(const MissionStatus& status,std::uint32_t self,int width,int height) {
     auto& in=*impl_;

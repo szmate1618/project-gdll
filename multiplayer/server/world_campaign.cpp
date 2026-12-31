@@ -124,20 +124,9 @@ void World::restoreEnvironment() {
         pose.water={s.cabinFill,s.stalled};
         for (std::size_t i=0;i<pose.wheels.size();++i)
             pose.wheels[i]=glm::translate(glm::mat4(1),s.wheels[i].center)*glm::mat4_cast(s.wheels[i].rotation);
-        scene_.vehicles->resetParked(s.id,pose,&scene_.groundItems->collisionBodies());
+        scene_.vehicles->resetParked(s.id,pose);
         scene_.vehicles->setRadioOn(s.id,s.radioOn);
-        if (checkpoint_.inferLegacySeats) {
-            // Older saves recorded the exact seated feet, but no ignition state.
-            for (std::size_t seat=0;seat<scene_.vehicles->config(s.id).seats.size();++seat) {
-                const auto feet=viewer::vehicleSeat(*scene_.vehicles,s.id,seat)-glm::vec3(0,viewer::FPSConfig{}.eyeHeight,0);
-                for (auto& [key,position]:checkpoint_.positions) if (glm::distance(feet,position.feet)<.001f) {
-                    position.vehicle=s.id;
-                    position.seat=static_cast<std::uint8_t>(seat);
-                }
-            }
-        }
     }
-    checkpoint_.inferLegacySeats=false;
 }
 bool World::saveCampaign(bool advance) {
     // A held item can temporarily exist both in storage and as a reserved
@@ -176,7 +165,7 @@ bool World::saveCampaign(bool advance) {
             disk.deployedCount=disk.issued=disk.collected=0;
         }
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,
-            encodeCheckpoint(disk),advance || won_ ? std::string{} : baseline_,advance);
+            encodeCheckpoint(disk),advance || won_ ? std::vector<std::uint8_t>{} : baseline_,advance);
         if (savePending_) missionNotice_="Progress saved.";
         savePending_=campaignCompletionPending_=false;
         return true;
@@ -211,6 +200,8 @@ void World::closeSession() {
 void World::resetMission() {
     try {
         auto restored=decodeCheckpoint(baseline_);
+        if (!baseline_.empty() && restored.fingerprint!=scene_.fingerprint)
+            throw std::runtime_error("Campaign reset belongs to a different world configuration");
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,baseline_,{},false);
         checkpoint_=std::move(restored);
         held_=liveWorld_=false;

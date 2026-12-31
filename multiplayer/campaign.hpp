@@ -2,22 +2,25 @@
 #include "scene.hpp"
 #include "campaign_config.hpp"
 #include <cstdint>
+#include <vector>
 
 namespace multiplayer {
-struct CampaignRun {
+struct CampaignSummary {
     std::string id, name;
     std::uint32_t completed = 0;
-    std::int64_t lastPlayed = 0; // Unix milliseconds; zero for legacy or never-played runs.
+    std::int64_t lastPlayed = 0; // Unix milliseconds; zero until the first launch.
     bool archived = false;
     bool singlePlayer = false; // Latest launch mode, used by the main-menu shortcut.
-    std::string checkpoint{}, baseline{}; // Validated host-only state and pre-mission rollback point.
+};
+struct CampaignRun : CampaignSummary {
+    std::vector<std::uint8_t> checkpoint{}, baseline{}; // Host-only state and pre-mission rollback point.
     std::uint64_t lastItemId = 0; // Run-wide, never rewound by a mission reset.
 };
 // Host-owned saves. A run is independent of character selection and other runs.
 class CampaignSaves {
 public:
     explicit CampaignSaves(std::filesystem::path directory);
-    std::vector<CampaignRun> list() const;
+    std::vector<CampaignSummary> list(std::size_t* skipped = nullptr) const;
     CampaignRun create(const std::string& name) const;
     CampaignRun read(const std::string& id) const;
     CampaignRun rename(const std::string& id, const std::string& name) const;
@@ -26,7 +29,8 @@ public:
     CampaignRun played(const std::string& id, bool singlePlayer) const;
     CampaignRun complete(const std::string& id, std::uint32_t mission) const;
     void recordItems(CampaignRun& previous, std::uint64_t lastItemId) const;
-    CampaignRun checkpoint(const CampaignRun& previous, std::string state, std::string baseline, bool advance) const;
+    CampaignRun checkpoint(const CampaignRun& previous, std::vector<std::uint8_t> state,
+                           std::vector<std::uint8_t> baseline, bool advance) const;
 private:
     CampaignRun current(const CampaignRun& previous) const;
     void write(const CampaignRun& run) const;

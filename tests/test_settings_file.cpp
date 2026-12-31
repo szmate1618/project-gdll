@@ -166,45 +166,28 @@ int main() {
             try { viewer::saveSettings(path, badAudio); } catch (const std::exception&) { rejected = true; }
             require(rejected && same(*viewer::loadSettings(path), chosen), "Invalid volume must preserve the last good save");
         }
-        const std::string valid = "schema_version = 1\n[graphics]\nfullscreen = false\nrender_resolution = \"1280x720\"\n"
+        const std::string valid = "schema_version = 2\n[graphics]\nwindow_mode = 'windowed'\nrender_resolution = \"1280x720\"\n"
             "distant_scenery_meters = 0\nshadow_casters = \"objects\"\nskip_highest_detail = false\n[audio]\nvolume = 0.6\n";
         const auto malformed = scratch.path / "invalid.toml";
         std::ofstream(malformed, std::ios::binary) << valid;
-        const auto oldSettings = viewer::loadSettings(malformed);
-        require(oldSettings && oldSettings->graphics.windowMode == WindowMode::Windowed &&
-                oldSettings->graphics.openGLVersion == OpenGLVersion::Auto, "Older settings must use automatic OpenGL selection");
-        auto maximized = valid;
-        maximized.replace(maximized.find("false"), 5, "true");
-        std::ofstream(malformed, std::ios::binary) << maximized;
-        require(viewer::loadSettings(malformed)->graphics.windowMode == WindowMode::Maximized,
-                "Older maximized preferences must not take over a monitor");
-        require(oldSettings && !oldSettings->graphics.sceneryAtlas &&
-                oldSettings->graphics.distantScenery == viewer::distantSceneryDisabledIndex,
-                "Preserve an older disabled cache and default to the single image");
-        require(oldSettings && oldSettings->graphics.ambientOcclusion == AO::BakedOnly, "Older settings must default ambient occlusion to off");
-        require(oldSettings->graphics.sunShadowResolution == 3072, "Older settings must use the new sunlight default");
-        require(oldSettings->graphics.vehicleLighting, "Older settings must default vehicle lighting to on");
-        require(oldSettings->graphics.remoteHeadlightRange == 60, "Older settings must retain adaptive headlights");
-        require(oldSettings->graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Older settings must default to Cached");
-        const auto readGraphics = [&](const std::string& graphics) {
-            auto text = valid;
-            text.insert(text.find("[audio]"), graphics + "\n");
-            std::ofstream(malformed, std::ios::binary) << text;
-            return viewer::loadSettings(malformed)->graphics;
-        };
-        require(readGraphics("window_mode = 'fullscreen'").windowMode == WindowMode::Fullscreen,
-                "Explicit window mode must take precedence over the old boolean");
-        require(readGraphics("world_shading_cache = true").cosmeticDetail == viewer::CosmeticDetail::Cached &&
-                readGraphics("world_shading_cache = false").cosmeticDetail == viewer::CosmeticDetail::Full &&
-                readGraphics("world_shading_cache = false\ncosmetic_detail = 'off'").cosmeticDetail == viewer::CosmeticDetail::Off,
-                "Migrate the old checkbox only when there is no explicit slider setting");
-        require(readGraphics("ambient_occlusion = true").ambientOcclusion == AO::Full &&
-                readGraphics("ambient_occlusion = false").ambientOcclusion == AO::BakedOnly &&
-                readGraphics("ambient_occlusion = false\nambient_occlusion_quality = 'baked-cars'").ambientOcclusion == AO::BakedCars,
-                "Preserve old AO settings and prefer an explicit slider setting");
-        require(oldSettings->graphics.predictiveScenery && oldSettings->graphics.gpuQueueLimit == 0,
-                "Older settings must enable prediction and keep driver scheduling");
-        require(oldSettings && oldSettings->audio.voice == viewer::VoiceSettings{}, "Existing settings without voice preferences must keep working");
+        const auto minimal = viewer::loadSettings(malformed);
+        require(minimal && minimal->graphics.windowMode == WindowMode::Windowed &&
+                minimal->graphics.openGLVersion == OpenGLVersion::Auto, "Minimal settings must use automatic OpenGL selection");
+        require(minimal && !minimal->graphics.sceneryAtlas &&
+                minimal->graphics.distantScenery == viewer::distantSceneryDisabledIndex,
+                "Preserve an explicitly disabled cache and default to the single image");
+        require(minimal && minimal->graphics.ambientOcclusion == AO::BakedOnly, "Minimal settings must default ambient occlusion to off");
+        require(minimal->graphics.sunShadowResolution == 3072, "Minimal settings must use the new sunlight default");
+        require(minimal->graphics.vehicleLighting, "Minimal settings must default vehicle lighting to on");
+        require(minimal->graphics.remoteHeadlightRange == 60, "Minimal settings must retain adaptive headlights");
+        require(minimal->graphics.cosmeticDetail == viewer::CosmeticDetail::Cached, "Minimal settings must default to Cached");
+        auto ignored = valid;
+        ignored.insert(ignored.find("[audio]"), "world_shading_cache = false\nambient_occlusion = true\nfullscreen = true\n");
+        std::ofstream(malformed, std::ios::binary) << ignored;
+        require(same(*viewer::loadSettings(malformed), *minimal), "Retired aliases changed current graphics settings");
+        require(minimal->graphics.predictiveScenery && minimal->graphics.gpuQueueLimit == 0,
+                "Minimal settings must enable prediction and keep driver scheduling");
+        require(minimal && minimal->audio.voice == viewer::VoiceSettings{}, "Voice preferences must default when omitted");
         for (int field = 0; field < 5; ++field) {
             auto badVoice = chosen;
             switch (field) {
@@ -218,10 +201,11 @@ int main() {
             try { viewer::saveSettings(path, badVoice); } catch (const std::exception&) { rejected = true; }
             require(rejected && same(*viewer::loadSettings(path), chosen), "Invalid voice edits must preserve the last good preferences");
         }
-        for (const auto& replacement : {std::pair<std::string, std::string>{"schema_version = 1", "schema_version = 9"},
-                {"fullscreen = false", "fullscreen = 1"}, {"1280x720", "800x600"},
-                {"[audio]", "window_mode = 'bordered'\n[audio]"},
-                {"[audio]", "window_mode = true\n[audio]"},
+        for (const auto& replacement : {std::pair<std::string, std::string>{"schema_version = 2", "schema_version = 1"},
+                {"schema_version = 2", "schema_version = 9"}, {"1280x720", "800x600"},
+                {"window_mode = 'windowed'", "fullscreen = false"},
+                {"window_mode = 'windowed'", "window_mode = 'bordered'"},
+                {"window_mode = 'windowed'", "window_mode = true"},
                 {"[audio]", "opengl_version = '4.0'\n[audio]"},
                 {"[audio]", "opengl_version = 4.3\n[audio]"},
                 {"distant_scenery_meters = 0", "distant_scenery_meters = 501"}, {"objects", "anything"},
@@ -235,10 +219,8 @@ int main() {
                 {"[audio]", "gpu_queue_limit = 4\n[audio]"},
                 {"[audio]", "gpu_queue_limit = 4294967297\n[audio]"},
                 {"[audio]", "gpu_queue_limit = 1.5\n[audio]"},
-                {"[audio]", "world_shading_cache = 'false'\n[audio]"},
                 {"[audio]", "cosmetic_detail = 'ultra'\n[audio]"},
                 {"[audio]", "cosmetic_detail = 2\n[audio]"},
-                {"[audio]", "ambient_occlusion = 'false'\n[audio]"},
                 {"[audio]", "ambient_occlusion_quality = 'ultra'\n[audio]"},
                 {"[audio]", "ambient_occlusion_quality = true\n[audio]"},
                 {"[audio]", "vehicle_lighting = 'false'\n[audio]"},
@@ -262,25 +244,19 @@ int main() {
             require(entry.path() == path, "Successful saves must not leave temporary files behind");
         const auto legacy = scratch.path / "graphics.toml";
         const auto shared = scratch.path / "settings.toml";
-        auto legacyText = valid;
-        legacyText.replace(legacyText.find("1280x720"), 8, "960x540");
-        legacyText.erase(legacyText.find("[audio]"));
-        legacyText.erase(legacyText.find("[graphics]"), std::string("[graphics]\n").size());
+        const std::string legacyText = "schema_version = 1\nfullscreen = true\nrender_resolution = \"960x540\"\n"
+            "distant_scenery_meters = 0\nshadow_casters = \"objects\"\nskip_highest_detail = false\n";
         std::ofstream(legacy, std::ios::binary) << legacyText;
-        auto migrated = viewer::readSettings(shared);
-        require(migrated && migrated->graphics.windowMode == WindowMode::Maximized && migrated->graphics.resolution == 0 &&
-                migrated->graphics.distantScenery == viewer::distantSceneryDisabledIndex && migrated->audio.volume == .6f,
-                "Legacy graphics must adopt maximized startup and preserve render preferences");
-        require(!std::filesystem::exists(shared), "Reading legacy preferences must not write a shared save");
-        migrated->audio.volume = .21f;
-        migrated->graphics.windowMode = WindowMode::Windowed;
-        viewer::saveSettings(shared, *migrated);
-        const auto restored = viewer::readSettings(shared);
-        require(restored && restored->graphics.windowMode == WindowMode::Windowed && restored->audio.volume == .21f,
-                "Explicit windowed preferences in the shared save must take precedence over legacy graphics");
+        require(!viewer::readSettings(shared) && !std::filesystem::exists(shared), "Legacy preferences were imported");
+        viewer::saveSettings(shared, chosen);
+        require(same(*viewer::readSettings(shared), chosen), "Legacy preferences affected the shared settings");
+        std::ifstream current(shared);
+        const std::string currentText((std::istreambuf_iterator<char>(current)), {});
+        require(currentText.find("fullscreen =")==std::string::npos, "Writer emitted an obsolete display flag");
+        current.close();
         std::ifstream legacyInput(legacy, std::ios::binary);
         const std::string remainingLegacy((std::istreambuf_iterator<char>(legacyInput)), {});
-        require(remainingLegacy == legacyText, "Migration must leave the legacy save untouched");
+        require(remainingLegacy == legacyText, "Reading settings must leave the legacy save untouched");
         std::ofstream(shared, std::ios::binary) << "broken = [";
         require(!viewer::readSettings(shared), "A malformed shared save must not silently load stale legacy settings");
         std::cout << "Shared settings persistence tests passed\n";

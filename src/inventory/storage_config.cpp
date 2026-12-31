@@ -28,11 +28,11 @@ std::string label(const toml::table& table, const char* key, const Path& file) {
     return result;
 }
 
-toml::table read(const Path& file) {
+toml::table read(const Path& file, int version) {
     try {
         auto table = toml::parse_file(file.u8string());
-        if (!table["schema_version"].is_integer() || required<int>(table, "schema_version", file) != 1)
-            invalid(file, "schema_version", "must be integer 1");
+        if (table["schema_version"].value_exact<std::int64_t>() != version)
+            invalid(file, "schema_version", "must be integer " + std::to_string(version));
         return table;
     } catch (const toml::parse_error& error) {
         // toml++ may omit the path for an unreadable file.
@@ -107,7 +107,9 @@ StorageEquipment equipment(const toml::table& table, const Path& file, bool body
         entry.bodyAnchor = anchor;
         if (body && slot->contains("body_anchor"))
             entry.bodyAnchor = bodyAnchor(*slot, file, result.id + "." + entry.id);
-        if (!entry.bodyAnchor || slot->contains("x") || slot->contains("y")) {
+        if (body && !entry.bodyAnchor)
+            invalid(file, result.id + "." + entry.id + ".body_anchor", "must be set on the slot or its equipment");
+        if (!body || slot->contains("x") || slot->contains("y")) {
             entry.x = required<double>(*slot, "x", file);
             entry.y = required<double>(*slot, "y", file);
         }
@@ -121,8 +123,8 @@ StorageEquipment equipment(const toml::table& table, const Path& file, bool body
 }
 
 template<class T, class Parse>
-std::vector<T> catalog(const Path& file, const char* key, Parse parse) {
-    const auto table = read(file);
+std::vector<T> catalog(const Path& file, int version, const char* key, Parse parse) {
+    const auto table = read(file, version);
     std::vector<T> result;
     std::unordered_set<std::string> ids;
     for (const auto& node : array(table, key, file)) {
@@ -144,9 +146,9 @@ const T& resolve(const std::vector<T>& definitions, const std::string& id, const
 } // namespace
 
 StorageLoadout loadStorageLoadout(const Path& directory) {
-    const auto equipmentTypes = catalog<StorageEquipment>(directory / "equipment.toml", "equipment",
+    const auto equipmentTypes = catalog<StorageEquipment>(directory / "equipment.toml", 2, "equipment",
         [](const toml::table& table, const Path& file) { return equipment(table, file, true); });
-    const auto backpackTypes = catalog<StorageBackpack>(directory / "backpacks.toml", "backpacks",
+    const auto backpackTypes = catalog<StorageBackpack>(directory / "backpacks.toml", 1, "backpacks",
         [](const toml::table& table, const Path& file) {
             StorageBackpack result;
             static_cast<StorageEquipment&>(result) = equipment(table, file, false);
@@ -159,7 +161,7 @@ StorageLoadout loadStorageLoadout(const Path& directory) {
             return result;
         });
     const auto file = directory / "loadout.toml";
-    const auto selection = read(file);
+    const auto selection = read(file, 1);
     StorageLoadout result;
     std::unordered_set<std::string> equipped;
     for (const auto& node : array(selection, "equipment", file)) {

@@ -18,6 +18,7 @@
 #include "resources.hpp"
 #include "json.hpp"
 #include "../../tests/house_fixture.hpp"
+#include "../../tests/navmesh_fixture.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -40,8 +41,12 @@ void checkpointSupplies() {
     state.collected=1u<<27;
     auto encoded=encodeCheckpoint(state);
     require(decodeCheckpoint(encoded).collected==state.collected,"Lost the last yard pickup");
-    encoded.replace(0,8,"06000000");
-    rejects([&] { decodeCheckpoint(encoded); });
+    for (unsigned version=1;version<=checkpointVersion+1;++version) {
+        if (version==checkpointVersion) continue;
+        auto invalid=encodeCheckpoint({});
+        invalid[0]=version;
+        rejects([&] { decodeCheckpoint(invalid); });
+    }
     state.collected=1u<<28;
     rejects([&] { encodeCheckpoint(state); });
 }
@@ -62,24 +67,12 @@ void checkpointHealth() {
     require(copy.operators.at("lost").health.health()==0 && tiny>0 &&
         copy.operators.at("alive").health.health()==tiny && survivor.health()>0 &&
         copy.operators.at("survivor").health.health()==survivor.health(),"A checkpoint changed the lethal threshold");
-
-    // Version 5 wrote .1 and .9 as floats. A body with no appearance and
-    // an empty operator inventory distinguish a likely death from a survivor.
-    const std::string header="0500000000000000000000000000000000000000000000000000";
-    const std::string roster=
-        "010000000100610000803f0000803f0000803f0000803f0000003f0000803f8988083c00000000010000000002000000"
-        "01000000000000000003cdcccc3dcdcccc3d0000000000000000000000000002000000000000001d0b6666663f666666"
-        "3f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-        "0000000000000000000000000000000000000000000000000000000000000000000000";
-    const auto body="01000000"+std::string(viewer::ragdollPartCount*16*8+8,'0');
-    const auto legacy=decodeCheckpoint(header+body+"00000000"+roster);
-    require(legacy.operators.at("a").health.health()==0 &&
-        decodeCheckpoint(encodeCheckpoint(legacy)).operators.at("a").health.health()==0,
-        "An old fallen operator became selectable on reload");
-    const auto positioned=decodeCheckpoint(header+body+"01000000010061"+std::string(24,'0')+roster);
-    require(positioned.operators.at("a").health.health()>0 &&
-        decodeCheckpoint(header+"0000000000000000"+roster).operators.at("a").health.health()>0,
-        "Legacy rounding alone cannot establish death");
+}
+nlohmann::json runHeader(const std::string& id,const std::string& name) {
+    return {{"schema","godollo.campaign-run"},{"version",4},{"campaign","mariabesnyo"},
+        {"id",id},{"name",name},{"completed",0},{"archived",false},{"single_player",false},
+        {"last_played",0},{"last_item_id",0},{"checkpoint_version",checkpointVersion},
+        {"state_bytes",0},{"baseline_bytes",0}};
 }
 void saveManagement(const std::filesystem::path& base) {
     const auto directory=base/("management-"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
@@ -99,8 +92,8 @@ void saveManagement(const std::filesystem::path& base) {
         saves.read(other.id).name==other.name,"Renaming changed run identity, metadata or another run");
     rejects([&] { saves.rename(first.id,""); });
     require(saves.read(first.id).name==updated.name,"Invalid rename damaged the original save");
-    rejects([&] { saves.checkpoint(updated,"ff",{},false); });
-    rejects([&] { saves.checkpoint(updated,{},"ff",false); });
+    rejects([&] { saves.checkpoint(updated,{0xff},{},false); });
+    rejects([&] { saves.checkpoint(updated,{},{0xff},false); });
     require(saves.read(first.id).checkpoint.empty() && saves.read(first.id).baseline.empty(),
         "Invalid checkpoint replaced the original save");
     const auto stale=updated;
@@ -125,41 +118,44 @@ void saveManagement(const std::filesystem::path& base) {
     rejects([&] { saves.remove("../outside"); });
     require(saves.read(other.id).name==other.name && saves.list().size()==1,"Deleting a run affected another run");
 
+    const auto old=saves.create("Other group");
+    CampaignCheckpoint field,reset;
+    field.fingerprint=reset.fingerprint="fixture";
+    field.collected=1u<<27;
+    reset.collected=3;
+    saves.checkpoint(old,encodeCheckpoint(field),encodeCheckpoint(reset),false);
+    const auto roundTrip=saves.rename(old.id,"Renamed while held");
+    require(decodeCheckpoint(roundTrip.checkpoint).collected==field.collected &&
+            decodeCheckpoint(roundTrip.baseline).collected==reset.collected,
+        "Editing the header changed the saved world or reset point");
     const auto legacyFile=directory/"runs/legacy.json";
-    auto legacy=nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},{"campaign","mariabesnyo"},
-        {"id","legacy"},{"name","Old group"},{"completed",1}};
-    const auto writeLegacy=[&] { std::ofstream output(legacyFile); output << legacy.dump(); require(bool(output),"Cannot write legacy fixture"); };
-    writeLegacy();
-    const auto old=saves.read("legacy");
-    require(old.completed==1 && old.lastPlayed==0 && !old.archived && !old.singlePlayer,
-        "Version-one saves without menu metadata no longer load");
-    saves.rename(old.id,"Renamed old group");
-    require(saves.read(old.id).completed==1,"Updating a legacy save lost its checkpoint");
-    // Earlier experimental builds saved an extra reward after mission two.
-    legacy["completed"]=2;
-    legacy["decoy_charged"]=true;
-    writeLegacy();
-    require(saves.read(old.id).completed==2,"An obsolete reward prevented continuing at the Basilica");
-    saves.rename(old.id,"Returning group");
-    {
-        std::ifstream input(legacyFile);
-        const auto rewritten=nlohmann::json::parse(input);
-        require(rewritten.at("completed")==2 && !rewritten.contains("decoy_charged"),
-                "Saving a legacy checkpoint retained the obsolete reward or lost progress");
-    }
-    legacy.erase("decoy_charged");
-    legacy["completed"]=1;
+    std::ofstream(legacyFile) << R"({"schema":"godollo.campaign-run","version":3})";
+    auto header=runHeader("invalid","Invalid save");
+    const auto writeInvalid=[&] {
+        std::ofstream(directory/"runs/invalid.run",std::ios::binary) << header.dump() << '\n';
+        rejects([&] { saves.read("invalid"); });
+    };
+    header["version"]=3; writeInvalid();
+    header["version"]=4;
+    header["checkpoint_version"]=checkpointVersion-1; writeInvalid();
+    header["checkpoint_version"]=checkpointVersion;
     for (const auto& invalid:std::vector<nlohmann::json>{-1,1.5,"yesterday",UINT64_MAX}) {
-        legacy["last_played"]=invalid; writeLegacy();
-        rejects([&] { saves.read("legacy"); });
+        header["last_played"]=invalid; writeInvalid();
     }
-    legacy.erase("last_played"); writeLegacy();
+    header.erase("last_played"); writeInvalid();
+    header["last_played"]=0;
+    header["state_bytes"]=10; writeInvalid();
+    std::size_t skipped=0;
+    require(saves.list(&skipped).size()==2 && skipped==2 && std::filesystem::exists(legacyFile),
+        "Unsupported or truncated saves hid valid runs or were overwritten");
+    rejects([&] { saves.read("legacy"); });
 
     const auto orderedDirectory=directory/"ordering";
     std::filesystem::create_directories(orderedDirectory);
     const auto orderedFixture=[&](const char* id,const char* name,int lastPlayed) {
-        auto data=legacy; data["id"]=id; data["name"]=name; data["last_played"]=lastPlayed;
-        std::ofstream output(orderedDirectory/(std::string(id)+".json")); output << data.dump();
+        auto data=runHeader(id,name); data["last_played"]=lastPlayed;
+        std::ofstream output(orderedDirectory/(std::string(id)+".run"),std::ios::binary);
+        output << data.dump() << '\n';
         require(bool(output),"Cannot write ordered-save fixture");
     };
     orderedFixture("z","Alpha",50); orderedFixture("b","Zeta",40);
@@ -217,9 +213,7 @@ void fixture(Scene& scene) {
     scene.floorplans=std::make_unique<viewer::FloorplanLayer>(scene.model,*scene.doors,*scene.collision);
     scene.spawnEye={0,1.7f,0};
     scene.collision->setVehicles(scene.vehicles.get());
-    using namespace viewer::navmesh_path;
-    Mesh mesh({{-500,-2000},{500,-2000},{500,2000},{-500,2000}},
-        std::vector<Triangle>{{{0,1,2},{noTriangle,noTriangle,1}},{{0,2,3},{0,noTriangle,noTriangle}}});
+    auto mesh = test_navmesh::splitQuad({{-500,-2000},{500,-2000},{500,2000},{-500,2000}});
     scene.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),scene.zombies.instances.size()));
 }
 void traceEncounter(const std::filesystem::path& map, const std::filesystem::path& directory) {
@@ -284,8 +278,7 @@ void furnishedStarts(const Options& options,const std::filesystem::path& directo
     // leader in the fixture and a sofa under a late arrival on the real map.
     const std::string run=actualMap ? "1798568441096934350-3516041327" : "1798568441097502538-1863539248";
     std::filesystem::create_directories(directory);
-    std::ofstream(directory/(run+".json")) << nlohmann::json{{"schema","godollo.campaign-run"},{"version",1},
-        {"campaign","mariabesnyo"},{"id",run},{"name","Furnished starts"},{"completed",0}};
+    std::ofstream(directory/(run+".run"),std::ios::binary) << runHeader(run,"Furnished starts").dump() << '\n';
     Scene scene(options);
     if (!actualMap) fixture(scene);
     World world(scene,{true,"Campaign","",run,directory});
@@ -407,7 +400,7 @@ void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
         command.slot = static_cast<std::uint8_t>(slot);
         command.preserveEquippedSlot = slot == player.weapons.slot();
         command.left = left;
-        world.submit(id, Commands{{command}});
+        world.submit(id, Commands{{command},0,{},world.snapshot(id).missionAttempt});
         world.step();
     };
     for (int i = 0; i < 12; ++i) world.step();
@@ -467,7 +460,7 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
     auto sequence = player.resolved;
     const auto send = [&](Command command) {
         command.sequence = ++sequence;
-        const auto bytes = encode(Commands{{command}});
+        const auto bytes = encode(Commands{{command},0,{},world.snapshot(id).missionAttempt});
         const auto packet = std::get<Commands>(decode(bytes.data(), bytes.size()));
         world.submit(id, packet);
         world.submit(id, packet); // Retransmission must not repeat a draw or an attack.
@@ -740,7 +733,7 @@ void seatedReload(const Options& options,const std::filesystem::path& directory,
             world.missionControl(first,{MissionAction::SaveAndExit,world.missionStatus(first).revision});
         };
         // Block just this fixture's temporary output, leaving the last good checkpoint intact.
-        const auto blocked=directory/(run.id+".json.tmp");
+        const auto blocked=directory/(run.id+".run.tmp");
         std::filesystem::create_directory(blocked);
         exit();
         std::filesystem::remove(blocked);
@@ -778,7 +771,7 @@ void seatedReload(const Options& options,const std::filesystem::path& directory,
         drop.preserveEquippedSlot=true;
         drop.inventoryActions={{viewer::InventoryDragActionKind::PickUp,knife,""},
                                {viewer::InventoryDragActionKind::DropGround,knife,""}};
-        world.submit(id,Commands{{drop}});
+        world.submit(id,Commands{{drop},0,{},world.snapshot(id).missionAttempt});
         // A newly connected driver buffers the first input packets.
         for (int tick=0;tick<6 && driver.resolved<drop.sequence;++tick) world.step();
         require(driver.resolved==drop.sequence,"Driver drop command was not processed");
@@ -1054,6 +1047,9 @@ void lobby(Scene& scene) {
     client.discardPending();
     client.reconcile(survivorIn(retry,b),*scene.collision);
     world.submit(b,stale);
+    auto untagged=stale;
+    untagged.missionAttempt=0;
+    world.submit(b,untagged);
     require(world.players().at(b).pending.empty(),"Delayed gameplay input crossed a mission retry");
 
     // Fill the normal startup buffer with fresh input and let the server drain it.
@@ -1443,7 +1439,7 @@ int main(int argc,char** argv) {
             Command prone;
             prone.sequence=survivor.resolved+1;
             prone.movement.toggleProne=true;
-            world.submit(back,Commands{{prone}});
+            world.submit(back,Commands{{prone},0,{},world.snapshot(back).missionAttempt});
             for (int i=0;i<70;++i) world.step();
             require(survivor.controller.stance()==viewer::PlayerStance::Prone,"Operator did not go prone");
             // Obstructions can stop a prone transition partway. Compare the

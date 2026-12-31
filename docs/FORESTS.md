@@ -394,12 +394,9 @@ The optional `runtime` object contains:
 | `texture_tile_m` | `32` | Horizontal wall/top texture repetition length |
 | `detail_distance_m` | `350` | Normal-view switch distance from patch bounds |
 
-`shrub_texture` supersedes the legacy `bush_texture` key and takes precedence
-when both are present. The loader and multiplayer packager accept the legacy
-key and fall back between `shrub.png` and the old `bush.png` filename when only
-one exists. Existing configuration files keep their original bytes and resource
-fingerprints. Historical image-generation prompts and audio-cache filenames
-retain their original wording for provenance.
+The loader and packager use `shrub_texture` when specified. Otherwise they
+require `shrub.png` beside the resolved side texture. A missing atlas or
+the retired `bush_texture` key is a configuration error.
 
 Asset paths are relative to the configuration file. `--no-trees` disables both
 detected trees and runtime forests; `--no-forests` retains detected trees.

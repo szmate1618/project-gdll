@@ -13,7 +13,6 @@ import copy
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import struct
 import tempfile
@@ -114,13 +113,6 @@ def parents_by_name(nodes: list[dict]) -> dict[str, str | None]:
                 raise ValueError("A skeleton node has multiple parents")
             parents[names[child]] = node["name"]
     return parents
-
-
-def merge_idle(rig_data: tuple, idle_data: tuple) -> bytes:
-    """Backward-compatible preparation of a single idle clip."""
-    if len(idle_data[0].get("animations", [])) != 1 or "idle" not in idle_data[0]["animations"][0].get("name", "").lower():
-        raise ValueError("Expected one named idle animation")
-    return merge_animations(rig_data, [idle_data])
 
 
 def merge_animations(rig_data: tuple, clips: list[tuple]) -> bytes:
@@ -229,28 +221,13 @@ def prepare_pack(output_dir: Path, offline: bool) -> None:
             rig = sources.gltf(f"rig-gltf_joined/{name}_joined.gltf")
             data = merge_animations(rig, clips)
             output = output_dir / "models" / f"{name}.glb"
-            # Existing collision fits and severed meshes describe the unchanged
-            # rig geometry. Rebind their provenance only after reproducing the
-            # exact former three-clip GLB they were prepared against. A stale or
-            # otherwise modified source still fails instead of losing validation.
+            digest = sha256(data)
             for suffix in (".capsules.json", ".hitboxes.json"):
                 companion = output.with_suffix(suffix)
-                if not companion.is_file():
-                    continue
-                definition_text = companion.read_text()
-                definition = json.loads(definition_text)
-                if definition.get("source_sha256") == sha256(data):
-                    continue
-                baseline = merge_animations(rig, clips[:3])
-                if definition.get("source_sha256") != sha256(baseline):
-                    raise ValueError(f"Collision companion does not match the unchanged three-clip rig: {companion}")
-                updated, replacements = re.subn(r'("source_sha256"\s*:\s*")[0-9a-f]{64}("\s*)',
-                                                lambda match: match[1] + sha256(data) + match[2], definition_text, count=1)
-                if replacements != 1:
-                    raise ValueError(f"Collision companion has no replaceable source fingerprint: {companion}")
-                prepared[companion] = updated.encode()
+                if companion.is_file() and json.loads(companion.read_bytes()).get("source_sha256") != digest:
+                    raise ValueError(f"Stale collision companion for {output.name}: {companion}")
             prepared[output] = data
-            outputs[f"models/{name}.glb"] = {"bytes": len(data), "sha256": sha256(data),
+            outputs[f"models/{name}.glb"] = {"bytes": len(data), "sha256": digest,
                                              "animation": clips[0][0]["animations"][0]["name"],
                                              "animations": [clip[0]["animations"][0]["name"] for clip in clips]}
     manifest = {"schema_version": 1, "creator": "Denys Almaral", "title": "Polyart Zombies with Animations Free Pack",

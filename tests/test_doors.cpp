@@ -32,14 +32,15 @@ viewer::Model fixture(glm::vec3 normal = {0, 0, 1}, glm::vec3 offset = {}, glm::
 
 void extractionAndActivation() {
     auto model = fixture({0, 0, 1}, {14, 3, -8}, glm::rotate(glm::mat4(1), -glm::half_pi<float>(), glm::vec3(1, 0, 0)));
-    // Add a second disconnected panel, using deliberately unwelded triangles.
-    const auto original = model.primitives[0];
-    for (const auto index : original.indices) {
-        auto vertex = original.vertices[index];
+    // A single draw can batch several disconnected, indexed panels.
+    auto& mesh = model.primitives[0];
+    const auto original = mesh;
+    for (auto vertex : original.vertices) {
         vertex.position += glm::vec3(10, 0, 0);
-        model.primitives[0].indices.push_back(static_cast<std::uint32_t>(model.primitives[0].vertices.size()));
-        model.primitives[0].vertices.push_back(vertex);
+        mesh.vertices.push_back(vertex);
     }
+    for (const auto index : original.indices)
+        mesh.indices.push_back(index + static_cast<std::uint32_t>(original.vertices.size()));
     const auto panels = viewer::prepareDoorPanels(model);
     require(panels.size() == 2 && model.draws.size() == 2, "Each disconnected panel must become an independent door");
     require(glm::distance(panels[0].hinge, glm::vec3(14, 4.1f, -8)) < .001f, "Scene node transform must be applied exactly once");
@@ -171,6 +172,23 @@ void localAndWideColliderQueries() {
     require(doors.colliders({10,-1,10},{11,3,11}).empty(),"An empty local query must not acquire distant panels");
 }
 
+void rejectUnweldedDoor() {
+    auto model = fixture();
+    auto& mesh = model.primitives[0];
+    const auto original = mesh;
+    mesh.vertices.clear();
+    mesh.indices.clear();
+    for (const auto index : original.indices) {
+        mesh.indices.push_back(static_cast<std::uint32_t>(mesh.vertices.size()));
+        mesh.vertices.push_back(original.vertices[index]);
+    }
+    try { (void)viewer::prepareDoorPanels(model); }
+    catch (const std::runtime_error& e) {
+        require(std::string(e.what()).find("indexed door") != std::string::npos, "Missing door rebuild guidance");
+        return;
+    }
+    throw std::runtime_error("Unwelded faces must not become separate hinged panels");
+}
 void foundationSeamsDoNotShortenCollider() {
     auto model = fixture();
     auto& mesh = model.primitives[0];
@@ -271,7 +289,7 @@ void sweptBoundsStayVisible() {
 
 int main() {
     try {
-        extractionAndActivation(); localAndWideColliderQueries(); foundationSeamsDoNotShortenCollider(); forceAndLimits(); bodyCollisionOpensDoor();
+        extractionAndActivation(); rejectUnweldedDoor(); localAndWideColliderQueries(); foundationSeamsDoNotShortenCollider(); forceAndLimits(); bodyCollisionOpensDoor();
         closedStopRebounds(); bodyCollisionFlexesClosedDoor(); sharedRagdollCollision(); sweptBoundsStayVisible();
         std::cout << "Door physics tests passed\n";
         return 0;

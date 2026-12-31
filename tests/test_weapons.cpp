@@ -278,8 +278,6 @@ void fixtures(const std::filesystem::path& scratch) {
         std::filesystem::copy_file(std::filesystem::path(VIEWER_WEAPON_CONFIGS) / filename, scratch / "weapons" / filename,
                                   std::filesystem::copy_options::overwrite_existing);
     }
-    std::filesystem::copy_file(std::filesystem::path(VIEWER_WEAPON_CONFIGS) / "sword.tags.txt", scratch / "weapons/sword.tags.txt",
-                              std::filesystem::copy_options::overwrite_existing);
     std::filesystem::copy(std::filesystem::path(VIEWER_WEAPON_CONFIGS).parent_path() / "ammo", scratch / "ammo",
         std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
     const auto inventory = scratch / "inventory.toml";
@@ -297,8 +295,6 @@ void fixtures(const std::filesystem::path& scratch) {
         const std::string originalId = "id = \"pistol_rounds\"";
         descriptor.replace(descriptor.find(originalId), originalId.size(), "id = \"alternate\"");
         std::ofstream(scratch / "ammo/alternate.inventory.toml") << descriptor;
-        std::filesystem::copy_file(scratch / "ammo/pistol_rounds.tags.txt", scratch / "ammo/alternate.tags.txt",
-            std::filesystem::copy_options::overwrite_existing);
         auto aliased = base;
         const std::string originalItem = "item = 'pistol_rounds'";
         aliased.replace(aliased.find(originalItem), originalItem.size(), "item = 'alternate'");

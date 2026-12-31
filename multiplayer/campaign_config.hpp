@@ -33,7 +33,7 @@ struct CampaignConfig {
     std::vector<std::string> sprayCans; // One ground item per listed deployment slot.
     bool neighborWeapons = false;
     float separation, enemyDistance, searchDelay;
-    std::size_t housePoolSize = 0; // Older definitions use every eligible house.
+    std::size_t housePoolSize;
     std::size_t perHouse, searchThreshold;
     std::size_t garrisonSolo;
     viewer::ZombieGroupScaling garrison;

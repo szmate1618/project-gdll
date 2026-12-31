@@ -59,7 +59,7 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     collected_.clear();
     search_.clear();
     garrison_=remaining_=0;
-    home_=mission==2 || (mission==1 && config_.supplyStart==config_.checkpoint) ? players : 0;
+    home_=mission==2 ? players : 0;
     team_=teamAtStart_=players;
     lull_=0;
     truckHome_=false;
@@ -80,7 +80,6 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
         }
         zombies.setScenarioRoutes(goals);
         for (const auto& pose:scene_.groundItems->poses()) scene_.groundItems->erase(pose.entry.id);
-        if (prior && !resume) applyGround(*scene_.groundItems,scene_.initialInventory,prior->ground);
     }
     if (mission==0) {
         for (const auto& house : houses_) buildings_.push_back(house.name);
@@ -91,8 +90,8 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     scene_.floorplans->update({});
     target_=mission==0 ? escapeExit_ : mission==1 ? cache_ : church_;
     if (mission && (!live || !truck_)) prepareTruck();
-    if (resume) applyGround(*scene_.groundItems,scene_.initialInventory,prior->ground);
-    if (mission==1) placeSupplies(resume ? prior : nullptr);
+    if (prior && !live) applyGround(*scene_.groundItems,scene_.initialInventory,prior->ground);
+    if (mission==1) prepareSupplies(resume);
     if (mission==2) {
         remaining_=garrison_=config_.garrison.countFor(config_.garrisonSolo,players);
         if (!resume) for (std::size_t id=0; id<garrison_; ++id)
@@ -110,7 +109,7 @@ CampaignSpawn CampaignSession::spawn(std::size_t slot,bool newOperator,const std
         mission_==1 ? supplySpawns_.at(slot) : hqSpawns_.at(slot);
     CampaignSpawn result{feet,{}};
     // A replacement operator can inherit a previously looted house.
-    if (mission_==0 && newOperator && !config_.equippedItem.empty())
+    if (mission_==0 && newOperator)
         result.equipped=makeItem(config_.equippedItem);
     if (deployed_.count(slot)) {
         if (result.equipped && beforeIssue) beforeIssue();
@@ -165,8 +164,7 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
         result.objective="Reach extraction   /   "+home;
         if (atExtraction(feet)) result.hint="Wait for the other survivors in the circle.";
         else if (std::any_of(houses_.begin(),houses_.end(),[&](const auto& h) { return glm::distance(feet,h.feet)<10; }))
-            result.hint=config_.equippedItem.empty() ? "Take the knife and find a way outside. You can avoid the crowds." :
-                "Aim at the axe and press H to equip it, or head outside with your knife.";
+            result.hint="Aim at the axe and press H to equip it, or head outside with your knife.";
         else result.hint=std::to_string(std::lround(glm::distance(feet,escapeExit_)))+
             (config_.extraction==config_.checkpoint ? " m to extraction. No kills required." :
              " m to the rail bridge. Stay south of the tracks.");

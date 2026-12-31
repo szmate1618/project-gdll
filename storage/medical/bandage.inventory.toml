@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "bandage"
 name = "Bandage"
 type = "medical"
+tags = ["medical", "bandage", "cloth", "absorbent", "crafting", "bind"]
 width = 1
 height = 1
 stackable = true

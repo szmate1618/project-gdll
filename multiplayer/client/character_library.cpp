@@ -1,7 +1,6 @@
 #include "character_library.hpp"
 #include "json.hpp"
 #include <algorithm>
-#include <chrono>
 #include <cctype>
 #include <fstream>
 #include <random>
@@ -14,26 +13,39 @@ using Json = nlohmann::json;
 bool validId(const std::string& id) {
     return !id.empty() && id.size() <= 64 && id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") == std::string::npos;
 }
-std::string readSelection(const std::filesystem::path& path,std::string* library=nullptr) {
+CharacterSelection readSelection(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path) > 4096) throw std::runtime_error("Invalid character library size");
     std::ifstream input(path);
     const auto document = Json::parse(input);
-    if (document.at("schema") != "godollo.characters" || document.at("version") != 1) throw std::runtime_error("Unsupported character library");
+    if (document.at("schema") != "godollo.characters" || !document.at("version").is_number_integer() || document.at("version") != 1) throw std::runtime_error("Unsupported character library");
     const auto id = document.at("active").get<std::string>();
     if (!id.empty() && !validId(id)) throw std::runtime_error("Invalid active character ID");
-    if (library) {
-        *library=document.value("library",std::string{});
-        if (!library->empty() && !validId(*library)) throw std::runtime_error("Invalid character library ID");
+    const auto library = document.at("library").get<std::string>();
+    if (!validId(library)) throw std::runtime_error("Invalid character library ID");
+    CharacterSelection selection{library, id, {}};
+    if (!id.empty()) selection.profile = path.parent_path() / "current" / (id + ".json");
+    return selection;
+}
+CharacterSelection writeSelection(const std::filesystem::path& root, const std::string& library, const std::string& id) {
+    std::filesystem::create_directories(root);
+    const auto temporary = root / "library.json.tmp";
+    {
+        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+        const Json document{{"schema", "godollo.characters"}, {"version", 1}, {"active", id}, {"library", library}};
+        if (!output || !(output << document.dump() << '\n') || !output.flush()) throw std::runtime_error("Cannot save character selection");
     }
-    return id;
+    auto selection = readSelection(temporary);
+    replaceCharacterFile(temporary, root / "library.json");
+    return selection;
 }
 CharacterRecord readRecord(const std::filesystem::path& path) {
     CharacterRecord record; record.path = path; record.id = path.stem().u8string();
     if (!validId(record.id)) throw std::runtime_error("Invalid character filename");
-    CharacterCanvas canvas;
-    if (!loadCharacterProfile(path, canvas, record.face, &record.name)) throw std::runtime_error("Character save disappeared");
-    record.name = CharacterLibrary::checkedName(record.name);
-    record.base = canvas.base(); record.ink = canvas.ink();
+    const auto info = readCharacterProfileInfo(path);
+    record.name = CharacterLibrary::checkedName(info.name);
+    record.face = info.face;
+    record.base = info.base;
+    record.ink = info.ink;
     return record;
 }
 std::string folded(std::string name) {
@@ -41,15 +53,14 @@ std::string folded(std::string name) {
     return name;
 }
 }
-std::optional<std::filesystem::path> activeCharacterProfile(const std::filesystem::path& legacy) {
-    const auto root = legacy.parent_path() / "characters";
-    if (!std::filesystem::exists(root / "library.json"))
-        return std::filesystem::exists(legacy) ? std::optional<std::filesystem::path>(legacy) : std::nullopt;
-    const auto id = readSelection(root / "library.json");
-    if (id.empty()) return {};
-    const auto path = root / "current" / (id + ".json");
-    if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("Active character save is missing; choose another in Characters");
-    return path;
+CharacterSelection characterSelection(const std::filesystem::path& baseProfile, bool createIfMissing) {
+    const auto root = baseProfile.parent_path() / "characters";
+    if (std::filesystem::exists(root / "library.json")) return readSelection(root / "library.json");
+    if (!createIfMissing) return {};
+    std::random_device random;
+    std::ostringstream key;
+    key << std::hex << random() << random() << random() << random();
+    return writeSelection(root, key.str(), "");
 }
 std::string CharacterLibrary::checkedName(const std::string& value) {
     const auto first = value.find_first_not_of(" \t\r\n"), last = value.find_last_not_of(" \t\r\n");
@@ -63,25 +74,10 @@ std::string CharacterLibrary::checkedName(const std::string& value) {
     if (characters > 32 || name.size() > 128) throw std::runtime_error("Use at most 32 characters for the name");
     return name;
 }
-CharacterLibrary::CharacterLibrary(std::filesystem::path legacy) : root_(legacy.parent_path() / "characters") {
-    if (!std::filesystem::exists(root_ / "library.json")) {
-        std::filesystem::create_directories(root_ / "current");
-        if (std::filesystem::exists(legacy)) {
-            try {
-                CharacterCanvas canvas; std::string face, name;
-                viewer::CharacterOutfit outfit;
-                loadCharacterProfile(legacy, canvas, face, &name, &outfit);
-                checkedName(name);
-                const auto imported = root_ / "current/legacy.json";
-                if (!std::filesystem::exists(imported)) saveCharacterProfile(imported, canvas, face, name, outfit);
-                active_ = "legacy";
-            } catch (const std::exception& error) { warning_ = std::string("Original save kept: ") + error.what(); }
-        }
-        selectActive(active_);
-    } else {
-        active_ = readSelection(root_ / "library.json",&libraryId_);
-        if (libraryId_.empty()) selectActive(active_);
-    }
+CharacterLibrary::CharacterLibrary(const std::filesystem::path& baseProfile) : root_(baseProfile.parent_path() / "characters") {
+    const auto selection = characterSelection(baseProfile, true);
+    libraryId_ = selection.libraryId;
+    active_ = selection.activeId;
     scan();
     if (!active_.empty() && std::none_of(characters_.begin(), characters_.end(), [&](const auto& c) { return c.id == active_; })) {
         warning_ = "The active save is unavailable. Choose another character.";
@@ -121,22 +117,7 @@ CharacterRecord CharacterLibrary::save(const std::string& id, const std::string&
     return get(stableId);
 }
 void CharacterLibrary::selectActive(const std::string& id) {
-    if (libraryId_.empty()) {
-        std::random_device random;
-        std::ostringstream key;
-        key << std::hex << random() << random() << random() << random();
-        libraryId_=key.str();
-    }
-    std::filesystem::create_directories(root_);
-    const auto temporary = root_ / "library.json.tmp";
-    {
-        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-        const Json document{{"schema", "godollo.characters"}, {"version", 1}, {"active", id}, {"library",libraryId_}};
-        if (!output || !(output << document.dump() << '\n') || !output.flush()) throw std::runtime_error("Cannot save character selection");
-    }
-    readSelection(temporary);
-    replaceCharacterFile(temporary, root_ / "library.json");
-    active_ = id;
+    active_ = writeSelection(root_, libraryId_, id).activeId;
 }
 void CharacterLibrary::use(const std::string& id) { get(id); selectActive(id); }
 void CharacterLibrary::retire(const std::string& id) {

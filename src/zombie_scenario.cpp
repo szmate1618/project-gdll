@@ -23,8 +23,7 @@ constexpr std::size_t perZombieAttempts = 4096, totalAttemptLimit = 1'000'000;
 
 class Random {
 public:
-    explicit Random(std::uint32_t seed) : engine_(seed) {}
-    void startGroup(std::uint32_t seed, const std::string& name) {
+    Random(std::uint32_t seed, const std::string& name) {
         // One 32-bit seed followed by unsigned UTF-8 bytes. std::hash would
         // make repeatability dependent on the platform and standard library.
         std::vector<std::uint32_t> key{seed};
@@ -191,12 +190,9 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
     if (needsNavigation && (!mesh || mesh->polygons().empty()))
         throw std::runtime_error("Cannot load zombie scenario: travel hordes require a nonempty navmesh");
     const auto seed = config.seed ? *config.seed : std::random_device{}();
-    Random random(seed);
     std::optional<NavmeshSampler> sampler;
     if (needsNavigation) sampler.emplace(*mesh);
-    SpawnOccupancy occupancy;
-    std::optional<SpawnOccupancy> goals;
-    if (config.version >= namedZombieGroupsVersion && needsNavigation) goals.emplace();
+    SpawnOccupancy occupancy, goals;
     ZombieScenarioPopulation result;
     result.placements.reserve(count);
     result.destinations.reserve(count);
@@ -204,7 +200,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
     const ZombieHordeConfig::Rectangle mapBounds{scene.boundsMin.x, scene.boundsMin.z,
                                                 scene.boundsMax.x, scene.boundsMax.z};
     for (const auto& horde : config.hordes) {
-        if (config.version >= namedZombieGroupsVersion) random.startGroup(seed, horde.name);
+        Random random(seed, horde.name);
         const auto members = horde.countFor(survivors);
         const bool travel = horde.movement == ZombieScenarioMovement::travel;
         const auto spawnBounds = horde.spawn.value_or(mapBounds);
@@ -228,7 +224,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
             const auto& coordinates = stops[stop];
             const auto valid = [&](glm::vec2 p) -> std::optional<glm::vec3> {
                 if (!coordinates.contains(p) || (destinationDensity && !destinationDensity->allows(p)) ||
-                    (goals && !goals->clear(p)) || glm::length(p - spawn) <= 1e-4f)
+                    !goals.clear(p) || glm::length(p - spawn) <= 1e-4f)
                     return std::nullopt;
                 const auto polygon = mesh->locate({p.x, p.y});
                 if (polygon == navmesh_path::noPolygon || mesh->component(polygon) != component) return std::nullopt;
@@ -241,7 +237,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                     (bounded ? sampleRectangle(coordinates, random) : sampler->sample(component, random));
                 const auto feet = nearbyPosition(target, horde.placementSearchRadius, random, attempts, destinationAttempts, valid);
                 if (feet) {
-                    if (goals) goals->add({feet->x,feet->z});
+                    goals.add({feet->x,feet->z});
                     return *feet;
                 }
             }
@@ -259,7 +255,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                     [&](glm::vec2 p) -> std::optional<glm::vec3> {
                         if (!spawnCoordinates.contains(p) || (spawnDensity && !spawnDensity->allows(p)) ||
                             exclusion.excludes(p, horde.movement) ||
-                            !occupancy.clear(p) || (returning && !goals->clear(p))) return std::nullopt;
+                            !occupancy.clear(p) || (returning && !goals.clear(p))) return std::nullopt;
                         if (travel && mesh->locate({p.x, p.y}) == navmesh_path::noPolygon) return std::nullopt;
                         return safeFeet(p, world, scene);
                     });
@@ -276,7 +272,7 @@ ZombieScenarioPopulation generateZombieScenario(const CollisionWorld& world, con
                 const glm::vec2 origin(spawn->x, spawn->z);
                 const auto component = mesh->component(mesh->locate({origin.x, origin.y}));
                 // A returning walker needs its original spot free as a goal too.
-                if (returning) goals->add(origin);
+                if (returning) goals.add(origin);
                 result.destinations.back() = pickDestination(id, 0, origin, component);
                 if (returning || stops.size() > 1) {
                     result.continuations.push_back({result.placements.size(), horde.routeMode, {}});

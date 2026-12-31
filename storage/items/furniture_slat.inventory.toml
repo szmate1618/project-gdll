@@ -1,4 +1,4 @@
-schema_version = 2
+schema_version = 3
 id = "furniture_slat"
 name = "Wooden furniture slat"
 type = "equipment"

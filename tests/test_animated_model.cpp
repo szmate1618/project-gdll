@@ -470,6 +470,15 @@ void testLocomotionClips(Files& files) {
             viewer::sampleAnimatedPose(rig, 100, .8f, &*rig.attackLeftClip) == endpoint,
             "Prepared animation must retain full-precision gameplay poses without CPU vertex frames");
     testSharedLodPoses(attackPath, attacks);
+
+    auto attack = left;
+    attack["name"] = "Attack";
+    fixture.document["animations"] = Json::array({idle, walk, attack});
+    bool missingRun = false;
+    try { (void)viewer::loadDogModel(files.write("dog-without-run", fixture)); }
+    catch (const std::runtime_error& e) { missingRun = std::string(e.what()).find("run clip") != std::string::npos; }
+    require(missingRun, "A dog missing its run clip must fail at load time");
+
     fixture.document["animations"] = Json::array({idle});
     const auto idleOnly = viewer::loadZombieModel(files.write("idle-only", fixture));
     require(!idleOnly.walkClip && !idleOnly.runClip, "Idle-only custom assets must still load");

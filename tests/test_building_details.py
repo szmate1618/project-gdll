@@ -17,8 +17,6 @@ from src.wall_openings import _FacadeMatcher
 
 
 def panels(mesh):
-    mesh = mesh.copy()
-    mesh.merge_vertices(merge_tex=True, merge_norm=True)
     return list(mesh.split(only_watertight=False, repair=False))
 
 

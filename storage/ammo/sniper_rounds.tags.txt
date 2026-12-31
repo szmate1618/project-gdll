@@ -1,1 +1,0 @@
-ammo, sniper_ammo

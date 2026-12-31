@@ -56,7 +56,7 @@ void geometry() {
 void manifest(const std::filesystem::path& root) {
     const auto map = root / "map.glb", path = root / "poles.json";
     std::ofstream(map) << "fingerprinted map fixture";
-    Json document = {{"schema", "godollo.pole-instances"}, {"version", 1},
+    Json document = {{"schema", "godollo.pole-instances"}, {"version", 2},
         {"map", {{"map_sha256", viewer::fileSha256(map)}}},
         {"columns", Json::array({{{"id", "node/1"}, {"kind", "street_lamp"},
                                   {"position", {10, 3, -10}}, {"height_m", 7}, {"width_m", .2}}})}};
@@ -83,9 +83,8 @@ void manifest(const std::filesystem::path& root) {
     bad = document; bad["version"] = 3; rejects(bad);
     bad = document; bad["columns"][0]["position"] = {1, 2}; rejects(bad);
     bad = document; bad["columns"][0]["kind"] = "unknown"; rejects(bad);
-    bad = document; bad["columns"][0]["kind"] = "hev_catenary"; rejects(bad);
+    bad = document; bad["version"] = 1; rejects(bad);
     auto green = document;
-    green["version"] = 2;
     auto hev = green["columns"][0];
     hev["id"] = "hev/0";
     hev["kind"] = "hev_catenary";

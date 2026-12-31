@@ -76,7 +76,7 @@ void PlayerLocomotion::crouch(float weight) {
     // so the line of sight stays near the controller's one-metre crouch eye.
     const auto squat = root_ + .37f * up - .425f * forward + .38f * (pose.pelvis - root_ - hipHeight * up);
     pose.pelvis = glm::mix(pose.pelvis, squat, weight) - .13f * weight * (1.f - weight) * up;
-    if (gaits_.hasPostures() && !pose.airborne) return;
+    if (!pose.airborne) return;
     const glm::quat rest(1, 0, 0, 0);
     gait.hips = pitch(25 * weight) * glm::slerp(gait.hips, rest, weight * .85f);
     gait.chest = pitch(22 * weight) * glm::slerp(gait.chest, rest, weight * .8f);
@@ -237,12 +237,8 @@ void PlayerLocomotion::crawl(float dt, const FPSState& player, const CollisionWo
     crawlPhase_ = glm::fract(crawlPhase_ + travel / .84f);
     const float drive = dt > 0 ? glm::smoothstep(.01f, .20f, travel / dt) : 0.f;
     crawlWeight_ = glm::mix(crawlWeight_, drive, 1.f - std::exp(-13.f * dt));
-    const float cycle = glm::two_pi<float>() * crawlPhase_;
-    // The lateral track times the reach, the two lift tracks time recovery.
-    // Older packs have no low clips and retain their procedural stroke.
-    const bool keyed = gaits_.hasPostures();
-    auto motion = keyed ? gaits_.prone(crawlPhase_, elapsed_, crawlWeight_) : PlayerGaitPose{};
-    const float stroke = keyed ? -motion.sway.x / .039f : std::sin(cycle) * crawlWeight_;
+    auto motion = gaits_.prone(crawlPhase_, elapsed_, crawlWeight_);
+    const float stroke = -motion.sway.x / .039f;
 
     const auto normal = !pose.airborne && player.groundNormal.y > .7f
                         ? glm::normalize(player.groundNormal) : up;
@@ -257,20 +253,14 @@ void PlayerLocomotion::crawl(float dt, const FPSState& player, const CollisionWo
     pose.torsoYaw = toward(pose.torsoYaw, yaw, prone);
     auto& gait = pose.gait;
     const auto slope = glm::inverse(facing(yaw)) * surface;
-    if (keyed) {
-        motion.hips = slope * motion.hips;
-        gait = blendGait(gait, motion, prone);
-    } else {
-        gait.hips = glm::slerp(gait.hips, slope * pitch(93) * glm::angleAxis(.105f * stroke, up), prone);
-        gait.chest = glm::slerp(gait.chest, pitch(-12) * glm::angleAxis(-.20f * stroke, up), prone);
-        gait.head = glm::slerp(gait.head, pitch(-53), prone);
-    }
+    motion.hips = slope * motion.hips;
+    gait = blendGait(gait, motion, prone);
     for (int i = 0; i < 2; ++i) {
         const float sign = i == 0 ? 1.f : -1.f;
         const auto out = sign * lateral;
         // Let both legs trail nearly straight at rest.
         const float push = .08f + .42f * crawlWeight_ - .5f * sign * stroke * direction_.x;
-        const float lift = keyed ? motion.sides[i].lift / .047f : std::max(0.f, sign * std::cos(cycle) * crawlWeight_);
+        const float lift = motion.sides[i].lift / .047f;
         auto& leg = pose.legs[i];
         // Stagger the legs as the knees come down, then roll onto the
         // toes. Reversing the posture retraces the same path.

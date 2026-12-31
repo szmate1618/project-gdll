@@ -768,8 +768,7 @@ contributes, so shading can change near the screen edges.
 
 The viewer accepts `--ambient-occlusion baked-only|baked-cars|balanced|full`.
 Both applications save the same names in `graphics.ambient_occlusion_quality`.
-Older `graphics.ambient_occlusion` values of false and true select Baked Only
-and Full respectively. A missing setting selects Baked Only.
+A missing setting selects Baked Only.
 
 **Other cars' headlights** limits the range of other drivers' beams in your
 view. Choose **Off**, **2 m**, **10 m**, **30 m** or **60 m** under
@@ -782,8 +781,7 @@ The **2 m** and **10 m** presets stay fixed.
 The game saves `graphics.remote_headlight_range_meters` in metres, with
 `0` for Off. Older settings keep the 60 m default.
 
-**Vehicle lights illuminate surroundings** is on by default, including for
-older settings files without `graphics.vehicle_lighting`. Turn it off under
+**Vehicle lights illuminate surroundings** is on by default. Turn it off under
 **F12 → Graphics → Meshes and lighting** to stop all vehicles, including
 your own, from lighting nearby surfaces and rain. Enabled lenses still glow.
 The change takes effect immediately and applies only to your view.
@@ -803,19 +801,13 @@ executable: `build/userdata/settings.toml` for the development viewer, or
 `userdata` in their own executable directory, regardless of the working directory.
 Character-profile overrides do not relocate this shared settings file.
 Under `[graphics]`, `window_mode` accepts `"windowed"`, `"maximized"` or
-`"fullscreen"`. Older files with only `fullscreen = true` keep Maximized,
-and `false` keeps Windowed. The startup preference `opengl_version` accepts
+`"fullscreen"`. The startup preference `opengl_version` accepts
 `"auto"` (default), `"3.3"` or `"4.3"`. Automatic selection runs on every
-launch. Older files default to `predictive_scenery = true`,
+launch. Optional fields default to `predictive_scenery = true`,
 `gpu_queue_limit = 0` and `sun_shadow_resolution = 3072` for missing fields.
 The slider saves `cosmetic_detail` as `"off"`, `"low"`, `"cached"` or `"full"`.
-If absent, the old `world_shading_cache = false` selects Full. An enabled or
-missing checkbox selects Cached.
-
-If the shared file is missing, the previous `userdata/graphics.toml` is loaded with
-default audio volume and the current maximized window default, preserving its
-render preferences and leaving the legacy file untouched. Window mode saved in
-`settings.toml` is respected. The next settings edit writes the shared file.
+It defaults to Cached. Only shared settings schema 2 is supported.
+`window_mode` is required. The former `graphics.toml` file is ignored.
 
 Saved preferences load before explicit command-line options, which take precedence
 for that launch. The client also retains saved choices when starting another session
@@ -1461,8 +1453,7 @@ pairs nearby parallel HÉV tracks; crossovers, yards, unelectrified tracks, and
 the MÁV railway do not attract the row. Unpaired stretches receive no masts.
 Their positions and dimensions are visual approximations, not surveyed poles.
 The recorded railway extract must remain available in `data/raw/osm/` or at
-its provenance path. These additions use manifest version 2; the viewer also
-accepts older version 1 grey-only manifests.
+its provenance path. The viewer requires pole manifest version 2.
 
 Bases sample the published GLB's rendered terrain triangles through
 `src/tree_map.py`, using runtime X east / Y up / Z south meters. The column foot
@@ -5023,8 +5014,9 @@ light. The multiplayer client pulses on server-confirmed local shots. This
 short-lived point light does not render additional shadow maps.
 
 [Inventory item definitions](../storage/weapons/README.md) provide each weapon's inventory
-label and cell footprint. Sibling `<id>.tags.txt` files provide comma-separated
-tags. Their `weapon` ID links to the matching `<id>.gameplay.toml` above. Item dimensions determine the rendered footprint and validate configured placements.
+label, tags and cell footprint. Each schema 3 descriptor includes a top-level
+`tags` array and links to the matching `<id>.gameplay.toml` through `weapon`.
+Item dimensions determine the rendered footprint and validate configured placements.
 
 [inventory.toml](../inventory.toml) chooses the initially `equipped` weapon.
 Its `[weapons]` table lists owned weapon IDs and their starting loaded rounds;
@@ -5464,6 +5456,10 @@ or the ground-floor split rule. Each further flight avoids the incoming opening
 and landing; the uppermost floor has no upward ramp.
 See [building generation](../README.md) for facade configuration and regeneration.
 
+Exported door triangles must share a vertex index wherever their positions
+coincide within a mesh. The generator verifies this after GLB export. The
+loader uses the indices to separate doors and find each panel's lower edge.
+
 Generated brown door panels have runtime Box3D bodies and vertical revolute
 joints, sharing the simulation with zombie ragdolls. Their limits allow a
 **0–110° outward swing**, selected from each facade's outward normal, plus
@@ -5556,8 +5552,8 @@ matching v2 low-detail walls; the generated map stays unchanged. This avoids
 importing the much larger window-cut facade meshes. Jambs and lintels remain
 physical surfaces. The existing terrain continues underneath the empty building
 shell and supplies indoor ground support; spawning still avoids interiors.
-Legacy overlay maps keep their visible solid walls and need regeneration to
-obtain actual doorways.
+The loader requires version 2 for `building_detail` and `osm_building`
+metadata. Regenerate maps that contain version 1 of either block.
 
 Walking clearance uses Box3D's capsule-versus-box contact manifold and the
 panel's live body position, rotation and thickness. A partly open panel blocks
@@ -6603,8 +6599,7 @@ resize, and Escape callbacks passed the input check. Screenshots are in
 CMakeLists.txt              Viewer and unit-test build configuration
 src/main.cpp               Window, input callbacks, render loop, CLI
 storage/weapons/*.gameplay.toml  Five weapon gameplay configurations
-storage/weapons/*.inventory.toml Inventory names and cell footprints
-storage/weapons/*.tags.txt       Comma-separated item categories
+storage/weapons/*.inventory.toml Inventory names, tags and cell footprints
 inventory.toml             Starting weapons, loaded rounds, and ammo reserves
 src/weapons.{hpp,cpp}       TOML loading, trigger/cooldown state, ammo, and pellet rays
 src/weapon_overlay.{hpp,cpp} Batched camera-local firearm meshes

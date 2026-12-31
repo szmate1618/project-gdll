@@ -85,11 +85,11 @@ Installed definitions may be either `scenarios/racing/NAME.toml` or
 [town circuit](../scenarios/racing/town-circuit/scenario.toml) targets the prepared
 Gödöllő map. Coordinates in an authored course must match its specified level.
 
-## Version 7 TOML
+## Version 9 TOML
 
-Races extend the ordinary zombie/dog scenario format with `version = 7`, a
-`level`, and a `[race]` table. Version 8 supports the same race fields and
-[independent zombie groups](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8). The
+Races extend the ordinary zombie/dog scenario format with `version = 9`, a
+`level`, and a `[race]` table. Race scenarios support
+[independent zombie groups](ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups). The
 level is a portable relative GLB path in the installed content/project root,
 for example `output/godollo.glb` or `levels/circuit.glb`. Absolute paths and `..`
 are rejected. Joining clients resolve that level locally before loading assets;
@@ -102,7 +102,7 @@ the loaded level's collision surface. Yaw uses the player convention: `0` east,
 `90` south, `180` west, and `-90` north.
 
 ```toml
-version = 7
+version = 9
 seed = 42
 level = "output/godollo.glb"
 
@@ -147,7 +147,7 @@ including for authored courses and late joins.
 ## Zombies and dogs
 
 The normal `[zombies.NAME]` and `[dogs.NAME]` tables can be added unchanged to
-the same version-7 file, including their ordinary seeds, rectangles, movement,
+the same version-9 file, including their ordinary seeds, rectangles, movement,
 and density images. For example:
 
 ```toml

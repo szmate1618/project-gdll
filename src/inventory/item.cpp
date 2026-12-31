@@ -198,6 +198,12 @@ Item Item::withCrafting(ItemModelConfig model, std::vector<ItemGrip> grips) cons
     result.grips_=std::move(grips);
     return result;
 }
+bool ItemModelPart::hasTag(std::string_view tag) const {
+    return std::find(tags.begin(), tags.end(), tag) != tags.end();
+}
+bool ItemModelPart::isAbsorbent() const {
+    return hasTag("absorbent") || hasTag("rag") || hasTag("bandage");
+}
 bool Item::hasTag(std::string_view tag) const {
     return std::find(tags_.begin(), tags_.end(), tag) != tags_.end();
 }

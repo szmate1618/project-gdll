@@ -63,7 +63,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             "Zombie.glb": {"source_sha256": self.digest(self.zombie), "levels": levels}}})
         self.json("output/trees.instances.json", {"map": {"map_sha256": self.digest(self.map)}, "assets": {
             "tree": {"path": "../assets/tree.glb", "sha256": self.digest(self.tree)}}, "instances": [], "source": {"default_preparation": "osm-tuned2"}})
-        self.json("output/poles.instances.json", {"map": {"map_sha256": self.digest(self.map)}})
+        self.json("output/poles.instances.json", {"schema": "godollo.pole-instances", "version": 2,
+                                                  "map": {"map_sha256": self.digest(self.map)}})
         self.write("output/guardrails.glb", glb({"scenes": [{"extras": {"map_sha256": self.digest(self.map)}}]}))
         self.write("output/water.glb", glb({"scenes": [{"extras": {"map_sha256": self.digest(self.map)}}]}))
         self.json("forest_patches.json", {"source": {"map_sha256": self.digest(self.map)}, "runtime": {
@@ -82,17 +83,14 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.write(f"storage/{name}", b"storage config\n")
         self.write("vehicles/car.toml", b"vehicle config\n")
         for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"):
-            self.write(f"storage/weapons/{name}.inventory.toml", b"item definition\n")
+            self.write(f"storage/weapons/{name}.inventory.toml", b"schema_version = 3\ntags = ['ranged']\n")
             self.write(f"storage/weapons/{name}.gameplay.toml", b"weapon gameplay\n")
             self.write(f"storage/weapons/{name}.acoustics.toml", b"weapon acoustics\n")
-            self.write(f"storage/weapons/{name}.tags.txt", b"long_gun, ranged\n")
         for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "he_grenades", "molotovs"):
-            self.write(f"storage/ammo/{name}.inventory.toml", b"ammo item definition\n")
+            self.write(f"storage/ammo/{name}.inventory.toml", b"schema_version = 3\ntags = ['ammo']\n")
             self.write(f"storage/ammo/{name}.acoustics.toml", b"ammo acoustics\n")
-            self.write(f"storage/ammo/{name}.tags.txt", b"ammo, stackable\n")
         self.write("storage/medical/bandage.acoustics.toml", b"medical impact acoustics\n")
-        self.write("storage/medical/bandage.inventory.toml", b"medical item definition\n")
-        self.write("storage/medical/bandage.tags.txt", b"medical, bandage\n")
+        self.write("storage/medical/bandage.inventory.toml", b"schema_version = 3\ntags = ['medical']\n")
         self.write("storage/doodads/branch.acoustics.toml", b"branch acoustics\n")
         self.write("storage/furniture/furniture_pillow.acoustics.toml", b"pillow acoustics\n")
         self.write("storage/props/crate.acoustics.toml", b"crate acoustics\n")
@@ -282,7 +280,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         fingerprint = {"map_sha256": self.digest(level)}
         self.json(f"{campaign}/trees.instances.json", {
             "map": fingerprint, "source": {"default_preparation": "osm-tuned2"}})
-        poles = self.json(f"{campaign}/poles.instances.json", {"map": fingerprint})
+        poles = self.json(f"{campaign}/poles.instances.json", {"schema": "godollo.pole-instances", "version": 2,
+                                                            "map": fingerprint})
         lights = self.json(f"{campaign}/streetlights.instances.json", {"poles_sha256": self.digest(poles)})
         name = f"{campaign}/osm/crops.json"
         layer = {"schema": "godollo.crop-fields", "version": 2, "cell_m": 8, **fingerprint,
@@ -389,11 +388,11 @@ class MultiplayerAssetPackTests(unittest.TestCase):
     def test_melee_tags_and_cutting_parts_are_packaged(self):
         source = Path(__file__).resolve().parents[1]
         resources = ("storage/weapons/axe.inventory.toml", "storage/weapons/axe.gameplay.toml",
-                     "storage/weapons/axe.acoustics.toml", "skills/melee/axe.skill.toml", "storage/weapons/sword.tags.txt",
+                     "storage/weapons/axe.acoustics.toml", "skills/melee/axe.skill.toml",
                      "storage/weapons/sword.inventory.toml", "storage/weapons/sword.gameplay.toml",
                      "skills.toml", "skills/melee/sword.skill.toml",
                      "storage/items/arming_sword.inventory.toml", "storage/items/arming_sword.acoustics.toml",
-                     "storage/backpacks.toml", "inventory.toml")
+                     "storage/equipment.toml", "storage/backpacks.toml", "inventory.toml")
         resources += tuple(f"storage/items/{name}.inventory.toml" for name in
                            ("knife", "paring_knife", "utility_knife", "hunting_knife", "machete", "cleaver", "reference_axe"))
         for path in resources:
@@ -404,15 +403,27 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 self.assertEqual(archive.read(path), (source / path).read_bytes())
 
     def test_shelter_equipment_definitions_are_packaged(self):
-        for item in ("canopy", "support_stake"):
-            for suffix in ("inventory.toml", "tags.txt", "acoustics.toml"):
-                self.write(f"storage/items/{item}.{suffix}", b"shelter equipment definition\n")
+        source = Path(__file__).resolve().parents[1]
+        paths = [f"storage/items/{item}.{suffix}.toml" for item in ("canopy", "support_stake")
+                 for suffix in ("inventory", "acoustics")]
+        for path in paths:
+            self.write(path, (source / path).read_bytes())
         self.package()
         with zipfile.ZipFile(self.output) as archive:
-            names = set(archive.namelist())
-            for item in ("canopy", "support_stake"):
-                for suffix in ("inventory.toml", "tags.txt", "acoustics.toml"):
-                    self.assertIn(f"storage/items/{item}.{suffix}", names)
+            for path in paths:
+                self.assertEqual(archive.read(path), (source / path).read_bytes())
+
+    def test_tags_are_required_in_the_descriptor(self):
+        path = self.root / "storage/weapons/pistol.inventory.toml"
+        self.write("storage/weapons/pistol.tags.txt", b"obsolete")
+        self.package()
+        with zipfile.ZipFile(self.output) as archive:
+            self.assertNotIn("storage/weapons/pistol.tags.txt", archive.namelist())
+            self.assertEqual(archive.read("storage/weapons/pistol.inventory.toml"), path.read_bytes())
+        for data in ("schema_version = 3", "schema_version = 2\ntags = ['ranged']"):
+            path.write_text(data)
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, "schema 3 with inline tags"):
+                self.package()
 
     def test_inventory_previews_are_packaged(self):
         preview = self.write("storage/previews/appearance.png", b"prepared item image")
@@ -707,6 +718,18 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.package()
         self.assertEqual(self.output.read_bytes(), previous)
 
+    def test_retired_wall_metadata_is_not_packaged(self):
+        for key in ("building_detail", "osm_building"):
+            self.map.write_bytes(glb({"meshes": [{"extras": {key: {"version": 1}}}]}))
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, f"{key} version 2"):
+                self.package()
+
+    def test_retired_pole_manifest_is_not_packaged(self):
+        self.json("output/poles.instances.json", {"schema": "godollo.pole-instances", "version": 1,
+                                                  "map": {"map_sha256": self.digest(self.map)}})
+        with self.assertRaisesRegex(ValueError, "pole manifest version 2"):
+            self.package()
+
     def test_optional_streetlights_match_the_packaged_poles(self):
         poles = self.root / "output/poles.instances.json"
         lights = self.json("output/streetlights.instances.json", {"poles_sha256": self.digest(poles)})
@@ -734,12 +757,12 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                          "assets/pigeon/README.md", "assets/pigeon/sources.json"})
         expected.update({"doors.toml", "skills.toml", "skills/melee/punch.skill.toml", "skills/melee/kick.skill.toml",
                          "storage/equipment.toml", "storage/backpacks.toml", "storage/loadout.toml"})
-        for suffix in ("inventory.toml", "gameplay.toml", "acoustics.toml", "tags.txt"):
+        for suffix in ("inventory.toml", "gameplay.toml", "acoustics.toml"):
             expected.update(f"storage/weapons/{name}.{suffix}" for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"))
-        for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):
+        for suffix in ("inventory.toml", "acoustics.toml"):
             expected.update(f"storage/ammo/{name}.{suffix}" for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "he_grenades", "molotovs"))
         expected.update(f"assets/zombies/models/lod{level}/Zombie.glb" for level in range(1, 4))
-        expected.update({"storage/medical/bandage.inventory.toml", "storage/medical/bandage.acoustics.toml", "storage/medical/bandage.tags.txt"})
+        expected.update({"storage/medical/bandage.inventory.toml", "storage/medical/bandage.acoustics.toml"})
         expected.update({"storage/doodads/branch.acoustics.toml", "storage/props/crate.acoustics.toml"})
         expected.add("storage/furniture/furniture_pillow.acoustics.toml")
         expected.update(f"credits/assets/{name}" for name in (*ASSET_CREDIT_FILES, "MAP.txt", "VEGETATION.txt"))
@@ -780,9 +803,14 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             "source": replay.name, "source_sha256": self.digest(replay)})
         return mesh, replay, metadata
 
+    def test_obsolete_scenario_is_not_packaged(self):
+        self.write("scenarios/example/scenario.toml", b"version = 8\n[zombies.horde]\ncount = 1\n")
+        with self.assertRaisesRegex(ValueError, "requires scenario version 9"):
+            self.package()
+
     def test_navigation_metadata_and_scenarios_are_included(self):
         paths = self.navigation_publication()
-        scenario = self.write("scenarios/example/scenario.toml", b"version = 4\n")
+        scenario = self.write("scenarios/example/scenario.toml", b"version = 9\n")
         scaled = self.write("scenarios/training-missions/team.toml",
                             (Path(__file__).resolve().parents[1] / "multiplayer/tests/scaled_scenario.toml").read_bytes())
         patrol_name = "scenarios/walker-patrol/scenario.toml"
@@ -800,7 +828,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.assertNotIn("scenarios/example/preview.png", archive.namelist())
 
     def racing_scenario(self, level, name="scenarios/racing/circuit.toml"):
-        return self.write(name, (f'version = 7\nlevel = {json.dumps(level)}\n'
+        return self.write(name, (f'version = 9\nlevel = {json.dumps(level)}\n'
             '[race]\nvehicle = "car"\nlaps = 3\nstart_finish = [[0,0],[8,0]]\n'
             'checkpoints = [[[12,0],[12,8]]]\n[[race.starts]]\nposition = [2,-5]\nyaw = 0\n').encode())
 
@@ -821,7 +849,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         for folder, names in (("weapons", ("shotgun", "pistol")), ("ammo", ("shotgun_shells",)),
                               ("medical", ("bandage", "advanced_bandage", "painkiller", "splint"))):
             for item in names:
-                for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):
+                for suffix in ("inventory.toml", "acoustics.toml"):
                     path = f"storage/{folder}/{item}.{suffix}"
                     supplies.append(self.write(path, (Path(__file__).resolve().parents[1] / path).read_bytes()))
         images = [self.write(Path(name).parent / "density" / path.name, path.read_bytes())
@@ -863,7 +891,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
 
     def test_campaign_collects_images_across_missions_and_requires_destination(self):
         self.write("scenarios/campaign/example/scenario.toml",
-                   b"[[mission]]\n[mission.zombies.homes]\nspawn_density='yards.png'\n"
+                   b"version = 8\n[[mission]]\n[mission.zombies.homes]\nspawn_density='yards.png'\n"
                    b"[[mission]]\n[mission.zombies.walkers]\nspawn_density='yards.png'\n"
                    b"destination_density='../../density/tracks.png'\n")
         yards = self.write("scenarios/campaign/example/yards.png", b"yards")
@@ -903,7 +931,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         tree = self.json("levels/race/trees.instances.json", {
             "map": {"map_sha256": map_hash}, "source": {"default_preparation": "osm-tuned2"},
             "assets": {"tree": {"path": "../../assets/tree.glb", "sha256": self.digest(self.tree)}}})
-        poles = self.json("levels/race/poles.instances.json", {"map": {"map_sha256": map_hash}})
+        poles = self.json("levels/race/poles.instances.json", {"schema": "godollo.pole-instances", "version": 2,
+                                                               "map": {"map_sha256": map_hash}})
         guardrails = self.write("levels/race/guardrails.glb", glb({"scenes": [{"extras": {"map_sha256": map_hash}}]}))
         forest = self.json("levels/race/osm/forest_patches.json", {
             "source": {"map_sha256": map_hash}, "runtime": {"tree_asset": "../../../assets/tree.glb",
@@ -973,7 +1002,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), previous)
 
     def test_scenario_density_references_are_included_and_missing_image_preserves_archive(self):
-        self.write("scenarios/example/scenario.toml", b"version = 6\n[zombies.horde]\ncount = 1\n"
+        self.write("scenarios/example/scenario.toml", b"version = 9\n[zombies.horde]\ncount = 1\n"
                    b"movement = 'travel'\nspawn_density = '../density/gray_scott_corridors.png'\n"
                    b"destination_density = 'destination.png'\n[dogs.yards]\ncount=10\nspawn_density='../density/houses.png'\n")
         spawn = self.write("scenarios/density/gray_scott_corridors.png", b"spawn density bytes")
@@ -993,9 +1022,21 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), previous)
 
     def test_scenario_density_references_cannot_escape_package_root(self):
-        self.write("scenarios/example/scenario.toml", b"version = 5\n[zombies.horde]\ncount = 1\n"
+        self.write("scenarios/example/scenario.toml", b"version = 9\n[zombies.horde]\ncount = 1\n"
                    b"spawn_density = '../../../outside.png'\n")
         with self.assertRaises(ValueError):
+            self.package()
+
+    def test_navigation_requires_current_binary_and_both_provenance_files(self):
+        mesh, replay, metadata = self.navigation_publication()
+        current = mesh.read_bytes()
+        mesh.write_bytes(b"GDNAV01\0" + current[8:])
+        with self.assertRaisesRegex(ValueError, "GDNAV02"):
+            self.package()
+        mesh.write_bytes(current)
+        replay.unlink()
+        metadata.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing runtime asset.*navmesh.json"):
             self.package()
 
     def test_stale_or_incomplete_navigation_preserves_previous_archive(self):
@@ -1079,8 +1120,8 @@ class MultiplayerAssetPackTests(unittest.TestCase):
     def test_missing_shrub_preserves_archive_and_explicit_override_is_packaged(self):
         self.package()
         previous = self.output.read_bytes()
-        (self.root / "assets/shrub.png").unlink()
-        with self.assertRaisesRegex(ValueError, "Missing runtime asset"):
+        (self.root / "assets/shrub.png").rename(self.root / "assets/bush.png")
+        with self.assertRaisesRegex(ValueError, "Missing runtime asset.*shrub.png"):
             self.package()
         self.assertEqual(self.output.read_bytes(), previous)
         path = self.root / "output/osm/forest_patches.json"
@@ -1093,32 +1134,13 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.assertEqual(archive.read("assets/understory.png"), b"custom shrub atlas")
             self.assertNotIn("assets/shrub.png", archive.namelist())
 
-    def test_legacy_shrub_configuration_and_atlas_names(self):
+    def test_retired_shrub_key_is_rejected(self):
         path = self.root / "output/osm/forest_patches.json"
-        cases = [
-            ({}, "bush.png"),
-            ({"bush_texture": "../../assets/shrub.png"}, "shrub.png"),
-            ({"bush_texture": "../../assets/bush.png"}, "shrub.png"),
-            ({"shrub_texture": "../../assets/shrub.png"}, "bush.png"),
-            ({"shrub_texture": "../../assets/shrub.png",
-              "bush_texture": "../../assets/missing.png"}, "shrub.png"),
-        ]
-        for settings, atlas in cases:
-            with self.subTest(settings=settings, atlas=atlas):
-                for name in ("shrub.png", "bush.png"):
-                    (self.root / "assets" / name).unlink(missing_ok=True)
-                self.write(f"assets/{atlas}", b"shrub atlas")
-                document = json.loads(path.read_text())
-                document["runtime"].pop("shrub_texture", None)
-                document["runtime"].pop("bush_texture", None)
-                document["runtime"].update(settings)
-                self.json("output/osm/forest_patches.json", document)
-                original = path.read_bytes()
-                self.package()
-                with zipfile.ZipFile(self.output) as archive:
-                    self.assertEqual(archive.read(f"assets/{atlas}"), b"shrub atlas")
-                    self.assertEqual(archive.read("output/osm/forest_patches.json"), original)
-                self.assertEqual(path.read_bytes(), original)
+        document = json.loads(path.read_text())
+        document["runtime"]["bush_texture"] = "../../assets/shrub.png"
+        path.write_text(json.dumps(document))
+        with self.assertRaisesRegex(ValueError, "bush_texture"):
+            self.package()
 
     def test_missing_dry_tree_preserves_archive_and_override_is_packaged(self):
         self.package()

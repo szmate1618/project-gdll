@@ -183,7 +183,7 @@ private:
     std::uint32_t owner_ = 0;
     CampaignCheckpoint checkpoint_;
     OperatorBodies fallen_;
-    std::string baseline_;
+    std::vector<std::uint8_t> baseline_;
     using Clock = std::chrono::steady_clock;
     std::optional<Clock::time_point> recall_;
     std::uint32_t missionRevision_ = 1;

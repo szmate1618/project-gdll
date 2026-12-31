@@ -1,6 +1,6 @@
 # All actors fit within the nearby replication radius on assets/test.glb.
 # Omit seed to exercise session-owned randomness across retries.
-version = 8
+version = 9
 
 [zombies.guards]
 count = 2

@@ -12,8 +12,7 @@ constexpr std::size_t envelopeBytes = 9 + sizeof(std::uint64_t); // Protocol hea
 }
 
 void SnapshotCompression::acknowledge(std::uint64_t tick, std::uint32_t missionAttempt) {
-    // Match World::submit. A zero attempt is an unscoped receipt.
-    if (missionAttempt && missionAttempt != missionAttempt_) return;
+    if (missionAttempt != missionAttempt_) return;
     // Partial updates have different contents. A later receipt says nothing
     // about which intervening snapshots survived loss or queue replacement.
     const auto it = frames_.find(tick);

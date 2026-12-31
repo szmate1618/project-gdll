@@ -146,7 +146,6 @@ void gaitSampling() {
 
 void postureSampling() {
     const auto& library = clips();
-    require(library.hasPostures(), "Missing low gait library");
     const auto walk = library.sample(1, .125f, 0, {1, 0}, 1);
     const auto back = library.sample(1, .125f, 0, {-1, 0}, 1);
     require(walk.sides[1].pitch > .1f && back.sides[1].pitch < 0 &&

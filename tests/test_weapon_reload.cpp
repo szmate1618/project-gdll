@@ -3,7 +3,7 @@
 #include "inventory/inventory_config.hpp"
 #include "camera.hpp"
 #include "collision_world.hpp"
-#include "dropped_weapons.hpp"
+#include "ground_items.hpp"
 #include "physics_world.hpp"
 #include <box3d/box3d.h>
 #include <cmath>
@@ -53,20 +53,22 @@ void escapedDroppedWeapons() {
         model.primitives.emplace_back();
     }
     auto physics = std::make_shared<viewer::PhysicsWorld>();
-    viewer::DroppedWeapons dropped(physics, models);
+    auto items = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    viewer::GroundItems dropped(physics);
+    dropped.setModels(models);
     viewer::Model empty; viewer::CollisionWorld world(empty); viewer::Camera camera;
     camera.setPosition({0,-32,0});
-    require(dropped.discard(gun,camera,world,{}), "First weapon must be discarded below the map");
-    require(gun.equip(1) && dropped.discard(gun,camera,world,{}), "Adjacent escaped items must both be removed");
+    require(dropped.discard(gun,items,camera,world,{}), "First weapon must be discarded below the map");
+    require(gun.equip(1) && dropped.discard(gun,items,camera,world,{}), "Adjacent escaped items must both be removed");
     require(gun.equip(2), "Surviving item must have distinct metadata");
     const auto loaded = gun.equipped().loaded;
     camera.setPosition({0,2,0});
-    require(dropped.discard(gun,camera,world,{}), "Survivor must be above cleanup plane");
+    require(dropped.discard(gun,items,camera,world,{}), "Survivor must be above cleanup plane");
     dropped.removeBelow(-30);
-    require(dropped.count() == 1 && dropped.poses().at(0).slot == 2 &&
+    require(dropped.count() == 1 && dropped.poses().at(0).entry.weapon->slot == 2 &&
             b3World_GetCounters(physics->id()).bodyCount == 1,
             "Cleanup must remove every escaped body and preserve the moved item's metadata");
-    require(dropped.pickUp(gun,camera,world) && gun.slot() == 2 && gun.equipped().loaded == loaded,
+    require(dropped.pickUp(gun,items,camera,world) && items.owns("shotgun") && gun.equip(2) && gun.equipped().loaded == loaded,
             "Surviving dropped weapon must retain its slot and magazine after dense removal");
     require(dropped.count() == 0 && b3World_GetCounters(physics->id()).bodyCount == 0,
             "Pickup after cleanup must release the correct remaining body");
@@ -74,6 +76,8 @@ void escapedDroppedWeapons() {
 void timingAndInteraction() {
     auto gun = weapons();
     gun.equip(2);
+    const auto items = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    const auto& shotgun = items.items().at("shotgun");
     const auto dropped = gun.discard();
     require(dropped.has_value() && gun.equip(0), "Reload transfer fixture must leave a vacant weapon slot");
     fire(gun, 5);
@@ -91,7 +95,7 @@ void timingAndInteraction() {
     const double duration = gun.equipped().config.reloadTimeSeconds + .5;
     near(reload.duration(), duration, "Reload must combine configured weapon and compartment times");
     near(reload.remaining(10.2), duration - .2, "Reload countdown must use simulation seconds");
-    require(!reload.begin(gun, ammo, 11) && !gun.equip(1) && !gun.discard() && !gun.pickUp(*dropped),
+    require(!reload.begin(gun, ammo, 11) && !gun.equip(1) && !gun.discard() && !gun.storeWeapon(shotgun, *dropped),
         "Reloading must block overlapping reload, switching and weapon transfers");
     gun.trigger(false); gun.trigger(true);
     require(!gun.fire(11), "A loaded weapon must not fire during reloading");
@@ -107,7 +111,7 @@ void timingAndInteraction() {
     require(!reload.pending() && !gun.reloading() && !gun.fire(100) && reload.update(gun, ammo, 100) == 0,
         "Completion must happen once and discard held fire input");
     require(!reload.begin(gun, ammo, 100), "A full magazine must not start a reload");
-    require(gun.pickUp(*dropped), "Completing the reload must allow equippable pickups again");
+    require(gun.storeWeapon(shotgun, *dropped), "Completing the reload must allow equippable pickups again");
     gun.equip(viewer::punchSlot);
     require(!reload.begin(gun, ammo, 100), "Fists must not reload");
 }
@@ -223,16 +227,18 @@ void reloadingCannotCreateDroppedCopies() {
         model.primitives.emplace_back();
     }
     auto physics = std::make_shared<viewer::PhysicsWorld>();
-    viewer::DroppedWeapons dropped(physics, models);
+    auto items = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    viewer::GroundItems dropped(physics);
+    dropped.setModels(models);
     viewer::Model emptyScene;
     viewer::CollisionWorld world(emptyScene);
     viewer::Camera camera;
     for (int attempt = 0; attempt < 3; ++attempt)
-        require(!dropped.discard(gun, camera, world, {}), "Reloading must reject physical weapon discards");
+        require(!dropped.discard(gun, items, camera, world, {}), "Reloading must reject physical weapon discards");
     require(dropped.count() == 0 && gun.equipped().owned && gun.equipped().loaded == 11,
         "Rejected physical discards must not create copies or change loaded weapon ownership");
     reload.update(gun, ammo, 100);
-    require(dropped.discard(gun, camera, world, {}) && dropped.count() == 1 && !gun.state(0).owned,
+    require(dropped.discard(gun, items, camera, world, {}) && dropped.count() == 1 && !gun.state(0).owned,
         "After reload completion, discarding must transfer ownership to exactly one physical item");
 }
 }

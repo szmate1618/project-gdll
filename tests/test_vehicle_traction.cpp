@@ -29,53 +29,60 @@ void contacts(bool wheelFirst) {
     };
     if (wheelFirst) { makeWheel(); makeFloor(); } else { makeFloor(); makeWheel(); }
     world.step(1.f / 60);
-    auto state = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Airborne);
+    auto state = viewer::sampleWheelTraction(wheel);
     require(state.motion == viewer::WheelMotion::Rolling, "Supported stationary tires must use rolling grip");
     // Wheel moves at 5 m/s relative to a platform moving at 3 m/s.
     b3Body_SetLinearVelocity(floor, {0, 0, -3});
     b3Body_SetLinearVelocity(wheel, {0, 0, -8});
     b3Body_SetAngularVelocity(wheel, {-5.f / .36f, 0, 0});
-    state = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
+    state = viewer::sampleWheelTraction(wheel, state);
     require(state.motion == viewer::WheelMotion::Rolling && std::abs(state.forwardSpeed - 5) < .01f &&
             std::abs(state.longitudinalSlip) < .15f && std::abs(state.lateralSlip) < .01f,
             "A rolling wheel must cancel contact velocity relative to moving ground");
     b3Body_SetAngularVelocity(wheel, {0, 0, 0});
-    state = viewer::sampleWheelTraction(wheel, state.motion);
-    require(state.motion == viewer::WheelMotion::Sliding && std::abs(state.longitudinalSlip) > 4.9f,
+    const auto locked = viewer::sampleWheelTraction(wheel, state);
+    require(locked.motion == viewer::WheelMotion::Sliding && std::abs(locked.longitudinalSlip) > 4.9f,
             "A locked wheel moving along the ground must be detected as sliding");
-    const float skidFriction = state.friction;
     b3Body_SetAngularVelocity(wheel, {-5.f / .36f, 0, 0});
     b3Body_SetLinearVelocity(wheel, {3, 0, -8});
-    state = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
-    require(state.motion == viewer::WheelMotion::Sliding && std::abs(state.lateralSlip) > 2.9f &&
-            !state.longitudinalSliding && state.friction == viewer::rollingTireFriction &&
-            state.lateralFriction < viewer::lateralTireFriction &&
-            state.lateralFriction >= viewer::slidingLateralTireFriction - .0001f,
+    const auto sideways = viewer::sampleWheelTraction(wheel, locked);
+    require(sideways.motion == viewer::WheelMotion::Sliding && std::abs(sideways.lateralSlip) > 2.9f &&
+            !sideways.longitudinalSliding && sideways.friction == viewer::rollingTireFriction &&
+            sideways.lateralFriction < viewer::lateralTireFriction &&
+            sideways.lateralFriction >= viewer::slidingLateralTireFriction - .0001f,
             "A sideways skid must progressively lose lateral grip and retain forward rolling grip");
     b3Body_SetLinearVelocity(wheel, {0, 0, -8});
-    state = viewer::sampleWheelTraction(wheel, state.motion);
-    require(state.motion == viewer::WheelMotion::Rolling && state.friction > skidFriction &&
-            std::abs(skidFriction - viewer::slidingTireFriction) < .001f,
+    state = viewer::sampleWheelTraction(wheel, sideways);
+    require(state.motion == viewer::WheelMotion::Rolling && state.friction > locked.friction &&
+            std::abs(locked.friction - viewer::slidingTireFriction) < .001f,
             "Regaining traction must restore peak grip after a developed locked-wheel skid");
-    // Sweep both directions through the old binary threshold and the entire
-    // slip curve. Changing telemetry history must never change the force limit.
+    // Both slip speeds are between the thresholds for starting and ending a skid.
+    b3Body_SetLinearVelocity(wheel, {.6f, 0, -8});
+    b3Body_SetAngularVelocity(wheel, {-5.6f / .36f, 0, 0});
+    const auto afterLock = viewer::sampleWheelTraction(wheel, locked);
+    const auto afterSide = viewer::sampleWheelTraction(wheel, sideways);
+    require(afterLock.longitudinalSliding && !afterLock.lateralSliding &&
+            !afterSide.longitudinalSliding && afterSide.lateralSliding,
+            "Only the previously sliding axis should stay in a skid at intermediate slip");
+    // Changing telemetry history must never change the force limit.
     for (float direction : {-1.f, 1.f}) {
         float previousForward = viewer::rollingTireFriction, previousSide = viewer::lateralTireFriction;
         for (int n = 0; n <= 100; ++n) {
             const float slip = direction * n * .05f;
             b3Body_SetLinearVelocity(wheel, {0, 0, -8});
             b3Body_SetAngularVelocity(wheel, {-(5 + slip) / .36f, 0, 0});
-            const auto forward = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
-            const auto forwardHistory = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Sliding);
+            const auto forward = viewer::sampleWheelTraction(wheel);
+            const auto forwardHistory = viewer::sampleWheelTraction(wheel, locked);
             require(forward.friction <= previousForward + .002f && previousForward - forward.friction < .07f &&
                     forward.friction == forwardHistory.friction && forward.lateralFriction == viewer::lateralTireFriction,
                     "Longitudinal grip must fade continuously without reducing pure lateral grip");
             previousForward = forward.friction;
             b3Body_SetAngularVelocity(wheel, {-5.f / .36f, 0, 0});
             b3Body_SetLinearVelocity(wheel, {slip, 0, -8});
-            const auto side = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Rolling);
+            const auto side = viewer::sampleWheelTraction(wheel);
+            const auto sideHistory = viewer::sampleWheelTraction(wheel, sideways);
             require(side.lateralFriction <= previousSide + .002f && previousSide - side.lateralFriction < .055f &&
-                    side.friction == viewer::rollingTireFriction,
+                    side.lateralFriction == sideHistory.lateralFriction && side.friction == viewer::rollingTireFriction,
                     "Lateral grip must fade continuously without switching longitudinal grip");
             previousSide = side.lateralFriction;
         }
@@ -85,7 +92,7 @@ void contacts(bool wheelFirst) {
     }
     b3Body_SetTransform(wheel, {0, 10, 0}, b3Body_GetRotation(wheel));
     world.step(1.f / 60);
-    state = viewer::sampleWheelTraction(wheel, viewer::WheelMotion::Sliding);
+    state = viewer::sampleWheelTraction(wheel, locked);
     require(state.motion == viewer::WheelMotion::Airborne && state.longitudinalSlip == 0 && state.lateralSlip == 0,
             "Airborne wheels must not retain a stale ground-slip classification");
     b3DestroyBody(wheel); b3DestroyHull(cylinder);

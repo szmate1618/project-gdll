@@ -97,11 +97,9 @@ loading or changing saved props. Keep the original save for its matching world;
 do not change its hashes to force it into a different map.
 IDs are hexadecimal strings, preserving every bit independently of JSON number
 precision. Acquired props leave persistent removed IDs so streaming or restarting
-cannot regenerate their original forest instances. Version 2 records these
-removals alongside moved poses; version 1 saves remain readable.
-Writing uses a temporary file, validates it, then replaces the last
-good save atomically on Linux. Save files are ignored by Git and are valuable
-player state. A crash can lose changes since the last autosave.
+cannot regenerate their original forest instances. The viewer requires save version 2,
+which records both moved poses and removed IDs. Version 1 saves are rejected
+and left intact. Use a fresh `--doodad-save` path to start over.
 
 ## Source and checks
 

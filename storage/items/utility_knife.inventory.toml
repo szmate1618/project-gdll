@@ -1,4 +1,4 @@
-schema_version = 2
+schema_version = 3
 id = "utility_knife"
 name = "Utility knife"
 type = "equipment"

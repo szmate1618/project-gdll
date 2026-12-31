@@ -185,12 +185,13 @@ map regeneration.
 ## Explicit OSM use, industrial buildings and garages
 
 Original building use is separate from the geometric layout category.
-`osm_building` wall extras retain the original `building` and
-`building:levels` strings. Version 2 adds direct source-object activity tags;
-version 1 maps remain supported. The loader indexes these by stable building identity;
-`HouseFloorplan::osmBuildingType` retains the source type even when only the
-basic slab can be fitted. No source cache is read by the viewer or multiplayer.
-Older maps without this metadata retain the existing geometric heuristics.
+The loader requires version 2 for `osm_building` wall metadata and
+`building_detail` groups. Wall metadata records the original `building` and
+`building:levels` strings and any direct activity tags. The loader indexes
+these by stable building identity. `HouseFloorplan::osmBuildingType` retains
+the source type even when only the basic slab can be fitted. The viewer and
+multiplayer use geometric heuristics when metadata is absent. Authored
+floorplans have their own format, independent of these wall fields.
 
 Authored layouts remain first. For other buildings, explicit source use has
 priority over dimensions: houses cannot become prefab apartments, apartments

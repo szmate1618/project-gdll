@@ -208,18 +208,13 @@ def slim2_torso_positions(positions, parts):
                        'translation': shift.tolist(), 'axis': axis.tolist()}
 
 
-def generate_prism_lod(source, *, color_mode='white_vest', profile=None, slim=False):
+def generate_prism_lod(source, *, color_mode='white_vest', profile='standard'):
     """Build a shape profile while keeping colors fit to standard corners.
 
     ``sampled`` retains the first experiment's nearest-source coloring;
     ``white_vest`` recovers the authored torso vest. Slim changes geometry only,
     after either color policy has been evaluated on the standard corners.
-    Legacy ``slim=True`` remains equivalent to ``profile='slim'``.
     """
-    if profile is None:
-        profile = 'slim' if slim else 'standard'
-    elif slim:
-        raise ValueError('Choose profile or the legacy slim=True argument, not both')
     if profile not in ('standard', 'slim', 'slim2'):
         raise ValueError('Unknown prism shape profile: ' + str(profile))
     if color_mode not in ('sampled', 'white_vest'):

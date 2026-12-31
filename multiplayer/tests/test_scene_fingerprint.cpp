@@ -156,14 +156,11 @@ int main(int argc, char** argv) {
         auto campaign = options;
         campaign.campaignMode = true;
         const auto campaignSettings = std::string(referenceSettings, sizeof(referenceSettings)-1) + "campaign-mariabesnyo-v1";
-        std::vector<std::string> legacy;
-        const auto current = multiplayer::sceneFingerprint(campaign, 7, spawn, {first}, {}, nullptr, &legacy);
-        require(current == referenceFingerprint(campaignSettings) && legacy.size()==2 &&
-                legacy[0] == referenceFingerprint(campaignSettings,141) && legacy[1] == referenceFingerprint(campaignSettings,142),
-                "A compatible campaign save must still match its original world, separately from the handshake");
-        const auto original = legacy;
-        multiplayer::sceneFingerprint(campaign, 8, spawn, {first}, {}, nullptr, &legacy);
-        require(legacy[0]!=original[0] && legacy[1]!=original[1], "Legacy campaign check ignored a changed population");
+        const auto current = multiplayer::sceneFingerprint(campaign, 7, spawn, {first});
+        require(current == referenceFingerprint(campaignSettings) && current != referenceFingerprint(campaignSettings,142),
+                "Campaign fingerprint must match only the current protocol");
+        require(multiplayer::sceneFingerprint(campaign, 8, spawn, {first}) != current,
+                "Campaign fingerprint ignored a changed population");
         require(multiplayer::sceneFingerprint(options, 7, spawn, {second}) == fingerprint,
                 "Resource paths changed the fingerprint");
         auto cachedOptions = options;
@@ -248,8 +245,8 @@ int main(int argc, char** argv) {
                 referenceFingerprint({fractionalSettings, sizeof(fractionalSettings) - 1}),
                 "Fractional settings differ from the cross-platform reference");
         std::ofstream(second, std::ios::binary) << "abd";
-        multiplayer::sceneFingerprint(campaign, 7, spawn, {second}, {}, nullptr, &legacy);
-        require(legacy[0]!=original[0] && legacy[1]!=original[1], "Legacy campaign check ignored changed assets");
+        require(multiplayer::sceneFingerprint(campaign, 7, spawn, {second}) != current,
+                "Campaign fingerprint ignored changed assets");
         require(multiplayer::sceneFingerprint(options, 1024, {0, .1f, -123.5f}, {second}) !=
                 multiplayer::sceneFingerprint(options, 1024, {0, .1f, -123.5f}, {first}), "Resource content was not fingerprinted");
         std::cout << "Scene fingerprint checks passed\n";

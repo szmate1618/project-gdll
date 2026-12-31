@@ -69,9 +69,9 @@ Attacks last 2.33 seconds and are baked with their final endpoint for playback
 that runs once. The normal shared vertex-animation buffers also contain these
 frames; nearby attackers use swept hand spheres for damage. After adding clips,
 rebuild LoDs with `python3 tools/prepare_zombie_lods.py`. Existing capsule and
-joint-hit definitions keep their geometry: preparation refreshes their source
-hash only after reproducing the exact former three-clip GLB they describe.
-Other stale collision definitions still fail validation.
+joint-hit definitions must match the exact five-clip GLB. A stale collision
+fingerprint stops preparation before it replaces any model. Prepare matching
+collision data when changing a rig or its clips.
 
 After preparing all GLBs, LoDs and severed meshes, build
 `cmake --build build --target prepare_zombie_animations` and run

@@ -19,8 +19,7 @@ void real(std::vector<unsigned char>& bytes, std::size_t at, double value) {
     std::memcpy(&bits,&value,8);
     integer(bytes,at,bits);
 }
-// This is the previous on-demand graph geometry, retained as a compatibility
-// oracle. Exact equality detects arithmetic changes that can reorder A* ties.
+// Exact equality detects arithmetic changes that can reorder A* ties.
 Point uncachedCentroid(const Mesh& mesh, std::uint32_t index) {
     const auto polygon = mesh.polygons()[index];
     const auto a = mesh.vertices()[mesh.edges()[polygon.firstEdge].vertex];
@@ -34,11 +33,11 @@ void verifyGeometryCache(const Mesh& mesh) {
         const auto polygon = mesh.polygons()[index];
         const auto center = mesh.centroid(index);
         if (polygon.edgeCount==3)
-            require(center==uncachedCentroid(mesh,index), "cached centroid changed legacy graph geometry");
+            require(center==uncachedCentroid(mesh,index), "cached centroid changed triangle geometry");
         for (unsigned edge=0; edge!=polygon.edgeCount; ++edge) {
             const auto neighbor = mesh.edges()[polygon.firstEdge+edge].neighbor;
             double expected=0;
-            if (neighbor!=noTriangle) {
+            if (neighbor!=noPolygon) {
                 const auto next = mesh.centroid(neighbor);
                 expected=std::hypot(center.x-next.x,center.z-next.z);
             }
@@ -47,18 +46,15 @@ void verifyGeometryCache(const Mesh& mesh) {
     }
 }
 void cachedGeometry() {
-    const std::vector<Triangle> triangles{
-        {{0,1,2},{noTriangle,noTriangle,1}},
-        {{0,2,3},{0,noTriangle,noTriangle}}};
-    const Mesh irregular({{-6,-3},{0,-3},{0,6},{-9,3}},triangles);
+    const auto irregular = test_navmesh::splitQuad({{-6,-3},{0,-3},{0,6},{-9,3}});
     require(irregular.centroid(0)==Point{-2,0} && irregular.centroid(1)==Point{-5,2},
             "irregular negative-coordinate triangle centers");
     require(irregular.neighborDistance(0,2)==std::hypot(3.,-2.) &&
             irregular.neighborDistance(1,0)==irregular.neighborDistance(0,2),
             "irregular triangle adjacency costs");
     verifyGeometryCache(irregular);
-    const Mesh tiny({{-3000,-2000},{-3000+3e-9,-2000},
-                     {-3000+3e-9,-2000+6e-9},{-3000,-2000+3e-9}},triangles);
+    const auto tiny = test_navmesh::splitQuad({{-3000,-2000},{-3000+3e-9,-2000},
+                     {-3000+3e-9,-2000+6e-9},{-3000,-2000+3e-9}});
     verifyGeometryCache(tiny);
     require(!(tiny.centroid(0)==tiny.centroid(1)) && tiny.neighborDistance(0,2)>0,
             "tiny triangle centers or costs collapsed");
@@ -67,22 +63,22 @@ void cachedGeometry() {
             "tiny geometry fixture must require double precision");
     const Mesh empty;
     require(empty.componentCount()==0 && empty.connectivityBytes()==0, "default empty mesh connectivity");
-    require(empty.geometryCacheBytes()==0 && empty.locate({0,0})==noTriangle,
+    require(empty.geometryCacheBytes()==0 && empty.locate({0,0})==noPolygon,
             "default empty mesh cache");
 }
 void binary() {
     const auto path = std::filesystem::temp_directory_path() /
         ("navmesh-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    std::vector<unsigned char> valid(128+64+48);
-    std::memcpy(valid.data(),"GDNAV01\0",8);
+    std::vector<unsigned char> valid(128 + 64 + 56);
+    std::memcpy(valid.data(),"GDNAV02\0",8);
     integer(valid,8,4,4); integer(valid,12,2,4);
     real(valid,32,1); real(valid,40,1);
     real(valid,48,.3); real(valid,56,.002); real(valid,64,.05); real(valid,72,.005);
-    integer(valid,80,64); integer(valid,88,48);
+    integer(valid,80,64); integer(valid,88, 56);
     const double coordinates[]{0,0,1,0,1,1,0,1};
     for (unsigned i = 0; i != 8; ++i) real(valid,128+8*i,coordinates[i]);
-    const std::uint32_t records[]{0,1,2,noTriangle,noTriangle,1,0,2,3,0,noTriangle,noTriangle};
-    for (unsigned i = 0; i != 12; ++i) integer(valid,192+4*i,records[i],4);
+    const std::uint32_t records[]{3,0,1,2,noPolygon,noPolygon,1,3,0,2,3,0,noPolygon,noPolygon};
+    for (unsigned i = 0; i != 14; ++i) integer(valid,192+4*i,records[i],4);
     const auto write = [&](const auto& bytes) {
         std::ofstream file(path,std::ios::binary|std::ios::trunc);
         file.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
@@ -98,26 +94,19 @@ void binary() {
         const auto mesh = Mesh::load(path.string());
         require(mesh.vertices().size()==4 && mesh.polygons().size()==2, "binary mesh counts");
         verifyGeometryCache(mesh);
-        require(mesh.locate({.25,.5})!=noTriangle && mesh.locate({2,2})==noTriangle, "binary mesh location");
+        require(mesh.locate({.25,.5})!=noPolygon && mesh.locate({2,2})==noPolygon, "binary mesh location");
         require(mesh.segmentClear({0,0},{1,1}) && mesh.segmentClear({.2,.8},{.8,.2}), "binary mesh segment");
         require(mesh.sourceSha256()==std::string(64,'0') && mesh.numericMargin()==.005, "binary provenance");
         require(mesh.meshBytes()==128 && mesh.indexBytes()>0, "mesh/index memory accounting");
         require(mesh.componentCount()==1 && mesh.component(0)==mesh.component(1) && mesh.connectivityBytes()==8,
-                "loaded v1 reciprocal triangles must share a component");
-        auto polygonVersion=valid;
-        polygonVersion.resize(valid.size()+8);
-        std::memcpy(polygonVersion.data(),"GDNAV02\0",8);
-        integer(polygonVersion,88,56);
-        integer(polygonVersion,192,3,4);
-        std::memcpy(polygonVersion.data()+196,valid.data()+192,24);
-        integer(polygonVersion,220,3,4);
-        std::memcpy(polygonVersion.data()+224,valid.data()+216,24);
-        write(polygonVersion);
-        const auto v2=Mesh::load(path.string());
-        require(v2.componentCount()==mesh.componentCount() && v2.connectivityBytes()==8 &&
-                v2.component(0)==mesh.component(0) && v2.component(1)==mesh.component(1),
-                "same portal graph loaded as v1 and v2 must have consistent component labels");
-        auto changed = valid; changed[0]=0; rejects(changed);
+                "loaded reciprocal triangles must share a component");
+        auto changed = valid;
+        // A well-formed triangle bake has no per-polygon vertex counts.
+        std::memcpy(changed.data(),"GDNAV01",8);
+        integer(changed,88,48);
+        changed.erase(changed.begin()+220,changed.begin()+224);
+        changed.erase(changed.begin()+192,changed.begin()+196);
+        rejects(changed);
         changed=valid; changed.resize(127); rejects(changed);
         changed=valid; changed.pop_back(); rejects(changed);
         changed=valid; changed.push_back(0); rejects(changed);
@@ -125,10 +114,10 @@ void binary() {
         changed=valid; integer(changed,80,63); rejects(changed);
         changed=valid; real(changed,48,-1); rejects(changed);
         changed=valid; real(changed,128,std::numeric_limits<double>::quiet_NaN()); rejects(changed);
-        changed=valid; integer(changed,192,5,4); rejects(changed);
-        changed=valid; integer(changed,192+12,0,4); rejects(changed);
-        changed=valid; integer(changed,192+24+12,noTriangle,4); rejects(changed);
-        changed=valid; integer(changed,192+4,2,4); rejects(changed);
+        changed=valid; integer(changed,196,5,4); rejects(changed);
+        changed=valid; integer(changed,196+12,0,4); rejects(changed);
+        changed=valid; integer(changed,224+12,noPolygon,4); rejects(changed);
+        changed=valid; integer(changed,196+4,2,4); rejects(changed);
     } catch (...) { std::filesystem::remove(path); throw; }
     std::filesystem::remove(path);
 }
@@ -238,7 +227,7 @@ void connectivity() {
     const auto triangleGraph=test_navmesh::squares(3,1,{{1,0}});
     require(triangleGraph.componentCount()==2 && triangleGraph.component(0)==triangleGraph.component(1) &&
             triangleGraph.component(2)==triangleGraph.component(3) && triangleGraph.component(0)!=triangleGraph.component(2),
-            "legacy triangle constructor connectivity");
+            "triangulated grid connectivity");
     // A 50,001-triangle fan forms a single long portal chain. Mesh connectivity
     // must cover it completely, independent of the per-request 50k search cap.
     constexpr std::uint32_t count=50'001;
@@ -246,12 +235,17 @@ void connectivity() {
     vertices.reserve(count+2);
     vertices.push_back({0,0});
     for (std::uint32_t vertex=0;vertex<=count;++vertex) vertices.push_back({double(vertex),1});
-    std::vector<Triangle> triangles;
-    triangles.reserve(count);
-    for (std::uint32_t index=0;index<count;++index)
-        triangles.push_back({{0,index+2,index+1},
-            {index+1<count ? index+1 : noTriangle,noTriangle,index ? index-1 : noTriangle}});
-    const Mesh longGraph(std::move(vertices),std::move(triangles));
+    std::vector<Polygon> polygons;
+    std::vector<Edge> edges;
+    polygons.reserve(count);
+    edges.reserve(3*count);
+    for (std::uint32_t index=0;index<count;++index) {
+        polygons.push_back({3*index,3});
+        edges.push_back({0,index+1<count ? index+1 : noPolygon});
+        edges.push_back({index+2});
+        edges.push_back({index+1,index ? index-1 : noPolygon});
+    }
+    const Mesh longGraph(std::move(vertices),std::move(polygons),std::move(edges));
     require(longGraph.polygons().size()>50'000 && longGraph.componentCount()==1 &&
             longGraph.component(0)==longGraph.component(count-1) && longGraph.connectivityBytes()==count*4,
             "component preprocessing must cover graphs larger than the search budget");
@@ -276,8 +270,8 @@ void queries(bool convexPolygons = false) {
     const std::set<std::pair<unsigned,unsigned>> holes{{2,2},{3,2},{4,4},{5,4},{6,4},{1,6}};
     const auto mesh = convexPolygons ? test_navmesh::convexSquares(8,8,holes) : test_navmesh::squares(8,8,holes);
     verifyGeometryCache(mesh);
-    require(mesh.locate({2.5,2.5})==noTriangle && mesh.locate({-1,1})==noTriangle, "hole/outside location");
-    require(mesh.locate({NAN,1})==noTriangle, "nonfinite location");
+    require(mesh.locate({2.5,2.5})==noPolygon && mesh.locate({-1,1})==noPolygon, "hole/outside location");
+    require(mesh.locate({NAN,1})==noPolygon, "nonfinite location");
     require(mesh.segmentClear({0,0},{8,0}), "closed mesh boundary should be walkable");
     require(!mesh.segmentClear({1,2.5},{5,2.5}), "hole-crossing segment accepted");
     require(mesh.segmentClear({1,2},{5,2}), "triangle coverage should include hole boundary");

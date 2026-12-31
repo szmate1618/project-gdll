@@ -200,18 +200,10 @@ ForestLayer loadForestLayer(const std::filesystem::path& path,const MapSource& m
         const float nativeHeight=assetHeight(treePath);
         validateTreeMaterials(treeModel);
         const auto sidePath=assetPath(settings,"side_texture","assets/forests/side.png",parent);
-        // Default alongside the side texture so existing nested OSM configs
-        // resolve the same shared atlas without rewriting published inputs.
+        if (settings.contains("bush_texture"))
+            throw std::runtime_error("Unsupported bush_texture setting, use shrub_texture");
         const auto defaultShrubPath=(sidePath.parent_path()/"shrub.png").u8string();
-        const auto shrubKey=settings.contains("shrub_texture")?"shrub_texture":"bush_texture";
-        auto shrubPath=assetPath(settings,shrubKey,defaultShrubPath.c_str(),parent);
-        // Keep previously published configs/packs usable across the asset rename.
-        if (!std::filesystem::exists(shrubPath)) {
-            const auto alternate=shrubPath.filename()=="shrub.png"?"bush.png":
-                                 shrubPath.filename()=="bush.png"?"shrub.png":nullptr;
-            if (alternate && std::filesystem::exists(shrubPath.parent_path()/alternate))
-                shrubPath=shrubPath.parent_path()/alternate;
-        }
+        const auto shrubPath=assetPath(settings,"shrub_texture",defaultShrubPath.c_str(),parent);
         std::size_t shrubAsset=trees.assets.size()+(newAsset?1:0);
         std::optional<TreeAsset> newShrubAsset;
         for (std::size_t i=0;i<trees.assets.size();++i)

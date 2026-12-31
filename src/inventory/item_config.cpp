@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
-#include <fstream>
 #include <stdexcept>
 
 namespace viewer {
@@ -37,26 +36,7 @@ void appendTag(std::vector<std::string>& tags, std::string tag, const Path& file
     if (std::find(tags.begin(), tags.end(), tag) != tags.end()) invalid(file, "duplicate tag " + tag);
     tags.push_back(std::move(tag));
 }
-std::vector<std::string> readTags(const Path& file) {
-    std::ifstream input(file, std::ios::binary);
-    if (!input) invalid(file, "cannot read tag file");
-    const std::string text{std::istreambuf_iterator<char>(input), {}};
-    std::vector<std::string> result;
-    std::size_t start = 0;
-    while (true) {
-        const auto end = text.find(',', start);
-        auto tag = text.substr(start, end == std::string::npos ? end : end - start);
-        const auto first = tag.find_first_not_of(" \t\r\n");
-        if (first == std::string::npos) invalid(file, "empty tag in comma-separated list");
-        tag = tag.substr(first, tag.find_last_not_of(" \t\r\n") - first + 1);
-        appendTag(result, std::move(tag), file);
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    return result;
-}
-std::vector<std::string> readTags(const toml::table& table, const Path& file, const Path& sidecar) {
-    if (!table.contains("tags")) return readTags(sidecar);
+std::vector<std::string> readTags(const toml::table& table, const Path& file) {
     const auto* entries = table["tags"].as_array();
     if (!entries || entries->empty()) invalid(file, "tags must be a nonempty array of strings");
     std::vector<std::string> tags;
@@ -75,8 +55,8 @@ Item loadItem(const Path& directory, const std::string& id) {
         })) invalid(directory, "invalid item ID " + id);
     const auto file = directory / (id + ".inventory.toml");
     const auto table = read(file);
-    if (!table["schema_version"].is_integer() || required<int>(table, "schema_version", file) != 2)
-        invalid(file, "schema_version must be integer 2");
+    if (!table["schema_version"].is_integer() || required<int>(table, "schema_version", file) != 3)
+        invalid(file, "schema_version must be integer 3");
     ItemInventoryConfig item;
     item.acoustics = id;
     const auto itemId = label(table, "id", file);
@@ -137,8 +117,7 @@ Item loadItem(const Path& directory, const std::string& id) {
     }
     if (const auto color=sprayColorIndex(id); color!=noSprayColor)
         item.model=sprayCanModel(color);
-    Item result(id, std::move(item), std::move(gameplay),
-        readTags(table, file, directory / (id + ".tags.txt")));
+    Item result(id, std::move(item), std::move(gameplay), readTags(table, file));
     if (!table.contains("grip_part")) return result;
 
     const auto& config = result.inventory();

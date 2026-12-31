@@ -1,4 +1,4 @@
-schema_version = 1
+schema_version = 2
 
 # body_anchor = [wearer's left (-1) to right (+1), crown (0) to soles (1)].
 # Slots sharing an anchor on a piece of gear use x/y for local column/row order.

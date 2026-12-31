@@ -194,24 +194,21 @@ the direction of travel or the foot supporting the first step.
 
 ## File format
 
-Version 6 adds ten diagonal entries to `transitions` and six low cycles at
+The loader requires version 6, with ten diagonal entries in `transitions` and six low cycles at
 the top level. Crouch uses the standing stride clock. In the two breathing
 loops and the crawl, `rightStrike` marks the midpoint of the cycle. Lateral
 pelvis displacement and ankle lift time the crawl reach and recovery.
-Versions 3–5 keep their procedural crouch and crawl.
 
-Version 5 adds three turn tracks at the top level. Each even-numbered
+The top level also contains three turn tracks. Each even-numbered
 key, starting at zero, has both feet down. The intervening keys mark
 mid-swing, starting with the right foot. Turn tracks have a null
-`rightStrike`. The loader accepts versions 3 and 4 and uses procedural
-turns when the tracks are absent.
+`rightStrike`.
 
-Version 4 adds a `transitions` object to the version 3 library. Each entry
-has a `path` array with one row per key. A row stores forward and rightward
+Each entry in `transitions` has a `path` array with one row per key. A row stores forward and rightward
 velocity in metres per second, followed by a support mask (0 for neither
 foot, 1 for left, 2 for right, 3 for both). The rows span the full duration
 at equal intervals. These clips have a null `rightStrike` and preserve
-the underlying stride's ankle motion. Version 3 still loads without them.
+the underlying stride's ankle motion.
 
 Each clip stores `duration` in seconds, `rightStrike` and an array of
 `keys`. Each stride cycle

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -11,14 +10,7 @@ namespace viewer::navmesh_path {
 
 struct Point { double x = 0, z = 0; };
 inline bool operator==(Point a, Point b) { return a.x == b.x && a.z == b.z; }
-inline constexpr std::uint32_t noTriangle = std::numeric_limits<std::uint32_t>::max();
-inline constexpr std::uint32_t noPolygon = noTriangle;
-// Legacy triangle recipe. Counterclockwise in X/Z, with neighbors across each
-// vertex[e] -> vertex[(e+1)%3]. Converted to the compact polygon storage below.
-struct Triangle {
-    std::array<std::uint32_t, 3> vertex{};
-    std::array<std::uint32_t, 3> neighbor{{noTriangle, noTriangle, noTriangle}};
-};
+inline constexpr std::uint32_t noPolygon = std::numeric_limits<std::uint32_t>::max();
 struct Polygon { std::uint32_t firstEdge = 0, edgeCount = 0; };
 // A polygon's edges are a contiguous counterclockwise ring. The next edge's
 // vertex closes this edge; neighbor identifies the polygon across it.
@@ -28,7 +20,6 @@ struct Edge { std::uint32_t vertex = 0, neighbor = noPolygon; };
 class Mesh {
 public:
     Mesh() = default;
-    Mesh(std::vector<Point> vertices, std::vector<Triangle> triangles);
     Mesh(std::vector<Point> vertices, std::vector<Polygon> polygons, std::vector<Edge> edges);
     static Mesh load(const std::string& filename);
     const std::vector<Point>& vertices() const { return vertices_; }

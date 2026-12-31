@@ -1,4 +1,4 @@
-version = 4
+version = 9
 seed = 42
 
 # Standalone viewer scenario: exactly 100,000 initially idle zombies.
@@ -8,6 +8,7 @@ spawn = [2258.579, 2258.579]
 orientation = [45.0, 0.0]
 
 [zombies.residents]
+placement_search_radius = 0
 count = 100000
 movement = "idle"
 # Omitted spawn bounds select safe, nonoverlapping ground across the map.

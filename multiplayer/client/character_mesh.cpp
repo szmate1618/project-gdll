@@ -75,7 +75,7 @@ void appendPart(std::vector<CharacterVertex>& vertices, const std::vector<viewer
 } // namespace
 
 std::vector<viewer::PlayerSkinVertex> localPlayerSkin() {
-    const auto& directory = executableDirectory();
+    const auto& directory = viewer::executableDirectory();
     // Only a development build looks for a key outside its own folder.
     const auto key = directory == resourceRoot() ? std::filesystem::path{} :
         directory.parent_path() / "private-player/human.key";

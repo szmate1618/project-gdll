@@ -1,1 +1,0 @@
-ammo, pistol_ammo

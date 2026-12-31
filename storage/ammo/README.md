@@ -1,19 +1,20 @@
 # Ammunition items and stacking schema
 
 These files describe separate reserve-ammunition items for the current weapons.
-They extend the [inventory item schema](../weapons/README.md#inventory-schema-v2)
+They extend the [inventory item schema](../weapons/README.md#inventory-schema-v3)
 with `type = "ammo"` and quantity fields. The inventory loader creates the
 configured reserve stacks from root `inventory.toml`; their quantities and
 placements belong to runtime inventory state. Reloads consume matching stored
 stacks. The item descriptors also provide per-round or per-throwable masses.
 
-## Ammo item schema (v2 extension)
+## Ammo item schema (v3 extension)
 
 ```toml
-schema_version = 2
+schema_version = 3
 id = "pistol_rounds"
 name = "Pistol rounds"
 type = "ammo"
+tags = ["ammo", "pistol_ammo"]
 ammo_type = "pistol_rounds"
 width = 1
 height = 1
@@ -24,10 +25,9 @@ max_stack = 60
 mass_kg = 0.012
 ```
 
-The filename is `<id>.inventory.toml`, with a matching `<id>.tags.txt` sidecar
-in this directory. `id` is a unique item identifier; `name` is its display name.
-`ammo_type` matches a weapon gameplay file's `ammo_type` and the corresponding
-item referenced from root `inventory.toml`'s `[ammo.<stack ID>]` entries. Ammo items omit `weapon`
+The file `<id>.inventory.toml` contains the display name, tags and
+stack properties. Its `id` identifies the item. The `ammo_type` matches the
+weapon gameplay file and the item referenced in `inventory.toml`. Ammo items omit `weapon`
 and have no gameplay file; firing behavior stays in the weapon definition.
 Each unit represents one round, shell or grenade, rather than a magazine or box.
 
@@ -51,7 +51,7 @@ An empty stack cannot be dropped or retrieved as a physical object.
 The limit is per stack, not a total inventory capacity or magazine capacity.
 Current quantity belongs to inventory state, not the item definition.
 
-These fields extend schema version 2. Weapon files omit them and describe
+These fields extend schema version 3. Weapon files omit them and describe
 non-stackable items with a limit of 1. Root `[weapons]` values mean loaded
 rounds, not stack quantities.
 
@@ -87,8 +87,8 @@ it is counted once.
 | `he_grenades` | HE grenade | 6 | `ammo, grenade_ammo, explosive` |
 | `molotovs` | Molotov cocktail | 1 (nonstackable bottle) | `ammo, grenade_ammo, incendiary` |
 
-Tags follow the existing comma-separated sidecar format: unique, nonempty
-values containing lowercase letters, digits and underscores. `ammo` is the
+The required `tags` array contains unique, nonempty strings made from
+lowercase letters, digits and underscores. `ammo` is the
 common category; the other tags distinguish ammo families. Ammo does not carry
 `handgun` or `long_gun`, so weapon-only holsters and slings do not accept it.
 

@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "he_grenade"
 name = "HE grenade"
 type = "weapon"
+tags = ["grenade", "throwable", "explosive"]
 weapon = "he_grenade"
 width = 1
 height = 1

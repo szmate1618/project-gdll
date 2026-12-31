@@ -1,4 +1,4 @@
-schema_version = 2
+schema_version = 3
 id = "gasoline_can"
 name = "Gasoline can (20.5 L)"
 type = "liquid_container"

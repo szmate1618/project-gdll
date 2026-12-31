@@ -90,8 +90,7 @@ void DoodadState::load(const std::filesystem::path& path) {
                 "\nSaved: " + saved.dump() + "\nExpected: " + expected.dump());
     };
     expect("schema", "godollo.doodad_state");
-    const auto version=document.at("version");
-    if (version!=1 && version!=2) expect("version",2);
+    expect("version", 2);
     expect("generation_version", 1);
     expect("seed", doodadGenerationSeed);
     expect("cell_size_m", doodadCellSize);
@@ -115,15 +114,13 @@ void DoodadState::load(const std::filesystem::path& path) {
         if (loaded.contains(placement.id)) throw std::runtime_error("Duplicate saved doodad ID");
         loaded.set(placement);
     }
-    if (version==2) {
-        const auto& removed=document.at("removed");
-        if (!removed.is_array() || removed.size()>1000000 || changes.size()+removed.size()>1000000)
-            throw std::runtime_error("Invalid saved doodad removals");
-        for (const auto& record:removed) {
-            const auto id=readId(record);
-            if (loaded.contains(id)) throw std::runtime_error("Duplicate saved doodad ID");
-            loaded.remove(id);
-        }
+    const auto& removed=document.at("removed");
+    if (!removed.is_array() || removed.size()>1000000 || changes.size()+removed.size()>1000000)
+        throw std::runtime_error("Invalid saved doodad removals");
+    for (const auto& record:removed) {
+        const auto id=readId(record);
+        if (loaded.contains(id)) throw std::runtime_error("Duplicate saved doodad ID");
+        loaded.remove(id);
     }
     bool changed=changes_.size()!=loaded.changes_.size() || removed_!=loaded.removed_;
     if (!changed) {

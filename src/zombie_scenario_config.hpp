@@ -15,9 +15,6 @@ namespace viewer {
 
 inline constexpr std::size_t zombieScenarioMaximumCount = 100000;
 inline constexpr std::size_t dogScenarioMaximumCount = 1500;
-inline constexpr std::int64_t namedZombieGroupsVersion = 8;
-inline constexpr std::int64_t zombieRoutesVersion = 9;
-
 enum class ZombieScenarioMovement { idle, travel };
 
 struct ZombieGroupScaling {
@@ -64,7 +61,6 @@ struct ZombieScenarioConfig {
     };
     std::vector<DogPack> dogPacks;
     std::optional<RaceScenarioConfig> race;
-    std::int64_t version = 6; // Keep omitted versions and existing C++ callers on the original layout.
 
     // Validate the definition, including direct C++ callers. The viewer plays solo.
     std::size_t count(std::size_t survivors = 1) const;
@@ -72,12 +68,7 @@ struct ZombieScenarioConfig {
     bool needsNavigation() const;
 };
 
-// Version 9 adds ordered destinations and repeating routes.
-// Version 8 adds named random streams, distinct goals and optional scaling.
-// Version 7 adds an optional racing mission. Version 6 remains the default.
-// Named dog packs require version 6 or later.
-// Version 5 remains supported. Explicit version 4 retains uniform
-// sampling without nearby adjustment. All locations use world X/Z meters.
+// Scenario files require version 9. Parsed groups always use independent random streams.
 // Throws std::runtime_error with the file path for malformed/unsupported settings.
 ZombieScenarioConfig loadZombieScenarioConfig(const std::filesystem::path& path);
 

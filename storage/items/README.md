@@ -1,10 +1,10 @@
 # General items and shelter equipment
 
-General equipment definitions use inventory schema 2 and `type = "equipment"`.
+General equipment definitions use inventory schema 3 and `type = "equipment"`.
 They have an `.inventory.toml` descriptor and `.acoustics.toml` impact profile,
-without a weapon gameplay file. Tags can be declared in the descriptor as
-`tags = ["crafting", "bind"]`; existing definitions retain their `.tags.txt`
-sidecars. `[equipment.<instance>]` in root `inventory.toml` references the
+without a weapon gameplay file. Every descriptor includes a top-level
+`tags` array such as `tags = ["crafting", "bind"]`.
+`[equipment.<instance>]` in root `inventory.toml` references the
 definition with `item = "<id>"`; placements use the existing storage API.
 
 ## Crates, lids and pallets

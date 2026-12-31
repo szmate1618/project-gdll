@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "painkiller"
 name = "Painkiller"
 type = "medical"
+tags = ["medical", "painkiller"]
 width = 1
 height = 1
 stackable = true

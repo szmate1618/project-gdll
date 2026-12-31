@@ -8,6 +8,7 @@ import sys
 import tempfile
 import zipfile
 
+from inventory_package import check_inventory_package
 from vehicle_package import check_vehicle_package
 
 
@@ -120,11 +121,8 @@ def check_contents(package):
         if not (package / "data/assets/game-icons/character-faces" / (name + ".png")).is_file():
             raise RuntimeError("Package is missing character face " + name)
     check_vehicle_package(package)
+    check_inventory_package(package)
     for name in ("pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"):
-        for suffix in ("inventory.toml", "gameplay.toml", "acoustics.toml", "tags.txt"):
-            filename = f"storage/weapons/{name}.{suffix}"
-            if not (package / filename).is_file():
-                raise RuntimeError("Package is missing " + filename)
         model = package / "assets/weapons" / (name + ".glb")
         if not model.is_file() or model.read_bytes()[:4] != b"glTF":
             raise RuntimeError("Package is missing a generated weapon model: " + name)
@@ -132,15 +130,6 @@ def check_contents(package):
         raise RuntimeError("Package is missing audio resources")
     if (package / "assets/crafting/grip_hand.glb").read_bytes()[:4] != b"glTF":
         raise RuntimeError("Package Set grip hand must be a generated GLB")
-    for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):
-        filename = f"storage/medical/bandage.{suffix}"
-        if not (package / filename).is_file():
-            raise RuntimeError("Package is missing " + filename)
-    for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "he_grenades", "molotovs"):
-        for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):
-            filename = f"storage/ammo/{name}.{suffix}"
-            if not (package / filename).is_file():
-                raise RuntimeError("Package is missing " + filename)
 
 
 def check_accented_install(package):

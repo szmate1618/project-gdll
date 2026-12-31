@@ -144,7 +144,7 @@ glm::vec3 scenarioTreeMotion(const std::filesystem::path& asset) {
     auto cache = asset;
     cache.replace_extension(".navmesh");
     scene->zombies.enableNavigation(cache);
-    scene->zombies.setScenarioDestinations({{13,0,8}});
+    scene->zombies.setScenarioRoutes({glm::vec3{13,0,8}});
     multiplayer::World world(*scene);
     require(scene->zombies.navigation(), "Server discarded the prepared scenario navigation");
     require(scene->fingerprint == fingerprint, "Server navigation changed the client content handshake");
@@ -203,7 +203,7 @@ void scenarioPopulation(const std::filesystem::path& asset, const std::filesyste
         layer.instances.push_back(actor);
         layer.rebuildSpatialIndex();
         layer.enableNavigation(cache);
-        layer.setScenarioDestinations({{13, 0, 8}});
+        layer.setScenarioRoutes({glm::vec3{13, 0, 8}});
         return layer;
     };
     multiplayer::Scene scene(options, loader);

@@ -62,7 +62,7 @@ private:
     void prepareTruck();
     void spawnGroups(std::size_t deployed, std::size_t first);
     void updateGarrison();
-    void placeSupplies(const CampaignCheckpoint* saved);
+    void prepareSupplies(bool resume);
     viewer::Item makeItem(const std::string& prototype);
     bool atExtraction(glm::vec3 feet) const;
     std::string missing(std::optional<std::size_t> stop = {}) const;

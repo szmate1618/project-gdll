@@ -2,6 +2,7 @@
 #include "zombie_navmesh.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -14,7 +15,6 @@
 namespace viewer::navmesh_path {
 namespace {
 constexpr std::size_t headerBytes = 128;
-constexpr char triangleMagic[8] = {'G', 'D', 'N', 'A', 'V', '0', '1', '\0'};
 constexpr char polygonMagic[8] = {'G', 'D', 'N', 'A', 'V', '0', '2', '\0'};
 constexpr double positionTolerance = 1e-9;
 bool finite(Point p) { return std::isfinite(p.x) && std::isfinite(p.z); }
@@ -73,21 +73,6 @@ bool interval(const std::vector<Point>& vertices, const std::vector<Edge>& edges
 }
 }
 
-Mesh::Mesh(std::vector<Point> vertices, std::vector<Triangle> triangles)
-    : vertices_(std::move(vertices)) {
-    if (triangles.size() > std::size_t(noPolygon)/3)
-        throw std::invalid_argument("navmesh has too many edges");
-    polygons_.resize(triangles.size());
-    edges_.resize(triangles.size()*3);
-    for (std::size_t index = 0; index < triangles.size(); ++index) {
-        polygons_[index] = {static_cast<std::uint32_t>(index*3), 3};
-        for (unsigned edge = 0; edge != 3; ++edge)
-            edges_[index*3+edge] = {triangles[index].vertex[edge], triangles[index].neighbor[edge]};
-    }
-    deriveBounds();
-    validateAndIndex();
-}
-
 Mesh::Mesh(std::vector<Point> vertices, std::vector<Polygon> polygons, std::vector<Edge> edges)
     : vertices_(std::move(vertices)), polygons_(std::move(polygons)), edges_(std::move(edges)) {
     deriveBounds();
@@ -113,24 +98,18 @@ Mesh Mesh::load(const std::string& filename) {
     std::array<unsigned char, headerBytes> header{};
     if (!file.read(reinterpret_cast<char*>(header.data()), header.size()))
         throw std::runtime_error("truncated navmesh header");
-    const bool legacy = std::memcmp(header.data(), triangleMagic, sizeof triangleMagic) == 0;
-    if (!legacy && std::memcmp(header.data(), polygonMagic, sizeof polygonMagic))
-        throw std::runtime_error("invalid navmesh format");
+    if (std::memcmp(header.data(), polygonMagic, sizeof polygonMagic))
+        throw std::runtime_error("Unsupported navmesh format, expected GDNAV02");
     const auto vertexCount = little(header.data()+8, 4), polygonCount = little(header.data()+12, 4);
     const auto vertexBytes = little(header.data()+80, 8), polygonBytes = little(header.data()+88, 8);
     if (!vertexCount || !polygonCount || vertexCount >= noPolygon || polygonCount >= noPolygon/2 ||
         vertexBytes != vertexCount*16 || polygonBytes > std::uint64_t(length)-headerBytes ||
         std::uint64_t(length)-headerBytes-polygonBytes != vertexBytes)
         throw std::runtime_error("navmesh payload size mismatch");
-    std::uint64_t edgeCount = polygonCount*3;
-    if (legacy) {
-        if (polygonBytes != polygonCount*24) throw std::runtime_error("navmesh triangle payload size mismatch");
-    } else {
-        if (polygonBytes < polygonCount*28 || polygonBytes > polygonCount*52 ||
-            (polygonBytes-polygonCount*4)%8)
-            throw std::runtime_error("navmesh polygon payload size mismatch");
-        edgeCount = (polygonBytes-polygonCount*4)/8;
-    }
+    if (polygonBytes < polygonCount*28 || polygonBytes > polygonCount*52 ||
+        (polygonBytes-polygonCount*4)%8)
+        throw std::runtime_error("navmesh polygon payload size mismatch");
+    const auto edgeCount = (polygonBytes-polygonCount*4)/8;
     if (edgeCount >= noPolygon) throw std::runtime_error("navmesh has too many edges");
     Mesh mesh;
     mesh.minimumX_ = real(header.data()+16); mesh.minimumZ_ = real(header.data()+24);
@@ -160,12 +139,9 @@ Mesh Mesh::load(const std::string& filename) {
     // the advertised aggregate edge count before indexing any decoded record.
     std::size_t firstEdge = 0;
     for (auto& polygon : mesh.polygons_) {
-        unsigned count = 3;
-        if (!legacy) {
-            if (!file.read(reinterpret_cast<char*>(buffer.data()), 4))
-                throw std::runtime_error("truncated navmesh polygon count");
-            count = static_cast<unsigned>(little(buffer.data(), 4));
-        }
+        if (!file.read(reinterpret_cast<char*>(buffer.data()), 4))
+            throw std::runtime_error("truncated navmesh polygon count");
+        const auto count = static_cast<unsigned>(little(buffer.data(), 4));
         if (count < 3 || count > 6 || count > mesh.edges_.size()-firstEdge)
             throw std::runtime_error("invalid navmesh polygon edge count");
         if (!file.read(reinterpret_cast<char*>(buffer.data()), std::streamsize(count*8)))
@@ -260,7 +236,7 @@ void Mesh::validateAndIndex() {
         if (polygon.edgeCount == 3) {
             const auto b = vertices_[edges_[polygon.firstEdge+1].vertex];
             const auto c = vertices_[edges_[polygon.firstEdge+2].vertex];
-            // Exact legacy arithmetic preserves triangle A* priorities/ties.
+            // Preserve the order of operations for triangle A* priorities and ties.
             centers_[index] = {a.x+(b.x-a.x)/3+(c.x-a.x)/3, a.z+(b.z-a.z)/3+(c.z-a.z)/3};
         } else {
             Point center = a;

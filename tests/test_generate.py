@@ -552,6 +552,15 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(report_path.read_text(encoding="utf-8"), '{"previous": true}\n')
         self.assertFalse(published.with_suffix(".pending.glb").exists())
 
+    def test_exported_door_faces_must_share_vertices(self):
+        self.run_generator()
+        scene = trimesh.load_scene(self.root / "output" / "godollo.glb", process=False)
+        scene.geometry["building_way_1_0_doors"].unmerge_vertices()
+        candidate = self.root / "unwelded-doors.glb"
+        candidate.write_bytes(scene.export(file_type="glb"))
+        with self.assertRaisesRegex(ValueError, "building_way_1_0_doors.*share indices"):
+            generate.inspect_glb(candidate)
+
     def test_missing_glass_fails_detailed_solid_validation(self):
         self.run_generator()
         scene = trimesh.load_scene(self.root / "output" / "godollo.glb", process=False)

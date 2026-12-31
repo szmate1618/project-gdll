@@ -1,4 +1,4 @@
-schema_version = 2
+schema_version = 3
 id = "bottle"
 name = "Empty bottle (0.75 L)"
 type = "liquid_container"

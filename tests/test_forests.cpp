@@ -568,41 +568,31 @@ void checkPreparedShrubCover() {
     require(!fallback.prepared && fallback.model.images.at(0).rgba == raw.model.images.at(0).rgba,
             "Invalid vegetation metadata must load the original image");
 }
-void checkShrubConfigurationCompatibility() {
+void checkShrubTexture() {
     const Fixtures files;
     const auto scene=terrainScene(); const viewer::CollisionWorld world(scene);
     viewer::TreeLayer baseline;
     files.write(files.document());
     (void)viewer::loadForestLayer(files.config,files.map,scene,world,baseline);
-    const auto check=[&](const Json& document,const char* expectedAtlas) {
-        files.write(document);
-        viewer::TreeLayer trees;
-        (void)viewer::loadForestLayer(files.config,files.map,scene,world,trees);
-        require(trees.assets[1].path.filename()==expectedAtlas,"Shrub atlas compatibility chose the wrong file");
-        require(trees.instances.size()==baseline.instances.size(),"Shrub configuration changed placement counts");
-        for (std::size_t i=0;i<trees.instances.size();++i)
-            require(trees.instances[i].id==baseline.instances[i].id &&
-                    trees.instances[i].transform==baseline.instances[i].transform &&
-                    trees.instances[i].undergrowth==baseline.instances[i].undergrowth,
-                    "Shrub configuration compatibility changed deterministic placement");
-    };
     auto document=files.document();
     document["runtime"].erase("shrub_texture");
-    document["runtime"]["bush_texture"]="tile.png";
-    check(document,"tile.png");
-    document["runtime"]["shrub_texture"]="tile.png";
-    document["runtime"]["bush_texture"]="missing.png";
-    check(document,"tile.png");
+    files.write(document);
     std::filesystem::copy_file(files.directory/"tile.png",files.directory/"shrub.png");
-    document["runtime"].erase("shrub_texture"); document["runtime"].erase("bush_texture");
-    check(document,"shrub.png");
-    document["runtime"]["bush_texture"]="bush.png";
-    check(document,"shrub.png");
-    document["runtime"].erase("bush_texture");
-    std::filesystem::rename(files.directory/"shrub.png",files.directory/"bush.png");
-    check(document,"bush.png");
-    document["runtime"]["shrub_texture"]="shrub.png";
-    check(document,"bush.png");
+    viewer::TreeLayer trees;
+    (void)viewer::loadForestLayer(files.config,files.map,scene,world,trees);
+    require(trees.assets[1].path.filename()=="shrub.png","Default shrub atlas must be beside the side texture");
+    require(trees.instances.size()==baseline.instances.size(),"Changing shrub texture changed placement count");
+    for (std::size_t i=0;i<trees.instances.size();++i)
+        require(trees.instances[i].id==baseline.instances[i].id &&
+                trees.instances[i].transform==baseline.instances[i].transform &&
+                trees.instances[i].undergrowth==baseline.instances[i].undergrowth,
+                "Changing shrub texture changed deterministic placement");
+    document["runtime"]["bush_texture"]="tile.png";
+    files.write(document);
+    bool rejected=false;
+    try { (void)viewer::loadForestLayer(files.config,files.map,scene,world,trees); }
+    catch (const std::runtime_error& error) { rejected=std::string(error.what()).find("bush_texture")!=std::string::npos; }
+    require(rejected,"Retired shrub texture key was accepted");
 }
 void checkLoader() {
     const Fixtures files; auto doc=files.document(); files.write(doc);
@@ -769,6 +759,6 @@ void checkDryTreeDenominator() {
 }
 }
 int main() {
-    try {checkPlantPaint(); checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkCropColumns(); checkPreparedShrubCover(); checkShrubConfigurationCompatibility(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest and crop geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
+    try {checkPlantPaint(); checkGeometry(); checkPlacement(); checkOldForest(); checkShrubs(); checkDryTrees(); checkCropColumns(); checkPreparedShrubCover(); checkShrubTexture(); checkLoader(); checkDetectedOldTrees(); checkDryTreeDenominator(); std::cout<<"Forest and crop geometry, old growth, shrubs, dry trees, placement and loader tests passed\n";}
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n'; return 1;}
 }

@@ -69,15 +69,16 @@ int main() {
         std::ifstream legacyInput(legacyPath,std::ios::binary);
         const std::string legacyBytes{std::istreambuf_iterator<char>(legacyInput),{}};
         legacyInput.close();
+        const auto inferred=viewer::loadCraftedItem(legacyPath);
+        require(inferred.grips().size()==2 && !inferred.inventory().model.parts[0].massKg && !inferred.inventory().meleeDamage &&
+                inferred.inventory().model.parts[0].bladeEdges.empty() && !inferred.inventory().model.parts[0].thrustPoint,
+            "Current definitions must support inferred masses and damage without inventing colliders");
         for (const auto* schema : {"1", "2", "3", "4"}) {
             auto legacy=legacyBytes;
             legacy.replace(legacy.find("schema_version = 5"),std::string("schema_version = 5").size(),
                 std::string("schema_version = ")+schema);
             { std::ofstream output(legacyPath); output<<legacy; }
-            const auto restored=viewer::loadCraftedItem(legacyPath);
-            require(restored.grips().size()==2 && !restored.inventory().model.parts[0].massKg && !restored.inventory().meleeDamage &&
-                    restored.inventory().model.parts[0].bladeEdges.empty() && !restored.inventory().model.parts[0].thrustPoint,
-                "Existing schema 1–4 definitions must load with inferred masses and damage and no invented colliders");
+            rejects([&] { viewer::loadCraftedItem(legacyPath); },"Obsolete crafted item schema accepted");
         }
         for (const float amount : {0.f,.35f}) {
             auto config=base.inventory(); config.meleeDamage=amount;

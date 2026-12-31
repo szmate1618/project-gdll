@@ -87,61 +87,6 @@ Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
         }
     return result;
 }
-// On the hillside the Basilica has two pairs of stacked doors. The upper
-// leaves open onto balconies several metres above the road. The lower leaves
-// open onto sloping terrain under the slab, absent from the room graph.
-// Flood standing clearance inward from those leaves, sampling every half metre.
-Interior lowerSanctuary(Scene& scene,const viewer::HouseFloorplan& plan) {
-    Interior result;
-    constexpr float step=.5f;
-    const auto origin=xz(plan.minimum);
-    const auto extent=xz(plan.maximum)-origin;
-    if (extent.x>256 || extent.y>256) throw std::runtime_error("Invalid Basilica extent");
-    const int width=int(extent.x/step)+1, height=int(extent.y/step)+1;
-    const auto sample=[&](glm::vec2 p) -> std::optional<glm::vec3> {
-        const auto g=scene.collision->walkingGroundAt(p.x,p.y,scene.model.boundsMin.y-1,plan.floor-1.85f);
-        if (!g || g->normal.y<.85f) return {};
-        const glm::vec3 feet{p.x,g->height+.05f,p.y};
-        if (!scene.collision->contacts(feet,.32f,1.85f).empty()) return {};
-        return feet;
-    };
-    std::vector<bool> visited(width*height);
-    std::vector<glm::vec3> queue;
-    const auto visit=[&](glm::vec2 p, glm::vec3 from) {
-        const auto cell=glm::ivec2(glm::round((p-origin)/step));
-        if (cell.x<0 || cell.x>=width || cell.y<0 || cell.y>=height) return false;
-        const auto index=cell.y*width+cell.x;
-        if (visited[index]) return false;
-        p=origin+glm::vec2(cell)*step;
-        if (!plan.contains(p)) return false;
-        const auto feet=sample(p);
-        if (!feet || std::abs(feet->y-from.y)>.30f || !sample((p+xz(from))*.5f)) return false;
-        visited[index]=true;
-        queue.push_back(*feet);
-        return true;
-    };
-    for (const auto& room : plan.rooms) for (auto id : room.entrances) {
-        const auto& panel=scene.doors->panel(id);
-        const auto outside=sample(xz(panel.center+panel.outward*.8f));
-        const auto inside=sample(xz(panel.center-panel.outward*.8f));
-        if (!outside || !inside || std::abs(panel.center.y-panel.halfExtents.y-outside->y)>.3f ||
-            std::abs(inside->y-outside->y)>.45f) continue;
-        if (visit(xz(*inside),*inside)) result.doors.push_back(panel.center);
-    }
-    for (std::size_t i=0; i<queue.size(); ++i) {
-        const auto feet=queue[i];
-        const auto p=xz(feet);
-        for (auto offset : {glm::vec2(step,0),glm::vec2(-step,0),glm::vec2(0,step),glm::vec2(0,-step)})
-            visit(p+offset,feet);
-        if (std::any_of(result.doors.begin(),result.doors.end(),[&](auto door) {
-                return glm::distance(p,xz(door))<2.5f;
-            })) continue;
-        // Thin to a 1 m grid, then distribute across 8 m sections of the open floor.
-        const auto cell=glm::ivec2(glm::round((p-origin)/step));
-        if (!(cell.x%2 || cell.y%2)) result.rooms[(cell.y/16)*width+cell.x/16].push_back(feet);
-    }
-    return result;
-}
 
 }
 
@@ -224,8 +169,7 @@ void CampaignSession::resolveMap() {
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
         const auto offset=glm::vec2(float(slot%4)*1.6f,float(slot/4)*1.7f);
         hqSpawns_.push_back(ground(config_.checkpoint+glm::vec2(-4-offset.x,-3+offset.y)));
-        supplySpawns_.push_back(config_.supplyStart==config_.checkpoint ? hqSpawns_.back() :
-            ground(config_.supplyStart+offset-glm::vec2(2.4f,.85f)));
+        supplySpawns_.push_back(ground(config_.supplyStart+offset-glm::vec2(2.4f,.85f)));
     }
 
     std::vector<std::string> candidates;
@@ -247,8 +191,6 @@ void CampaignSession::resolveMap() {
         const auto center=(plan.minimum+plan.maximum)*.5f;
         if (name!=config_.church && (!startingHouse(plan) || !inside(xz(center),config_.houses))) continue;
         auto layout=inspect(scene_,plan);
-        if (name==config_.church && layout.doors.empty() && plan.kind!=viewer::HouseFloorplan::Kind::AuthoredBuilding)
-            layout=lowerSanctuary(scene_,plan); // Older maps used the terrain beneath a generated slab.
         std::mt19937 rng(seed(name));
         std::vector<std::size_t> rooms;
         for (auto& [room,points] : layout.rooms) {
@@ -338,12 +280,10 @@ void CampaignSession::reserveHouses(std::vector<House>& options) {
     // Give every checked home a chance to be the solo start, including those
     // with one usable exit. Only the reserved cluster is pinned at deployment.
     std::shuffle(options.begin(),options.end(),rng);
-    if (config_.housePoolSize) {
-        if (options.size()<config_.housePoolSize)
-            throw std::runtime_error("Need "+std::to_string(config_.housePoolSize)+" starting houses, found "+
-                std::to_string(options.size())+" with safe rooms and street access");
-        options.resize(config_.housePoolSize);
-    }
+    if (options.size()<config_.housePoolSize)
+        throw std::runtime_error("Need "+std::to_string(config_.housePoolSize)+" starting houses, found "+
+            std::to_string(options.size())+" with safe rooms and street access");
+    options.resize(config_.housePoolSize);
     // Reserve a compact cluster for all potential late arrivals, independent of party size.
     const auto choose = [&](auto& self, std::size_t start) -> bool {
         if (houses_.size()==maxPlayers) return true;

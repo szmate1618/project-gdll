@@ -21,10 +21,10 @@ int main(int argc, char** argv) {
         require(argc == 2, "Fixture directory missing");
         const std::filesystem::path directory(argv[1]);
         std::filesystem::create_directories(directory);
-        write(directory / "idle.toml", "version = 5\nseed = 42\n[zombies.residents]\ncount = 250\n");
-        write(directory / "travel.toml", "[zombies.horde]\ncount = 600\nmovement = 'travel'\n");
-        write(directory / "broken.toml", "[zombies.horde]\ncount = -1\n");
-        write(directory / "dogs.toml", "version=6\n[dogs.yards]\ncount=75\nspawn_density='houses.png'\n");
+        write(directory / "idle.toml", "version = 9\nseed = 42\n[zombies.residents]\ncount = 250\n");
+        write(directory / "travel.toml", "version = 9\n[zombies.horde]\ncount = 600\nmovement = 'travel'\n");
+        write(directory / "broken.toml", "version = 9\n[zombies.horde]\ncount = -1\n");
+        write(directory / "dogs.toml", "version = 9\n[dogs.yards]\ncount=75\nspawn_density='houses.png'\n");
         write(directory / "houses.png", "fixture image exists");
         multiplayer::Options defaults; defaults.map = directory / "map.glb";
         defaults.dogCount = 1000;
@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
                         setup.options().scene.dogCount == 75,
                         "Dog-only scenarios must expose and apply authored dog counts instead of the manual host count");
                 // Starting must check the density file again, not just catalog it.
-                write(directory / "dogs.toml", "version=6\n[dogs.yards]\ncount=75\nspawn_density='missing.png'\n");
+                write(directory / "dogs.toml", "version = 9\n[dogs.yards]\ncount=75\nspawn_density='missing.png'\n");
                 rejects([&] { setup.options(); },"Missing dog density was not revalidated");
             } else {
                 require(!setup.scenarios()[i].error.empty(), "Unavailable scenario has no explanation");
@@ -93,15 +93,15 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(catalog / "test-scenarios/check");
         std::filesystem::create_directories(catalog / "racing/time-trial");
         std::filesystem::create_directories(catalog / "training-missions");
-        const char* idle = "[zombies.residents]\ncount = 7\n";
+        const char* idle = "version = 9\n[zombies.residents]\ncount = 7\n";
         write(catalog / "legacy.toml", idle);
         write(catalog / "test-scenarios/check/scenario.toml", idle);
         write(catalog / "racing/time-trial/scenario.toml",
-            "version=7\nlevel='assets/test.glb'\nseed=91\n"
+            "version = 9\nlevel='assets/test.glb'\nseed=91\n"
             "[race]\nvehicle='toyota_corolla_1999'\nlaps=5\n"
             "start_finish=[[110,-65],[130,-65]]\ncheckpoints=[[[110,-50],[130,-50]]]\n"
             "[[race.starts]]\nposition=[120,-70]\nyaw=90\n[zombies.residents]\ncount=7\n");
-        write(catalog / "training-missions/basic.toml", std::string("version=8\n") + idle +
+        write(catalog / "training-missions/basic.toml", std::string(idle) +
             "extra_per_survivor=2\ncap=15\n");
         multiplayer::HostSetup categorized(defaults, {catalog, catalog / "racing", catalog});
         require(categorized.scenarios().size() == 8, "Categorized catalog lost scenarios or duplicated overlapping roots");

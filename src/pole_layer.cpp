@@ -112,7 +112,7 @@ PoleLayer loadPoleLayer(const std::filesystem::path& manifest, const MapSource& 
         const auto document = Json::parse(stream);
         if (document.at("schema") != "godollo.pole-instances" ||
             !document.at("version").is_number_integer() ||
-            (document.at("version") != 1 && document.at("version") != 2))
+            document.at("version") != 2)
             throw std::runtime_error("Unsupported pole schema/version");
         if (document.at("map").at("map_sha256") != map.sha256())
             throw std::runtime_error("Pole layer map fingerprint mismatch; regenerate pole placements");
@@ -126,7 +126,7 @@ PoleLayer loadPoleLayer(const std::filesystem::path& manifest, const MapSource& 
             if (column.id.empty() || !ids.insert(column.id).second)
                 throw std::runtime_error("Empty or duplicate pole ID");
             const auto kind = item.at("kind").get<std::string>();
-            if (kind == "hev_catenary" && document.at("version") == 2)
+            if (kind == "hev_catenary")
                 column.kind = PoleKind::hevCatenary;
             else if (kind != "street_lamp" && kind != "power_pole" && kind != "utility_pole" && kind != "power_tower")
                 throw std::runtime_error("Unknown pole kind");

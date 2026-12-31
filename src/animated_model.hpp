@@ -129,7 +129,7 @@ AnimatedModel loadZombieModel(const std::filesystem::path& path);
 // For verified prepared animation only. Sample the identical CPU poses and
 // retain mesh winding, using the offline idle extent for normalization.
 AnimatedModel loadZombieRig(const std::filesystem::path& path, bool severed, const VisibilityBounds& idle);
-// Quadruped clips: idle, walk, optional run and a single non-looping attack.
+// Quadruped clips: idle, walk, run and a single non-looping attack are required.
 AnimatedModel loadDogModel(const std::filesystem::path& path);
 
 // Reduce shared clip time in double precision before applying each actor's phase.

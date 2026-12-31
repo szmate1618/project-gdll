@@ -29,6 +29,4 @@ struct WheelTraction {
 // owns load-proportional force limits and the shared longitudinal/lateral budget.
 WheelTraction sampleWheelTraction(b3BodyId wheel, const WheelTraction& previous = {},
                                  float seconds = 1.f / 60, float referenceLoad = 0);
-// Compatibility for callers without per-axis history.
-WheelTraction sampleWheelTraction(b3BodyId wheel, WheelMotion previous);
 } // namespace viewer

@@ -380,7 +380,7 @@ void briefingDisconnect(const char* map) {
     world.missionControl(sleeper, {MissionAction::Start, revision, false});
     Command command; command.sequence = 1;
     command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 0, 60};
-    world.submit(sleeper, Commands{{command}});
+    world.submit(sleeper, Commands{{command},0,{},world.snapshot(sleeper).missionAttempt});
     for (int i = 0; i < 10; ++i) world.step();
     const auto guest = world.join();
     const auto before = world.snapshot(sleeper).sleepPlan;

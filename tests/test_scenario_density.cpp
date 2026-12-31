@@ -1,7 +1,7 @@
+#include "navmesh_fixture.hpp"
 #include "scenario_density.hpp"
 #include "zombie_scenario.hpp"
 #include "dog_scenario.hpp"
-#include "zombie_navmesh.hpp"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
@@ -59,10 +59,7 @@ viewer::Model terrain() {
 }
 
 viewer::navmesh_path::Mesh mesh() {
-    using namespace viewer::navmesh_path;
-    return Mesh({{-90,-90},{90,-90},{90,90},{-90,90}},
-                std::vector<Triangle>{{{0,1,2},{noTriangle,noTriangle,1}},
-                                      {{0,2,3},{0,noTriangle,noTriangle}}});
+    return test_navmesh::splitQuad({{-90,-90},{90,-90},{90,90},{-90,90}});
 }
 
 viewer::ZombieScenarioConfig config(std::size_t count) {
@@ -223,6 +220,8 @@ void nearbyRepairForBothEndpoints() {
     for (const bool weighted : {false, true}) {
         for (const bool repairSpawn : {false, true}) {
             auto settings = config(1);
+            // Keep the second sampled point outside the nearby repair radius.
+            settings.seed = 73;
             auto& horde = settings.hordes.front();
             horde.movement = viewer::ZombieScenarioMovement::travel;
             horde.spawn = {{-60,-60,-20,-20}};

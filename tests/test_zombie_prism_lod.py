@@ -55,9 +55,6 @@ class ZombiePrismLodTests(unittest.TestCase):
         }
         for key, expected in hashes.items():
             self.assertEqual(hashlib.sha256(self.models[key][0]).hexdigest(), expected)
-        for color in ('sampled', 'white_vest'):
-            legacy, _ = generate_prism_lod(self.source, color_mode=color, slim=True)
-            self.assertEqual(legacy, self.models[color, 'slim'][0])
         default, _ = generate_prism_lod(self.source)
         self.assertEqual(default, self.models['white_vest', 'standard'][0])
 

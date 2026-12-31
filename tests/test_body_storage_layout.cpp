@@ -94,7 +94,7 @@ void futureGear() {
             "Extra layers must not move the holster to the head to avoid scrolling");
 
     // Coincident anchors, equal local positions, maximum-size compartments,
-    // a wrapping row and legacy gear all share a single scrollable canvas.
+    // a wrapping row and ankle pockets all share a single scrollable canvas.
     for (int i = 0; i < 16; ++i) {
         auto item = belt;
         item.id = "gear" + std::to_string(i);
@@ -105,7 +105,9 @@ void futureGear() {
         }
         gear.push_back(item);
     }
-    gear.push_back({"old", "Old", {{"a", "One", -1, 1, {1, 1, 0}}, {"b", "Two", -1, 1, {1, 1, 0}}}});
+    gear.push_back({"boots", "Boots", {
+        {"left", "Left", 0, 0, {1, 1, 0}, StorageBodyAnchor{-.2, .93}},
+        {"right", "Right", 0, 0, {1, 1, 0}, StorageBodyAnchor{.2, .93}}}});
     const auto crowded = layoutBodyStorage(gear);
     require(crowded.height > crowded.viewportHeight, "An overfull loadout must scroll");
     positions = checkLayout(gear, crowded);

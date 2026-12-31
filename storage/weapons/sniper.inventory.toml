@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "sniper"
 name = "Sniper"
 type = "weapon"
+tags = ["long_gun", "rifle", "ranged", "two_handed"]
 weapon = "sniper"
 width = 5
 height = 2

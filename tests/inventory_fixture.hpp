@@ -8,12 +8,8 @@ namespace inventory_fixture {
 inline viewer::StorageLoadout storage(const std::filesystem::path& root) {
     auto result = viewer::loadStorageLoadout(root / "storage");
     result.equipment.resize(4); // Holster, pouch and both slings, without spare belt space.
-    // Keep this legacy panel-coordinate fixture independent of body anchors.
-    result.equipment.at(0).slots.at(0).bodyAnchor.reset();
-    result.equipment.at(0).slots.at(0).x = -.8;
-    result.equipment.at(0).slots.at(0).y = .45;
     result.equipment.at(1) = {"chest_pouch", "Chest pouch",
-        {{"pouch", "CHEST POUCH", .75, .1, {2, 2, .65}}}};
+        {{"pouch", "CHEST POUCH", 0, 0, {2, 2, .65}, viewer::StorageBodyAnchor{0, .23}}}};
     return result;
 }
 

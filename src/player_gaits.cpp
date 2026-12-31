@@ -83,7 +83,7 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         if (!input) throw std::runtime_error("Cannot open gait library");
         const auto data = nlohmann::json::parse(input);
         const auto& version = data.at("version");
-        if (!version.is_number_unsigned() || version < 3 || version > 6)
+        if (!version.is_number_unsigned() || version != 6)
             throw std::runtime_error("Unsupported gait library");
         auto read = [&](const char* name, bool hasStride, bool transition = false) {
             const auto& item = (transition ? data.at("transitions") : data).at(name);
@@ -110,41 +110,34 @@ PlayerGaits::PlayerGaits(const std::filesystem::path& path) {
         takeoff_ = read("takeoff", false);
         air_ = read("air", false);
         landing_ = read("landing", false);
-        if (version >= 6) {
-            crouchIdle_ = read("crouchIdle", true);
-            crouchWalk_ = read("crouchWalk", true);
-            crouchBack_ = read("crouchBack", true);
-            crouchSide_ = read("crouchSide", true);
-            proneIdle_ = read("proneIdle", true);
-            crawl_ = read("crawl", true);
+        crouchIdle_ = read("crouchIdle", true);
+        crouchWalk_ = read("crouchWalk", true);
+        crouchBack_ = read("crouchBack", true);
+        crouchSide_ = read("crouchSide", true);
+        proneIdle_ = read("proneIdle", true);
+        crawl_ = read("crawl", true);
+        for (auto& turn : turns_) {
+            const auto name = "turn" + std::to_string(turn.degrees);
+            turn.motion = read(name.c_str(), false);
+            // Every pair starts and ends with both feet down. Each
+            // swing has an intermediate weight transfer key.
+            if (turn.motion.keys.size() % 4 != 1 || turn.motion.keys.size() < 5)
+                throw std::runtime_error("Invalid turn contacts for " + name);
         }
-        if (version >= 5) {
-            for (auto& turn : turns_) {
-                const auto name = "turn" + std::to_string(turn.degrees);
-                turn.motion = read(name.c_str(), false);
-                // Every pair starts and ends with both feet down. Each
-                // swing has an intermediate weight transfer key.
-                if (turn.motion.keys.size() % 4 != 1 || turn.motion.keys.size() < 5)
-                    throw std::runtime_error("Invalid turn contacts for " + name);
-            }
-        }
-        if (version != 3) {
-            const auto count = version >= 6 ? transitions_.size() : std::size_t(PlayerTransition::Kind::diagonalStart);
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto* name = PlayerTransition::clipName(PlayerTransition::Kind(i));
-                auto& track = transitions_[i];
-                track.motion = read(name, false, true);
-                const auto& path = data.at("transitions").at(name).at("path");
-                if (!path.is_array() || path.size() != track.motion.keys.size())
-                    throw std::runtime_error(std::string("Invalid transition path for ") + name);
-                for (const auto& row : path) {
-                    if (!row.is_array() || row.size() != 3 || !row[2].is_number_unsigned() || row[2] > 3)
-                        throw std::runtime_error("Invalid transition marker");
-                    const glm::vec2 v{row[0].get<float>(), row[1].get<float>()};
-                    if (!std::isfinite(v.x) || !std::isfinite(v.y))
-                        throw std::runtime_error("Invalid transition velocity");
-                    track.path.push_back({v, row[2].get<unsigned>()});
-                }
+        for (std::size_t i = 0; i < transitions_.size(); ++i) {
+            const auto* name = PlayerTransition::clipName(PlayerTransition::Kind(i));
+            auto& track = transitions_[i];
+            track.motion = read(name, false, true);
+            const auto& path = data.at("transitions").at(name).at("path");
+            if (!path.is_array() || path.size() != track.motion.keys.size())
+                throw std::runtime_error(std::string("Invalid transition path for ") + name);
+            for (const auto& row : path) {
+                if (!row.is_array() || row.size() != 3 || !row[2].is_number_unsigned() || row[2] > 3)
+                    throw std::runtime_error("Invalid transition marker");
+                const glm::vec2 v{row[0].get<float>(), row[1].get<float>()};
+                if (!std::isfinite(v.x) || !std::isfinite(v.y))
+                    throw std::runtime_error("Invalid transition velocity");
+                track.path.push_back({v, row[2].get<unsigned>()});
             }
         }
         motions_.build(*this);
@@ -200,7 +193,6 @@ PlayerTransition PlayerGaits::selectTransition(glm::vec2 incoming, glm::vec2 vel
         if (Kind(i) == Kind::diagonalCut || Kind(i) == Kind::diagonalSprintCut) continue;
         if (PlayerTransition::isStart(Kind(i)) != contacts.opening) continue;
         const auto& path = transitions_[i].path;
-        if (path.empty()) continue; // Older libraries contain only cycles and a pivot.
         const float step = transitions_[i].motion.duration / (path.size() - 1);
         const auto change = path[1].velocity - path[0].velocity;
         if (glm::length(change) < .01f) continue;
@@ -237,7 +229,7 @@ void PlayerGaits::applyTransition(PlayerGaitPose& gait, PlayerTransition& playba
         const auto exit = playback.kind == Kind::cut ? Kind::diagonalCut : Kind::diagonalSprintCut;
         const auto& path = transitions_[std::size_t(exit)].path;
         const float lateralGain = (velocity.y - incoming.y) * (playback.mirrored ? -1.f : 1.f);
-        if (!path.empty() && lateralGain > 3.f * dt && std::abs(velocity.x - incoming.x) < 3.f * dt &&
+        if (lateralGain > 3.f * dt && std::abs(velocity.x - incoming.x) < 3.f * dt &&
             std::abs(velocity.x - path.back().velocity.x) < .35f)
             playback.kind = exit;
     }
@@ -283,7 +275,6 @@ PlayerTurn PlayerGaits::matchTurn(float degrees, float degreesPerSecond) const {
     PlayerTurn choice;
     float best = 181.f;
     for (const auto& clip : turns_) {
-        if (clip.motion.keys.empty()) continue; // Procedural steps for older libraries.
         const float error = std::abs(goal - clip.degrees);
         if (error > best) continue;
         best = error;
@@ -345,7 +336,7 @@ void PlayerGaitPose::lean(glm::vec2 radians) {
 }
 
 PlayerGaitPose PlayerGaits::prone(float phase, double elapsed, float drive) const {
-    if (!hasPostures() || !std::isfinite(phase) || !std::isfinite(elapsed) || !std::isfinite(drive))
+    if (!std::isfinite(phase) || !std::isfinite(elapsed) || !std::isfinite(drive))
         throw std::invalid_argument("Invalid prone sample");
     const auto rest = proneIdle_.cycle(float(glm::fract(elapsed / proneIdle_.duration)));
     return blendGait(rest, crawl_.cycle(glm::fract(phase)), std::clamp(drive, 0.f, 1.f));
@@ -383,7 +374,7 @@ PlayerGaitPose PlayerGaits::sample(float speed, float phase, double elapsed, glm
         const float fullSpeed = low ? .8f : walkSpeed;
         return drive < fullSpeed ? blendGait(idle(), gait, glm::smoothstep(0.f, fullSpeed, drive)) : gait;
     };
-    if (crouch <= 0 || !hasPostures()) return stance(false);
+    if (crouch <= 0) return stance(false);
     return crouch >= 1 ? stance(true) : blendGait(stance(false), stance(true), crouch);
 }
 } // namespace viewer

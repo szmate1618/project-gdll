@@ -14,20 +14,25 @@ def _navigation(map_path, staged_map, old_hash, originals, pending):
     mesh = map_path.with_suffix(".navmesh")
     replay = map_path.with_suffix(".navigation.json")
     sidecar = map_path.with_suffix(".navmesh.json")
-    if not (replay.exists() or sidecar.exists()):
-        return None  # Older standalone navigation has no map references.
-    for path in (mesh, replay, sidecar):
+    files = mesh, replay, sidecar
+    if not any(path.exists() for path in files):
+        return None
+    if not all(path.is_file() for path in files):
+        raise ValueError(f"Incomplete navigation files for {map_path}")
+    for path in files:
         originals[path] = file_sha256(path)
     metadata = json.loads(sidecar.read_bytes())
     with mesh.open("rb") as stream:
         header = stream.read(128)
+    if header[:8] != b"GDNAV02\0" or metadata["format"] != "GDNAV02":
+        raise ValueError(f"Expected GDNAV02 navigation for {map_path}")
     if (metadata["map_sha256"] != old_hash or json.loads(replay.read_bytes())["map_sha256"] != old_hash
             or metadata["source_sha256"] != originals[replay] or metadata["output_sha256"] != originals[mesh]
             or header[96:].hex() != originals[replay]):
         raise ValueError("Navigation has stale map, replay or mesh fingerprints")
     # The binary header embeds the replay hash, which changes with the GLB.
     result = prepare_navmesh(staged_map, staged_map.with_suffix(".navmesh"))
-    for path in (mesh, replay, sidecar):
+    for path in files:
         pending[path] = staged_map.parent / path.name
     return result
 

@@ -147,13 +147,13 @@ some vertices become unused. Peak process RSS was 51,884 KiB baseline,
 53,292–53,308 KiB control, 48,716–48,772 KiB max 4 and 48,324–48,384 KiB max 6.
 RSS includes parsing, raster and validation beyond the navigation buffers.
 
-The loader accepts legacy **GDNAV01** and new **GDNAV02**. Both use the same
-128-byte header and double vertex payload. V2 records contain a vertex count,
-that many vertex IDs, and that many neighbor IDs, all little-endian uint32.
-The in-memory API now exposes `Mesh::polygons()` and `Mesh::edges()`;
-`Triangle` remains a legacy construction recipe. Search stats use
-`corridorPolygons` / JSON `corridor_polygons`. The triangle recipe and v1 loading
-preserve original centroid arithmetic and search order.
+The baker writes **GDNAV01** for the merger. Runtime loading requires the
+merged **GDNAV02** format. Both use a 128-byte header and double vertex
+payload. V2 records contain a vertex count, that many vertex IDs, and that
+many neighbor IDs, all little-endian uint32. The in-memory API exposes
+`Mesh::polygons()` and `Mesh::edges()`. In-memory meshes use the same
+polygon and edge arrays, including three-edge polygons. Search stats use
+`corridorPolygons` / JSON `corridor_polygons`.
 
 All **five** navigation CTest suites pass, including the eight new merger tests.
 Regressions cover malformed v2 payloads, non-convex/self-crossing polygons,

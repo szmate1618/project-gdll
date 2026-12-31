@@ -16,19 +16,15 @@ constexpr int columnGap = 12, rowGap = 10;
 using Equipment = std::vector<StorageEquipment>;
 
 // A jacket can put its pockets on opposite hips, while a vest can keep a
-// whole bank of pouches together. Legacy panel coordinates stay independent.
+// whole bank of pouches together.
 std::vector<BodyStorageCard> groupPockets(const Equipment& equipment) {
     std::vector<BodyStorageCard> cards;
     for (std::size_t i = 0; i < equipment.size(); ++i) {
         const auto& slots = equipment[i].slots;
         std::map<std::pair<double, double>, std::size_t> anchors;
         for (std::size_t j = 0; j < slots.size(); ++j) {
-            const auto& anchor = slots[j].bodyAnchor;
-            if (!anchor) {
-                cards.push_back({i, {{j}}});
-                continue;
-            }
-            const auto [it, inserted] = anchors.emplace(std::pair{anchor->x, anchor->y}, cards.size());
+            const auto& anchor = slots[j].bodyAnchor.value();
+            const auto [it, inserted] = anchors.emplace(std::pair{anchor.x, anchor.y}, cards.size());
             if (inserted) cards.push_back({i, {}});
             cards[it->second].pockets.push_back({j});
         }
@@ -78,9 +74,9 @@ void measure(BodyStorageCard& card, const StorageEquipment& gear, int cell) {
 // Keep trying to fit the torso independently of that extra space.
 bool positionAtAnchor(BodyStorageCard& card, const StorageSlot& slot) {
     constexpr double scale = BodyStorageLayout::figureScale;
-    const auto& anchor = slot.bodyAnchor;
-    const double x = anchor ? width / 2 - anchor->x * scale * bodyDiagram::halfWidth : (slot.x + 1) * width / 2;
-    const double y = anchor ? anchor->y * scale * bodyDiagram::height : (slot.y + 1) * viewport / 2;
+    const auto& anchor = slot.bodyAnchor.value();
+    const double x = width / 2 - anchor.x * scale * bodyDiagram::halfWidth;
+    const double y = anchor.y * scale * bodyDiagram::height;
     card.left = std::clamp(int(std::round(x)) - card.width / 2, 0, width - card.width);
     card.top = std::max(0, int(std::round(y)) - card.height / 2);
     if (y > viewport) return false;

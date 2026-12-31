@@ -55,8 +55,7 @@ bool Network::send(HSteamNetConnection, const Message& message, bool) {
 int main(int argc, char** argv) {
     try {
         if (argc != 3) throw std::runtime_error("Test asset and fixture directory arguments missing");
-        // An overlay copy retains retired resources such as axe.tags.txt in
-        // the handshake. Exercise exactly the files in the current catalog.
+        // Isolate edits from previous runs and the source catalog.
         resources = std::filesystem::path(argv[2]) /
             ("catalog-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         require(std::filesystem::create_directories(resources), "Could not isolate starting weapon fixture");
@@ -114,37 +113,25 @@ int main(int argc, char** argv) {
         multiplayer::Scene changedCars(options);
         require(changedCars.fingerprint != scene.fingerprint && scene.vehicles->config(0).weightKg == capturedWeight,
                 "Vehicle config did not affect fingerprint or changed a running session");
-        auto fingerprint = changedCars.fingerprint;
-        for (const auto* suffix : {".inventory.toml", ".gameplay.toml", ".tags.txt"}) {
-            { std::ofstream file(resources / "storage/weapons" / (std::string("pistol") + suffix), std::ios::app);
-              file << "\n"; }
-            multiplayer::Scene changedDefinition(options);
-            require(changedDefinition.fingerprint != fingerprint,
-                    "Inventory, gameplay or tags file was omitted from the scene fingerprint");
-            fingerprint = changedDefinition.fingerprint;
-        }
-        for (const auto* suffix : {".inventory.toml", ".tags.txt"}) {
-            { std::ofstream file(resources / "storage/ammo" / (std::string("pistol_rounds") + suffix), std::ios::app);
-              file << "\n"; }
-            multiplayer::Scene changedAmmo(options);
-            require(changedAmmo.fingerprint != fingerprint,
-                    "Ammo descriptor or tags were omitted from the scene fingerprint");
-            fingerprint = changedAmmo.fingerprint;
-        }
-        for (const auto* suffix : {".inventory.toml", ".tags.txt"}) {
-            { std::ofstream file(resources / "storage/medical" / (std::string("bandage") + suffix), std::ios::app);
-              file << "\n"; }
-            multiplayer::Scene changedMedical(options);
-            require(changedMedical.fingerprint != fingerprint,
-                    "Medical descriptor or tags were omitted from the scene fingerprint");
-            fingerprint = changedMedical.fingerprint;
-        }
-        for (const auto* file : {"weapons/axe.inventory.toml", "weapons/axe.gameplay.toml", "weapons/sword.tags.txt",
+        const auto pistol = resources / "storage/weapons/pistol.inventory.toml";
+        std::ifstream input(pistol);
+        std::string pistolText((std::istreambuf_iterator<char>(input)), {});
+        input.close();
+        const std::string tag = "\"ranged\"";
+        const auto position = pistolText.find(tag);
+        require(position != std::string::npos, "Pistol descriptor lacks inline tags");
+        pistolText.replace(position, tag.size(), "\"test_tag\"");
+        { std::ofstream output(pistol); output << pistolText; }
+        auto fingerprint = multiplayer::Scene(options).fingerprint;
+        require(fingerprint != changedCars.fingerprint, "Editing only a tag must change the scene fingerprint");
+        for (const auto* file : {"weapons/pistol.gameplay.toml",
+                                 "ammo/pistol_rounds.inventory.toml", "medical/bandage.inventory.toml",
+                                 "weapons/axe.inventory.toml", "weapons/axe.gameplay.toml", "weapons/sword.inventory.toml",
                                  "items/arming_sword.inventory.toml", "items/arming_sword.acoustics.toml"}) {
             { std::ofstream definition(resources / "storage" / file, std::ios::app); definition << "\n"; }
-            multiplayer::Scene changedMelee(options);
-            require(changedMelee.fingerprint != fingerprint, "Melee resource was omitted from the scene fingerprint");
-            fingerprint = changedMelee.fingerprint;
+            multiplayer::Scene changed(options);
+            require(changed.fingerprint != fingerprint, "Storage definition was omitted from the scene fingerprint");
+            fingerprint = changed.fingerprint;
         }
         // A later join must use the session's fingerprinted starting definitions,
         // even if the source inventory is edited while the server is running.

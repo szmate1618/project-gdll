@@ -1,6 +1,7 @@
 #pragma once
 #include "mission.hpp"
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -13,7 +14,7 @@ public:
     ~BriefingView();
     void draw(const MissionStatus& status, std::uint32_t self, int width, int height);
     void pointer(float x,float y);
-    void setEditor(MenuView* menu,CharacterCreation* characters);
+    void setEditor(MenuView* menu, std::function<CharacterCreation&()> characters);
     void button(bool pressed,int button=0,int modifiers=0);
     void key(int code,int action,int modifiers=0);
     void character(unsigned codepoint);

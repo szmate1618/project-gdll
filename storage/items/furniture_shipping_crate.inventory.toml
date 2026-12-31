@@ -1,4 +1,4 @@
-schema_version = 2
+schema_version = 3
 id = "furniture_shipping_crate"
 name = "Wooden shipping crate"
 type = "equipment"

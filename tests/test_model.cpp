@@ -126,12 +126,11 @@ void testIndexWidthsAndHierarchy(Fixtures& files) {
             auto tagged=document;
             tagged["nodes"][1]["name"]="building_way_1_0_walls";
             tagged["nodes"][2]["name"]="building_way_2_0_walls";
-            tagged["meshes"][0]["extras"]["osm_building"]={{"version",1},{"type","garage"},{"levels","2"}};
+            tagged["meshes"][0]["extras"]["osm_building"]={{"version",2},{"type","garage"},{"levels","2"}};
             const auto typed=viewer::loadModel(files.write("osm-building",tagged,bytes));
             require(typed.buildingUses.size()==2 && typed.buildingUses.at("building_way_1_0").type=="garage" &&
                     typed.buildingUses.at("building_way_2_0").levels=="2","OSM use must survive shared meshes and transformed instances");
             auto activities=tagged;
-            activities["meshes"][0]["extras"]["osm_building"]["version"]=2;
             activities["meshes"][0]["extras"]["osm_building"]["activity_tags"]={{"shop","car_repair"},{"service","inspection;repair"}};
             const auto refined=viewer::loadModel(files.write("osm-building-activities",activities,bytes));
             require(refined.buildingUses.at("building_way_1_0").type=="garage" &&
@@ -146,9 +145,9 @@ void testIndexWidthsAndHierarchy(Fixtures& files) {
             expectError(files.write("osm-building-bad-activity",activities,bytes),"activity tag");
             activities["meshes"][0]["extras"]["osm_building"]["version"]=3;
             expectError(files.write("osm-building-unknown-version",activities,bytes),"osm_building");
-            tagged["meshes"][0]["extras"]["osm_building"]["version"]=3;
-            expectError(files.write("osm-building-version",tagged,bytes),"osm_building");
             tagged["meshes"][0]["extras"]["osm_building"]["version"]=1;
+            expectError(files.write("osm-building-version",tagged,bytes),"osm_building");
+            tagged["meshes"][0]["extras"]["osm_building"]["version"]=2;
             tagged["meshes"][0]["extras"]["osm_building"]["levels"]=2;
             expectError(files.write("osm-building-levels",tagged,bytes),"osm_building");
             auto basement = document;
@@ -211,13 +210,12 @@ void testIndexWidthsAndHierarchy(Fixtures& files) {
             require(model.draws[0].detailDistance == 0, "Legacy meshes must keep their normal visibility");
             auto detailed = document;
             detailed["meshes"][0]["extras"]["building_detail"] = {{"version", 1}, {"distance_m", 120}};
-            const auto overlays = viewer::loadModel(files.write("detail", detailed, bytes));
-            require(overlays.draws[0].detailDistance == 120 && overlays.draws[1].detailDistance == 120,
-                    "Detail metadata must survive loading and mesh instancing");
+            expectError(files.write("detail-v1", detailed, bytes), "building_detail");
             detailed["meshes"][0]["extras"]["building_detail"] = {
                 {"version", 2}, {"distance_m", 120}, {"group", "building_test"}, {"level", "far"}};
             const auto alternatives = viewer::loadModel(files.write("detail-v2", detailed, bytes));
-            require(alternatives.draws[0].lowDetail && alternatives.draws[0].detailGroup == "building_test",
+            require(alternatives.draws[0].lowDetail && alternatives.draws[0].detailGroup == "building_test" &&
+                    alternatives.draws[0].detailDistance == 120 && alternatives.draws[1].detailDistance == 120,
                     "Version 2 must load grouped low-detail alternatives");
             detailed["meshes"][0]["extras"]["building_detail"]["level"] = "near";
             const auto nearAlternatives = viewer::loadModel(files.write("detail-v2-near", detailed, bytes));
@@ -227,7 +225,7 @@ void testIndexWidthsAndHierarchy(Fixtures& files) {
             expectError(files.write("invalid-detail-level", detailed, bytes), "level");
             detailed["meshes"][0]["extras"]["building_detail"]["version"] = 3;
             expectError(files.write("unknown-detail-version", detailed, bytes), "building_detail");
-            detailed["meshes"][0]["extras"]["building_detail"] = {{"version", 1}, {"distance_m", -1}};
+            detailed["meshes"][0]["extras"]["building_detail"] = {{"version", 2}, {"distance_m", -1}};
             expectError(files.write("negative-detail-range", detailed, bytes), "positive");
             auto truncated = document;
             truncated["bufferViews"][0]["byteLength"] = 8;

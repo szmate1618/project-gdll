@@ -84,8 +84,7 @@ public:
     void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity, glm::vec3 angularVelocity = {});
     // Authority respawn. Discard driver inputs, gear changes and suspension
     // physics immediately, even when the previous driver was still moving.
-    // On a campaign restore, recover loose items embedded in the cab floor.
-    void resetParked(std::size_t car, const VehiclePose& start, BoxLayer* savedItems = nullptr);
+    void resetParked(std::size_t car, const VehiclePose& start);
     glm::vec3 velocity(std::size_t car) const;
     glm::vec3 pointVelocity(std::size_t car, glm::vec3 point) const;
     // Authority only. Local metres relative to the chassis at the time of contact.

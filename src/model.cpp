@@ -527,7 +527,8 @@ Model convert(const tinygltf::Model& source, std::vector<MapFloorplan>* plans) {
             if (mesh.extras.IsObject() && mesh.extras.Has("osm_building")) {
                 const auto& use=mesh.extras.Get("osm_building");
                 if (!use.IsObject() || !use.Has("version") || !use.Get("version").IsNumber() ||
-                        (use.Get("version").GetNumberAsDouble()!=1 && use.Get("version").GetNumberAsDouble()!=2) || !use.Has("type") || !use.Get("type").IsString() ||
+                        use.Get("version").GetNumberAsDouble()!=2 ||
+                        !use.Has("type") || !use.Get("type").IsString() ||
                         !use.Has("levels") || !use.Get("levels").IsString()) fail("Invalid osm_building metadata");
                 const auto name=node.name.empty() ? mesh.name : node.name;
                 const std::string suffix="_walls";
@@ -536,7 +537,7 @@ Model convert(const tinygltf::Model& source, std::vector<MapFloorplan>* plans) {
                 Model::BuildingUse metadata{use.Get("type").Get<std::string>(),use.Get("levels").Get<std::string>()};
                 // tinygltf drops empty extras objects. Missing activity_tags
                 // therefore means the source supplied no secondary evidence.
-                if (use.Get("version").GetNumberAsDouble()==2 && use.Has("activity_tags")) {
+                if (use.Has("activity_tags")) {
                     if (!use.Get("activity_tags").IsObject()) fail("Invalid osm_building activity_tags");
                     for (const auto& tag:use.Get("activity_tags").Get<tinygltf::Value::Object>()) {
                         if (!tag.second.IsString()) fail("Invalid osm_building activity tag value");
@@ -583,21 +584,19 @@ Model convert(const tinygltf::Model& source, std::vector<MapFloorplan>* plans) {
             if (mesh.extras.IsObject() && mesh.extras.Has("building_detail")) {
                 const auto& detail = mesh.extras.Get("building_detail");
                 if (!detail.IsObject() || !detail.Has("version") || !detail.Get("version").IsNumber() ||
-                    (detail.Get("version").GetNumberAsDouble() != 1.0 && detail.Get("version").GetNumberAsDouble() != 2.0) ||
+                    detail.Get("version").GetNumberAsDouble() != 2.0 ||
                     !detail.Has("distance_m") || !detail.Get("distance_m").IsNumber())
                     fail("Invalid building_detail mesh metadata");
                 detailDistance = asFloat(detail.Get("distance_m").GetNumberAsDouble(), "building detail distance");
                 if (detailDistance <= 0.0f) fail("Building detail distance must be positive");
-                if (detail.Get("version").GetNumberAsDouble() == 2.0) {
-                    if (!detail.Has("group") || !detail.Get("group").IsString() ||
-                        detail.Get("group").Get<std::string>().empty() ||
-                        !detail.Has("level") || !detail.Get("level").IsString())
-                        fail("Invalid building_detail group or level");
-                    detailGroup = detail.Get("group").Get<std::string>();
-                    const auto level = detail.Get("level").Get<std::string>();
-                    if (level != "near" && level != "far") fail("Invalid building_detail level");
-                    lowDetail = level == "far";
-                }
+                if (!detail.Has("group") || !detail.Get("group").IsString() ||
+                    detail.Get("group").Get<std::string>().empty() ||
+                    !detail.Has("level") || !detail.Get("level").IsString())
+                    fail("Invalid building_detail group or level");
+                detailGroup = detail.Get("group").Get<std::string>();
+                const auto level = detail.Get("level").Get<std::string>();
+                if (level != "near" && level != "far") fail("Invalid building_detail level");
+                lowDetail = level == "far";
             }
             for (const auto primitive : meshPrimitives[static_cast<std::size_t>(node.mesh)]) {
                 output.draws.push_back({primitive, transform, node.name.empty() ? mesh.name : node.name,

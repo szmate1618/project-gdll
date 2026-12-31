@@ -429,16 +429,6 @@ bool Weapons::storeWeapon(const Item& item, const WeaponItem& magazine) {
     weapon.readyAt = magazine.readyAt;
     return true;
 }
-bool Weapons::pickUp(const WeaponItem& item) {
-    if (reloading_ || item.slot>=weaponIds.size() || weapons_[item.slot].owned || item.loaded<0 ||
-        item.loaded>weapons_[item.slot].config.magazineCapacity || !std::isfinite(item.readyAt)) return false;
-    auto& weapon = weapons_[item.slot];
-    weapon.owned = true;
-    weapon.itemId = weaponIds[item.slot];
-    weapon.loaded = item.loaded;
-    weapon.readyAt = item.readyAt;
-    return equip(item.slot);
-}
 std::string Weapons::status() const {
     if (spraySlot(slot_)) return equipped().config.name + " | Hold left click to spray";
     if (slot_ == stakeSlot) return "Stake | F to throw";

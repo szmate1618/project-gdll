@@ -54,12 +54,12 @@ int main(int argc, char** argv) {
             ("editor-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(directory / "scenarios");
         std::ofstream(directory / "scenarios/idle.toml") <<
-            "version = 8\n[zombies.residents]\ncount = 7\nextra_per_survivor = 2\ncap = 15\n";
-        std::ofstream(directory / "scenarios/yards.toml") << "version=6\n[dogs.yards]\ncount=75\n";
-        std::ofstream(directory / "scenarios/z-recover.toml") << "[zombies.residents]\ncount = -1\n";
+            "version = 9\n[zombies.residents]\ncount = 7\nextra_per_survivor = 2\ncap = 15\n";
+        std::ofstream(directory / "scenarios/yards.toml") << "version = 9\n[dogs.yards]\ncount=75\n";
+        std::ofstream(directory / "scenarios/z-recover.toml") << "version = 9\n[zombies.residents]\ncount = -1\n";
         std::filesystem::create_directories(directory / "scenarios/racing");
         std::ofstream(directory / "scenarios/racing/circuit.toml") <<
-            "version = 7\nlevel = 'assets/test.glb'\n[race]\nvehicle = 'toyota_corolla_1999'\nlaps = 5\n"
+            "version = 9\nlevel = 'assets/test.glb'\n[race]\nvehicle = 'toyota_corolla_1999'\nlaps = 5\n"
             "start_finish = [[0,0],[8,0]]\ncheckpoints = [[[12,0],[12,8]]]\n"
             "[[race.starts]]\nposition = [2,-5]\nyaw = 0\n";
         std::unique_ptr<multiplayer::CharacterCreation> creation; // Must outlive the borrowed editor binding.
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
         bool invalidScenario = false;
         try { (void)menu.hostOptions(); } catch (const std::exception&) { invalidScenario = true; }
         require(invalidScenario, "A broken catalog scenario must still be validated at launch");
-        std::ofstream(directory / "scenarios/z-recover.toml") << "[zombies.residents]\ncount = 3\n";
+        std::ofstream(directory / "scenarios/z-recover.toml") << "version = 9\n[zombies.residents]\ncount = 3\n";
         menu.pointer(820.f / 960, 550.f / 600); menu.button(0,true,0); menu.button(0,false,0); draw(multiplayer::MenuScreen::Host);
         require(menu.takeCommand() == multiplayer::MenuCommand::StartHost && menu.hostOptions().scenario.filename() == "z-recover.toml",
                 "Repairing a catalog-time scenario error must allow retry without restarting the menu");
@@ -641,28 +641,22 @@ int main(int argc, char** argv) {
             const auto seedRun = [&](const char* name, std::uint32_t completed, std::int64_t played,
                                      bool singlePlayer = false, bool archived = false) {
                 const auto run = saves.create(name);
-                const auto path = campaignDirectory / (run.id + ".json");
+                const auto path = campaignDirectory / (run.id + ".run");
                 nlohmann::json data;
                 { std::ifstream input(path); input >> data; }
                 data["completed"] = completed;
                 data["last_played"] = fixtureNow - (600 - played) * 60000;
                 data["single_player"] = singlePlayer;
                 data["archived"] = archived;
-                std::ofstream(path) << data.dump();
+                std::ofstream(path,std::ios::binary) << data.dump() << '\n';
                 return saves.read(run.id);
             };
             const auto friends = seedRun("Friday friends", 1, 100);
             const auto solo = seedRun("Solo route", 0, 200, true);
             const auto finished = seedRun("Finished group", 3, 400);
             const auto archived = seedRun("Archived group", 1, 500, false, true);
-            const auto legacy = saves.create("Legacy group");
-            {
-                const auto path = campaignDirectory / (legacy.id + ".json");
-                nlohmann::json data;
-                { std::ifstream input(path); input >> data; }
-                data.erase("last_played"); data.erase("single_player"); data.erase("archived");
-                std::ofstream(path) << data.dump();
-            }
+            const auto unplayed = saves.create("Unused group");
+            std::ofstream(campaignDirectory / "previous.json") << R"({"version":3})";
             auto* context = Rml::GetContext("main-menu");
             auto* document = context->GetDocument(0);
             const auto element = [&](const char* id) -> Rml::Element& {
@@ -702,6 +696,8 @@ int main(int argc, char** argv) {
             require(menu.hostOptions(true).campaignRun == solo.id,
                     "Continue must select the displayed solo run for checkpoint review");
             draw(multiplayer::MenuScreen::Host);
+            require(element("campaign-error").GetInnerRML().find("Skipped") != std::string::npos &&
+                    std::filesystem::exists(campaignDirectory / "previous.json"), "Incompatible run was hidden without notice");
             require(runRow(archived.id) == nullptr && runRow(finished.id) != nullptr,
                     "The run list must hide archived runs while retaining completed runs");
             selectRun(friends.id);
@@ -724,9 +720,9 @@ int main(int argc, char** argv) {
             theme(true); draw(multiplayer::MenuScreen::Host);
             selectRun(finished.id);
             require(element("host-start").HasAttribute("disabled"), "Completed runs must not offer a launch");
-            selectRun(legacy.id);
-            require(saves.read(legacy.id).lastPlayed == 0 && !element("campaign-last-played").GetInnerRML().empty(),
-                    "Legacy runs must remain selectable without inventing a last-played date");
+            selectRun(unplayed.id);
+            require(saves.read(unplayed.id).lastPlayed == 0 && !element("campaign-last-played").GetInnerRML().empty(),
+                    "Unplayed runs must remain selectable without inventing a last-played date");
             clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
             key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
             require(menu.takeCommand() == multiplayer::MenuCommand::None && element("campaign-dialog").IsVisible(true),
@@ -736,24 +732,24 @@ int main(int argc, char** argv) {
                     "Escape must dismiss run management before returning to the main menu");
             clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
             clickElement(element("campaign-rename"), multiplayer::MenuScreen::Host);
-            key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("Legacy renamed"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
-            require(saves.read(legacy.id).name == "Legacy group", "Renaming must wait for its explicit save action");
+            key(GLFW_KEY_A, GLFW_MOD_CONTROL); type("Unused renamed"); key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
+            require(saves.read(unplayed.id).name == "Unused group", "Renaming must wait for its explicit save action");
             key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
-            require(saves.read(legacy.id).name == "Legacy renamed" && !element("campaign-dialog").IsVisible(true),
+            require(saves.read(unplayed.id).name == "Unused renamed" && !element("campaign-dialog").IsVisible(true),
                     "The focused rename action must persist the name and close management");
             clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
             capture("-campaign-manage-modern", multiplayer::MenuScreen::Host);
             capture("-campaign-manage-modern-small", multiplayer::MenuScreen::Host, 640, 400);
             clickElement(element("campaign-archive"), multiplayer::MenuScreen::Host);
-            require(saves.read(legacy.id).archived && runRow(legacy.id) == nullptr,
+            require(saves.read(unplayed.id).archived && runRow(unplayed.id) == nullptr,
                     "Archiving must preserve progress and remove the run from the active list");
             clickElement(element("campaign-show-archived"), multiplayer::MenuScreen::Host);
-            selectRun(legacy.id);
+            selectRun(unplayed.id);
             require(element("host-start").HasAttribute("disabled"), "Archived runs must be restored before continuing");
             capture("-campaign-archived-modern", multiplayer::MenuScreen::Host);
             clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
             clickElement(element("campaign-archive"), multiplayer::MenuScreen::Host);
-            require(!saves.read(legacy.id).archived, "Restore must return an archived run to active saves");
+            require(!saves.read(unplayed.id).archived, "Restore must return an archived run to active saves");
             clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
             clickElement(element("campaign-delete"), multiplayer::MenuScreen::Host);
             require(context->GetFocusElement() == &element("campaign-dialog-cancel"),
@@ -764,12 +760,12 @@ int main(int argc, char** argv) {
             require(context->GetFocusElement() == &element("campaign-dialog-cancel"), "Delete confirmation must trap Tab");
             capture("-campaign-delete-modern", multiplayer::MenuScreen::Host);
             key(GLFW_KEY_ENTER); draw(multiplayer::MenuScreen::Host);
-            require(saves.read(legacy.id).name == "Legacy renamed" && menu.takeCommand() == multiplayer::MenuCommand::None,
+            require(saves.read(unplayed.id).name == "Unused renamed" && menu.takeCommand() == multiplayer::MenuCommand::None,
                     "Default delete confirmation must cancel without changing the save or launching");
             clickElement(element("campaign-manage"), multiplayer::MenuScreen::Host);
             clickElement(element("campaign-delete"), multiplayer::MenuScreen::Host);
             clickElement(element("campaign-delete-confirm"), multiplayer::MenuScreen::Host);
-            require(!std::filesystem::exists(campaignDirectory / (legacy.id + ".json")) && saves.list().size() == 4,
+            require(!std::filesystem::exists(campaignDirectory / (unplayed.id + ".run")) && saves.list().size() == 4,
                     "Confirmed deletion must remove only the selected run");
             clickElement(element("campaign-new"), multiplayer::MenuScreen::Host);
             require(saves.list().size() == 4 && element("host-start").GetInnerRML().find("START NEW") != std::string::npos,
@@ -824,7 +820,11 @@ int main(int argc, char** argv) {
             }
             briefing.pointer(120.f/960,505.f/600); briefing.button(true); briefing.button(false);
             require(briefing.takeLeave(),"Briefing leave button is not clickable");
-            briefing.setEditor(&menu,creation.get());
+            unsigned editorRequests = 0;
+            briefing.setEditor(&menu,[&]() -> multiplayer::CharacterCreation& {
+                ++editorRequests;
+                return *creation;
+            });
             status.owner=1; status.onHold=true; status.missionName="Supply run";
             status.title="Máriabesnyő / Friday friends / 02 / Supply run";
             status.description=multiplayer::campaignMissionBriefing(1);
@@ -875,7 +875,9 @@ int main(int argc, char** argv) {
             require(reset && reset->action==multiplayer::MissionAction::Reset,
                 "A sustained hold did not confirm the owner's reset");
             render();
+            require(!editorRequests, "Opening a briefing unnecessarily loaded the whole character roster");
             press("briefing-pool");
+            require(editorRequests==1, "The switch dialog did not access the roster");
             render("pool");
             const auto count=creation->library().characters().size();
             briefing.key(GLFW_KEY_ESCAPE,GLFW_PRESS);

@@ -20,8 +20,8 @@ without a portal do not connect components. Construction is O(polygons + edges)
 and is independent of the 50,000-node query limit. Its temporary traversal
 stack is freed after initialization.
 
-All legacy triangle and convex polygon constructors/loaders build these labels;
-the default empty mesh has zero components. There is no binary format change,
+Both in-memory construction and GDNAV02 loading build these labels.
+The default empty mesh has zero components. There is no binary format change,
 rebake, obstacle removal or modification of polygon geometry/adjacency.
 
 Requests still validate finite inputs and locate both endpoints first. Blocked
@@ -137,7 +137,7 @@ benchmark validation/JSON/raster data, allocator metadata and process overhead.
 Live waypoint usage remains 444,784 B for formation and 568,192 B for random.
 
 All **six focused CTest suites pass**. New regressions cover portal-connected
-versus isolated/vertex-touching polygons, v1/v2 loader equivalence, a 50,001-node
+versus isolated/vertex-touching polygons, loaded triangle and quad records, a 50,001-node
 component, default empty mesh, all weighted/greedy/reopening search modes,
 zero-work cross-component rejection even with a one-record cap, finite/blocked
 status precedence, same-component cap enforcement, repeated state resets,

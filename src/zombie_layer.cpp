@@ -63,12 +63,6 @@ void ZombieLayer::enableNavigation(std::unique_ptr<ZombieNavigation> navigation)
     navigation_ = std::move(navigation);
 }
 
-void ZombieLayer::setScenarioDestinations(const std::vector<glm::vec3>& destinations) {
-    if (!navigation_ || destinations.size() != instances.size())
-        throw std::invalid_argument("Scenario destinations require navigation and one destination per zombie");
-    setScenarioRoutes(std::vector<std::optional<glm::vec3>>(destinations.begin(), destinations.end()));
-}
-
 void ZombieLayer::setScenarioRoutes(const std::vector<std::optional<glm::vec3>>& destinations) {
     if (destinations.size() != instances.size())
         throw std::invalid_argument("Scenario routes require one optional destination per zombie");

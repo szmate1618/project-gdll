@@ -49,7 +49,7 @@ ServerExit runServer(ServerOptions serverOptions, const ServerSettings& settings
     if (!selectedScenario && !serverOptions.scenario.empty()) selectedScenario = viewer::loadZombieScenarioConfig(serverOptions.scenario);
     if (selectedScenario) {
         // An omitted seed rolls once per session, including retries with a new roster.
-        if (selectedScenario->version >= viewer::namedZombieGroupsVersion && !selectedScenario->seed)
+        if (!selectedScenario->seed)
             selectedScenario->seed = std::random_device{}();
         if (selectedScenario->race) configureRaceSession(options, *selectedScenario->race);
     }
@@ -113,7 +113,7 @@ ServerExit runServer(ServerOptions serverOptions, const ServerSettings& settings
     using Clock = std::chrono::steady_clock;
     std::optional<diagnostics::Receiver> reports;
     if (!settings.loopbackOnly && settings.ownerKey == ResumeToken{} && serverOptions.reportRetentionDays > 0) {
-        reports.emplace(serverOptions.reportsDirectory.empty() ? userDataDirectory() / "received-reports" :
+        reports.emplace(serverOptions.reportsDirectory.empty() ? viewer::userDataDirectory() / "received-reports" :
                         serverOptions.reportsDirectory, serverOptions.reportRetentionDays);
     }
     struct Peer {

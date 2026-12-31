@@ -87,7 +87,7 @@ void scaledScenario(const std::filesystem::path& map, const std::filesystem::pat
 
 int main(int argc, char** argv) {
     try {
-        session_test::require(argc == 4, "Expected test map, version 8 scenario and zombie model");
+        session_test::require(argc == 4, "Expected test map, version 9 scenario and zombie model");
         scaledScenario(argv[1], argv[2], argv[3]);
         std::cout << "Scaled scenario discovery, deployment, late join and retries passed\n";
     } catch (const std::exception& error) {

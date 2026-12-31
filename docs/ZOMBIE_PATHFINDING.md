@@ -129,8 +129,9 @@ Seed zero is valid. Disconnected pairs are retained, and generation is untimed.
 `--heuristic-weight`. Exact endpoints and sampling metadata are saved in the
 result. See the sweep report for the complete comparison command.
 
-The loader accepts the original triangle `GDNAV01` and variable-edge polygon
-`GDNAV02` formats. The versioned binary records clearance settings and the
+The viewer, server and benchmark read `GDNAV02` polygon meshes. The baker
+produces a `GDNAV01` triangle intermediate for the merger. The versioned
+binary records clearance settings and the
 **SHA-256 of the exact input file bytes**. The benchmark rejects a replay whose hash differs from the
 mesh. Editing or reserializing a replay requires rebaking its matching mesh.
 Publication is atomic after topology, boundaries and area validation.
@@ -173,19 +174,14 @@ taskset -c 2 ./build/navmesh-navigation/benchmark_zombie_navmesh \
     build/navigation/results/no-trees/paths.json
 ```
 
-To bake a new cache from a prepared scene, use a new output path:
+To bake and merge a new runtime mesh from a prepared scene, use fresh output paths.
 
 ```bash
 .venv/bin/python tools/bake_zombie_navmesh.py \
     --scene build/navigation/fixtures/no-trees/scene/paths.json \
     --output build/navigation/results/rebake/world.navmesh --tile-size 256
-```
-
-To merge a triangle cache without rebaking the town:
-
-```bash
 .venv/bin/python tools/merge_zombie_navmesh.py \
-    --input build/navigation/fixtures/no-trees/cache/world.navmesh \
+    --input build/navigation/results/rebake/world.navmesh \
     --output build/navigation/results/merged-4.navmesh --max-vertices 4
 ```
 

@@ -815,7 +815,11 @@ AnimatedModel loadIdleModel(const std::filesystem::path& path, const std::string
 }
 
 AnimatedModel loadDogModel(const std::filesystem::path& path) {
-    return loadAnimated(path, "", true, true);
+    auto model = loadAnimated(path, "", true, true);
+    if (!model.walkClip) throw std::runtime_error("Dog model requires a walk clip: " + path.u8string());
+    if (!model.runClip) throw std::runtime_error("Dog model requires a run clip: " + path.u8string());
+    if (!model.attackLeftClip) throw std::runtime_error("Dog model requires an attack clip: " + path.u8string());
+    return model;
 }
 
 AnimatedModel loadZombieModel(const std::filesystem::path& path) {

@@ -1642,7 +1642,8 @@ void serverUndergrowth(const std::filesystem::path& asset) {
         auto& zombie=scene.zombies.instances.front();
         // Outside footstep range but inside the dry running or leafy walking
         // rustle radius, perpendicular to the zombie's view.
-        const float distance = running ? 40.f : 14.f;
+        // A 48 dB running step carries about 25 m and a 49 dB dry rustle about 28 m.
+        const float distance = running ? 26.5f : 14.f;
         zombie.transform=zombie.restTransform=zombie.restRoot=glm::translate(glm::mat4(1),glm::vec3(distance,0,0));
         scene.zombies.rebuildSpatialIndex();
         World world(scene); const auto id=world.join();

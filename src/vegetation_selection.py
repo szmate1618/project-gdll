@@ -48,17 +48,15 @@ def crop_sources(root, path, layer):
 
 
 def forest_sources(config, settings, resolve):
-    """Match the C++ forest loader, including the legacy bush atlas name."""
+    """Resolve the same texture paths as the C++ forest loader."""
     parent = config.parent
     tree = resolve(parent, settings.get("tree_asset", "assets/tree_impostor.glb"))
     dry = (resolve(parent, settings["dry_tree_asset"])
            if "dry_tree_asset" in settings else tree.parent / "dry_tree_impostor.glb")
     side = resolve(parent, settings.get("side_texture", "assets/forests/side.png"))
     top = resolve(parent, settings.get("top_texture", "assets/forests/top.png"))
-    key = "shrub_texture" if "shrub_texture" in settings else "bush_texture"
-    shrub = resolve(parent, settings[key]) if key in settings else side.parent / "shrub.png"
-    alternate = {"shrub.png": "bush.png", "bush.png": "shrub.png"}.get(shrub.name)
-    if not shrub.exists() and alternate and shrub.with_name(alternate).is_file():
-        shrub = shrub.with_name(alternate)
+    if "bush_texture" in settings:
+        raise ValueError("Unsupported bush_texture setting, use shrub_texture")
+    shrub = resolve(parent, settings["shrub_texture"]) if "shrub_texture" in settings else side.parent / "shrub.png"
     return [(tree, "tree"), (dry, "dry"), (side, "forest_volume"),
             (top, "forest_volume"), (shrub, "forest_shrub")]

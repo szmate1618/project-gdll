@@ -1,7 +1,6 @@
 #include "client/players.hpp"
 #include "player_fall_pose.hpp"
 #include "player_vitals.hpp"
-#include "application_paths.hpp"
 #include "resources.hpp"
 #include "collision_world.hpp"
 #include "day_night.hpp"

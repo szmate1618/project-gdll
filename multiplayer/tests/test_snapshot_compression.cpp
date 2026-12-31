@@ -212,6 +212,9 @@ void delayedAndInvalidReferences() {
     state.tick = 63;
     const auto current = pack(sender, state);
     require(receiver.unpack(current).value().tick == 63, "Mission restart failed");
+    sender.acknowledge(63, 0);
+    state.tick = 64;
+    require(!pack(sender, state).referenceTick, "An untagged receipt selected a mission dictionary");
     sender.acknowledge(63, 2);
 
     // An old independent update can arrive after a retry. Neither it nor a

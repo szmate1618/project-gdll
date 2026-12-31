@@ -12,10 +12,10 @@ client (single player/hosting), or dedicated server. The default is zero.
 `--zombie-count 0` in multiplayer. Joining clients adopt the host's dog count
 before loading assets and validating the content fingerprint.
 
-Version-6 scenarios can instead declare density-weighted dog packs with their
+Version-9 scenarios can instead declare density-weighted dog packs with their
 own exact counts and spawn regions. Authored packs override the manual dog
 count; scenarios without packs retain the controls above. See
-[dog scenario settings](ZOMBIE_NAVIGATION_RUNTIME.md#density-placed-dog-packs-version-6).
+[dog scenario settings](ZOMBIE_NAVIGATION_RUNTIME.md#density-placed-dog-packs).
 
 The original corridor scenario spreads its 500 dogs over the whole town according
 to family-house density; `gray-scott-corridors-2` uses 1,500 dogs with the same
@@ -62,7 +62,8 @@ Observations use the same distance-dependent cadence (10/5/1 Hz) and horizontal
 and remembered target position.
 Dog eye height is 0.55 meters. Investigation walks at 1.2 m/s; pursuit runs at
 3 m/s. Investigation selects **walk**, pursuit selects **run**, and bites take
-priority over locomotion. Legacy models lacking run retain the walk fallback.
+priority over locomotion. Each dog model must provide idle, walk, run
+and attack clips. The loader reports the missing clip and model path.
 Locomotion time advances by actual displacement divided by the clip's reference
 speed (1.2 m/s walk, 3 m/s run), so later gameplay speed changes proportionally
 change playback without rebaking. Pursuit and investigation stop when players

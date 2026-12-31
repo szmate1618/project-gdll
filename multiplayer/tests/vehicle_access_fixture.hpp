@@ -27,12 +27,13 @@ inline Command approach(Scene& scene, std::size_t seat, int offset = 0) {
     return command;
 }
 inline std::uint64_t walk(World& world, std::uint32_t id, Command command, std::uint32_t competitor=0) {
+    const auto attempt=world.snapshot(id).missionAttempt;
     command.sequence = world.players().at(id).resolved;
     for (int i=0;i<24;++i) {
         ++command.sequence;
         if (i==23) command.movement = {};
-        world.submit(id,Commands{{command}});
-        if (competitor) world.submit(competitor,Commands{{command}});
+        world.submit(id,Commands{{command},0,{},attempt});
+        if (competitor) world.submit(competitor,Commands{{command},0,{},attempt});
         world.step();
     }
     for (int i=0;i<50;++i) world.step();
@@ -41,9 +42,10 @@ inline std::uint64_t walk(World& world, std::uint32_t id, Command command, std::
 inline std::uint64_t drive(World& world, std::uint32_t id) {
     Command command;
     command.sequence = world.players().at(id).resolved+1;
+    const auto attempt=world.snapshot(id).missionAttempt;
     command.contextAction = true;
-    world.submit(id,Commands{{command}});
-    world.submit(id,Commands{{command}});
+    world.submit(id,Commands{{command},0,{},attempt});
+    world.submit(id,Commands{{command},0,{},attempt});
     world.step();
     return command.sequence;
 }

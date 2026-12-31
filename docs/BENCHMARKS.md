@@ -206,7 +206,7 @@ both zombie arguments with `--scenario "$dir/spread.toml"`. Keep the player
 spawn and walk arguments. Repeat with `count = 10000` for the smaller case.
 
 ```toml
-version = 4
+version = 9
 seed = 42
 
 [zombies.residents]
@@ -1164,8 +1164,7 @@ the camera coordinates, water companion fingerprint, and walking results.
 
 Use `--compare-cached-horizon SETTINGS --throughput` to test a saved
 graphics profile with distant scenery enabled. Pass the application's
-`settings.toml` path. As in the viewer, a missing file falls back to
-`graphics.toml` in the same directory. The harness reads the scene
+`settings.toml` path. The harness reads the scene
 resolution, cache distance, shadow casters, detail and ambient occlusion
 preferences. It does not update the profile.
 
@@ -1362,7 +1361,7 @@ for app in viewer multiplayer; do
   mkdir -p "$suite/$app/userdata"
   cp build/godollo_viewer "$suite/$app/"
 done
-cp build/userdata/graphics.toml "$suite/viewer/userdata/"
+cp build/userdata/settings.toml "$suite/viewer/userdata/"
 cp build/multiplayer/userdata/settings.toml "$suite/multiplayer/userdata/"
 for order in 0 3 1 4 2 5; do
   for app in multiplayer viewer; do

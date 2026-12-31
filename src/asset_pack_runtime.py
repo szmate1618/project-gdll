@@ -11,30 +11,30 @@ def collect_navigation(assets, map_path):
     replay = map_path.with_suffix(".navigation.json")
     metadata = mesh.with_name(mesh.name + ".json")
     if not any(path.exists() for path in (mesh, replay, metadata)):
-        return None  # Older/custom maps may have no authored scenario navigation.
+        return None  # Maps without authored navigation are allowed.
     assets.add(mesh)
     with mesh.open("rb") as stream:
         header = stream.read(128)
-    if len(header) != 128 or header[:8] not in (b"GDNAV01\0", b"GDNAV02\0"):
-        raise ValueError(f"Invalid navigation header: {mesh}")
+    if len(header) != 128 or header[:8] != b"GDNAV02\0":
+        raise ValueError(f"Invalid navigation header, expected GDNAV02 in {mesh}")
     vertices, polygons = struct.unpack_from("<II", header, 8)
     vertex_bytes, polygon_bytes = struct.unpack_from("<QQ", header, 80)
     if (not vertices or not polygons or vertex_bytes != vertices * 16
+            or not polygons * 28 <= polygon_bytes <= polygons * 52 or (polygon_bytes - polygons * 4) % 8
             or mesh.stat().st_size != 128 + vertex_bytes + polygon_bytes):
         raise ValueError(f"Navigation payload size mismatch: {mesh}")
-    if metadata.exists() or replay.exists():
-        document = assets.document(metadata)
-        if document["map_sha256"] != assets.files[map_path.resolve()]:
-            raise ValueError(f"Stale map fingerprint in {metadata}")
-        assets.add(mesh, document["output_sha256"])
-        if assets.reference(mesh.parent, document["source"]).resolve() != replay.resolve():
-            raise ValueError(f"Unexpected navigation replay path in {metadata}")
-        source = assets.document(replay)
-        assets.add(replay, document["source_sha256"])
-        if (header[96:].hex() != document["source_sha256"]
-                or source["map_sha256"] != assets.files[map_path.resolve()]
-                or document["format"] != header[:7].decode("ascii")):
-            raise ValueError(f"Navigation provenance mismatch: {mesh}")
+    document = assets.document(metadata)
+    if document["map_sha256"] != assets.files[map_path.resolve()]:
+        raise ValueError(f"Stale map fingerprint in {metadata}")
+    assets.add(mesh, document["output_sha256"])
+    if assets.reference(mesh.parent, document["source"]).resolve() != replay.resolve():
+        raise ValueError(f"Unexpected navigation replay path in {metadata}")
+    source = assets.document(replay)
+    assets.add(replay, document["source_sha256"])
+    if (header[96:].hex() != document["source_sha256"]
+            or source["map_sha256"] != assets.files[map_path.resolve()]
+            or document["format"] != header[:7].decode("ascii")):
+        raise ValueError(f"Navigation provenance mismatch: {mesh}")
     return mesh.relative_to(assets.root).as_posix()
 
 

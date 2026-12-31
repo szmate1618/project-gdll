@@ -142,7 +142,7 @@ def carve_terrain(terrain, xyz, faces, waters):
     del tree, shapes
     if not len(affected):
         return [], None
-    # The published GLB may contain duplicate edge vertices after basement cuts.
+    # Share vertices along patch edges before subdivision.
     vertices, remap = np.unique(xyz[faces[affected]].reshape(-1, 3), axis=0, return_inverse=True)
     half_steps = max(0, math.ceil(math.log2(max(terrain.dx, terrain.dy) / 1.25)))
     vertices, fine, history = _subdivide(

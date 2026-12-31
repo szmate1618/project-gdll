@@ -15,6 +15,7 @@ import time
 
 from zombie_loopback import write_glb
 
+from inventory_package import check_inventory_package
 from vehicle_package import check_vehicle_package
 
 
@@ -39,6 +40,11 @@ def check_credits(package):
             raise RuntimeError(f"Missing packaged UI in {document}")
     if not (package / "scenarios/campaign/mariabesnyo/scenario.toml").is_file():
         raise RuntimeError("Missing packaged campaign configuration")
+    previews = Path(__file__).resolve().parents[2] / "storage/previews"
+    for image in previews.glob("*.png"):
+        installed = package / "storage/previews" / image.name
+        if not installed.is_file() or installed.read_bytes() != image.read_bytes():
+            raise RuntimeError(f"Missing or changed catalog preview {image.name}")
     for color in ("red", "yellow", "blue", "white", "black", "beige"):
         for kind in ("inventory", "acoustics"):
             if not (package / "storage/items" / f"spray_{color}.{kind}.toml").is_file():
@@ -135,20 +141,7 @@ def check_credits(package):
     for name in ("doors.toml", "skills.toml", "skills/melee/punch.skill.toml", "skills/melee/kick.skill.toml"):
         if not (package / name).is_file():
             raise RuntimeError("Package is missing skill resource " + name)
-    for name in ("pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"):
-        for suffix in ("inventory.toml", "gameplay.toml", "acoustics.toml", "tags.txt"):
-            filename = f"storage/weapons/{name}.{suffix}"
-            if not (package / filename).is_file():
-                raise RuntimeError("Package is missing " + filename)
-    for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):
-        filename = f"storage/medical/bandage.{suffix}"
-        if not (package / filename).is_file():
-            raise RuntimeError("Package is missing " + filename)
-    for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "he_grenades", "molotovs"):
-        for suffix in ("inventory.toml", "acoustics.toml", "tags.txt"):
-            filename = f"storage/ammo/{name}.{suffix}"
-            if not (package / filename).is_file():
-                raise RuntimeError("Package is missing " + filename)
+    check_inventory_package(package)
     for name, credit in expected.items():
         path = package / "credits/assets" / name
         if credit not in path.read_text(encoding="utf-8"):
@@ -269,7 +262,7 @@ def main():
                     preferences = package / "userdata/settings.toml"
                     preferences.parent.mkdir(exist_ok=True)
                     preferences.write_text(
-                        'schema_version = 1\n[graphics]\nwindow_mode = "fullscreen"\nopengl_version = "4.3"\n'
+                        'schema_version = 2\n[graphics]\nwindow_mode = "fullscreen"\nopengl_version = "4.3"\n'
                         'render_resolution = "1280x720"\n'
                         'distant_scenery_meters = 0\nshadow_casters = "objects"\nskip_highest_detail = false\n'
                         'ambient_occlusion_quality = "balanced"\nremote_headlight_range_meters = 10\n'

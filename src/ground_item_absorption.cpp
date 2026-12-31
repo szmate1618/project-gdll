@@ -2,18 +2,13 @@
 #include "inventory/item_mass.hpp"
 #include "water_interaction.hpp"
 #include <box3d/box3d.h>
-#include <algorithm>
 #include <stdexcept>
 
 namespace viewer {
 namespace {
 bool absorbent(const Item& item,std::size_t part) {
     const auto& parts=item.inventory().model.parts;
-    if (part>=parts.size()) return false;
-    const auto& tags=parts[part].tags;
-    const auto has=[&](std::string_view tag) { return std::find(tags.begin(),tags.end(),tag)!=tags.end(); };
-    return has("absorbent") || has("rag") || has("bandage") ||
-        (parts.size()==1 && (item.hasTag("absorbent") || item.hasTag("rag") || item.hasTag("bandage")));
+    return part < parts.size() && parts[part].isAbsorbent();
 }
 bool soak(Item& item, std::size_t part, const std::string& tag) {
     try { item=item.withPartTag(part,tag).withTag(tag); }
@@ -28,8 +23,7 @@ bool soakCarriedCloth(PlayerInventory& inventory) {
         const auto& parts = item.inventory().model.parts;
         std::optional<Item> wet;
         for (std::size_t part=0; part<parts.size(); ++part) {
-            const auto& tags = parts[part].tags;
-            if (!absorbent(item,part) || std::find(tags.begin(),tags.end(),"soaked_water") != tags.end()) continue;
+            if (!parts[part].isAbsorbent() || parts[part].hasTag("soaked_water")) continue;
             if (!wet) wet = item;
             soak(*wet,part,"soaked_water");
         }
@@ -70,8 +64,7 @@ void GroundItems::wetCloth(const WaterWorld& water) {
         if (!water.empty()) {
             for (std::size_t j=0; j<parts.size(); ++j) {
                 if (!absorbent(item,j)) continue;
-                const auto& tags = item.inventory().model.parts[j].tags;
-                if (std::find(tags.begin(),tags.end(),"soaked_water")!=tags.end()) continue;
+                if (item.inventory().model.parts[j].hasTag("soaked_water")) continue;
                 const auto pose = bodies_.pose(i);
                 const auto& part = parts[j];
                 const auto center = pose.center + pose.rotation*part.center;

@@ -81,9 +81,4 @@ WheelTraction sampleWheelTraction(b3BodyId wheel, const WheelTraction& previous,
     result.lateralFriction = grip(lateralTireFriction, slidingLateralTireFriction, result.lateralSlip, result.forwardSpeed, .25f) * loadScale;
     return result;
 }
-WheelTraction sampleWheelTraction(b3BodyId wheel, WheelMotion previous) {
-    WheelTraction history;
-    history.longitudinalSliding = history.lateralSliding = previous == WheelMotion::Sliding;
-    return sampleWheelTraction(wheel, history);
-}
 } // namespace viewer

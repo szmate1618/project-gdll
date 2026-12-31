@@ -44,6 +44,11 @@ def inspect_glb(path: Path) -> dict:
             raise ValueError(f"{name}: expected a nonempty triangle mesh.")
         if not np.isfinite(mesh.vertices).all() or mesh.faces.min() < 0 or mesh.faces.max() >= len(mesh.vertices):
             raise ValueError(f"{name}: nonfinite coordinates or invalid face indices.")
+        if name.startswith("building_") and name.endswith("_doors"):
+            # Hinges and the bottom contour are extracted from shared indices.
+            # Check exported positions before merging vertices for shell validation.
+            if len(np.unique(mesh.vertices, axis=0)) != len(mesh.vertices):
+                raise ValueError(f"{name}: door triangles must share indices at coincident vertices.")
         if np.any(mesh.area_faces < 1e-10):
             raise ValueError(f"{name}: degenerate triangles.")
         vertices += len(mesh.vertices)

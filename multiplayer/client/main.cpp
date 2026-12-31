@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
             try { enabled = viewer::loadPrivacySettings(viewer::privacySettingsPath()).generateCrashDumps; }
             catch (const std::exception&) { std::cerr << "Cannot read privacy preferences. Crash capture disabled.\n"; }
             diagnostics = std::make_unique<multiplayer::diagnostics::Client>(
-                multiplayer::userDataDirectory() / "diagnostics", multiplayer::executableDirectory() / GD_CRASH_HANDLER, enabled);
+                viewer::userDataDirectory() / "diagnostics", viewer::executableDirectory() / GD_CRASH_HANDLER, enabled);
             menu = std::make_unique<multiplayer::GameMenu>(game.scene, enabled && !diagnostics->capturing());
             diagnostics->record("menu ready");
         }
@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
                     diagnostics->record(mode == multiplayer::GameMode::Join ? "join" :
                         mode == multiplayer::GameMode::Host ? "host" : "solo");
                     local.menu = menu->view();
-                    if (!options.hidden) local.characters = menu->characters();
+                    if (!options.hidden) local.characters = [&]() -> multiplayer::CharacterCreation& { return *menu->characters(); };
                 }
 #endif
                 if (mode == multiplayer::GameMode::SinglePlayer || mode == multiplayer::GameMode::Host) {

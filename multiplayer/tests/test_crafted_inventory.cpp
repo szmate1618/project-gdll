@@ -258,16 +258,15 @@ void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
             replica.allowsPickup(vest,{"",0,0,1,2},bottle),
             "Saved affinity must protect both cells and accept the matching supply");
 }
-void previousPainkillerCheckpoint() {
-    // Written by the version 4 encoder with one bruise and three hours of relief remaining.
-    auto save = multiplayer::decodeCheckpoint(
-        "040000000000000000000000000000000000000000000000000000000000000000000100000008006f70657261746f72"
-        "0000803f0000803f0000803f0000803f0000003f0000803f8988083c0000000001000040400100000001000000000000"
-        "0000034444c43dcdcccc3d3333133f000000000000000000000000000000000000000000000000000000000000000000"
-        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000");
+void painkillerCheckpoint() {
+    multiplayer::CampaignCheckpoint original;
+    auto& patient = original.operators["operator"].health;
+    patient.addInjury({viewer::InjuryBodyPart::LeftHand,viewer::InjuryType::Bruise,.1,.6});
+    patient.restorePainkiller({3, .2f});
+    auto save = multiplayer::decodeCheckpoint(multiplayer::encodeCheckpoint(original));
     auto& health = save.operators.at("operator").health;
-    require(health.painReliefHours() == 3 && health.painRelief() == .375f && health.takePainkiller() &&
-            std::abs(health.painRelief() - .575f) < 1e-6f, "Retain the old dose and allow a new dose alongside it");
+    require(health.painReliefHours() == 3 && health.painRelief() == .15f && health.takePainkiller() &&
+            std::abs(health.painRelief() - .35f) < 1e-6f, "Retain the old dose and allow a new dose alongside it");
     const auto updated = multiplayer::decodeCheckpoint(multiplayer::encodeCheckpoint(save));
     auto resumed = updated.operators.at("operator").health;
     resumed.advance(150, {}, true);
@@ -325,7 +324,7 @@ int main() {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         const auto catalog=viewer::loadPlayerInventory(root);
         readyAccessSnapshots(catalog);
-        previousPainkillerCheckpoint();
+        painkillerCheckpoint();
         carriedWeaponSnapshots(catalog, root);
         liquidTransfers(catalog);
         soakingTransfers(catalog);

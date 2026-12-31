@@ -61,6 +61,7 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
     ClientConnection link(network, "127.0.0.1:" + std::to_string(port), {fingerprint});
     Welcome identity;
     std::optional<PlayerState> state;
+    std::uint32_t attempt = 0;
     const auto receive = [&](double now) {
         link.update(now);
         auto messages = network.receive();
@@ -78,6 +79,7 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
                 require(snapshot->players.size() == 1 && snapshot->players.front().id == identity.player,
                         "Snapshot contains a different or duplicate player");
                 state = snapshot->players.front();
+                attempt = snapshot->missionAttempt;
                 link.receivedPlayerState();
             }
         }
@@ -86,6 +88,7 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
     const auto origin = state->movement.feet;
     for (unsigned batch = 0; batch < 4; ++batch) {
         Commands inputs;
+        inputs.missionAttempt = attempt;
         for (unsigned i = 0; i < 30; ++i) {
             auto& c = inputs.commands.emplace_back();
             c.sequence = batch * 30 + i + 1;
@@ -146,7 +149,7 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
                 "Owned items, quantities or placements changed");
     }
     Command command; command.sequence = 1;
-    network.send(resumed, Commands{{command}}, true);
+    network.send(resumed, Commands{{command},0,{},attempt}, true);
     waitFor([&] { poll(32.1); return state->resolved == 1; }, "Resumed input was not acknowledged");
     // One-way loss can leave the old socket connected even in a full lobby.
     Peer replacement(port, fingerprint, false, identity.token, 2);
@@ -224,6 +227,7 @@ void localClientTimeout(const ServerOptions& options, const std::string& fingerp
         require(guest.ended.empty() && !server.state().finished, "Local client timeout stopped hosting");
         if (Clock::now() - lastHeartbeat > std::chrono::milliseconds(100)) {
             Commands heartbeat; heartbeat.snapshotTick = guest.tick;
+            heartbeat.missionAttempt = guest.snapshotState->missionAttempt;
             guest.network.send(guest.connection, heartbeat, false);
             lastHeartbeat = Clock::now();
         }

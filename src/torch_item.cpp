@@ -6,26 +6,15 @@
 
 namespace viewer {
 namespace {
-bool tagged(const std::vector<std::string>& tags,std::string_view tag) {
-    return std::find(tags.begin(),tags.end(),tag)!=tags.end();
-}
-bool fuel(const std::vector<std::string>& tags) {
-    return tagged(tags,"soaked_gasoline") || tagged(tags,"soaked_alcohol") ||
-        tagged(tags,"soaked_ethanol") || tagged(tags,"soaked_isopropyl_alcohol");
-}
-bool burningPart(const Item& item,const ItemModelPart& part) {
-    if (tagged(part.tags,"soaked_water") ||
-        (item.inventory().model.parts.size()==1 && item.hasTag("soaked_water"))) return false;
-    const bool cloth=tagged(part.tags,"absorbent") || tagged(part.tags,"rag") || tagged(part.tags,"bandage");
-    if (cloth && fuel(part.tags)) return true;
-    // Legacy single-piece cloth items may carry only whole-item metadata.
-    return item.inventory().model.parts.size()==1 &&
-        (cloth || item.hasTag("absorbent")) && fuel(item.tags());
+bool burningPart(const ItemModelPart& part) {
+    return part.isAbsorbent() && !part.hasTag("soaked_water") &&
+        (part.hasTag("soaked_gasoline") || part.hasTag("soaked_alcohol") ||
+         part.hasTag("soaked_ethanol") || part.hasTag("soaked_isopropyl_alcohol"));
 }
 }
 bool itemHasTorchParts(const Item& item) {
     const auto& parts=item.inventory().model.parts;
-    return std::any_of(parts.begin(),parts.end(),[&](const auto& part) { return burningPart(item,part); });
+    return std::any_of(parts.begin(),parts.end(),burningPart);
 }
 const Item* equippedTorchItem(const Weapons& weapons,const PlayerInventory& inventory) {
     const Item* item=weapons.slot()<weaponIds.size() ? inventory.find(weapons.equipped().itemId) : weapons.meleeItem();
@@ -37,7 +26,7 @@ std::vector<TorchFlame> itemTorchFlames(const Item& item,const glm::mat4& modelT
     const auto& parts=item.inventory().model.parts;
     for (std::size_t index=0;index<parts.size();++index) {
         const auto& part=parts[index];
-        if (!burningPart(item,part)) continue;
+        if (!burningPart(part)) continue;
         const auto center=glm::vec3(modelToSpace*glm::vec4(part.center,1));
         float height=0,span=0;
         for (int corner=0;corner<8;++corner) {

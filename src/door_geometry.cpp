@@ -2,7 +2,6 @@
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -19,14 +18,10 @@ std::vector<Primitive> components(const Primitive& source) {
         return i;
     };
     const auto join = [&](std::size_t a, std::size_t b) { parent[root(b)] = root(a); };
-    // Support both indexed exports and older triangle-soup exports.
-    std::map<std::array<float, 3>, std::size_t> positions;
-    for (std::size_t i = 0; i < source.vertices.size(); ++i) {
-        const auto p = source.vertices[i].position;
+    for (const auto& vertex : source.vertices) {
+        const auto p = vertex.position;
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
             throw std::runtime_error("Door vertices must be finite");
-        const auto inserted = positions.emplace(std::array<float, 3>{p.x, p.y, p.z}, i);
-        if (!inserted.second) join(i, inserted.first->second);
     }
     if (source.indices.size() % 3) throw std::runtime_error("Door indices must contain triangles");
     for (std::size_t i = 0; i < source.indices.size(); i += 3) {
@@ -46,7 +41,11 @@ std::vector<Primitive> components(const Primitive& source) {
         part.indices.push_back(inserted.first->second);
     }
     std::vector<Primitive> result;
-    for (auto& entry : parts) result.push_back(std::move(entry.second));
+    for (auto& entry : parts) {
+        if (entry.second.indices.size() == 3)
+            throw std::runtime_error("Isolated door triangle. Rebuild the map with indexed door panels.");
+        result.push_back(std::move(entry.second));
+    }
     return result;
 }
 
@@ -70,14 +69,9 @@ DoorPanel describe(const Primitive& primitive, const DrawInstance& draw, std::si
         points.push_back(p);
     }
     // Find actual contour edges, excluding internal foundation-band seams.
-    // Weld positions here too: older triangle-soup exports duplicate vertices.
-    std::map<std::array<float, 3>, std::size_t> unique;
-    std::vector<std::size_t> canonical;
-    for (const auto p : points)
-        canonical.push_back(unique.emplace(std::array<float, 3>{p.x, p.y, p.z}, canonical.size()).first->second);
-    std::map<std::pair<std::size_t, std::size_t>, int> edges;
+    std::map<std::pair<std::uint32_t, std::uint32_t>, int> edges;
     for (std::size_t i = 0; i < primitive.indices.size(); i += 3) for (int j = 0; j < 3; ++j) {
-        const auto a = canonical[primitive.indices[i + j]], b = canonical[primitive.indices[i + (j + 1) % 3]];
+        const auto a = primitive.indices[i + j], b = primitive.indices[i + (j + 1) % 3];
         ++edges[std::minmax(a, b)];
     }
     for (const auto& edgeCount : edges) {

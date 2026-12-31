@@ -23,8 +23,13 @@ processes = []
 with tempfile.TemporaryDirectory(prefix="gdll-multiplayer-") as tmp:
     profiles = []
     for index, color in enumerate(([45, 180, 80], [180, 60, 160])):
-        profile = pathlib.Path(tmp) / f"character-{index}.json"
-        profile.write_text(json.dumps({"schema": "godollo.character", "version": 1, "resolution": 256,
+        profile = pathlib.Path(tmp) / str(index) / "character.json"
+        library = profile.parent / "characters"
+        (library / "current").mkdir(parents=True)
+        (library / "library.json").write_text(json.dumps({
+            "schema": "godollo.characters", "version": 1, "library": f"client-{index}", "active": "bot"}))
+        (library / "current/bot.json").write_text(json.dumps({
+            "schema": "godollo.character", "version": 2, "resolution": 256, "name": f"Bot {index}", "outfit": {},
             "face": "clown", "base": color, "brush": [20,30,40], "ink": [10,20,30],
             "paint": [[[0,32,200,30,40]], [], [], [], [], []]}))
         profiles.append(profile)

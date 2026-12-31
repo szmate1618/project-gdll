@@ -111,7 +111,7 @@ void walkEntrances(Scene& scene,const MissionStatus& status) {
 void definitionChecks(const std::filesystem::path& directory) {
     std::ifstream input(campaignConfigPath());
     std::string original{std::istreambuf_iterator<char>(input),{}};
-    // Keep a small version 4 fixture for scaling and migration, independent
+    // Keep a small fixture for scaling and routing, independent
     // of the current level's counts, density files and repeating routes.
     const auto groups=original.find("[mission.zombies.");
     const auto next=original.find("[[mission]]",groups);
@@ -141,7 +141,7 @@ destination = [37, -437, 57, -412]
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
     reject("version = 8","version = 9");
-    reject("version = 8","version = 7");
+    for (int version=1;version<8;++version) reject("version = 8","version = "+std::to_string(version));
     reject("start = \"ridge\"","start = \"checkpoint\"");
     reject("neighbor_weapons = true","neighbor_weapons = 1");
     reject("supplies_optional = true","supplies_optional = 1");
@@ -184,46 +184,11 @@ destination = [37, -437, 57, -412]
         const auto pos=original.find(field);
         original.erase(pos,original.find('\n',pos)-pos+1);
     };
-    const auto replace=[&](const std::string& old,const std::string& replacement) {
-        original.replace(original.find(old),old.size(),replacement);
-    };
-    const auto removeSection=[&](const std::string& first,const std::string& next) {
-        const auto begin=original.find(first);
-        original.erase(begin,original.find(next,begin)-begin);
-    };
-    removeSection("[location.extraction]","[location.checkpoint]");
-    removeSection("[location.ridge]","[location.cache]");
-    removeSection("supplies_optional = ","[mission.zombies.crossing]");
-    removeLine("neighbor_weapons = ");
-    replace("finish = \"extraction\"","finish = \"checkpoint\"");
-    replace("start = \"ridge\"","start = \"checkpoint\"");
-    replace("nine_crates","three_racks");
-    replace("version = 8","version = 7");
-    { std::ofstream out(path); out<<original; }
-    const auto previous=loadCampaignConfig(path);
-    check(!previous.neighborWeapons && !previous.optionalSupplies && previous.supplyStops.empty() &&
-          previous.extraction==previous.checkpoint && previous.supplyStart==previous.checkpoint,
-        "Version 7 must keep its single checkpoint and required truck cache");
-    reject("version = 7","version = 6");
-    removeLine("house_item = ");
-    removeLine("spray_cans = ");
-    original.replace(original.find("equipped_item"),std::string("equipped_item").size(),"starting_item");
-    const std::string currentVersion="version = 7";
-    original.replace(original.find(currentVersion),currentVersion.size(),"version = 6");
-    { std::ofstream out(path); out<<original; }
-    const auto legacy=loadCampaignConfig(path);
-    check(legacy.equippedItem.empty() && legacy.houseItem=="hunting_knife" && legacy.sprayCans.empty(),
-        "Legacy starting houses must keep the knife on the floor");
-    removeLine("pool_size = ");
-    removeLine("reverse_until = ");
     removeLine("failure_debriefing = ");
     removeLine("debriefing = ");
     const auto supply=original.find("[mission.zombies.crossing]");
     original.replace(supply,original.find("[[mission]]",supply)-supply,
         "[mission.zombies.lookouts]\ncount = 4\nmovement = 'idle'\nspawn = [-450,-490,-425,-465]\n");
-    original.replace(original.find("version = 6"),currentVersion.size(),"version = 4");
-    reject("version = 4","version = 3");
-    reject("movement = \"travel\"","movement = \"travel\"\nroute_mode = \"patrol\"");
     const auto slots="actor_slots = "+std::to_string(campaignConfig().slots);
     reject(slots,"actor_slots = 42");
     reject(slots,"actor_slots = "+std::to_string(maxOutdoorZombies+1));
@@ -249,13 +214,10 @@ destination = [37, -437, 57, -412]
     const auto config=loadCampaignConfig(path);
     check(config.missions[0].debriefing.empty() && config.missions[0].failureDebriefing.empty() &&
           !config.missions[1].debriefing.empty() && !config.missions[1].failureDebriefing.empty(),
-        "A missing legacy debriefing affected the following mission");
-    check(!config.housePoolSize && config.basilicaRoad==std::vector<glm::vec2>(config.road.rbegin(),config.road.rend()),
-        "Legacy definitions must retain the full reverse route and unbounded house pool");
+        "A missing debriefing affected the following mission");
     check(config.missions[0].zombies.count(8)==26,"A fixed campaign group must retain its authored population");
     auto patrol = original;
-    const std::string version = "version = 4", bend = "destination = [37, -437, 57, -412]";
-    patrol.replace(patrol.find(version), version.size(), "version = 5");
+    const std::string bend = "destination = [37, -437, 57, -412]";
     patrol.replace(patrol.find(bend), bend.size(),
         "destinations = [[37,-437,57,-412],[60,-435,70,-412]]\nroute_mode = 'patrol'");
     { std::ofstream out(path); out<<patrol; check(bool(out),"Cannot write patrol campaign fixture"); }
@@ -474,7 +436,7 @@ bool takeItem(Scene& scene,const viewer::GroundItem& item,viewer::PlayerInventor
 void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& directory,bool actualMap) {
     using namespace multiplayer;
     definitionChecks(directory);
-    CampaignSession session(scene,CampaignRun{"test-encounters","Encounters"});
+    CampaignSession session(scene,CampaignRun{{"test-encounters","Encounters"}});
     auto inventory=scene.initialInventory;
     auto weapons=scene.initialWeapons;
     std::vector<CampaignParticipant> team{{session.extraction(),true,&inventory,&weapons}};
@@ -643,6 +605,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             const auto box=scene.groundItems->rootBody(moved);
             check(box && glm::distance(box->pose.center,shifted)<.01f &&
                 location(status(),"Trail fork")==location(initial,"Trail fork"),"Map marker followed a moved crate");
+            const auto intact=held;
             // A player can remove every lid and still leave a resumable cache.
             held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
                 return entry.prototype.find("_crate_lid")!=std::string::npos;
@@ -651,17 +614,21 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             check(scene.groundItems->count()==31 && scene.groundItems->rootBody(moved) &&
                   glm::distance(scene.groundItems->rootBody(moved)->pose.center,shifted)<.01f,
                   "Restoring catalog crates replaced removed lids or moved the cache");
-            // Exercise the loose-cache upgrade with all supplies still in the field.
+            // Missing containers must not change the remaining items or allocate new IDs.
             held.ground.erase(std::remove_if(held.ground.begin(),held.ground.end(),[](const auto& entry) {
                 return entry.prototype.find("_crate")!=std::string::npos;
             }),held.ground.end());
             for (auto& entry:held.ground) entry.center.y-=.05f;
             session.prepare(1,1,&held);
-            check(scene.groundItems->count()==40,"Upgrading a loose cache reissued weapons");
+            check(scene.groundItems->count()==held.ground.size(),"Loading recreated missing crates");
             for (const auto& entry:held.ground) {
                 const auto item=scene.groundItems->rootBody(entry.id);
-                check(item && item->pose.center.y>entry.center.y+.1f,"Loose supplies were left beneath a crate");
+                check(item && glm::distance(item->pose.center,entry.center)<.001f,"Loading moved a loose supply");
             }
+            held.ground.clear();
+            session.prepare(1,1,&held);
+            check(!scene.groundItems->count(),"Loading repopulated an empty field");
+            session.prepare(1,1,&intact);
             settleCrates(scene);
         }
     }

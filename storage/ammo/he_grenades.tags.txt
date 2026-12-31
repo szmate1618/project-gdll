@@ -1,1 +1,0 @@
-ammo, grenade_ammo, explosive

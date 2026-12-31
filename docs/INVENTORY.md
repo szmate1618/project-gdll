@@ -41,8 +41,7 @@ N×M footprint, quantity unit and optional physical model, parsed from
 `<id>.inventory.toml`. `gameplay()` returns the
 actual `WeaponConfig`, parsed from `<id>.gameplay.toml`, including firing/ammo
 settings and grenade parameters. `tags()` and `hasTag()` use the descriptor's
-optional inline `tags` array, falling back to `<id>.tags.txt` when absent.
-Inline tags are authoritative; the two sources are never combined.
+required top-level `tags` array. Item descriptors use schema version 3.
 Combat's `Weapons` uses the same gameplay parser; there is no second inventory
 interpretation of the gameplay schema.
 
@@ -437,7 +436,7 @@ left or at the 60-point relief cap consume nothing.
 ## General equipment
 
 `[equipment.<instance-id>]` in `inventory.toml` references an `item` definition
-under `storage/items/`. These use inventory schema 2 with `type = "equipment"`,
+under `storage/items/`. These use inventory schema 3 with `type = "equipment"`,
 cell dimensions, tags and an acoustics sidecar, and have no weapon gameplay
 component or ammunition count. Each instance needs a placement. They are handled
 through the Object handling equipment drawer and ordinary ground-inventory
@@ -494,7 +493,10 @@ tag list. A liquid parcel hitting absorbent cloth adds `soaked_<liquid_id>` to
 the item and the contacted part, for example `soaked_gasoline`, `soaked_water`
 or `soaked_alcohol`. Liquid containers declare their material using
 `[liquid_container].liquid_id`; omitted IDs retain the gasoline default.
-Dry and soaked cloth stacks remain separate so merging cannot erase their state.
+Each cloth part carries its own absorbency and soaking tags, even on a
+single rag or bandage. Torch flames depend only on the part's tags. Whole-item
+tags still track stack state and water weight. Dry and soaked cloth stacks
+remain separate so merging cannot erase their state.
 
 Dropping absorbent cloth into [mapped water](VIEWER.md#water-queries-and-floating-objects)
 also adds `soaked_water` to the item and the submerged part. Chest-deep
@@ -512,4 +514,4 @@ flashlight preference. Flames follow the saved part and its grip motion,
 including on other players. Runtime item tags and part tags survive
 storage/ground transfers and multiplayer snapshots. Crafted saves use schema 5
 for part-local [blade edges and thrust points](../storage/SCHEMA.md#cutting-edges-and-thrust-points).
-Schema 1–4 files still load. Parts without authored colliders remain blunt.
+Earlier schema versions are rejected. Parts without authored colliders remain blunt.

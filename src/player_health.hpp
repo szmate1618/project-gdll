@@ -57,12 +57,12 @@ public:
         return std::min(maximumPainRelief, static_cast<float>(total));
     }
     // A snapshot can outlive the wounds that prompted a dose. Keep doses in
-    // order of expiry, including the original 50-point dose from older saves.
+    // order of expiry.
     void restorePainkiller(PainkillerDose dose) {
         if (!(dose.hoursRemaining > 0 && dose.hoursRemaining <= painReliefDurationHours) ||
             dose.hoursRemaining < painReliefHours() ||
-            (dose.strength != .5f && !(dose.strength >= strengthForMuscleMass(PlayerAttributes::maximumMuscleMass) &&
-                                       dose.strength <= strengthForMuscleMass(PlayerAttributes::minimumMuscleMass))))
+            !(dose.strength >= strengthForMuscleMass(PlayerAttributes::maximumMuscleMass) &&
+              dose.strength <= strengthForMuscleMass(PlayerAttributes::minimumMuscleMass)))
             throw std::invalid_argument("Invalid painkiller dose");
         doses_.push_back(dose);
     }

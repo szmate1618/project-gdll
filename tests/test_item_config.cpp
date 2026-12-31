@@ -108,9 +108,9 @@ void starterInventory() {
     const auto configured = viewer::loadInventoryContents(fixture.root).owned.at("pistol");
     require(configured.inventory().width == 3 && configured.gameplay().magazineCapacity == 7,
         "One loaded item must retain both independently configured components");
-    std::ofstream(fixture.root / "storage/weapons/pistol.tags.txt") << "  handgun ,\n ranged , utility \n";
+    fixture.replace("storage/weapons/pistol.inventory.toml", R"(["handgun", "ranged"])", "['handgun', 'ranged', 'utility']");
     require(viewer::loadInventoryContents(fixture.root).owned.at("pistol").tags() ==
-        std::vector<std::string>{"handgun", "ranged", "utility"}, "Tag parsing must trim whitespace and preserve order");
+        std::vector<std::string>{"handgun", "ranged", "utility"}, "Tag parsing must preserve descriptor order");
     fixture.replace("storage/items/arming_sword.inventory.toml", "grip_part = \"handle\"", "grip_part = \"guard\"");
     fixture.inventory("[weapons]\n[equipment.spare]\nitem='arming_sword'\n");
     const auto spare = viewer::loadInventoryContents(fixture.root).owned.at("spare");
@@ -224,7 +224,7 @@ void liquidContainers() {
 void craftingDefinitionsAndQuantities() {
     Fixture fixture;
     const std::string descriptor =
-        "schema_version=2\nid='test_tape'\nname='Test tape'\ntype='equipment'\n"
+        "schema_version=3\nid='test_tape'\nname='Test tape'\ntype='equipment'\n"
         "width=1\nheight=1\nstackable=true\nquantity_unit='m'\nmax_stack=50.0\n";
     const auto define = [&](const std::string& tags) {
         std::ofstream(fixture.root / "storage/items/test_tape.inventory.toml") << descriptor << "tags=" << tags << '\n';
@@ -242,9 +242,6 @@ void craftingDefinitionsAndQuantities() {
             viewer::formatItemQuantity(tape.inventory(),1001) == "1.001 m" &&
             viewer::formatItemQuantity(tape.inventory(),0) == "0 m",
         "Metre quantities must display their exact useful precision and unit");
-    std::ofstream(fixture.root / "storage/items/test_tape.tags.txt") << "invalid sidecar";
-    require(viewer::loadInventoryContents(fixture.root).owned.at("tape").hasTag("bind"),
-        "Inline tags must be authoritative when a legacy sidecar also exists");
     for (const auto* quantity : {"-1.0", "50.001", "0.0001", "inf", "nan", "'2'", "5000000"}) {
         fixture.inventory((std::string("[weapons]\n[equipment.tape]\nitem='test_tape'\nquantity=") + quantity + "\n").c_str());
         fixture.rejects("inventory.toml", "quantity");
@@ -276,7 +273,7 @@ void meleeDamageOverrides() {
     Fixture fixture;
     const auto directory=fixture.root/"storage/items";
     const auto file=directory/"test_damage.inventory.toml";
-    const std::string descriptor="schema_version=2\nid='test_damage'\nname='Test damage'\ntype='equipment'\n"
+    const std::string descriptor="schema_version=3\nid='test_damage'\nname='Test damage'\ntype='equipment'\n"
         "tags=['crafting']\nwidth=1\nheight=1\n";
     { std::ofstream output(file); output<<descriptor; }
     require(!viewer::loadItem(directory,"test_damage").inventory().meleeDamage,
@@ -360,7 +357,7 @@ void invalidDefinitions() {
     }
     {
         Fixture fixture;
-        fixture.replace("storage/weapons/pistol.inventory.toml", "schema_version = 2", "schema_version = 99");
+        fixture.replace("storage/weapons/pistol.inventory.toml", "schema_version = 3", "schema_version = 2");
         fixture.rejects("pistol.inventory.toml", "schema_version");
     }
     {
@@ -368,15 +365,10 @@ void invalidDefinitions() {
         fixture.replace("storage/weapons/pistol.inventory.toml", "weapon = \"pistol\"", "weapon = \"sniper\"");
         fixture.rejects("pistol.inventory.toml", "matching item/weapon IDs");
     }
-    for (const auto* tags : {"handgun, ,ranged", "handgun,handgun", "handgun,", "handgun,wrong tag"}) {
-        Fixture fixture;
-        std::ofstream(fixture.root / "storage/weapons/pistol.tags.txt") << tags;
-        fixture.rejects("pistol.tags.txt", "tag");
-    }
     {
         Fixture fixture;
-        std::filesystem::remove(fixture.root / "storage/weapons/pistol.tags.txt");
-        fixture.rejects("pistol.tags.txt", "read");
+        fixture.replace("storage/weapons/pistol.inventory.toml", "tags = ", "other = ");
+        fixture.rejects("pistol.inventory.toml", "tags");
     }
     {
         Fixture fixture;

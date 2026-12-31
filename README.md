@@ -172,18 +172,18 @@ TOML scenario. All 1,600 paths are calculated before simulation starts:
 ```
 
 The scenario defines named hordes with optional flat `spawn` and `destination`
-rectangles in world X/Z meters (X east, Z south). Scenario format version 5
-accepts meters only; geographic coordinates and the `coordinates` setting are
-rejected. `movement` defaults to `"idle"`: omitted spawn bounds choose random
+rectangles in world X/Z meters (X east, Z south). Standalone files require `version = 9`.
+Geographic coordinates and the `coordinates` setting are rejected.
+`movement` defaults to `"idle"`: omitted spawn bounds choose random
 safe positions, with no destination or path. Use `movement = "travel"` for
 random or authored destinations; `destination` is invalid for idle groups.
 Optional `spawn_density` and `destination_density` grayscale PNGs weight placement
 across those rectangles or the whole map. Invalid uniform or weighted endpoints
 search nearby valid positions within `placement_search_radius` (default 100 m).
-Explicit version 4 scenarios retain their original sampling without adjustment.
+Set that radius to zero to disable nearby adjustment.
 The [Gray–Scott scenario](scenarios/gray-scott-corridors/scenario.toml) combines
 2,000 uniform idle zombies, 50,000 density-weighted idle zombies, and 1,000 travellers.
-In scenario version 9, travel groups can visit an ordered list of `destinations`.
+Travel groups can visit an ordered list of `destinations`.
 Set `route_mode` to `"once"` (default), `"patrol"` to retrace the route, or
 `"circular"` to loop back to spawn. Try the [walker patrol example](scenarios/walker-patrol/scenario.toml).
 Walkers follow preplanned paths at any distance from the player.

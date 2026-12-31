@@ -43,9 +43,11 @@ void fuelAndComponentSelection() {
     const auto steel=clothOnStick("").withCrafting(steelModel,{{}});
     require(!viewer::itemHasTorchParts(steel),"A fuel-tagged solid steel part must not substitute for absorbent cloth");
     const auto bandage=viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT)/"storage/medical","bandage");
-    require(viewer::itemHasTorchParts(bandage.withTag("soaked_gasoline")) &&
-        !viewer::itemHasTorchParts(bandage.withTag("soaked_water")),
-        "Single-piece bandages must support legacy whole-item soaking tags and the same fuel rule");
+    require(!viewer::itemHasTorchParts(bandage.withTag("soaked_gasoline")),
+        "A whole-item tag alone cannot ignite a dry bandage");
+    const auto fueled = bandage.withPartTag(0,"soaked_gasoline");
+    require(viewer::itemHasTorchParts(fueled) && !viewer::itemHasTorchParts(fueled.withPartTag(0,"soaked_water")),
+        "Soaking and dousing a single bandage must use the same part as a composite torch");
 }
 void transformedFlameAnchor() {
     const auto item=clothOnStick("gasoline");

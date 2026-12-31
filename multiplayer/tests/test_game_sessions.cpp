@@ -382,7 +382,7 @@ int main(int argc, char** argv) {
             waitFor([&] { sleeper.poll(); return sleeper.id && sleeper.snapshots; }, "Sleep test player did not join");
             multiplayer::Command command; command.sequence=1;
             command.sleepAction=viewer::SleepAction{viewer::SleepActionKind::Suggest,sleeper.sleep.revision,30};
-            require(sleeper.network.send(sleeper.connection,multiplayer::Commands{{command}},true), "Sleep request send failed");
+            require(sleeper.network.send(sleeper.connection,multiplayer::Commands{{command},0,{},sleeper.snapshotState->missionAttempt},true), "Sleep request send failed");
             waitFor([&] { sleeper.poll(); return sleeper.sleep.sleeping; }, "Authority never started sleep");
             const auto sleepStart=Clock::now();
             waitFor([&] { sleeper.poll(); return !sleeper.sleep.sleeping; }, "Accelerated sleep never completed");

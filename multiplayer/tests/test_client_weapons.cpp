@@ -1129,7 +1129,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_F12, 0, GLFW_PRESS, 0);
             break;
         }
-        case 63: clickHud(420, 328); break; // Select 250 m.
+        case 63: clickHud(420, 312); break; // Select 250 m.
         case 64:
             checkSavedSettings(in, 250, 0);
             key(window, GLFW_KEY_F7, 0, GLFW_PRESS, 0);

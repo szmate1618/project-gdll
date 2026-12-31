@@ -18,17 +18,6 @@ void prepareFirearmColors(std::size_t slot, std::vector<Material>& materials) {
     }
 }
 }
-void Renderer::setDroppedWeapons(const DroppedWeapons& weapons, const std::array<Model,weaponIds.size()>& models) {
-    for (std::size_t i=0; i<models.size(); ++i) {
-        auto& gpu = droppedModels_[i];
-        if (!gpu.model.meshes.empty()) continue;
-        uploadModel(models[i],gpu.model);
-        prepareFirearmColors(i,gpu.model.materials);
-        gpu.draws = models[i].draws;
-        setupInstanceMatrices(gpu.model,gpu.instances);
-    }
-    droppedSource_ = &weapons;
-}
 void Renderer::setGroundItems(const GroundItems& items, const std::array<Model,weaponIds.size()>& models) {
     for (std::size_t i = 0; i < droppedModels_.size(); ++i) {
         auto& gpu = droppedModels_[i];
@@ -47,13 +36,11 @@ void Renderer::setGroundItems(const GroundItems& items, const std::array<Model,w
 }
 Renderer::ItemBatches Renderer::prepareDroppedWeapons(const glm::mat4& projectionView, bool estimateArea) {
     ItemBatches batches;
-    if ((!droppedSource_ || !droppedSource_->count()) && (!groundSource_ || !groundSource_->count())) return batches;
+    if (!groundSource_ || !groundSource_->count()) return batches;
     const Frustum frustum(projectionView);
     std::array<std::vector<glm::mat4>,weaponIds.size()+2> visible;
     std::map<std::string,std::vector<glm::mat4>> primitiveItems;
-    if (droppedSource_) for (const auto& pose : droppedSource_->poses())
-        if (frustum.intersects(pose.minimum,pose.maximum)) visible[pose.slot].push_back(pose.transform);
-    if (groundSource_) for (const auto& pose : groundSource_->poses()) {
+    for (const auto& pose : groundSource_->poses()) {
         if (pose.entry.item.inventory().liquidContainer) continue;
         if (!pose.panels.empty()) {
             for (const auto& panel : pose.panels) {

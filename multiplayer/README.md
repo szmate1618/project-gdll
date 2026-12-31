@@ -79,7 +79,7 @@ movement and navigation requirements. Malformed scenarios and missing navigation
 an explanation; starting rechecks the files and reports errors without losing the
 draft. Scenario selection never edits the source TOML.
 
-[Version 8 zombie groups](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups-version-8)
+Standalone scenarios require `version = 9`. [Zombie groups](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#independent-zombie-groups)
 use independent random sequences and distinct travel goals. For groups with
 `extra_per_survivor` and `cap`, setup shows the range from solo to a full team.
 The server selects the active count at deployment and keeps it until the next
@@ -89,11 +89,11 @@ attempt, even if players join or leave. Single Player uses the solo count.
 let travel groups visit multiple destinations, retrace their steps or loop
 back to spawn. The server plans the whole route before play starts.
 
-Version 6 and later scenarios may include named dog packs, optionally using density PNGs.
+Scenarios may include named dog packs, optionally using density PNGs.
 Their authored dog count is displayed in the Dogs selector, which becomes
 read-only for that scenario. Dog-only scenarios need no zombie groups; scenarios
 without dog packs keep the manual count. See the
-[dog scenario format](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#density-placed-dog-packs-version-6).
+[dog scenario format](../docs/ZOMBIE_NAVIGATION_RUNTIME.md#density-placed-dog-packs).
 
 Set **Birds** (flocks and bird attacks), **Starting time**, and **Day / night cycle**
 (20-minute day or fixed time). Choose **Start playing** for a private offline
@@ -218,28 +218,21 @@ builds use `build/multiplayer/userdata/`. The directory is created when needed.
 `characters/current/<id>.json` contains each named character's icon, colors and
 six paint layers plus an `outfit` object in profile version 2. Each equipped
 slot stores a stable garment ID and one to three RGB triples in channel order.
-An empty object means all six slots are empty. Version 1 saves open with work
-gloves. Saving uses compact painted-pixel runs and validated atomic replacement.
+An empty object means all six slots are empty. Saving uses compact painted-pixel runs and validated atomic replacement.
 `characters/retired/<id>.json` retains retired saves unchanged.
 `characters/library.json` records the active ID in its own versioned schema.
 
-On first opening, a valid old `character.json` is copied to
-`characters/current/legacy.json`, named **Survivor** if it had no name, and selected
-for gameplay. The original file is kept intact. Import runs only before the
-library is initialized, so retiring the imported character does not bring it
-back on restart. Malformed saves are reported and retained. `GD_CHARACTER_PROFILE`
-can select another legacy/base path; its parent contains the `characters` folder.
-For example, `GD_CHARACTER_PROFILE=/my/saves/character.json` stores the library in
-`/my/saves/characters/`. An unset or empty override uses the install-local default.
-Sessions continue to read an unmigrated single save when no library exists yet.
+The library manifest requires both the stable library ID and an active ID
+(empty when no character is selected). Session startup reads the manifest
+and only the chosen profile. Opening Characters validates the current roster,
+including names, outfits and paint runs. Unsupported profiles are reported
+and retained. Single `character.json` saves are ignored.
 
-Saves from older versions remain in `$XDG_DATA_HOME/godollo` (usually
-`~/.local/share/godollo`) on Linux or `%LOCALAPPDATA%/Godollo` on Windows.
-To carry them over, copy their `characters` folder into the game's `userdata`
-folder, including `library.json`, `current/`, and `retired/`. For a single old
-save, copy `character.json` into `userdata/` before opening Characters. You can
-also set `GD_CHARACTER_PROFILE` to the old `character.json` path to keep using
-that location. Existing user files are not moved automatically.
+`GD_CHARACTER_PROFILE` selects a base path. Its parent contains the `characters`
+folder. For example, `GD_CHARACTER_PROFILE=/my/saves/character.json` stores
+the library in `/my/saves/characters/`. An unset or empty override uses the
+install-local default. To move a current library, copy the whole `characters`
+folder including `library.json`, `current/` and `retired/`.
 
 The active character's outfit supplies local first-person clothing, including
 gloves and sleeves. Other players see the saved clothes, prints, dyes, face
@@ -627,9 +620,9 @@ applies immediately on your client and leaves the session fingerprint unchanged.
 Graphics and audio changes save automatically to `userdata/settings.toml` beside the client
 executable and load on the next launch. Explicit CLI display options override the
 save for that launch. **Reset Graphics** and **Reset Audio** apply and save defaults for their respective tabs.
-Existing `userdata/graphics.toml` render preferences are imported when the shared save is missing;
-the legacy window mode adopts the new maximized window default. Display choices saved
-in `userdata/settings.toml` continue to take precedence.
+The client reads only shared settings schema 2, with `graphics.window_mode`.
+Missing or unsupported settings use startup defaults. The old `graphics.toml`
+file is ignored.
 
 ## Linux client package
 
@@ -735,8 +728,12 @@ It writes `build/godollo-assets.zip`, shared by Windows and Linux. It includes
 the map (with embedded textures/geographic metadata), adjacent tree/pole/guardrail
 and car-placement layers, referenced tree models/forest textures, zombie, dog and
 vehicle models with their current LoDs, configuration and attribution. Published
-`.navmesh`, `.navigation.json` and `.navmesh.json` companions are included and
-checked against each other and the map. Scenario TOMLs are included for Host Game
+navigation requires a `GDNAV02` mesh and both `.navigation.json` and
+`.navmesh.json` companions. The packager verifies all three against each
+other and the map. Maps without navigation may omit the entire set unless
+the installed campaign requires it. The application build ships its synthetic
+`assets/test.navmesh` directly with the test level.
+Scenario TOMLs are included for Host Game
 setup, dedicated hosting and prototype-viewer use.
 
 The Actions application package already supplies executables, libraries,
@@ -1042,8 +1039,7 @@ and replays it only while unacknowledged. No cost is sent over the network.
 Player snapshots include confirmed melee-contact counters and the travel
 direction of the latest damaging zombie/dog hit for local camera feedback.
 Custom item records include per-component masses, tags, cutting edges, thrust
-points and optional melee damage. New custom TOML saves use schema 5 and
-still load schema 1–4 definitions.
+points and optional melee damage. Custom TOML saves require schema 5.
 Runtime [family-house floorplans](../docs/FLOORPLANS.md) are generated separately
 by each peer. Geometry is neither saved nor replicated; stable generated door
 IDs use the existing authoritative door-angle snapshots.
@@ -1239,9 +1235,8 @@ group starts resting. On natural completion it checks remaining injuries for
 splints and at most one additional dose. Guards joining sleep later get their
 own check at that point.
 
-Protocol 141 and campaign checkpoint version 5 preserve each active dose
-independently. The reader keeps the original strength and remaining time of a
-version 4 dose. Versions 1–3 retain their wound scores and start with no active dose.
+Live snapshots and campaign checkpoint version 7 preserve the strength and
+remaining duration of each active dose independently.
 
 Once everyone agrees, sleepers see a black screen with the remaining time
 and a Wake up control.
@@ -1596,9 +1591,9 @@ It restores the encoded snapshot before normal validation.
 The same records, precision and update schedule apply in either format.
 
 The server can reuse a previous snapshot as a compression dictionary only
-after the client acknowledges its exact tick in `Commands`. A receipt tagged
-with a different mission attempt is ignored. Zero retains compatibility with
-clients that omit the attempt number. The server prefers ticks
+after the client acknowledges its exact tick in `Commands`. Both commands
+and receipts must match the server's mission attempt exactly. Zero is valid
+before the first deployment and in sessions without missions. The server prefers ticks
 with the same distant or middle zombie groups, then the newest acknowledged
 tick. Each endpoint keeps at most 64 snapshots and 2 MiB of encoded payload
 per connection, restricted to the same mission attempt and 180 simulation ticks.

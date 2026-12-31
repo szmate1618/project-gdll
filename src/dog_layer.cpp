@@ -18,9 +18,9 @@ DogDetail dogCameraDetail(float distance) {
         distance < 90 ? DogDetail{2, 10} : DogDetail{3, 5};
 }
 const BakedAnimationClip* dogAnimationClip(const AnimatedModel& model, const DogInstance& dog) {
-    if (dog.attacking && model.attackLeftClip) return &*model.attackLeftClip;
-    if (dog.walking && dog.running && model.runClip) return &*model.runClip;
-    return dog.walking && model.walkClip ? &*model.walkClip : nullptr;
+    if (dog.attacking) return &model.attackLeftClip.value();
+    if (!dog.walking) return nullptr;
+    return dog.running ? &model.runClip.value() : &model.walkClip.value();
 }
 float dogAnimationFrame(const AnimatedModel& model, const DogInstance& dog, double seconds, float hz) {
     const auto* clip = dogAnimationClip(model, dog);
@@ -45,8 +45,6 @@ DogLayer loadDogLayer(const std::filesystem::path& directory, const std::vector<
     if (placements.empty()) return result;
     for (const auto& path : dogAssetPaths(directory)) {
         auto model = loadDogModel(path);
-        if (!model.walkClip) throw std::runtime_error("Dog model requires a walk clip: " + path.string());
-        if (!model.attackLeftClip) throw std::runtime_error("Dog model requires an attack clip: " + path.string());
         result.lodAssets.push_back(loadZombieLods(path, model, loadDogModel));
         VisibilityBounds animated{glm::vec3(std::numeric_limits<float>::max()), glm::vec3(std::numeric_limits<float>::lowest())};
         VisibilityBounds bind = animated;

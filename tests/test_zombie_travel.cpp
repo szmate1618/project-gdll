@@ -39,7 +39,7 @@ viewer::ZombieLayer traveler(glm::vec3 start,glm::vec3 goal) {
     instance.transform=instance.restTransform=instance.restRoot=glm::translate(glm::mat4(1),start);
     layer.rebuildSpatialIndex();
     layer.enableNavigation(std::make_unique<viewer::ZombieNavigation>(openMesh(),1));
-    layer.setScenarioDestinations({goal});
+    layer.setScenarioRoutes({goal});
     return layer;
 }
 constexpr float dt=1.f/60;

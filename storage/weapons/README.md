@@ -1,26 +1,23 @@
 # Weapon configuration
 
-Each weapon keeps its inventory description, gameplay settings and tags together
-under `storage/weapons/`:
+The `storage/weapons/` directory contains three files per weapon.
 
 ```text
-pistol.inventory.toml    Inventory name and N×M footprint (schema version 2)
+pistol.inventory.toml    Inventory name, tags and N×M footprint (schema version 3)
 pistol.gameplay.toml     Firing, ammo, muzzle and other gameplay settings
 pistol.acoustics.toml    Material, hollowness, size and physical impact sound settings
-pistol.tags.txt          Comma-separated category tags
 ```
 
 | Path | Responsibility |
 | --- | --- |
-| `storage/weapons/<id>.inventory.toml` | Item label, N×M cell footprint and gameplay reference |
+| `storage/weapons/<id>.inventory.toml` | Item label, tags, N×M cell footprint and gameplay reference |
 | `storage/weapons/<id>.gameplay.toml` | Weapon behavior and combat HUD label |
 | `storage/weapons/<id>.acoustics.toml` | Impact sound profile, shared with thrown/dropped instances |
-| `storage/weapons/<id>.tags.txt` | Shared tags for that weapon |
 | `inventory.toml` | Player ownership, loaded rounds, reserves, placements and action shortcuts |
 | `storage/equipment.toml`, `storage/backpacks.toml` | Available storage equipment and compartments |
 | `storage/loadout.toml` | Equipped backpack and body storage |
 
-## Inventory schema (v2)
+## Inventory schema (v3)
 
 Weapons and ammo each have a matching `<id>.acoustics.toml`. Acoustic settings
 load once per physics world, retain the item definition ID across renamed ammo
@@ -28,10 +25,11 @@ stacks, and participate in multiplayer fingerprints. See the
 [impact schema and playback behavior](../../docs/AUDIO.md#physical-impact-sounds).
 
 ```toml
-schema_version = 2
+schema_version = 3
 id = "pistol"
 name = "Pistol"
 type = "weapon"
+tags = ["handgun", "ranged"]
 weapon = "pistol"
 width = 2
 height = 1
@@ -73,21 +71,12 @@ standing error with sights raised. This optional number must be finite and in
 The sampled offset applies once to a whole shot, including a shotgun's pellet
 pattern. See [viewer accuracy behavior](../../docs/VIEWER.md#prototype-weapons-and-inventory).
 
-## Tags files
+## Item tags
 
-Weapons without inline tags read them from `<id>.tags.txt`. A typical file contains
-
-```text
-handgun, ranged
-```
-
-Use one or more comma-separated tags, without quotes. Surrounding spaces and
-newlines are trimmed. Tags contain lowercase letters, digits and underscores;
-empty values, duplicate tags and missing files are rejected. Descriptors may
-instead provide a nonempty inline `tags = ["crafting", "bind"]` array using
-the same tag syntax. Inline tags are authoritative when present; omitting them
-retains the sidecar source used by existing weapon definitions. Storage
-catalogs retain their independent version 1 schema.
+Every inventory descriptor requires a nonempty top-level `tags` array.
+Use unique strings containing lowercase letters, digits and underscores.
+Place them before the first TOML table. Each model part can also have its own
+tags. Storage catalogs retain their independent version 1 schema.
 
 | Weapon | Tags |
 | --- | --- |
@@ -218,7 +207,7 @@ file edits. Shortcuts preview and confirm equipment changes; runtime weapon
 ownership changes remain separate from the inventory model.
 
 Gameplay reads `storage/weapons/*.gameplay.toml` and ownership/ammo from `inventory.toml` at startup.
-Inventory descriptors, gameplay definitions, tag files and the player inventory
+Inventory descriptors, gameplay definitions and the player inventory
 are included in multiplayer fingerprints and content packs, with LF line endings
 for cross-platform byte consistency.
 

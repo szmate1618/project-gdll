@@ -238,9 +238,7 @@ World::World(Scene& scene, MissionOptions mission) : scene_(scene), birds_(scene
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).read(missionOptions_.campaignRun);
         campaign_=std::make_unique<CampaignSession>(scene,*campaignRun_);
         checkpoint_=decodeCheckpoint(campaignRun_->checkpoint);
-        const auto& legacy=scene_.legacyCampaignFingerprints;
-        if (!checkpoint_.fingerprint.empty() && checkpoint_.fingerprint!=scene_.fingerprint &&
-            std::find(legacy.begin(),legacy.end(),checkpoint_.fingerprint)==legacy.end())
+        if (!campaignRun_->checkpoint.empty() && checkpoint_.fingerprint!=scene_.fingerprint)
             throw std::runtime_error("Campaign checkpoint belongs to a different world configuration");
         held_=checkpoint_.deployedCount!=0;
         baseline_=campaignRun_->baseline;
@@ -333,7 +331,7 @@ void World::leave(std::uint32_t id) {
     }
 }
 void World::submit(std::uint32_t id, const Commands& commands) {
-    if (missionOptions_.enabled && commands.missionAttempt && commands.missionAttempt!=missionAttempt_) return;
+    if (commands.missionAttempt!=missionAttempt_) return;
     auto& player = players_.at(id);
     if (commands.snapshotTick > tick_) throw std::runtime_error("Client acknowledged a future snapshot");
     player.replication.acknowledgeSnapshot(commands.snapshotTick);

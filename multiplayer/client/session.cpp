@@ -947,12 +947,22 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         const auto& controller = prediction.controller();
         return viewer::sniperSwayScale(playerSpeed, controller.movementState().posture, controller.config());
     };
-    auto localAppearance = multiplayer::defaultCharacterAppearance();
+    // A hidden graphics capture has no one to press Ready. Use the same
+    // unattended deployment as a headless client on both sides of the link.
+    const bool interactiveBriefing = !options.headless && !options.hidden;
+    CharacterSelection selection;
+    CharacterAppearance localAppearance;
     std::optional<viewer::CharacterOutfit> clothes;
     std::string characterName;
     try {
-        localAppearance = multiplayer::loadSavedCharacterAppearance(multiplayer::resourceRoot(), multiplayer::characterProfilePath(), &characterName, &clothes);
+        selection = characterSelection(characterProfilePath(), interactiveBriefing);
+        localAppearance = loadSavedCharacterAppearance(resourceRoot(), selection.profile, &characterName, &clothes);
     } catch (const std::exception& error) {
+        if (interactiveBriefing && selection.libraryId.empty()) throw;
+        localAppearance = defaultCharacterAppearance();
+        selection.activeId.clear();
+        selection.profile.reset();
+        characterName.clear();
         std::cerr << "Character appearance: " << error.what() << "; using the default character\n";
 #ifdef MP_GRAPHICS
         if (log) log->record("default character fallback");
@@ -969,14 +979,10 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     multiplayer::CharacterAppearanceOutbox appearanceUpload;
     multiplayer::ClientCharacterAppearances appearances;
     auto localAppearanceBytes = std::make_shared<const std::vector<std::uint8_t>>(multiplayer::encodeCharacterAppearance(localAppearance));
-    // A hidden graphics capture has no one to press Ready. Use the same
-    // unattended deployment as a headless client on both sides of the link.
-    const bool interactiveBriefing = !options.headless && !options.hidden;
     Hello hello{scene.fingerprint, characterName, interactiveBriefing};
     hello.ownerKey=local.ownerKey;
     if (interactiveBriefing) {
-        CharacterLibrary library(characterProfilePath());
-        hello.libraryId=library.libraryId(); hello.operatorId=library.activeId();
+        hello.libraryId=selection.libraryId; hello.operatorId=selection.activeId;
     }
     ClientConnection link(network, options.address, std::move(hello), local.hostRejoin);
 #ifdef MP_GRAPHICS
@@ -1006,8 +1012,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
     std::unique_ptr<multiplayer::ArenaRecord> arenaRecord;
     if (options.arenaMode) {
         try {
-            const auto profile=multiplayer::activeCharacterProfile(multiplayer::characterProfilePath());
-            arenaRecord=std::make_unique<multiplayer::ArenaRecord>(profile.value_or(multiplayer::characterProfilePath()));
+            arenaRecord=std::make_unique<multiplayer::ArenaRecord>(selection.profile.value_or(characterProfilePath()));
         } catch (const std::exception& error) { std::cerr << "Arena record: " << error.what() << '\n'; }
     }
     double ownStateReceivedAt = 0;
@@ -1323,8 +1328,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         if (!can || !weaponDefinitions.equipSpray(*can))
                             throw std::runtime_error("Unknown spray can");
                     }
-                    if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned)
-                        weaponDefinitions.pickUp({p.slot,static_cast<int>(p.loaded),0});
+                    if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned) {
+                        const auto* item=scene.initialInventory.definition(viewer::weaponIds[p.slot]);
+                        if (!item || !weaponDefinitions.storeWeapon(item->renamed(p.equippedItem),
+                                {p.slot,static_cast<int>(p.loaded),0}))
+                            throw std::runtime_error("Invalid equipped weapon");
+                    }
                     if (!ready || p.slot != ownState.slot || p.equippedItem != ownState.equippedItem ||
                         p.vehicle != ownState.vehicle || p.seat != ownState.seat) {
                         in.sword.cancel(); localMeleeCommand = 0;
@@ -1473,7 +1482,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 }
 #ifdef MP_GRAPHICS
                 if (graphics.window && status->operatorRevision!=missionStatus.operatorRevision) {
-                    localAppearance=loadSavedCharacterAppearance(resourceRoot(),characterProfilePath(),&characterName,&clothes);
+                    selection=characterSelection(characterProfilePath());
+                    localAppearance=loadSavedCharacterAppearance(resourceRoot(),selection.profile,&characterName,&clothes);
                     localAppearanceBytes=std::make_shared<const std::vector<std::uint8_t>>(encodeCharacterAppearance(localAppearance));
                     appearanceUpload={};
                     appearanceUpload.push(0,localAppearanceBytes);

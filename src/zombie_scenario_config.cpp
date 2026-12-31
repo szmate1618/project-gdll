@@ -74,11 +74,9 @@ std::optional<ZombieHordeConfig::Rectangle> rectangle(const toml::table& table, 
     return std::nullopt;
 }
 
-void parseRoute(const toml::table& table, ZombieHordeConfig& horde, std::int64_t version,
+void parseRoute(const toml::table& table, ZombieHordeConfig& horde,
                 const std::filesystem::path& path, const std::string& prefix) {
     if (!table.contains("destinations") && !table.contains("route_mode")) return;
-    if (version < zombieRoutesVersion)
-        invalid(path, prefix + "destinations and route_mode require version = 9");
     if (horde.movement != ZombieScenarioMovement::travel)
         invalid(path, prefix + "destinations and route_mode require movement = 'travel'");
     if (table.contains("destinations")) {
@@ -141,8 +139,6 @@ std::size_t ZombieScenarioConfig::count(std::size_t survivors) const {
         if (horde.movement != ZombieScenarioMovement::idle && horde.movement != ZombieScenarioMovement::travel)
             throw std::invalid_argument("Zombie horde '" + horde.name + "' movement must be 'idle' or 'travel'");
         const bool route = !horde.destinations.empty() || horde.routeMode != ZombieRouteMode::once;
-        if (route && version < zombieRoutesVersion)
-            throw std::invalid_argument("Zombie horde '" + horde.name + "' destinations and route_mode require version = 9");
         if (horde.routeMode != ZombieRouteMode::once && horde.routeMode != ZombieRouteMode::patrol &&
             horde.routeMode != ZombieRouteMode::circular)
             throw std::invalid_argument("Invalid route_mode for zombie horde '" + horde.name + "'");
@@ -158,8 +154,6 @@ std::size_t ZombieScenarioConfig::count(std::size_t survivors) const {
         if (!horde.count || horde.count > zombieScenarioMaximumCount)
             throw std::invalid_argument("Zombie horde '" + horde.name + "' count must be between 1 and 100000");
         if (horde.scaling) {
-            if (version < namedZombieGroupsVersion)
-                throw std::invalid_argument("Zombie group scaling requires version = 8");
             if (horde.scaling->cap < horde.count || horde.scaling->cap > zombieScenarioMaximumCount ||
                 horde.scaling->extraPerSurvivor > zombieScenarioMaximumCount)
                 throw std::invalid_argument("Zombie horde '" + horde.name +
@@ -194,20 +188,17 @@ bool ZombieScenarioConfig::needsNavigation() const {
 }
 
 std::vector<ZombieHordeConfig> parseZombieHordes(const toml::table& zombies,
-    const std::filesystem::path& path, std::int64_t version) {
+    const std::filesystem::path& path) {
     std::vector<ZombieHordeConfig> hordes;
     for (const auto& [name, node] : zombies) {
         const auto* table = node.as_table();
         if (!table || name.str().empty())
-            invalid(path, "expected named [zombies.HORDE_NAME] tables; migrate old flat zombie settings to version 4");
+            invalid(path, "expected named [zombies.HORDE_NAME] tables");
         const auto prefix = "zombies." + std::string(name.str()) + ".";
         if (table->contains("coordinates"))
             invalid(path, prefix + "coordinates is no longer supported; scenarios use world X/Z meters only (X east, Z south)");
         checkKeys(*table, {"count", "spawn", "destination", "destinations", "route_mode", "movement", "spawn_density",
                           "destination_density", "placement_search_radius", "extra_per_survivor", "cap"}, path, prefix);
-        if (version == 4 && (table->contains("spawn_density") || table->contains("destination_density") ||
-                             table->contains("placement_search_radius")))
-            invalid(path, prefix + "density maps and placement_search_radius require version = 5");
         ZombieHordeConfig horde;
         horde.name = name.str();
         const auto count = requiredInteger(table->get("count"), path, prefix + "count");
@@ -215,8 +206,6 @@ std::vector<ZombieHordeConfig> parseZombieHordes(const toml::table& zombies,
             invalid(path, prefix + "count must be between 1 and 100000");
         horde.count = static_cast<std::size_t>(count);
         if (table->contains("extra_per_survivor") || table->contains("cap")) {
-            if (version < namedZombieGroupsVersion)
-                invalid(path, prefix + "extra_per_survivor and cap require version = 8");
             const auto extra = requiredInteger(table->get("extra_per_survivor"), path, prefix + "extra_per_survivor");
             const auto cap = requiredInteger(table->get("cap"), path, prefix + "cap");
             if (extra < 0 || extra > 100000) invalid(path, prefix + "extra_per_survivor must be between 0 and 100000");
@@ -233,8 +222,8 @@ std::vector<ZombieHordeConfig> parseZombieHordes(const toml::table& zombies,
         horde.destination = rectangle(*table, "destination", path, prefix);
         horde.spawnDensity = densityPath(*table, "spawn_density", path, prefix);
         horde.destinationDensity = densityPath(*table, "destination_density", path, prefix);
-        parseRoute(*table, horde, version, path, prefix);
-        horde.placementSearchRadius = placementRadius(*table,path,prefix,version == 4 ? 0.f : 100.f);
+        parseRoute(*table, horde, path, prefix);
+        horde.placementSearchRadius = placementRadius(*table,path,prefix,100.f);
         hordes.push_back(std::move(horde));
     }
     return hordes;
@@ -249,25 +238,14 @@ ZombieScenarioConfig loadZombieScenarioConfig(const std::filesystem::path& path)
     }
     checkKeys(document, {"version", "seed", "zombies", "dogs", "player", "level", "race"}, path);
     ZombieScenarioConfig config;
-    auto& version = config.version;
-    if (document.contains("version")) {
-        version = requiredInteger(document.get("version"), path, "version");
-        if (version == 3)
-            invalid(path, "scenario version 3 requires migration: set version = 4 and add movement = 'travel' "
-                "to each zombie group to preserve its existing routes");
-        if (version < 4 || version > zombieRoutesVersion)
-            invalid(path, "unsupported scenario version; expected version = 4 through 9 with world X/Z meters only");
-    }
-    if (version < 7 && (document.contains("race") || document.contains("level")))
-        invalid(path, "race and level require version = 7");
+    if (document["version"].value_exact<std::int64_t>() != 9)
+        invalid(path, "unsupported scenario version; expected version = 9");
     const auto* zombies = document["zombies"].as_table();
     const auto* dogs = document["dogs"].as_table();
     if (document.contains("zombies") && (!zombies || zombies->empty()))
         invalid(path, "expected at least one [zombies.HORDE_NAME] table");
-    if (document.contains("dogs")) {
-        if (version < 6) invalid(path, "dogs require version = 6");
-        if (!dogs || dogs->empty()) invalid(path, "expected at least one [dogs.PACK_NAME] table");
-    }
+    if (document.contains("dogs") && (!dogs || dogs->empty()))
+        invalid(path, "expected at least one [dogs.PACK_NAME] table");
     if (document.contains("race")) config.race = parseRaceScenarioConfig(document, path);
     else if (document.contains("level")) invalid(path, "level requires a [race] table");
     if (!zombies && !dogs && !config.race) invalid(path, "expected [zombies.HORDE_NAME] or [dogs.PACK_NAME] tables");
@@ -287,7 +265,7 @@ ZombieScenarioConfig loadZombieScenarioConfig(const std::filesystem::path& path)
             invalid(path, "seed must be between 0 and 4294967295");
         config.seed = static_cast<std::uint32_t>(seed);
     }
-    if (zombies) config.hordes = parseZombieHordes(*zombies, path, version);
+    if (zombies) config.hordes = parseZombieHordes(*zombies, path);
     if (dogs) for (const auto& [name,node] : *dogs) {
         const auto* table = node.as_table();
         if (!table || name.str().empty()) invalid(path,"expected named [dogs.PACK_NAME] tables");

@@ -578,7 +578,7 @@ if(BUILD_TESTING)
     add_test(NAME viewer_crafted_swing COMMAND test_crafted_swing)
 endif()
 
-add_library(viewer_objects STATIC src/building_shell.cpp src/building_use.cpp src/building_activity.cpp src/utility_floorplan.cpp src/building_sections.cpp src/building_storeys.cpp src/building_footprints.cpp src/player_house.cpp src/house_navigation.cpp src/house_navigation_geometry.cpp src/house_navigation_space.cpp src/prefab_floorplan.cpp src/apartment_layout.cpp src/house_polygon.cpp src/house_floorplan.cpp src/basic_floorplan.cpp src/small_building_floorplan.cpp src/low_rise_floorplan.cpp src/complex_floorplan.cpp src/open_building_layout.cpp src/authored_floorplan.cpp src/house_basement.cpp src/house_layout.cpp src/house_layout_rules.cpp src/house_upper_layout.cpp src/house_layout_geometry.cpp src/floorplan_layer.cpp src/interior_objects.cpp src/physics_scene.cpp src/dropped_weapons.cpp src/ground_items.cpp src/ground_item_acquisition.cpp src/canopy.cpp src/hand_inventory.cpp src/nail_placement.cpp src/binding_geometry.cpp src/binding_placement.cpp src/grip_placement.cpp src/crafting_interaction.cpp)
+add_library(viewer_objects STATIC src/building_shell.cpp src/building_use.cpp src/building_activity.cpp src/utility_floorplan.cpp src/building_sections.cpp src/building_storeys.cpp src/building_footprints.cpp src/player_house.cpp src/house_navigation.cpp src/house_navigation_geometry.cpp src/house_navigation_space.cpp src/prefab_floorplan.cpp src/apartment_layout.cpp src/house_polygon.cpp src/house_floorplan.cpp src/basic_floorplan.cpp src/small_building_floorplan.cpp src/low_rise_floorplan.cpp src/complex_floorplan.cpp src/open_building_layout.cpp src/authored_floorplan.cpp src/house_basement.cpp src/house_layout.cpp src/house_layout_rules.cpp src/house_upper_layout.cpp src/house_layout_geometry.cpp src/floorplan_layer.cpp src/interior_objects.cpp src/physics_scene.cpp src/ground_items.cpp src/ground_item_acquisition.cpp src/canopy.cpp src/hand_inventory.cpp src/nail_placement.cpp src/binding_geometry.cpp src/binding_placement.cpp src/grip_placement.cpp src/crafting_interaction.cpp)
 target_sources(viewer_objects PRIVATE src/player_grip.cpp src/window_shards.cpp src/window_save.cpp)
 target_link_libraries(viewer_objects PRIVATE viewer_fingerprints)
 target_sources(viewer_objects PRIVATE src/interior_furniture.cpp src/interior_wall_mount.cpp src/ground_item_mount.cpp)
@@ -900,7 +900,10 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/20k-horde/scenario.toml"
         "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/old-forest-damage/scenario.toml"
         "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/car-park-horde/scenario.toml"
-        "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/gray-scott-corridors/scenario.toml")
+        "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/gray-scott-corridors/scenario.toml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/gray-scott-corridors-2/scenario.toml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/walker-patrol/scenario.toml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/racing/town-circuit/scenario.toml")
     add_executable(test_zombie_scenario tests/test_zombie_scenario.cpp)
     target_link_libraries(test_zombie_scenario PRIVATE viewer_zombies)
     viewer_warnings(test_zombie_scenario)

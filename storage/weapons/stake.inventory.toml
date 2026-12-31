@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "stake"
 name = "Wooden stake"
 type = "weapon"
+tags = ["stake", "melee", "throwable", "two_handed"]
 weapon = "stake"
 width = 1
 height = 6

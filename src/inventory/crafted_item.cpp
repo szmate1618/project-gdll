@@ -47,14 +47,14 @@ toml::array array(glm::quat value) { return toml::array{double(value.w),double(v
 CraftedItemData read(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path)>2*1024*1024) throw std::runtime_error("Crafted item file is too large");
     const auto table=toml::parse_file(path.u8string());
-    const auto schema=table["schema_version"].value_or(0);
-    if (schema<1 || schema>5) throw std::runtime_error("Unsupported crafted item schema");
+    if (table["schema_version"].value_exact<std::int64_t>()!=5)
+        throw std::runtime_error("Unsupported crafted item schema; expected 5");
     CraftedItemData data;
     data.id=text(table,"id"); data.prototype=text(table,"prototype"); data.name=text(table,"name"); data.acoustics=text(table,"acoustics");
     data.width=table["width"].value_or(0); data.height=table["height"].value_or(0);
     if (table.contains("damage")) {
         const auto damage=table["damage"].value<double>();
-        if (schema<3 || !damage || !std::isfinite(*damage) || *damage<0 || *damage>1)
+        if (!damage || !std::isfinite(*damage) || *damage<0 || *damage>1)
             throw std::runtime_error("Invalid crafted item damage");
         data.meleeDamage=static_cast<float>(*damage);
     }
@@ -76,7 +76,7 @@ CraftedItemData read(const std::filesystem::path& path) {
         part.name=text(*entry,"name"); part.material=text(*entry,"material");
         if (entry->contains("tags")) {
             const auto* tags=(*entry)["tags"].as_array();
-            if (schema<4 || !tags) throw std::runtime_error("Invalid crafted part tags");
+            if (!tags) throw std::runtime_error("Invalid crafted part tags");
             for (const auto& node:*tags) {
                 const auto tag=node.value<std::string>();
                 if (!tag) throw std::runtime_error("Invalid crafted part tag");
@@ -89,12 +89,10 @@ CraftedItemData read(const std::filesystem::path& path) {
         part.shape=shape=="box" ? ItemModelShape::Box : ItemModelShape::Frustum;
         part.center=vector<3>(*entry,"center"); part.size=vector<3>(*entry,"size"); part.color=vector<3>(*entry,"color");
         part.topSize=vector<2>(*entry,"top_size"); part.rotation=quaternion(*entry,"rotation");
-        if (schema<5 && (entry->contains("blade_edges") || entry->contains("thrust_point")))
-            throw std::runtime_error("Melee colliders require crafted item schema 5");
         readMeleeColliders(*entry,part,path);
         if (entry->contains("mass_kg")) {
             const auto mass=(*entry)["mass_kg"].value<double>();
-            if (schema<3 || !mass || !std::isfinite(*mass) || *mass<=0 || *mass>1000)
+            if (!mass || !std::isfinite(*mass) || *mass<=0 || *mass>1000)
                 throw std::runtime_error("Invalid crafted item part mass");
             part.massKg=static_cast<float>(*mass);
         }
@@ -102,7 +100,7 @@ CraftedItemData read(const std::filesystem::path& path) {
     }
     if (model->contains("mesh")) {
         const auto* mesh=(*model)["mesh"].as_array();
-        if (!mesh || mesh->size()>4095 || mesh->size()%3 || (schema==1 && !mesh->empty()))
+        if (!mesh || mesh->size()>4095 || mesh->size()%3)
             throw std::runtime_error("Invalid custom item mesh");
         for (const auto& node:*mesh) {
             const auto* entry=node.as_table();
@@ -111,7 +109,7 @@ CraftedItemData read(const std::filesystem::path& path) {
         }
     }
     const auto* grips=table["grips"].as_array();
-    if (!grips || (schema==1 && grips->empty()) || grips->size()>8) throw std::runtime_error("Invalid crafted item grips");
+    if (!grips || grips->size()>8) throw std::runtime_error("Invalid crafted item grips");
     for (const auto& node:*grips) {
         const auto* entry=node.as_table();
         if (!entry) throw std::runtime_error("Invalid crafted item grip");

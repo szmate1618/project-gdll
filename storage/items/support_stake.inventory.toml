@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "support_stake"
 name = "Wooden support stake"
 type = "equipment"
+tags = ["stake", "support", "throwable"]
 width = 1
 height = 6
 

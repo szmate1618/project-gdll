@@ -19,7 +19,7 @@ public:
     std::filesystem::path preloadMap() const { return setup_.preloadMap(); }
     void refreshCampaignProgress();
     bool selectCampaignRun(const std::string& id);
-    const CampaignRun* latestCampaignRun() const;
+    const CampaignSummary* latestCampaignRun() const;
     std::string startLabel(bool singlePlayer) const;
     bool campaignDialogOpen() const;
     bool dismissCampaignDialog();

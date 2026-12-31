@@ -342,8 +342,8 @@ Json batchJson(const Batch& batch, const PathManager& manager, const Mesh& mesh,
         }
         route["length_m"] = length;
         if (batch.statuses[i] == Status::blockedEndpoint) {
-            const bool startMeshBlocked = mesh.locate(inputs[i].start) == noTriangle;
-            const bool goalMeshBlocked = mesh.locate(inputs[i].goal) == noTriangle;
+            const bool startMeshBlocked = mesh.locate(inputs[i].start) == noPolygon;
+            const bool goalMeshBlocked = mesh.locate(inputs[i].goal) == noPolygon;
             const bool startPhysicalBlocked = !geometry.clear(inputs[i].start, inputs[i].start);
             const bool goalPhysicalBlocked = !geometry.clear(inputs[i].goal, inputs[i].goal);
             route["navmesh_start_blocked"] = startMeshBlocked;

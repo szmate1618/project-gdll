@@ -1,6 +1,5 @@
 #include "character_skin.hpp"
 #include "character_profile.hpp"
-#include "character_library.hpp"
 #include "character_faces.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -19,15 +18,16 @@ CharacterAppearance flatten(const CharacterCanvas& canvas) {
 }
 }
 CharacterAppearance defaultCharacterAppearance() { return flatten(CharacterCanvas{}); }
-CharacterAppearance loadSavedCharacterAppearance(const std::filesystem::path& root, const std::filesystem::path& profile,
+CharacterAppearance loadSavedCharacterAppearance(const std::filesystem::path& root, const std::optional<std::filesystem::path>& active,
     std::string* name, std::optional<viewer::CharacterOutfit>* outfit) {
     CharacterCanvas canvas; std::string face;
     const auto faces = loadCharacterFaces(root);
     auto icon = faces.begin();
-    const auto active = activeCharacterProfile(profile);
     viewer::CharacterOutfit saved;
     std::optional<viewer::CharacterOutfit> clothes;
-    if (active && loadCharacterProfile(*active, canvas, face, name, &saved)) {
+    if (active) {
+        if (!loadCharacterProfile(*active, canvas, face, name, &saved))
+            throw std::runtime_error("Active character save is missing. Choose another in Characters.");
         clothes = saved;
         icon = std::find_if(faces.begin(), faces.end(), [&](const auto& candidate) { return candidate.id == face; });
         if (icon == faces.end()) throw std::runtime_error("Saved character face is unavailable");

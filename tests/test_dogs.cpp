@@ -169,8 +169,7 @@ void locomotion() {
     require(std::abs(viewer::dogAnimationFrame(asset,dog,100)-frame)<.0001f,"Run must loop without resetting the clock");
     dog.attacking = true;
     require(viewer::dogAnimationClip(asset,dog) == &*asset.attackLeftClip,"Bites must override locomotion");
-    dog.attacking = false; asset.runClip.reset();
-    require(viewer::dogAnimationClip(asset,dog) == &*asset.walkClip,"Legacy dog assets must retain walking fallback");
+
 }
 }
 int main(int argc,char** argv) {

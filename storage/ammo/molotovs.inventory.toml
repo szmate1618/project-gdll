@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "molotovs"
 name = "Molotov cocktails"
 type = "ammo"
+tags = ["ammo", "grenade_ammo", "incendiary"]
 ammo_type = "molotovs"
 width = 1
 height = 2

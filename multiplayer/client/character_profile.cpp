@@ -62,27 +62,26 @@ Json writeOutfit(const viewer::CharacterOutfit& outfit) {
 
 std::filesystem::path characterProfilePath() {
     if (const char* path = std::getenv("GD_CHARACTER_PROFILE"); path && *path) return std::filesystem::u8path(path);
-    return userDataDirectory() / "character.json";
+    return viewer::userDataDirectory() / "character.json";
 }
-bool loadCharacterProfile(const std::filesystem::path& path, CharacterCanvas& canvas, std::string& faceId,
-                          std::string* name, viewer::CharacterOutfit* outfit) {
-    if (!std::filesystem::exists(path)) return false;
+namespace {
+CharacterProfileInfo readProfile(const std::filesystem::path& path, CharacterCanvas* canvas) {
     if (std::filesystem::file_size(path) > 32 * 1024 * 1024) throw std::runtime_error("Character profile is too large");
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("Cannot read character profile");
     const auto document = Json::parse(input);
-    const int version = integer(document.at("version"), 2);
-    if (document.at("schema") != "godollo.character" || version < 1 ||
+    if (document.at("schema") != "godollo.character" || integer(document.at("version"), 2) != 2 ||
         integer(document.at("resolution"), CharacterCanvas::resolution) != CharacterCanvas::resolution)
         throw std::runtime_error("Unsupported character profile format");
     const auto id = document.at("face").get<std::string>();
     if (id.empty() || id.size() > 64 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
         throw std::runtime_error("Invalid character face identifier");
-    const auto clothes = version == 1 ? viewer::defaultCharacterOutfit() : readOutfit(document.at("outfit"));
-    CharacterCanvas loaded;
-    loaded.setBaseColor(color(document.at("base"))); loaded.setBrushColor(color(document.at("brush")));
-    loaded.setFaceColor(color(document.at("ink")));
-    auto layers = loaded.painting();
+    CharacterProfileInfo info{document.at("name").get<std::string>(), id, color(document.at("base")),
+                              color(document.at("ink")), readOutfit(document.at("outfit"))};
+    if (info.name.empty() || info.name.size() > 128) throw std::runtime_error("Invalid character name");
+    const auto brush = color(document.at("brush"));
+    std::array<viewer::ImageData, CharacterCanvas::faceCount> layers;
+    if (canvas) layers = canvas->painting();
     const auto& faces = document.at("paint");
     if (!faces.is_array() || faces.size() != CharacterCanvas::faceCount) throw std::runtime_error("Invalid character paint sides");
     for (int face = 0; face < CharacterCanvas::faceCount; ++face) {
@@ -94,16 +93,31 @@ bool loadCharacterProfile(const std::filesystem::path& path, CharacterCanvas& ca
             if (start < end || length == 0 || length > pixelsPerSide - start) throw std::runtime_error("Overlapping or out-of-bounds character paint");
             const auto ink = color(Json::array({run[2], run[3], run[4]}));
             end = start + length;
-            for (int pixel = start; pixel < end; ++pixel)
+            if (canvas) for (int pixel = start; pixel < end; ++pixel)
                 std::copy(ink.begin(), ink.end(), layers[face].rgba.begin() + pixel * 4);
         }
     }
-    loaded.restorePainting(layers);
-    const auto savedName = document.value("name", std::string("Survivor"));
-    if (savedName.size() > 128) throw std::runtime_error("Character name is too long");
-    canvas = std::move(loaded); faceId = id;
-    if (outfit) *outfit = clothes;
-    if (name) *name = savedName;
+    if (canvas) {
+        canvas->setBaseColor(info.base);
+        canvas->setBrushColor(brush);
+        canvas->setFaceColor(info.ink);
+        canvas->restorePainting(layers);
+    }
+    return info;
+}
+} // namespace
+CharacterProfileInfo readCharacterProfileInfo(const std::filesystem::path& path) {
+    return readProfile(path, nullptr);
+}
+bool loadCharacterProfile(const std::filesystem::path& path, CharacterCanvas& canvas, std::string& faceId,
+                          std::string* name, viewer::CharacterOutfit* outfit) {
+    if (!std::filesystem::exists(path)) return false;
+    CharacterCanvas loaded;
+    auto info = readProfile(path, &loaded);
+    canvas = std::move(loaded);
+    faceId = std::move(info.face);
+    if (outfit) *outfit = info.outfit;
+    if (name) *name = std::move(info.name);
     return true;
 }
 void saveCharacterProfile(const std::filesystem::path& path, const CharacterCanvas& canvas, const std::string& faceId,
@@ -122,9 +136,8 @@ void saveCharacterProfile(const std::filesystem::path& path, const CharacterCanv
         faces.push_back(std::move(runs));
     }
     Json document{{"schema", "godollo.character"}, {"version", 2}, {"outfit", writeOutfit(outfit)}, {"resolution", CharacterCanvas::resolution},
-                        {"face", faceId}, {"base", rgb(canvas.base())}, {"brush", rgb(canvas.brush())},
+                        {"name", name}, {"face", faceId}, {"base", rgb(canvas.base())}, {"brush", rgb(canvas.brush())},
                         {"ink", rgb(canvas.ink())}, {"paint", std::move(faces)}};
-    if (!name.empty()) document["name"] = name;
     if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path());
     const auto temporary = std::filesystem::u8path(path.u8string() + ".tmp");
     {
@@ -132,8 +145,7 @@ void saveCharacterProfile(const std::filesystem::path& path, const CharacterCanv
         if (!output || !(output << document.dump() << '\n') || !output.flush())
             throw std::runtime_error("Cannot write character profile");
     }
-    CharacterCanvas verified; std::string verifiedFace;
-    loadCharacterProfile(temporary, verified, verifiedFace);
+    readCharacterProfileInfo(temporary);
     replaceCharacterFile(temporary, path);
 }
 void replaceCharacterFile(const std::filesystem::path& temporary, const std::filesystem::path& path) {

@@ -189,7 +189,7 @@ Options parseOptions(int argc, char** argv, bool server, const std::optional<vie
 std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spawnEye,
                              const std::vector<std::filesystem::path>& content,
                              const std::string& generatedGeometryFingerprint,
-                             const viewer::MapSource* map, std::vector<std::string>* legacyCampaignFingerprints) {
+                             const viewer::MapSource* map) {
     // Fixed-width little-endian settings avoid platform/locale-dependent float formatting.
     static_assert(sizeof(float) == sizeof(std::uint32_t) && std::numeric_limits<float>::is_iec559);
     std::string identity;
@@ -241,13 +241,6 @@ std::string sceneFingerprint(const Options& o, std::size_t count, glm::vec3 spaw
     // File hashes are fixed-width hex strings; paths are deliberately excluded.
     if (map && !map->path().empty()) identity += map->sha256();
     for (const auto& file : content) identity += viewer::fileSha256(file);
-    // The physical player and pause protocol changes retained the same world.
-    // Recompute each compatible prefix over exactly the same settings and files.
-    if (legacyCampaignFingerprints) {
-        legacyCampaignFingerprints->clear();
-        if (o.campaignMode) for (auto version : {141u,142u})
-            legacyCampaignFingerprints->push_back(viewer::dataSha256(bytes(version) + identity));
-    }
     return viewer::dataSha256(bytes(protocolVersion) + identity);
 }
 
@@ -446,9 +439,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     std::vector<std::filesystem::path> definitions;
     for (const auto* directory : {"storage/weapons", "storage/ammo", "storage/medical", "storage/items"})
         for (const auto& entry : std::filesystem::directory_iterator(resourceRoot() / directory)) {
-            const auto filename = entry.path().filename().string();
-            const bool tags = filename.size() >= 9 && filename.compare(filename.size() - 9, 9, ".tags.txt") == 0;
-            if (entry.is_regular_file() && (entry.path().extension() == ".toml" || tags))
+            if (entry.is_regular_file() && entry.path().extension() == ".toml")
                 definitions.push_back(entry.path());
         }
     std::sort(definitions.begin(), definitions.end());
@@ -493,7 +484,7 @@ Scene::Scene(const Options& o, const ZombiePopulationLoader& populationLoader,
     }
     if (o.birds) content.push_back(resourceRoot() / "assets/pigeon/flock.json");
     fingerprint = sceneFingerprint(o, zombies.instances.size(), spawnEye, content, generatedGeometryFingerprint,
-                                   &mapSource, role == SceneRole::Authority ? &legacyCampaignFingerprints : nullptr);
+                                   &mapSource);
     zombieCollisions = std::make_unique<viewer::ZombiePlayerCollision>(zombies, role == SceneRole::Replica);
     collision->setCharacterContacts(zombieCollisions->source());
     std::cout << "Scene ready: " << zombies.instances.size() << " zombies, " << dogs.instances.size() << " dogs, fingerprint " << fingerprint << '\n';

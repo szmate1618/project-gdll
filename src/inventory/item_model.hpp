@@ -6,6 +6,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace viewer {
@@ -28,6 +29,8 @@ struct ItemModelPart {
     // or all omit it for legacy material/volume estimation.
     std::optional<float> massKg{};
     std::vector<std::string> tags{}; // Material/component identity and runtime state, such as soaked_gasoline.
+    bool hasTag(std::string_view tag) const;
+    bool isAbsorbent() const;
     // Metres from this part's centre, before its rotation. These move with
     // the part through assembly. Only swings use edges and only thrusts use the point.
     std::vector<BladeEdge> bladeEdges{};

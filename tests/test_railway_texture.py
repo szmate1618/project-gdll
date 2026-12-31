@@ -192,6 +192,16 @@ class TexturePublicationTests(unittest.TestCase):
             for data in previous.values():
                 self.assertIn(data, backups)
 
+    def test_standalone_navigation_blocks_map_replacement(self):
+        nav = self.map.with_suffix(".navmesh")
+        prepare_navmesh(self.map, nav)
+        self.map.with_suffix(".navigation.json").unlink()
+        self.map.with_suffix(".navmesh.json").unlink()
+        original = self.map.read_bytes(), nav.read_bytes()
+        with self.assertRaisesRegex(ValueError, "Incomplete navigation"):
+            apply_railway_texture(self.map, self.config)
+        self.assertEqual((self.map.read_bytes(), nav.read_bytes()), original)
+
     def test_navigation_provenance_matches_updated_map(self):
         nav = self.map.with_suffix(".navmesh")
         previous = prepare_navmesh(self.map, nav)

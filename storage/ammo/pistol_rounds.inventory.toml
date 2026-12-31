@@ -1,7 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "pistol_rounds"
 name = "Pistol rounds"
 type = "ammo"
+tags = ["ammo", "pistol_ammo"]
 ammo_type = "pistol_rounds"
 width = 1
 height = 1

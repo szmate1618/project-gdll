@@ -283,7 +283,7 @@ void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 v
     // Mission restarts may reposition an already parked vehicle.
     impl_->checkedPlacements = std::min(impl_->checkedPlacements,index);
 }
-void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start,BoxLayer* savedItems) {
+void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start) {
     setPose(index,start,{});
     setDriven(index,false);
     impl_->cars[index]->radioOn = false;
@@ -292,25 +292,6 @@ void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start,BoxLay
         impl_->park(index);
         auto& active=impl_->simulated;
         active.erase(std::remove(active.begin(),active.end(),index),active.end());
-    }
-    auto& car=*impl_->cars[index];
-    if (savedItems && car.collision.cabin) {
-        // Older death drops used the seated controller's virtual feet. Only
-        // lift centres buried in the floor slab, leaving road and bed loot alone.
-        const auto& cabin=*car.collision.cabin;
-        const auto& frame=start.chassis;
-        const auto radius=car.collision.radius;
-        for (const auto& item:savedItems->query(frame.center-radius,frame.center+radius)) {
-            const auto p=glm::inverse(frame.rotation)*(item.center-frame.center);
-            if (p.y<=cabin.underside || p.y>=cabin.minimum.y ||
-                p.x<=cabin.minimum.x || p.x>=cabin.maximum.x ||
-                p.z<=cabin.minimum.z || p.z>=cabin.maximum.z) continue;
-            // Articulated cloth cannot be moved by repositioning just its root.
-            if (b3Shape_GetFilter(savedItems->colliderShape(item.index,0)).categoryBits & canopyBodyCategory) continue;
-            car.setCabinContacts(true);
-            if (auto drop=cabinDrop(index,p.x<0 ? 0 : 1,item.halfExtents*2.f))
-                savedItems->setPose(item.index,drop->center,drop->rotation);
-        }
     }
     // On checkpoint restore the items and fallen operators already exist.
     // Resolve their contacts at the saved transform before the first solve.
@@ -507,7 +488,7 @@ int VehicleLayer::groundedWheels(std::size_t index) const {
     int count = 0;
     const auto& car = *impl_->cars.at(index);
     for (std::size_t i=0; i<car.collision.tires.size(); ++i)
-        if (sampleWheelTraction(car.wheels[i], WheelMotion::Rolling).motion != WheelMotion::Airborne) ++count;
+        if (sampleWheelTraction(car.wheels[i]).motion != WheelMotion::Airborne) ++count;
     return count;
 }
 bool VehicleLayer::overlaps(glm::vec3 minimum,glm::vec3 maximum) const {

@@ -1,4 +1,4 @@
-version = 4
+version = 9
 seed = 42
 
 [player]
@@ -8,11 +8,13 @@ spawn = [2258.579, 2258.579]
 orientation = [45.0, 0.0]
 
 [zombies.roamers]
+placement_search_radius = 0
 count = 1000
 movement = "travel"
 # Omitted spawn and destination bounds allow valid positions across the map.
 
 [zombies.crossing_horde]
+placement_search_radius = 0
 count = 600
 movement = "travel"
 # World X/Z meters: X east, Z south; [min_x, min_z, max_x, max_z].

@@ -13,7 +13,7 @@ namespace {
 void text(Rml::Element& element, const std::string& value) {
     element.SetInnerRML(Rml::StringUtilities::EncodeRml(value));
 }
-std::string lastPlayed(const CampaignRun& run) {
+std::string lastPlayed(const CampaignSummary& run) {
     if (!run.lastPlayed) return "Not played yet";
     const auto timestamp = static_cast<std::time_t>(run.lastPlayed / 1000);
     const auto* local = std::localtime(&timestamp);
@@ -31,12 +31,12 @@ Rml::Element& CampaignRunView::element(const char* id) const {
     if (!result) throw std::runtime_error(std::string("Missing campaign element: ") + id);
     return *result;
 }
-const CampaignRun* CampaignRunView::selectedRun() const {
+const CampaignSummary* CampaignRunView::selectedRun() const {
     if (choosingRun_) return nullptr;
     const auto found = std::find_if(runs_.begin(), runs_.end(), [&](const auto& run) { return run.id == setup_.campaignRun; });
     return found == runs_.end() ? nullptr : &*found;
 }
-const CampaignRun* CampaignRunView::latestRun() const {
+const CampaignSummary* CampaignRunView::latestRun() const {
     const auto found = std::find_if(runs_.begin(), runs_.end(), [](const auto& run) {
         return run.lastPlayed > 0 && !run.archived && run.completed < campaignMissionCount;
     });
@@ -45,7 +45,7 @@ const CampaignRun* CampaignRunView::latestRun() const {
 void CampaignRunView::refreshRuns() {
     try {
         (void)campaignConfig(); // Keep an invalid installation local to the campaign screen.
-        runs_ = CampaignSaves(setup_.campaignDirectory).list();
+        runs_ = CampaignSaves(setup_.campaignDirectory).list(&skipped_);
         loadError_.clear();
         if (!loaded_ && setup_.campaignRun.empty()) {
             if (const auto* run = latestRun()) setup_.campaignRun = run->id;
@@ -93,12 +93,13 @@ void CampaignRunView::refresh() {
     text(element("campaign-brief"), loadError_.empty() ? campaignMissionBriefing(completed) : "");
     text(element("campaign-checkpoint"), run && run->archived ? "Restore this run in Manage to continue playing." :
         completed == campaignMissionCount ? "This run is complete. Start a new run to play again." :
-        "Progress saves between missions. Each mission starts from the beginning with its starting equipment.");
+        "Resume from your last save or reset the mission to its starting state.");
     element("campaign-manage").SetProperty("display", run && !creating ? "block" : "none");
     auto& name = dynamic_cast<Rml::ElementFormControlInput&>(element("campaign-name"));
     if (name.GetValue() != setup_.campaignName) name.SetValue(setup_.campaignName);
     const auto& scenario = setup_.scenarios().at(setup_.selected);
-    text(element("campaign-error"), !loadError_.empty() ? loadError_ : scenario.error);
+    const auto warning=skipped_ ? "Skipped incompatible or unreadable saves ("+std::to_string(skipped_)+"). Files kept." : "";
+    text(element("campaign-error"), !loadError_.empty() ? loadError_ : !scenario.error.empty() ? scenario.error : warning);
     auto& list = element("campaign-run-list");
     for (int i = 0; i < list.GetNumChildren(); ++i) {
         auto& row = *list.GetChild(i);
@@ -184,8 +185,9 @@ bool CampaignRunView::processEvent(Rml::Event& event) {
                 if (id == "campaign-rename-save" && dialog_ == Dialog::Manage) {
                     saves.rename(dialogRun_, dynamic_cast<Rml::ElementFormControlInput&>(element("campaign-rename")).GetValue());
                 } else if (id == "campaign-archive" && dialog_ == Dialog::Manage) {
-                    const auto run = saves.read(dialogRun_);
-                    saves.setArchived(dialogRun_, !run.archived);
+                    const auto* run = selectedRun();
+                    if (!run || run->id != dialogRun_) throw std::runtime_error("Select the campaign again");
+                    saves.setArchived(dialogRun_, !run->archived);
                     showArchived_ = false;
                 } else if (id == "campaign-delete-confirm" && dialog_ == Dialog::Delete) {
                     saves.remove(dialogRun_);

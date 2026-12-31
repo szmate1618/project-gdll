@@ -49,7 +49,6 @@ public:
     // Crouch uses the controller posture, saturated at 1 before the prone layer.
     PlayerGaitPose sample(float speed, float phase, double elapsed, glm::vec2 direction = {1, 0},
                           float crouch = 0) const;
-    bool hasPostures() const { return !crawl_.keys.empty(); }
     PlayerGaitPose prone(float phase, double elapsed, float drive) const;
     PlayerGaitPose airborne(float seconds, bool rising) const;
     PlayerGaitPose landing(float seconds) const;

@@ -1,3 +1,4 @@
+#include "navmesh_fixture.hpp"
 #include "zombie_scenario.hpp"
 #include "zombie_navigation.hpp"
 #include "simulation_clock.hpp"
@@ -34,10 +35,7 @@ viewer::Model terrain() {
 }
 
 viewer::navmesh_path::Mesh mesh() {
-    using namespace viewer::navmesh_path;
-    return Mesh({{-90,-90},{90,-90},{90,90},{-90,90}},
-                std::vector<Triangle>{{{0,1,2},{noTriangle,noTriangle,1}},
-                                      {{0,2,3},{0,noTriangle,noTriangle}}});
+    return test_navmesh::splitQuad({{-90,-90},{90,-90},{90,90},{-90,90}});
 }
 
 viewer::ZombieScenarioConfig config(std::size_t count = 1000) {
@@ -95,16 +93,16 @@ struct Files {
     }
     std::filesystem::path navmesh() const {
         using namespace viewer::navmesh_path;
-        std::vector<unsigned char> bytes(128 + 64 + 48);
-        std::memcpy(bytes.data(), "GDNAV01\0", 8);
+        std::vector<unsigned char> bytes(128 + 64 + 56);
+        std::memcpy(bytes.data(), "GDNAV02\0", 8);
         integer(bytes, 8, 4, 4); integer(bytes, 12, 2, 4);
         real(bytes, 16, -90); real(bytes, 24, -90); real(bytes, 32, 90); real(bytes, 40, 90);
         real(bytes, 48, .3); real(bytes, 56, .002); real(bytes, 64, .05); real(bytes, 72, .005);
-        integer(bytes, 80, 64, 8); integer(bytes, 88, 48, 8);
+        integer(bytes, 80, 64, 8); integer(bytes, 88, 56, 8);
         const double coordinates[]{-90,-90,90,-90,90,90,-90,90};
         for (unsigned i = 0; i < 8; ++i) real(bytes, 128 + 8 * i, coordinates[i]);
-        const std::uint32_t records[]{0,1,2,noTriangle,noTriangle,1,0,2,3,0,noTriangle,noTriangle};
-        for (unsigned i = 0; i < 12; ++i) integer(bytes, 192 + 4 * i, records[i], 4);
+        const std::uint32_t records[]{3,0,1,2,noPolygon,noPolygon,1,3,0,2,3,0,noPolygon,noPolygon};
+        for (unsigned i = 0; i < 14; ++i) integer(bytes, 192 + 4 * i, records[i], 4);
         const auto path = directory / "map.navmesh";
         std::ofstream file(path, std::ios::binary);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -148,7 +146,8 @@ void idlePopulationNeedsOnlyGround() {
     const viewer::CollisionWorld world(scene);
     const Files files;
     const auto path = files.directory / "idle.toml";
-    std::ofstream(path) << R"(seed = 42
+    std::ofstream(path) << R"(version = 9
+seed = 42
 [zombies.defaulted]
 count = 24
 spawn = [92, -60, 98, 60]
@@ -336,7 +335,8 @@ void multipleHordesAndOptionalRegions() {
     const auto navmesh = mesh();
     const Files files;
     const auto path = files.directory / "scenario.toml";
-    std::ofstream(path) << R"(seed = 42
+    std::ofstream(path) << R"(version = 9
+seed = 42
 [zombies.crossing]
 movement = "travel"
 count = 80
@@ -419,7 +419,7 @@ void namedGroupLayouts() {
     const auto navigation = mesh();
     const Files files;
     const auto path = files.directory / "groups.toml";
-    std::ofstream(path) << R"(version = 8
+    std::ofstream(path) << R"(version = 9
 seed = 0
 [zombies.gardens]
 count = 2
@@ -473,16 +473,6 @@ void distinctTravelEndpoints() {
     second.name = "second";
     settings.hordes.push_back(second);
     // Both goals lie on navigable ground, but there is only room for one body.
-    for (int version = 4; version <= 7; ++version) {
-        settings.version = version;
-        const auto legacy = viewer::generateZombieScenario(world, scene, navigation, settings);
-        require(legacy.destinations.size() == 2 && glm::distance(*legacy.destinations[0], *legacy.destinations[1]) < .1f,
-                "Legacy layouts must continue to allow closely packed endpoints");
-        const auto start = glm::vec3(legacy.placements[0][3]);
-        require(std::abs(start.x + 15.05519f) < .0001f && std::abs(start.z - 35.58516f) < .0001f,
-                "Legacy seeded placement sequence changed");
-    }
-    settings.version = 8;
     bool rejected = false;
     try { (void)viewer::generateZombieScenario(world, scene, navigation, settings); }
     catch (const std::runtime_error& error) {
@@ -619,7 +609,6 @@ void disconnectedDestinationsAndBoundedFailure() {
     destinationFails(blockedTarget); // Connected ground entirely blocked by a trunk.
     settings.hordes.front().destination = {{200,200,300,300}};
     destinationFails(world); // Entirely outside the map.
-    settings.version = 9;
     settings.hordes.front().destination.reset();
     settings.hordes.front().destinations = {{-50,-5,-40,5},{20,-60,60,60}};
     destinationFails(world); // The second stop is on a disconnected island.
@@ -640,7 +629,7 @@ viewer::ZombieLayer scripted(const std::vector<glm::vec3>& starts, const std::ve
     }
     layer.rebuildSpatialIndex();
     layer.enableNavigation(std::make_unique<viewer::ZombieNavigation>(mesh(), starts.size()));
-    layer.setScenarioDestinations(goals);
+    layer.setScenarioRoutes(std::vector<std::optional<glm::vec3>>(goals.begin(), goals.end()));
     return layer;
 }
 

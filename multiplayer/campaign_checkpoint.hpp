@@ -4,7 +4,7 @@
 
 
 namespace multiplayer {
-// Low 16 bits retain the original truck cache. Each extra crate adds two entries.
+// The truck cache has 16 supplies. The six other crates each have two.
 inline constexpr std::size_t campaignSupplyCount = 16 + 6*2;
 // These records are host-only. Each saved character belongs to one local library.
 struct CampaignOperator {
@@ -39,9 +39,10 @@ struct CampaignCheckpoint {
     std::vector<CampaignActor> actors;
     std::vector<OperatorBody> fallen;
     std::map<std::string,CampaignPosition> positions;
-    bool inferLegacySeats = false; // Resolved once the saved vehicle poses are available.
     std::string fingerprint;
 };
-std::string encodeCheckpoint(const CampaignCheckpoint& checkpoint);
-CampaignCheckpoint decodeCheckpoint(const std::string& encoded);
+inline constexpr std::uint32_t checkpointVersion = 7;
+inline constexpr std::size_t checkpointLimit = 15*1024*1024;
+std::vector<std::uint8_t> encodeCheckpoint(const CampaignCheckpoint& checkpoint);
+CampaignCheckpoint decodeCheckpoint(const std::vector<std::uint8_t>& encoded);
 }

@@ -184,7 +184,7 @@ struct Commands {
     std::vector<Command> commands;
     std::uint64_t snapshotTick = 0; // Last complete essential snapshot received.
     std::optional<ReplicationView> view{};
-    std::uint32_t missionAttempt = 0; // Zero retains unattended/test-client compatibility.
+    std::uint32_t missionAttempt = 0; // Echo the latest snapshot, including zero before deployment.
 };
 struct InventoryEntryState {
     std::string id, prototype;

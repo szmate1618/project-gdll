@@ -12,7 +12,7 @@ controllers or benchmark harness.
 ## Map preparation and scenario navigation
 
 Normal map generation (`python -m src.generate`) now bakes a tree-free,
-four-vertex convex cache at `output/godollo.navmesh`. It extracts transformed
+four-vertex convex cache in `GDNAV02` format at `output/godollo.navmesh`. It extracts transformed
 building footprints and individual fence panels from the exported GLB, using
 the geometry approach from the earlier pathfinding benchmark. Buildings use
 conservative oriented bounding rectangles; fence entrance gaps remain separate.
@@ -51,7 +51,7 @@ The directory `scenarios/test-horde/` contains one configuration file with
 multiple named hordes:
 
 ```toml
-version = 4
+version = 9
 seed = 42
 
 [player]
@@ -102,7 +102,7 @@ settings with exactly 20,000 initially idle zombies. To run it fullscreen:
 Each `[zombies.NAME]` table requires its own `count`. The optional `movement`
 setting accepts `"idle"` (the default) or `"travel"`. `spawn` is an optional flat
 rectangle; omitting it allows random safe positions across the map. Travelling
-groups accept a `destination` rectangle or, in version 9, an ordered list of
+groups accept a `destination` rectangle or an ordered list of
 `destinations`. Omitting both selects one random reachable destination per
 walker. A destination on an idle group is an error.
 There is no `"random"` specifier. Counts must be positive integers, with at most
@@ -112,7 +112,7 @@ still applies.
 For a population that waits at its initial positions without any navmesh file:
 
 ```toml
-version = 4
+version = 9
 seed = 42
 
 [zombies.residents]
@@ -133,29 +133,21 @@ The C++ viewer/server do not require PROJ or geographic metadata to load them.
 The optional unsigned 32-bit `seed` makes layouts repeatable. Omitting it
 chooses a fresh seed for the viewer load or server session.
 
-Version 8 adds [independent zombie groups](#independent-zombie-groups-version-8).
-Version 9 adds [ordered destinations and patrols](#ordered-destinations-and-patrols-version-9).
-Omitting `version` still selects version 6. Versions 4 through 7 draw from
-one random sequence in horde-name order and allow overlapping destinations.
-Version 7 adds [racing](RACING.md). Version 6 adds dog packs.
-Version 5 adds density maps and nearby search. Explicit version 4 retains its original uniform sampling
-and no nearby placement search. Version 4 rejects the new density/search fields.
-To preserve a version-3 scenario's
-existing movement, set `version = 4` and add `movement = "travel"` to every
-group, including groups without destination bounds. Version-2 scenarios already
-using world meters need the same changes and removal of `coordinates = "world"`.
+Every standalone file must declare `version = 9`. This includes [races](RACING.md)
+and dog packs. Older internal scenarios need updating before use. Keep the
+authored seed and counts, and use `placement_search_radius = 0` to disable
+nearby adjustment. Group-specific sampling and destination clearance can
+change exact positions even when a seed stays the same.
+
 For WGS84 bounds, first convert the region offline using Python's `pyproj` and
 the published map's recorded CRS and origin: project longitude/latitude,
 subtract the projected origin, then use X = east and Z = -north. Choose world
 rectangle bounds around the projected region; geographic rectangles generally
 do not project to axis-aligned world rectangles, so this can enlarge the region.
-Remove `coordinates = "wgs84"` after conversion. Python map/asset preparation
-continues to use `pyproj`.
-
-### Independent zombie groups (version 8)
+### Independent zombie groups
 
 ```toml
-version = 8
+version = 9
 seed = 42
 
 [zombies.guards]
@@ -183,7 +175,7 @@ The ready team sets the counts for that attempt. Joining or leaving during play
 doesn't resize groups. Retrying uses the same session seed and the new roster.
 Unused outdoor slots stay separate from the interior encounter pool.
 
-Version 8 also changes placement for **fixed** groups. Each group uses a
+Each group, including a fixed group, uses a
 random sequence derived from the base seed and the exact group name. Members
 draw spawns, travel goals and facing angles in sequence. Renaming a group
 changes its sequence. Increasing another group's count leaves that sequence
@@ -242,13 +234,13 @@ Further laps use the same storage and never trigger a path search.
 Patrolling walkers continue to consume movement time after a one-way group
 would have stopped.
 
-### Density maps and nearby placement (version 5 and later)
+### Density maps and nearby placement
 
 Each group optionally accepts `spawn_density`, `destination_density`, and
 `placement_search_radius`:
 
 ```toml
-version = 5
+version = 9
 seed = 42
 
 [zombies.horde]
@@ -293,7 +285,7 @@ Every nearby probe repeats the terrain, slope, building, and obstacle checks.
 It must stay inside the endpoint bounds and positive-density pixels. Spawns
 must also avoid bodies across all groups; travelling spawns require navmesh
 ground. Destinations must lie on the final spawn's connected navmesh component
-and differ from the spawn. Versions 8 and later also check the distance to earlier goals.
+and differ from the spawn. Walkers also check the distance to earlier goals.
 `destination_density`, like `destination`, requires `movement = "travel"`.
 
 If repair finds no valid point, another weighted or uniform target is sampled.
@@ -302,17 +294,16 @@ Every target and nearby validation probe consumes the same attempt budgets:
 spawn and 1,000,000 destination probes. Exhaustion reports the group, endpoint
 and density image path at load or deployment. The population is
 never silently reduced or placed in zero-density pixels. Fixed seeds reproduce
-sampling and repair for unchanged assets. Version 4 skips adjustment and retains
-its original random-number sequence.
+sampling and repair for unchanged assets.
 
-### Density-placed dog packs (version 6)
+### Density-placed dog packs
 
-Add named `[dogs.NAME]` tables in version 6 or later. Dog-only scenarios may
+Add named `[dogs.NAME]` tables. Dog-only scenarios may
 omit `[zombies]` entirely; mixed scenarios keep the existing zombie tables.
 For a file such as `scenarios/my-scenario/scenario.toml`:
 
 ```toml
-version = 6
+version = 9
 seed = 42
 
 [dogs.neighborhood]
@@ -427,17 +418,7 @@ For a separate multiplayer client, use matching `--zombie-count 300` and
 `--spawn -620 -22` along with the server's vegetation preset. The scenario's
 player position automatically selects walking mode in the standalone viewer.
 
-## Older scenario formats
-
-The old flat `[zombies]` format is rejected. To migrate, change it to
-`[zombies.NAME]`, remove `spawn = "random"` and `destination = "random"`, and
-replace the old spawn rectangle key with `spawn`. Old `spawn_rectangle_m`
-bounds used east/north offsets: for a georeferenced map convert
-`[west, south, east, north]` to world `[west, -north, east, -south]`.
-For unreferenced maps, also add the old scene-bounds center to X/Z.
-Old `spawn_rectangle_wgs84` bounds require the offline geographic conversion
-above. Set `version = 4` and `movement = "travel"` after migrating either old
-rectangle format when preserving the old routes.
+## Running a scenario
 
 ```bash
 ./build/godollo_viewer output/godollo.glb --scenario scenarios/test-horde/scenario.toml
@@ -504,7 +485,6 @@ direction of travel. Sleep can spend its remaining distance on subsequent
 legs and checks each traversed segment for wake threats.
 The travelers and their movement caches occupy a contiguous array in ID
 order. A tick walks that array in order, and individual lookups use binary search.
-The existing all-traveller `setScenarioDestinations()` interface delegates to it.
 `ZombieNavigation::follow()` follows the stored goal and path; it cannot start a
 search. Stalls and tree/crowd obstruction retain that path without replanning.
 If a double-precision portal corner cannot be reached faithfully by float body

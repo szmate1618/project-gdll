@@ -121,8 +121,8 @@ void acquiredTombstones() {
     require(!loaded.removed(moved.id) && loaded.changes().count(moved.id) && loaded.removed(19),
             "Explicitly restoring a placement must update its destination and clear only its tombstone");
     auto legacy=files.read(); legacy["version"]=1; legacy.erase("removed"); files.write(legacy);
-    loaded.load(files.save);
-    require(loaded.contains(moved.id) && !loaded.removed(19),"Existing version-one moved-pose saves must remain loadable");
+    rejects([&] { loaded.load(files.save); },"A version-one save without removals was accepted");
+    require(loaded.contains(moved.id) && loaded.removed(19),"A rejected version must preserve moves and removals");
     auto overlap=files.read(); overlap["version"]=2; overlap["removed"]={overlap["changes"][0]["id"]}; files.write(overlap);
     rejects([&] { loaded.load(files.save); },"A moved and removed identity must not coexist in one saved state");
 }

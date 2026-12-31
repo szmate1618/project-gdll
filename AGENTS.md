@@ -58,6 +58,16 @@ Use this guide as a navigation aid; read the relevant code for current behavior.
 
 ## Preserve these contracts
 
+### Pre-release compatibility
+
+- During development, support only the current versions of game-owned saves,
+  settings, scenarios and internal formats. Reject incompatible versions clearly,
+  leave user files intact and update tracked content and tests together. Keep
+  validation, resource fingerprints and matching client/server versions.
+- Before a public release, revisit this policy and define which published
+  versions and saves to support. After release, preserve compatibility for
+  players within that window and provide tested migrations as needed.
+
 ### Attribute and stat percentages
 
 - Unless stated otherwise, percentage buffs, nerfs, and penalties refer to the
@@ -119,8 +129,8 @@ Use this guide as a navigation aid; read the relevant code for current behavior.
 
 ### Multiplayer resource fingerprints
 
-- Keep `storage/weapons/*.toml`, `storage/weapons/*.tags.txt`, `inventory.toml`,
-  and `forest_patches.json` in **LF** form.
+- Keep item tags in the `*.inventory.toml` descriptors. Keep storage TOMLs,
+  `inventory.toml` and `forest_patches.json` in **LF** form.
   The handshake hashes raw file bytes, so Windows CRLF conversion changes the
   fingerprint even when the parsed settings are identical, causing a content
   mismatch with Linux. Preserve their `.gitattributes` rules. When adding another

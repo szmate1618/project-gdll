@@ -51,7 +51,6 @@
 #include "blood_mist.hpp"
 #include "water_splash.hpp"
 #include "grenades.hpp"
-#include "dropped_weapons.hpp"
 #include "ground_items.hpp"
 #include "atmosphere.hpp"
 #include "night_lighting.hpp"
@@ -236,7 +235,6 @@ public:
     }
     void setGroundItems(const GroundItems& items, const std::array<Model,weaponIds.size()>& models);
     void setGripModel(const Model& model);
-    void setDroppedWeapons(const DroppedWeapons& weapons, const std::array<Model,weaponIds.size()>& models);
     void loadGrenadeModel(const std::filesystem::path& path, GrenadeKind kind = GrenadeKind::he);
     void updateGrenades(const std::vector<GrenadePose>& poses) { grenadePoses_ = poses; }
     void updateVegetationBlasts(const std::vector<GrenadeExplosion>& explosions);
@@ -1288,7 +1286,6 @@ private:
     std::array<DroppedModelGPU,weaponIds.size()+2> droppedModels_;
     std::map<std::string,DroppedModelGPU> groundItemModels_;
     const GroundItems* groundSource_ = nullptr;
-    const DroppedWeapons* droppedSource_ = nullptr;
 };
 
 } // namespace viewer
