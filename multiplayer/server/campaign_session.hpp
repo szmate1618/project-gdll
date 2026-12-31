@@ -2,6 +2,7 @@
 #include "campaign.hpp"
 #include "campaign_checkpoint.hpp"
 #include "collision_box.hpp"
+#include <bitset>
 #include <functional>
 #include <map>
 #include <random>
@@ -28,8 +29,14 @@ public:
                  const CampaignCheckpoint* prior = nullptr, bool live = false);
     void capture(CampaignCheckpoint& state) const;
     std::uint64_t lastItemId() const { return lastItemId_; }
+    // Placement only moves the controller. Only a fresh deployment calls
+    // spawn to issue personal equipment and populate the chosen start.
+    bool restorePosition(viewer::FPSController& controller, glm::vec3 savedFeet,
+                         const std::vector<const viewer::FPSController*>& deployed) const;
+    std::size_t placeAtStart(viewer::FPSController& controller,
+                             const std::vector<const viewer::FPSController*>& deployed,
+                             const std::vector<glm::vec3>& returnPoints, bool preferUnused) const;
     CampaignSpawn spawn(std::size_t slot, bool newOperator, const std::function<void()>& beforeIssue = {});
-    bool restorePosition(viewer::FPSController& controller, glm::vec3 savedFeet) const;
     bool update(const std::vector<CampaignParticipant>& players);
     bool requiresOnFootPickup(std::uint64_t groundId) const;
     void describe(MissionStatus& result, glm::vec3 feet, bool onFoot) const;
@@ -57,6 +64,7 @@ private:
         const std::vector<std::size_t>& rooms, std::mt19937& rng) const;
     void reserveHouses(std::vector<House>& options);
     void reserveGunHouses(const std::vector<House>& options);
+    glm::vec3 startFeet(std::size_t slot) const;
     glm::vec3 ground(glm::vec2 point, float radius = .32f) const;
     void validateRoad(const viewer::VehicleConfig& truck) const;
     void prepareTruck();
@@ -75,7 +83,7 @@ private:
     std::vector<std::array<House,2>> gunHouses_; // Per start, first house also gets the shotgun.
     std::vector<std::string> buildings_;
     std::vector<glm::vec3> churchPoints_, entrances_, hqSpawns_, supplySpawns_;
-    std::set<std::size_t> deployed_;
+    std::bitset<maxPlayers> initializedStarts_;
     glm::vec3 escapeExit_{0}, checkpoint_{0}, cache_{0}, church_{0}, target_{0};
     std::size_t truckType_ = 0;
     std::optional<std::size_t> truck_;

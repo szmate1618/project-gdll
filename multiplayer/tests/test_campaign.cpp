@@ -574,6 +574,35 @@ void furnishedStarts(const Options& options,const std::filesystem::path& directo
     require(saved.lastItemId==issued.size(),"Each physical item should advance the run counter once");
     for (std::size_t n=1;n<=issued.size();++n)
         require(issued.count(std::to_string(n)),"Campaign IDs did not share one sequence");
+
+    // All eight starts have saved return points. The departing guest must
+    // not lock the last clear house or leave their replacement without a knife.
+    const auto ground=scene.groundItems->count();
+    const auto last=world.players().rbegin()->first;
+    world.leave(last);
+    const auto replacement=world.join("Replacement","visitor","new");
+    world.missionControl(replacement,{MissionAction::Ready,world.missionStatus(replacement).revision,true});
+    const auto& newcomer=world.players().at(replacement);
+    const auto* knife=newcomer.weapons.craftedItem();
+    require(newcomer.deployed && glm::distance(newcomer.controller.feet(),starts.at(last))<.06f &&
+            viewer::isKnife(knife) && !issued.count(knife->id()) && newcomer.inventory.hotbar()[1]==knife->id() &&
+            scene.groundItems->count()==ground && CampaignSaves(directory).read(run).lastItemId==saved.lastItemId+1,
+            "Reusing the last free house must issue just one new personal knife");
+
+    // Both houses are now used and empty, but only the host plans to return
+    // inside one. The other player left after walking to extraction.
+    const auto walker=host+1;
+    const_cast<ServerPlayer&>(world.players().at(walker)).controller.teleport(world.missionStatus(host).extraction);
+    world.leave(walker);
+    world.missionControl(host,{MissionAction::Retreat,world.missionStatus(host).revision});
+    const auto late=world.join("Late arrival","visitor","other");
+    world.missionControl(late,{MissionAction::Ready,world.missionStatus(late).revision,true});
+    world.missionControl(host,{MissionAction::Ready,world.missionStatus(host).revision,true});
+    require(world.players().at(late).deployed && world.players().at(host).deployed &&
+            glm::distance(world.players().at(late).controller.feet(),starts.at(walker))<.06f &&
+            glm::distance(world.players().at(host).controller.feet(),starts.at(host))<.06f &&
+            scene.groundItems->count()==ground && CampaignSaves(directory).read(run).lastItemId==saved.lastItemId+2,
+            "A reusable house was available away from the host's return point");
 }
 void roundtrip(const Message& message) {
     const auto bytes=encode(message); require(encode(decode(bytes.data(),bytes.size()))==bytes,"Mission wire roundtrip changed");
@@ -602,6 +631,74 @@ PlayerState observed(World& world, std::uint32_t id) {
     const auto bytes = encode(world.snapshot(id));
     const auto snapshot = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
     return survivorIn(snapshot,id);
+}
+void resumedStarts(const Options& options,const std::filesystem::path& directory) {
+    CampaignSaves saves(directory);
+    const auto run=saves.create("Return positions");
+    glm::vec3 original;
+    std::string knife;
+    for (bool reopening:{false,true}) {
+        Scene scene(options);
+        fixture(scene);
+        World world(scene,{true,"Campaign","",run.id,directory});
+        // On resume the newcomer connects before either returning operator.
+        const auto first=world.join(reopening?"Newcomer":"Leader",reopening?"third":"host","one",true);
+        const auto guest=world.join("Guest","guest","two");
+        const auto leader=reopening ? world.join("Leader","host","one") : first;
+        const auto control=[&](std::uint32_t id,MissionAction action) {
+            world.missionControl(id,{action,world.missionStatus(id).revision,true});
+        };
+        for (const auto& [id,p]:world.players()) control(id,MissionAction::Ready);
+        control(first,MissionAction::Start);
+        require(world.missionStatus(first).running,"Could not start return position fixture");
+        const auto& players=world.players();
+        if (!reopening) {
+            original=players.at(leader).controller.feet();
+            knife=players.at(leader).inventory.hotbar()[1];
+            world.closeSession();
+            continue;
+        }
+        require(glm::distance(players.at(leader).controller.feet(),original)<.01f &&
+                players.at(leader).inventory.owns(knife) &&
+                scene.floorplans->footprints().find(players.at(first).controller.feet())!=
+                    scene.floorplans->footprints().find(original),
+                "A new arrival displaced a saved operator when the join order changed");
+
+        // Another survivor walks into a withdrawn teammate's spot. Even the
+        // first half-metre ring is too close for two standing players.
+        const glm::vec3 spot(0,.04f,0);
+        const_cast<ServerPlayer&>(players.at(leader)).controller.teleport(spot);
+        control(leader,MissionAction::Retreat);
+        const_cast<ServerPlayer&>(players.at(guest)).controller.teleport(spot);
+        const auto serial=saves.read(run.id).lastItemId;
+        control(leader,MissionAction::Ready);
+        const auto& back=players.at(leader);
+        const auto& other=players.at(guest).controller;
+        const auto feet=back.controller.feet();
+        const auto distance=glm::length(glm::vec2(feet.x-spot.x,feet.z-spot.z));
+        require(back.deployed && other.feet()==spot && distance>=back.controller.bodyRadius()+other.bodyRadius() &&
+                distance<=4.01f && std::abs(feet.y-spot.y)<.1f && saves.read(run.id).lastItemId==serial,
+                "An occupied return point must recover nearby without moving the occupant or issuing gear");
+
+        // Empty hands are not proof that the operator never received a knife.
+        auto& newcomer=const_cast<ServerPlayer&>(players.at(first));
+        newcomer.controller.teleport({10,.04f,0});
+        const auto dropped=newcomer.inventory.hotbar()[1];
+        Command discard;
+        discard.sequence=newcomer.resolved+1;
+        discard.preserveEquippedSlot=true;
+        discard.inventoryActions={{viewer::InventoryDragActionKind::DiscardEquipped,"",""}};
+        world.submit(first,Commands{{discard},0,{},world.snapshot(first).missionAttempt});
+        for (int tick=0;tick<6 && newcomer.resolved<discard.sequence;++tick) world.step();
+        require(newcomer.resolved==discard.sequence && !newcomer.inventory.owns(dropped),
+                "Could not discard the newcomer's starting knife");
+        control(first,MissionAction::Retreat);
+        control(first,MissionAction::Ready);
+        const auto ground=scene.groundItems->poses();
+        require(newcomer.deployed && newcomer.inventory.items().empty() && saves.read(run.id).lastItemId==serial &&
+                std::count_if(ground.begin(),ground.end(),[&](const auto& p){return p.entry.item.id()==dropped;})==1,
+                "Rejoining replaced or removed a discarded knife");
+    }
 }
 void unarmedCombat(World& world, std::uint32_t id, ServerPlayer& player) {
     auto sequence = player.resolved;
@@ -656,13 +753,18 @@ const viewer::GroundItemPose& supplyCrate(const std::vector<viewer::GroundItemPo
     require(crate!=poses.end(),"A loose supply was outside its crate");
     return *crate;
 }
-glm::vec3 besideCrate(const Scene& scene,glm::vec3 position) {
-    position.z+=1.15f; // Approach from the truck, clear of the loose lid.
-    const auto floor=scene.collision->groundAt(position.x,position.z,position.y-2,position.y+1,true);
-    require(bool(floor),"No ground by supply crate");
-    position.y=floor->height+.04f;
-    require(scene.collision->contacts(position,.32f,1.8f).empty(),"Supply crate approach is blocked");
-    return position;
+glm::vec3 besideCrate(const Scene& scene,glm::vec3 center) {
+    // The loose lid can overhang the truck side. Keep the same reach and
+    // capsule clearance when stepping to either side of it.
+    for (float degrees:{0.f,45.f,-45.f}) {
+        const auto angle=glm::radians(degrees);
+        auto position=center+1.15f*glm::vec3(std::sin(angle),0,std::cos(angle));
+        const auto floor=scene.collision->groundAt(position.x,position.z,center.y-2,center.y+1,true);
+        if (!floor) continue;
+        position.y=floor->height+.04f;
+        if (scene.collision->contacts(position,.32f,1.8f).empty()) return position;
+    }
+    throw std::runtime_error("Supply crate approach is blocked");
 }
 
 using SupplyCopies=std::map<std::string,std::vector<std::string>>;
@@ -1316,6 +1418,7 @@ int main(int argc,char** argv) {
         options.zombieCount=campaignConfig().slots;
         if (argc==3) savedWeaponCooldowns(options,std::filesystem::path(argv[2])/"weapon-cooldowns");
         if (argc==3) campaignCalendar(options,std::filesystem::path(argv[2])/"calendar");
+        if (argc==3) resumedStarts(options,std::filesystem::path(argv[2])/"return-positions");
         furnishedStarts(options,std::filesystem::path(argv[2])/"furnished-starts",argc>3);
         seatedReload(options,std::filesystem::path(argv[2])/"seated-reload",argc>3);
         CharacterAppearance look;
@@ -1344,10 +1447,12 @@ int main(int argc,char** argv) {
             };
             start();
             require(scene.groundItems->count()==10,"Two players need axes, paint and three nearby guns each");
-            std::size_t living=0;
-            for (const auto& actor:scene.zombies.instances) if (!actor.removed) ++living;
+            const auto living=[&] {
+                return std::size_t(std::count_if(scene.zombies.instances.begin(),scene.zombies.instances.end(),
+                    [](const auto& z){return !z.removed;}));
+            };
             const auto outdoors=campaignConfig().missions[0].zombies.count(2);
-            require(living==outdoors+8,"Two players need eight house residents and the shared outdoor population");
+            require(living()==outdoors+8,"Two players need eight house residents and the shared outdoor population");
             for (const auto& [id,player]:world.players()) {
                 const auto state=observed(world,id);
                 require(state.slot==viewer::craftedSlot && state.equippedCrafted &&
@@ -1362,12 +1467,27 @@ int main(int argc,char** argv) {
             const auto houseA=scene.floorplans->footprints().find(world.players().at(a).controller.feet());
             const auto houseB=scene.floorplans->footprints().find(world.players().at(b).controller.feet());
             require(houseA && houseB && houseA!=houseB,"Players did not spawn in separate houses");
-            const auto late=world.join("Late survivor");
+            const auto retreatFeet=world.players().at(b).controller.feet();
+            const auto originalKnife=world.players().at(b).inventory.hotbar()[1];
+            world.missionControl(b,{MissionAction::Retreat,world.missionStatus(b).revision});
+            const auto late=world.join("Late survivor","another-library","two");
             world.missionControl(late,{MissionAction::Ready,world.missionStatus(late).revision,true});
-            require(world.players().at(late).deployed && scene.groundItems->count()==15 &&
-                std::size_t(std::count_if(scene.zombies.instances.begin(),scene.zombies.instances.end(),
-                    [](const auto& z){return !z.removed;}))==outdoors+12,
+            const auto arrival=observed(world,late);
+            const auto thirdHouse=scene.floorplans->footprints().find(arrival.movement.feet);
+            require(thirdHouse && thirdHouse!=houseA && thirdHouse!=houseB && arrival.equippedCrafted &&
+                    arrival.equippedCrafted->prototype=="hunting_knife" && arrival.equippedItem!=originalKnife &&
+                    arrival.inventoryState && arrival.inventoryState->hotbar[1]==arrival.equippedItem,
+                "A late arrival needs an unused house and their own drawn knife while a teammate is in briefing");
+            require(world.players().at(late).deployed && scene.groundItems->count()==15 && living()==outdoors+12,
                 "Late join resized the shared groups or lost personal setup");
+            const auto issued=saves.read(run.id).lastItemId;
+            world.missionControl(b,{MissionAction::Ready,world.missionStatus(b).revision,true});
+            const auto& back=world.players().at(b);
+            require(back.deployed && glm::distance(back.controller.feet(),retreatFeet)<.01f &&
+                    back.inventory.owns(originalKnife) && back.inventory.items().size()==1 &&
+                    world.players().at(late).controller.feet()==arrival.movement.feet &&
+                    saves.read(run.id).lastItemId==issued && scene.groundItems->count()==15 && living()==outdoors+12,
+                "Rejoining changed a survivor's position, issued equipment or activated another house");
             world.leave(late);
             // Keep the campaign loadout and isolate the input and animation
             // sequence from interruptions by the house horde.

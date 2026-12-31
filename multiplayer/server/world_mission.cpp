@@ -1,5 +1,4 @@
 #include "world.hpp"
-#include "inventory/pickup_placement.hpp"
 #include "window_layer.hpp"
 #include "simulation_clock.hpp"
 #include "zombie_navigation.hpp"
@@ -77,7 +76,7 @@ void World::returnToBriefing(const std::string& notice) {
         player.body.follow(player.camera.position(),player.camera.direction(),false);
         vehicleSeats_.leave(id);
         sleepPlan_.leave(id,viewer::SimulationClock::instance().seconds());
-        player.deployed=player.missionReady=false; player.campaignSlot.reset();
+        player.deployed=player.missionReady=false;
         player.weapons.cancelTrigger();
     }
 }
@@ -112,7 +111,7 @@ void World::prepareMission() {
         // Use the new spawn camera until this attempt reports its own view.
         player.replicationView.reset();
         player.replication.resetMission();
-        player.signals.clear(); player.campaignSlot.reset();
+        player.signals.clear();
     }
     sleepPlan_=viewer::SleepPlan{};
     const bool retry=campaign_ && held_;
@@ -183,37 +182,7 @@ void World::prepareScenario() {
 }
 void World::deployPlayer(std::uint32_t id, ServerPlayer& player) {
     if (campaign_) {
-        std::size_t slot=0;
-        for (;;++slot) {
-            if (slot==maxPlayers) throw std::runtime_error("Campaign starting positions are full");
-            if (std::none_of(players_.begin(),players_.end(),[&](const auto& p) { return p.second.campaignSlot==slot; })) break;
-        }
-        player.campaignSlot=slot;
-        // The initial roster commits as a batch. For a late arrival, persist
-        // the new IDs before adding anything to the already live world.
-        const auto key=player.key();
-        const auto spawn=campaign_->spawn(slot,!checkpoint_.operators.count(key),[&] {
-            if (missionRunning_)
-                CampaignSaves(missionOptions_.campaignDirectory).recordItems(*campaignRun_,campaign_->lastItemId());
-        });
-        const auto saved=checkpoint_.positions.find(key);
-        const auto startEye=spawn.feet+glm::vec3(0,player.controller.config().eyeHeight,0);
-        bool restored=false;
-        if (saved!=checkpoint_.positions.end()) {
-            const auto& position=saved->second;
-            restored=(position.vehicle!=noVehicle && vehicleSeats_.tryAssign(id,position.vehicle,position.seat,
-                position.driving,player.controller,player.camera)) || campaign_->restorePosition(player.controller,position.feet);
-        }
-        if (!restored && !player.controller.startFalling(startEye,*scene_.collision) &&
-            !player.controller.spawn(startEye,*scene_.collision))
-            throw std::runtime_error("Campaign starting position became obstructed");
-        if (spawn.equipped) {
-            const auto& item=*spawn.equipped;
-            const auto storage=viewer::pickupPlacement(player.inventory,item,0);
-            if (!storage || !player.inventory.insert(item,0,*storage) || !player.weapons.equipCrafted(item))
-                throw std::runtime_error("Cannot equip campaign starting item: "+item.prototype());
-            player.inventory.assignPickupShortcut(item);
-        }
+        deployOperator(id,player);
         player.camera.setPosition(player.controller.eyePosition());
     } else if (race_) race_->join(id,vehicleSeats_,player.controller,player.camera,viewer::SimulationClock::instance().seconds());
     else {
@@ -279,7 +248,6 @@ void World::missionControl(std::uint32_t id,const MissionControl& control) {
     const auto rejoin=[&] {
         try { deployPlayer(id,player); }
         catch (const std::exception& e) {
-            player.campaignSlot.reset();
             player.missionReady=false;
             missionNotice_=e.what();
         }

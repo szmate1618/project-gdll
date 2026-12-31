@@ -53,7 +53,8 @@ cooldown or quota. Random generation uses the standard starting stats.
 ## Campaign decisions
 
 - **Escape → Retreat to briefing** withdraws only you. **Rejoin mission**
-  returns you to your position while teammates are deployed. Retreat releases
+  returns you to your position while teammates are deployed. If someone
+  is standing there, you return on nearby clear ground. Retreat releases
   your seat for teammates who stay in the field.
 - **Save & Exit for Everyone** is available to the campaign host in the Escape
   menu and in briefing while the team is in the field. Confirmation warns that
@@ -64,9 +65,11 @@ cooldown or quota. Random generation uses the standard starting stats.
   exits, the server shuts down normally or the last deployed player disconnects.
   A temporary connection loss still allows the usual reconnect window.
   Survivors return to their own saved positions, including vehicle seats.
-  If a seat is occupied or a position is blocked, the server looks for clear
-  ground up to 4 m away on the same level before using the mission start.
-  New operators deploy at the mission start.
+  If a seat is occupied or a position is blocked, the server looks for
+  clear ground up to 4 m away on the same level before using a mission
+  start. The same rule applies when rejoining. New arrivals get an
+  unused start when possible. The server avoids saved return points
+  if another clear start is available.
 - **Retry mission** follows a death before victory or the last deployed player
   choosing **Retreat to briefing**. The team readies up and deploys together
   at the mission starts. As with Resume, the world keeps loot, spent ammunition,
@@ -186,8 +189,10 @@ expires. Mission marks are protected from deletion.
 
 ### 1. Escape the houses
 
-Each run draws from 50 houses in the southern village. Everyone starts in
-a different house, at most 180 m from any teammate, including late arrivals.
+Each run draws eight starting houses from 50 in the southern village.
+The houses are at most 180 m apart. If no unused house is clear,
+late arrivals can start in a previously visited house.
+
 Each new operator starts with a **hunting knife in hand** on shortcut **1**. An axe lies
 on the floor in your starting room. Aim at it and press **H** to equip it.
 Your knife stays in your inventory. Press **1** and left-click to draw it again.
@@ -197,8 +202,8 @@ The first three players to deploy also find a full [spray can](VIEWER.md#spray-p
 beside the axe. The first gets white, the second beige and the third red.
 Solo players get white. Press **G** to store the can or **H** to equip it.
 
-Search the neighbouring houses. Each player adds two loaded pistols in
-two different homes. One of those homes also holds a loaded shotgun.
+Search the neighbouring houses. Each new starting house adds two loaded
+pistols in two different homes. One of those homes also holds a loaded shotgun.
 Anyone can take them. Replacing an operator gives the newcomer a knife
 and leaves the nearby houses as the team last saw them.
 
@@ -295,8 +300,11 @@ the full axe and beside it for the can. It shuffles the pool and reserves
 eight clustered homes. With `neighbor_weapons` enabled, a separate random
 draw picks two of the nearest four available homes for each slot. Slots
 can swap homes to shorten the longer walk. The closer home gets the shotgun.
-The server pins all 24 interiors during the escape and places equipment
-only when each slot first deploys.
+The server pins all 24 interiors during the escape. Each starting house
+gets its ground equipment and infected once per mission. Each operator
+receives a knife on their first deployment in the escape. Returning to a
+saved position never activates a house or replaces a dropped knife.
+
 When a player first approaches a house, [furniture and fallback crates](FURNITURE.md)
 leave a standing player's width clear from the starting point to the gear.
 This also protects a late arrival if a teammate visits their house first.
@@ -556,7 +564,9 @@ inputs. They verify that movement resumes after deployment, a delayed signal
 from the previous attempt never appears and a retransmitted prone toggle takes
 effect once.
 
-The fixtures also cover incompatible save rejection, late arrivals, team extraction,
+The fixtures also cover incompatible save rejection, late arrivals during a
+personal retreat, occupied return points, changed join order on resume,
+reuse of the last available house, team extraction,
 neighbouring firearms, fixed map markers, crate and lid placement, cargo settling,
 empty and partial truck returns, individual pickups, patrol movement from deployment and
 during sleep, last-known positions and the distinction between patrol and

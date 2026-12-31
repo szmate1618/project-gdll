@@ -91,7 +91,6 @@ struct ServerPlayer {
     AppearanceBytes appearance;
     bool expectsAppearance = false;
     std::optional<MissionControl> pendingDeployment;
-    std::optional<std::size_t> campaignSlot;
 };
 struct MissionOptions {
     bool enabled = false;
@@ -139,6 +138,7 @@ private:
     PlayerState playerPoseState(std::uint32_t id,const ServerPlayer& player) const;
     viewer::PlayerPalette advancePlayerPose(std::uint32_t id, ServerPlayer& player);
     void releaseRagdoll(std::uint32_t id,ServerPlayer& player);
+    void deployOperator(std::uint32_t id, ServerPlayer& player);
     void loadOperator(ServerPlayer& player);
     void storeOperator(std::uint32_t id, ServerPlayer& player);
     void dropOperator(std::uint32_t id, ServerPlayer& player);

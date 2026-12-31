@@ -35,8 +35,8 @@ viewer::Item CampaignSession::makeItem(const std::string& prototype) {
 void CampaignSession::capture(CampaignCheckpoint& state) const {
     state.deployedCount=teamAtStart_;
     state.firstActor=first_;
-    state.issued=state.collected=0;
-    for (auto slot:deployed_) state.issued|=1u<<slot;
+    state.issued=initializedStarts_.to_ulong();
+    state.collected=0;
     for (std::size_t i=0;i<supplies_.size();++i) if (collected_.count(supplies_[i].tag)) state.collected|=1u<<i;
     state.actors.clear();
     for (std::size_t id=0;id<scene_.zombies.instances.size();++id) {
@@ -54,7 +54,7 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     if (mission>=campaignMissionCount || !players || players>maxPlayers) throw std::runtime_error("Invalid campaign deployment");
     mission_=mission;
     buildings_.clear();
-    deployed_.clear();
+    initializedStarts_.reset();
     supplies_.clear();
     collected_.clear();
     search_.clear();
@@ -99,19 +99,18 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     }
     if (!resume) spawnGroups(players,first_+(mission==0 ? maxPlayers*config_.perHouse : garrison_));
     else {
-        for (std::size_t i=0;i<maxPlayers;++i) if (prior->issued&(1u<<i)) deployed_.insert(i);
+        initializedStarts_=prior->issued;
         for (std::size_t i=0;i<supplies_.size();++i) if (prior->collected&(1u<<i)) collected_.insert(supplies_[i].tag);
         if (mission==2) updateGarrison();
     }
 }
 CampaignSpawn CampaignSession::spawn(std::size_t slot,bool newOperator,const std::function<void()>& beforeIssue) {
-    const auto feet=mission_==0 ? houses_.at(slot).feet :
-        mission_==1 ? supplySpawns_.at(slot) : hqSpawns_.at(slot);
+    const auto feet=startFeet(slot);
     CampaignSpawn result{feet,{}};
     // A replacement operator can inherit a previously looted house.
     if (mission_==0 && newOperator)
         result.equipped=makeItem(config_.equippedItem);
-    if (deployed_.count(slot)) {
+    if (initializedStarts_.test(slot)) {
         if (result.equipped && beforeIssue) beforeIssue();
         return result;
     }
@@ -141,7 +140,7 @@ CampaignSpawn CampaignSession::spawn(std::size_t slot,bool newOperator,const std
         scene_.groundItems->add(rounds,60,{},feet+glm::vec3(.4f,.3f,.7f));
         scene_.groundItems->add(knife,0,{},feet+glm::vec3(-.4f,.3f,.7f));
     }
-    deployed_.insert(slot);
+    initializedStarts_.set(slot);
     return result;
 }
 

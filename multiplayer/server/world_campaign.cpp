@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "inventory/pickup_placement.hpp"
 #include "inventory_state.hpp"
 #include "player_fall_pose.hpp"
 #include "simulation_clock.hpp"
@@ -36,6 +37,47 @@ CampaignCheckpoint World::restoreCheckpoint(const std::vector<std::uint8_t>& ima
         throw std::runtime_error("Campaign checkpoint belongs to a different world configuration");
     rebaseWeaponCooldowns(state,scene_.initialWeapons,0,viewer::SimulationClock::instance().seconds());
     return state;
+}
+void World::deployOperator(std::uint32_t id,ServerPlayer& player) {
+    const auto key=player.key();
+    const auto saved=checkpoint_.positions.find(key);
+    std::vector<const viewer::FPSController*> deployed;
+    std::set<std::string> activeKeys;
+    for (const auto& [otherId,other]:players_) if (otherId!=id && other.deployed) {
+        deployed.push_back(&other.controller);
+        activeKeys.insert(other.key());
+    }
+    if (saved!=checkpoint_.positions.end()) {
+        const auto& position=saved->second;
+        if (position.vehicle!=noVehicle && vehicleSeats_.tryAssign(id,position.vehicle,position.seat,
+                position.driving,player.controller,player.camera)) return;
+        if (campaign_->restorePosition(player.controller,position.feet,deployed)) return;
+    }
+
+    // Ignore stale checkpoint positions for operators already in the field.
+    std::vector<glm::vec3> returnPoints;
+    for (const auto& [owner,position]:checkpoint_.positions)
+        if (owner!=key && !activeKeys.count(owner)) returnPoints.push_back(position.feet);
+
+    // A retry reuses the team's existing starts. A newcomer joining a live
+    // or paused field gets an untouched location when one is available.
+    const bool returning=saved!=checkpoint_.positions.end();
+    const bool joining=!returning && (missionRunning_ || !checkpoint_.positions.empty());
+    const auto slot=campaign_->placeAtStart(player.controller,deployed,returnPoints,joining);
+    if (returning) return; // A fallback position alone must never activate a start.
+    const auto spawn=campaign_->spawn(slot,!checkpoint_.operators.count(key),[&] {
+        // The initial roster commits as a batch. Persist late arrivals' IDs
+        // before adding anything to the already live world.
+        if (missionRunning_)
+            CampaignSaves(missionOptions_.campaignDirectory).recordItems(*campaignRun_,campaign_->lastItemId());
+    });
+    if (spawn.equipped) {
+        const auto& item=*spawn.equipped;
+        const auto storage=viewer::pickupPlacement(player.inventory,item,0);
+        if (!storage || !player.inventory.insert(item,0,*storage) || !player.weapons.equipCrafted(item))
+            throw std::runtime_error("Cannot equip campaign starting item: "+item.prototype());
+        player.inventory.assignPickupShortcut(item);
+    }
 }
 void World::loadOperator(ServerPlayer& p) {
     p.vitals={};
@@ -121,7 +163,6 @@ void World::withdraw(std::uint32_t id) {
     sleepPlan_.leave(id,viewer::SimulationClock::instance().seconds());
     p.weapons.cancelTrigger();
     p.deployed=p.missionReady=p.choosingVictory=false;
-    p.campaignSlot.reset();
     p.pending.clear(); p.held={}; p.started=false;
     if (p.vitals.health()<=0) dropOperator(id,p);
     p.fall.reset();

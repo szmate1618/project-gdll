@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 
 namespace multiplayer {
 namespace {
@@ -88,13 +89,33 @@ Interior inspect(Scene& scene, const viewer::HouseFloorplan& plan) {
     return result;
 }
 
+// A deployment stands upright even if the operator withdrew while crouched.
+bool overlapsPlayer(glm::vec3 feet, const viewer::FPSConfig& cfg, glm::vec3 other, float radius, float height) {
+    if (feet.y>=other.y+height || other.y>=feet.y+cfg.height) return false;
+    return glm::distance(xz(feet),xz(other))<cfg.radius+radius;
 }
 
-bool CampaignSession::restorePosition(viewer::FPSController& controller, glm::vec3 savedFeet) const {
+bool occupied(glm::vec3 feet, const viewer::FPSConfig& cfg,
+              const std::vector<const viewer::FPSController*>& deployed) {
+    for (const auto* other:deployed) {
+        if (const auto box=other->collisionBox()) {
+            if (viewer::collisionBoxCapsuleContact(*box,feet+glm::vec3(0,cfg.radius,0),
+                    feet+glm::vec3(0,cfg.height-cfg.radius,0),cfg.radius)) return true;
+        } else if (overlapsPlayer(feet,cfg,other->feet(),other->bodyRadius(),other->bodyHeight())) return true;
+    }
+    return false;
+}
+}
+
+bool CampaignSession::restorePosition(viewer::FPSController& controller, glm::vec3 savedFeet,
+                                      const std::vector<const viewer::FPSController*>& deployed) const {
     const auto& world=*scene_.collision;
     const auto& cfg=controller.config();
     const glm::vec3 eye(0,cfg.eyeHeight,0);
-    if (controller.startFalling(savedFeet+eye,world)) return true;
+    const auto place=[&](glm::vec3 feet) {
+        return !occupied(feet,cfg,deployed) && controller.startFalling(feet+eye,world);
+    };
+    if (place(savedFeet)) return true;
 
     // A seat can put the saved feet below the road. Search outwards on the
     // same level, testing every candidate against the actual player capsule.
@@ -109,10 +130,47 @@ bool CampaignSession::restorePosition(viewer::FPSController& controller, glm::ve
             if (!floor || floor->normal.y<minimumNormal) continue;
             feet.y=floor->height+cfg.radius*(1/floor->normal.y-1)+.01f;
             if (world.water().immersion(feet)>=.67f*cfg.height) continue;
-            if (controller.startFalling(feet+eye,world)) return true;
+            if (place(feet)) return true;
         }
     }
     return false;
+}
+
+glm::vec3 CampaignSession::startFeet(std::size_t slot) const {
+    return mission_==0 ? houses_.at(slot).feet : mission_==1 ? supplySpawns_.at(slot) : hqSpawns_.at(slot);
+}
+
+std::size_t CampaignSession::placeAtStart(viewer::FPSController& controller,
+        const std::vector<const viewer::FPSController*>& deployed,
+        const std::vector<glm::vec3>& returnPoints, bool preferUnused) const {
+    const auto& cfg=controller.config();
+    // Saved positions are preferences, never permanent reservations. There
+    // can be more withdrawn operators than starts in a long-running field.
+    struct Start {
+        std::size_t slot;
+        bool reserved, secondary;
+    };
+    std::array<Start,maxPlayers> starts;
+    for (std::size_t slot=0;slot<starts.size();++slot) {
+        const auto feet=startFeet(slot);
+        const bool reserved=std::any_of(returnPoints.begin(),returnPoints.end(),[&](glm::vec3 other) {
+            return overlapsPlayer(feet,cfg,other,cfg.radius,cfg.height);
+        });
+        const bool unused=!initializedStarts_.test(slot);
+        starts[slot]={slot,reserved,unused!=preferUnused};
+    }
+    std::sort(starts.begin(),starts.end(),[](const Start& a,const Start& b) {
+        return std::tie(a.reserved,a.secondary,a.slot)<std::tie(b.reserved,b.secondary,b.slot);
+    });
+    for (const auto& start:starts) {
+        const auto feet=startFeet(start.slot);
+        if (!occupied(feet,cfg,deployed) && controller.startFalling(feet+glm::vec3(0,cfg.eyeHeight,0),*scene_.collision))
+            return start.slot;
+    }
+    // Try nearby ground only after exhausting the distinct, authored starts.
+    for (const auto& start:starts)
+        if (restorePosition(controller,startFeet(start.slot),deployed)) return start.slot;
+    throw std::runtime_error("Campaign starting positions are obstructed");
 }
 
 glm::vec3 CampaignSession::ground(glm::vec2 p, float radius) const {
