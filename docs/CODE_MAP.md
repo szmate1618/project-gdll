@@ -20,6 +20,7 @@ working agreements and verification steps.
 | Experimental Vulkan viewer | [Build and controls](VIEWER.md#experimental-vulkan-scene-viewer), [status and next steps](../tasks/vulkan-renderer.md), `cmake/VulkanViewer.cmake`, `src/vulkan/`, `shaders/vulkan/`, `tests/test_vulkan_viewer.cpp` |
 | Simulation spatial queries and candidate reuse | [docs/SIMULATION_QUERIES.md](SIMULATION_QUERIES.md): callers, cadence, existing indexes, and requirements for batched neighbor candidates |
 | Known correctness tasks | [tasks/review-follow-ups.md](../tasks/review-follow-ups.md) |
+| Pre-release compatibility cleanup | [Remaining vehicle, weapon, map and tooling tasks](../tasks/pre-release-compatibility.md) |
 | Household furnishing follow-ups | [tasks/interior-furnishing.md](../tasks/interior-furnishing.md) |
 | Vehicle interior follow-ups | [Throwing and grabbing objects through open windows](../tasks/vehicle-interiors.md) |
 | Prefab playability and household-style follow-ups | [tasks/prefab-interiors.md](../tasks/prefab-interiors.md) |
