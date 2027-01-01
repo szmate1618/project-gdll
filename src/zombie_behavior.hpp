@@ -5,6 +5,7 @@
 #include "zombie_perception.hpp"
 #include "zombie_lunge.hpp"
 #include "zombie_flanking.hpp"
+#include "zombie_fence_search.hpp"
 #include "zombie_spatial_index.hpp"
 #include "collision_world.hpp"
 #include "collision_box.hpp"
@@ -54,6 +55,7 @@ struct ZombieBehavior {
     // between swings so the pressure stops as soon as the route clears.
     std::optional<glm::vec3> doorContact{};
     ZombieFlanking flanking{};
+    ZombieFenceSearch fence{};
     // Static candidates belong to sparse behavior entries, not every population
     // slot. Covered patches retain candidates; exact support and live props are
     // still queried at the attempted feet. World revisions invalidate both.

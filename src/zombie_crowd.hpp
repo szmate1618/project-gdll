@@ -53,6 +53,7 @@ public:
     // retains its original target and validates movement through collisions.
     std::optional<glm::vec3> doorwayDestination(std::size_t id, glm::vec3 target,
                                                const CollisionWorld& world);
+    bool usingDoorway(std::size_t id) const { return doorways_.hasRequest(id); }
     // Sweep toward desired feet, recording blocks without moving indexed
     // bodies. The caller publishes accepted feet after scene collision.
     glm::vec3 constrain(std::size_t id, glm::vec3 desired);

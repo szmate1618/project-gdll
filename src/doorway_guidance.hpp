@@ -25,6 +25,7 @@ public:
     void beginStep(float seconds);
     void erase(std::size_t id);
     void reset();
+    bool hasRequest(std::size_t id) const { return requests_.count(id) != 0; }
     std::optional<glm::vec3> destination(std::size_t id, glm::vec3 feet,
                                          glm::vec3 target, const CollisionWorld& world);
 

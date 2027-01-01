@@ -40,6 +40,7 @@ bool investigateNoise(std::size_t id, std::uint64_t sequence) {
 void changeState(ZombieBehavior& behavior, ZombieState state, double now) {
     if (behavior.state == state) return;
     behavior.state = state;
+    if (state != ZombieState::chasing && state != ZombieState::investigating) behavior.fence = {};
     behavior.radioStopDistance = 0;
     if (state == ZombieState::idle) behavior.idleSinceSeconds = now;
 }
@@ -159,6 +160,7 @@ void observePlayer(ZombieBehavior& behavior, ZombieInstance& instance, ZombiePla
     // A disconnect behind cover supplies no new visual evidence. Keep moving
     // toward the old sighting until timeout or a visible replacement.
     if (behavior.targetPlayer != player.id && (view.clear || behavior.state != ZombieState::chasing)) {
+        if (view.clear) behavior.fence = {};
         behavior.awareness = {};
         behavior.attackClock = {};
         behavior.attackVisible = false;
@@ -321,11 +323,13 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     if (holdAttackPosition(eligible)) {
         behavior.flanking.cancel();
+        behavior.fence = {};
         stopZombieLocomotion(instance);
         return true;
     }
 
     if (behavior.radioStopDistance > 0) {
+        behavior.fence = {};
         const glm::vec2 toward(behavior.target.x - feet.x, behavior.target.z - feet.z);
         const float distance = glm::length(toward);
         if (distance <= behavior.radioStopDistance) {
@@ -336,19 +340,38 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     const bool searching = behavior.state == ZombieState::searching;
     const bool houseRoute = searching || houses.prepare(behavior, feet);
-    std::optional<glm::vec3> flank;
+    std::optional<glm::vec3> detour;
     auto& doorContact = behavior.doorContact;
     bool arrived;
     if (houseRoute) {
         behavior.flanking.cancel();
+        behavior.fence = {};
         arrived = searching ? houses.stepSearch(behavior, instance, seconds, now, world, crowd, doorContact, &asset) :
                               houses.move(behavior, instance, seconds, world, crowd, &doorContact, &asset);
     } else {
         const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
-        flank = zombieFlankDestination(behavior, instance, world, seconds, now);
-        const auto destination = flank.value_or(approachDestination(behavior, feet, now));
+        if (behavior.fence.active() && behavior.state == ZombieState::chasing &&
+            behavior.sight == ZombieSight::none && now - behavior.targetObservedSeconds >= 1.4) {
+            // Running along a panel can turn the player out of the sight
+            // cone. Look back at the last observation before losing pursuit.
+            turnZombieToward(instance, {behavior.target.x - feet.x, behavior.target.z - feet.z}, seconds);
+            return true;
+        }
+        if (!behavior.radioStopDistance) {
+            const auto fence = zombieFenceDestination(behavior, feet, world, crowd, seconds);
+            if (fence.disengage) {
+                changeState(behavior, ZombieState::idle, now);
+                stopZombieLocomotion(instance);
+                return true;
+            }
+            detour = fence.waypoint;
+        }
+        if (detour) behavior.flanking.cancel();
+        else detour = zombieFlankDestination(behavior, instance, world, seconds, now);
+        const auto destination = detour.value_or(approachDestination(behavior, feet, now));
         arrived = moveZombieToward(instance, asset, destination, speed, seconds, world, animationSeconds, &crowd,
                                   behavior.zombie, &behavior.groundCache, &behavior.contactCache, &doorContact);
+        if (doorContact) behavior.fence = {};
     }
     if (instance.falling) return true;
     feet = glm::vec3(instance.restRoot[3]);
@@ -361,7 +384,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         const bool eligibleAfterMove = attackEligible(behavior, instance, player, world, now, stats);
         if (beginCloseAttack(eligibleAfterMove) || holdAttackPosition(eligibleAfterMove))
             stopZombieLocomotion(instance);
-        else if (!flank && arrived && !movingTarget() && (houseRoute || behavior.sight != ZombieSight::none ||
+        else if (!detour && arrived && !movingTarget() && (houseRoute || behavior.sight != ZombieSight::none ||
                  glm::length(glm::vec2(behavior.target.x - feet.x, behavior.target.z - feet.z)) <= 1e-4f)) {
             if (searching || !houses.beginSearch(behavior, instance, now))
                 changeState(behavior, ZombieState::idle, now);
@@ -528,6 +551,7 @@ void ZombieLayer::interruptForStagger(std::size_t id, std::optional<std::uint32_
     behavior.perception = {};
     behavior.sight = ZombieSight::none;
     behavior.flanking.cancel();
+    behavior.fence = {};
     if (behavior.state == ZombieState::attacking) changeState(behavior, ZombieState::chasing, now);
     if (source == collisionPlayers_.end()) return;
 
@@ -567,7 +591,9 @@ void ZombieLayer::makeNoise(const NoiseEvent& noise) {
         const bool hiding = behavior->state == ZombieState::hiding;
         const bool following = (behavior->state == ZombieState::houseInvestigating ||
                                 behavior->state == ZombieState::searching) && behavior->sight == ZombieSight::none;
-        if (behavior->state != ZombieState::idle && !hiding && !following) continue;
+        const bool atFence = behavior->state == ZombieState::investigating && behavior->fence.active() &&
+                             behavior->sight == ZombieSight::none && now - behavior->targetObservedSeconds >= 3.;
+        if (behavior->state != ZombieState::idle && !hiding && !following && !atFence) continue;
         if (hiding && glm::dot(behavior->lookDirection, behavior->lookDirection) > 0) continue;
         auto& instance = instances[id];
         if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) continue;
@@ -587,6 +613,7 @@ void ZombieLayer::makeNoise(const NoiseEvent& noise) {
         behavior->lookDirection = distance >= 1e-4f ? offset / distance : glm::vec2(0);
         if (!hiding) {
             if (investigate) {
+                behavior->fence = {};
                 behavior->target = position;
                 behavior->targetVelocity = glm::vec2(0);
                 behavior->targetObservedSeconds = now;

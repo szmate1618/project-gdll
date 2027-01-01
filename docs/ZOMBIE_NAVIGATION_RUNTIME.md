@@ -3,8 +3,9 @@
 Travelling scenario groups in the standalone viewer and authoritative
 multiplayer server follow the tree-free navmesh using Detour's local velocity
 sampler. Groups default to idle and do not request navigation. Normal perception
-can still start their original direct movement. Ordinary behavior zombies also retain
-that direct movement. The navmesh
+can still start their original direct movement. Ordinary chasers and investigators
+use local collision checks to [follow nearby fences](../src/zombie_fence_search.cpp)
+when a direct approach stalls. They discover openings as they move. The navmesh
 branch was merged into local `master` at `dda2085`. This integration reuses the
 Detour-only part of the committed local-steering experiment, without its other
 controllers or benchmark harness.

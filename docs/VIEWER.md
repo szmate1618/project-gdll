@@ -2720,6 +2720,11 @@ repeatable simulation. A source directly above/below has no turn direction,
 but can still trigger investigation. Hiding ambushers retain their turn-only
 policy, and midnight actors ignore hearing before activation.
 
+An investigator searching along a fence listens for new sounds using the same
+rules as an idle zombie once its last evidence is at least **3 seconds** old.
+A fresh sighting takes priority. Radio listeners, door attackers and indoor
+searchers retain their own responses.
+
 Once a second, active idle zombies listen for [car radios](AUDIO.md#car-radio).
 They walk to the closest audible car, face it and wait beside it. They stop
 investigating when they lose the signal. Seeing a player takes priority.
@@ -2962,6 +2967,23 @@ for **3 m of extra horizontal clearance** around the body. Floors and ceilings
 do not count. Nearby walls, doors or props suppress spreading so followers keep
 their direct approach through narrow openings. This is a collision proximity
 check and adds no visibility rays.
+
+**Fence searches.** A direct approach that stays within **55 cm** of one
+spot for **2–3 seconds** checks the first static surface toward the remembered
+goal, up to **6 m** away. If a mapped fence blocks the way, the zombie picks a
+side using nearby crowd positions, its goal and a stable tie break. It follows
+the panel with short local probes, clears the post and tries to cross before
+resuming its original approach. Body, terrain and obstacle collision still
+decide whether the opening is passable. A second jam prompts a step back and a
+change of direction. Zombies have no advance knowledge of gates.
+
+A chaser that turns away looks back toward its last sighting. A player still
+in view draws it back along a long fence. Ordinary perception, attack checks
+and the three-second loss of contact rule still apply. Without new evidence,
+zombies spend **22–40 seconds** on fence detours, including **4 seconds** of
+walking away before returning to idle. Time spent walking freely between
+obstacles does not count against this limit. Stable IDs spread out decisions
+and departures. House routes, doorway queues and radio waits take priority.
 
 Congested chasers can also make a brief flanking approach within the existing
 **chasing** state. Within **1.3–7 m** of their remembered target, less than
@@ -6682,6 +6704,7 @@ src/noise.{hpp,cpp}        Noise events, source levels, and distance attenuation
 src/player_noise.{hpp,cpp} Fixed-step footsteps and landing noise emission
 src/simulation_clock.hpp   Global simulation-thread in-game clock
 src/zombie_chase.{hpp,cpp}  Terrain-following locomotion and clip clocks
+src/zombie_fence_search.{hpp,cpp}  Local fence following, gap crossings and disengagement
 src/zombie_crowd.{hpp,cpp}  Deterministic swept body constraints and fine crowd grid
 src/zombie_crowd_steering.cpp Local pursuit spacing and stable passing direction
 src/doorway_guidance.{hpp,cpp} Local aperture guidance; separate per-population passage queues
