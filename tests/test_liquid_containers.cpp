@@ -219,12 +219,60 @@ void handReturnKeepsPouredFill() {
     require(!hand.active() && ground.count()==0 && std::abs(inventory.find(can.id())->liquidFillLitres()-6.4f)<1e-5f,
         "Returning a physical hand preview must not restore its old liquid fill");
 }
+void drainedMolotovPickup() {
+    Fixture fixture;
+    auto inventory=viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    const auto placement=inventory.placements().at("molotov");
+    viewer::InventoryDrag drag(inventory);
+    require(weapons.equip(5) && drag.pickUp("molotov") &&
+            fixture.ground.drop(inventory,drag,weapons,{},{0,0,-1},fixture.collision),
+        "Could not drop the loaded Molotov");
+    const auto id=fixture.ground.poses().at(0).entry.id;
+    const auto prop=*fixture.ground.prop(id);
+    require(fixture.ground.setLiquidFill(id,viewer::LiquidEffects::pourLitres) &&
+            fixture.ground.find(prop)->weapon->loaded==1,
+        "A bottle with one parcel left must still be loaded");
+    const auto& bottle=fixture.ground.find(prop)->item;
+    const auto rotation=pouringRotation(*bottle.inventory().liquidContainer,bottle.liquidFillLitres());
+    b3Body_SetTransform(bodyOf(fixture.world,prop),{0,1,0},{{rotation.x,rotation.y,rotation.z},rotation.w});
+    fixture.step();
+    const auto* drained=fixture.ground.find(prop);
+    require(drained->item.liquidFillLitres()==0 && drained->weapon->loaded==0,
+        "Pouring the last parcel must unload the ground bottle");
+    require(fixture.ground.take(id,inventory,weapons,placement,{}) && weapons.equip(5,"molotov") &&
+            inventory.find("molotov")->liquidFillLitres()==0 && weapons.equipped().loaded==0,
+        "Picking up and re-equipping an empty Molotov must keep it unloaded");
+    bool launched=false;
+    weapons.trigger(true);
+    require(weapons.fireAttempt(1,inventory,[&](float) { launched=true; return true; })==viewer::WeaponFireResult::empty &&
+            !launched && weapons.equipped().readyAt==0 && inventory.ammoCount("molotovs")==2,
+        "A dry throw must not launch, start cooldown or spend a reserve");
+}
+void drainedMolotovHandReturn() {
+    Fixture fixture;
+    auto inventory=viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    viewer::BoxLayer boxes(fixture.world);
+    viewer::HandInventory hand(inventory);
+    viewer::PlayerInteraction interaction;
+    viewer::Camera camera;
+    camera.setPosition({0,1.65f,0});
+    require(weapons.equip(viewer::handlingSlot) && hand.begin("molotov"),"Could not retrieve the Molotov");
+    hand.update(100,camera,interaction,boxes,fixture.ground,weapons,fixture.collision);
+    require(interaction.grabbing() && fixture.ground.setLiquidFill(fixture.ground.poses().at(0).entry.id,0) &&
+            hand.store(interaction,fixture.ground,weapons) && weapons.equip(5),
+        "Could not return and equip a bottle drained in hand");
+    weapons.trigger(true);
+    require(inventory.find("molotov")->liquidFillLitres()==0 && weapons.equipped().loaded==0 && !weapons.fire(1),
+        "Returning a reserved bottle directly to storage must clear its carried round");
+}
 } // namespace
 
 int main() {
     try {
         physicalOpeningAndDryContainer(); pouringMassAndLanding(); capacityPreservesUnemittedLiquid(); storedFillRoundTrip();
-        handReturnKeepsPouredFill();
+        handReturnKeepsPouredFill(); drainedMolotovPickup(); drainedMolotovHandReturn();
         std::cout<<"Liquid container runtime tests passed\n"; return 0;
     } catch (const std::exception& error) {
         std::cerr<<error.what()<<'\n'; return 1;

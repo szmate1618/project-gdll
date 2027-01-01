@@ -152,7 +152,7 @@ private:
     void remove(std::size_t index);
     void prepareLiquids();
     void wetCloth(const WaterWorld& water);
-    void attachLiquidOpening(std::size_t index);
+    void syncLiquidContainer(std::size_t index);
     void refreshAbsorbentShapes(std::size_t index);
     static Item withoutWallMount(const Item& item);
     void refreshMount(std::size_t index);

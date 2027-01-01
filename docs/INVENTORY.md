@@ -459,9 +459,11 @@ sensor and cannot be consumed as a crafting part.
 as Molotov weapons or reserve ammo retain their combat category and also carry
 a `[liquid_container]` definition. Each bottle is a separate item; the two
 starter reserves occupy the utility pocket and top quick-access pocket.
-Reloading moves the selected bottle's remaining fill into the equipped
-throwable and consumes that reserve instance. Empty bottles remain containers
-but do not count as fueled reserves.
+Pouring out the last fuel unloads that bottle, even if it is on the ground.
+An empty bottle remains a container and cannot be thrown as an incendiary or
+used as a reserve. Reloading moves the selected reserve's remaining fill into
+the equipped throwable and consumes that reserve instance. A successful throw
+spends all of the loaded bottle's fuel. A rejected throw preserves it.
 
 The gasoline can is a white hollow box with a raised rim. Its inner footprint
 is 0.25 × 0.205 m and its inner height is 0.40 m, giving exactly 20.5 litres.

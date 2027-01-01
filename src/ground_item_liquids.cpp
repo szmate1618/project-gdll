@@ -17,10 +17,11 @@ glm::vec3 modelCenter(const Item& item) {
     return (bounds.minimum+bounds.maximum)*.5f;
 }
 }
-void GroundItems::attachLiquidOpening(std::size_t index) {
-    const auto& entry=entries_.at(index);
+void GroundItems::syncLiquidContainer(std::size_t index) {
+    auto& entry=entries_.at(index);
     const auto& config=entry.item.inventory().liquidContainer;
     if (!config) return;
+    if (entry.weapon && entry.item.liquidFillLitres()<=0) entry.weapon->loaded=0;
     auto& opening=liquidOpenings_[entry.id];
     if (b3Shape_IsValid(opening.sensor)) return;
     // The opening is created at spawn and rebuilt with every fill change.
@@ -49,7 +50,7 @@ bool GroundItems::setLiquidFill(std::uint64_t id,float litres) {
         catch (const std::invalid_argument&) { return false; }
         bodies_.replaceColliders(index,bodies_.colliders(index),itemMassKg(updated,entry.quantity));
         entry.item=std::move(updated);
-        attachLiquidOpening(index);
+        syncLiquidContainer(index);
         refreshAbsorbentShapes(index);
         return true;
     }
@@ -60,7 +61,7 @@ void GroundItems::prepareLiquids() {
         auto& entry=entries_[index];
         const auto& config=entry.item.inventory().liquidContainer;
         if (!config || entry.item.liquidFillLitres()<=0) continue;
-        attachLiquidOpening(index);
+        syncLiquidContainer(index);
         auto& opening=liquidOpenings_.at(entry.id);
         const auto pose=bodies_.pose(index);
         const float fill=entry.item.liquidFillLitres();

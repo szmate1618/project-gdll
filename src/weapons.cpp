@@ -23,6 +23,17 @@ namespace viewer {
 namespace {
 constexpr auto ids = weaponIds;
 
+bool isMolotov(const WeaponConfig& config) {
+    return config.grenade && config.grenade->kind == GrenadeKind::molotov;
+}
+
+// Pouring can invalidate a loaded round. Only reloading can create one.
+void unloadDrainedBottle(const PlayerInventory& inventory, const std::string& id, int& loaded) {
+    if (!loaded) return;
+    const auto* bottle = inventory.find(id);
+    if (!bottle || bottle->liquidFillLitres() <= 0) loaded = 0;
+}
+
 template<class T>
 T required(const toml::table& table, const std::string& key, const std::filesystem::path& path) {
     const auto value = table[key].value<T>();
@@ -297,6 +308,14 @@ bool Weapons::fire(double seconds) {
 WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool()>& accept) {
     return fireAttempt(seconds, [&](float) { return !accept || accept(); });
 }
+WeaponFireResult Weapons::fireAttempt(double seconds, PlayerInventory& inventory, const std::function<bool(float)>& accept) {
+    auto& weapon = weapons_[slot_];
+    if (!isMolotov(weapon.config)) return fireAttempt(seconds, accept);
+    unloadDrainedBottle(inventory, weapon.itemId, weapon.loaded);
+    const auto result = fireAttempt(seconds, accept);
+    if (result == WeaponFireResult::fired) inventory.setLiquidFill(weapon.itemId, 0);
+    return result;
+}
 WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool(float)>& accept) {
     auto& weapon = weapons_[slot_];
     if (grenadeChargeAt_ && std::isfinite(seconds) && seconds - *grenadeChargeAt_ >= throwChargeSeconds) {
@@ -358,8 +377,13 @@ void Weapons::syncAmmo(const PlayerInventory& inventory) {
             cancelTrigger();
         }
     }
-    for (std::size_t i = 0; i < ids.size(); ++i)
-        weapons_[i].reserve = inventory.ammoCount(weapons_[i].config.ammoType);
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        auto& weapon = weapons_[i];
+        weapon.reserve = inventory.ammoCount(weapon.config.ammoType);
+        if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, weapon.itemId, weapon.loaded);
+    }
+    for (auto& [id, spare] : spares_)
+        if (isMolotov(weapons_[spare.slot].config)) unloadDrainedBottle(inventory, id, spare.loaded);
     if (craftedItem_) if (const auto* stored=inventory.find(craftedItem_->id())) {
         bool changed=stored->tags()!=craftedItem_->tags();
         const auto& parts=stored->inventory().model.parts;
@@ -416,12 +440,13 @@ std::optional<WeaponItem> Weapons::discardItem(const std::string& id) {
     if (spares_.erase(id)) return item;
     return discard(item->slot);
 }
-bool Weapons::storeWeapon(const Item& item, const WeaponItem& magazine) {
+bool Weapons::storeWeapon(const Item& item, WeaponItem magazine) {
     const auto slot = nativeWeaponSlot(item);
     if (reloading_ || !slot || *slot != magazine.slot || carriedWeapon(item.id()) ||
         magazine.loaded < 0 || magazine.loaded > weapons_[*slot].config.magazineCapacity ||
         !std::isfinite(magazine.readyAt) || magazine.readyAt < 0) return false;
     auto& weapon = weapons_[*slot];
+    if (isMolotov(weapon.config) && item.liquidFillLitres() <= 0) magazine.loaded = 0;
     if (weapon.owned) return spares_.emplace(item.id(), magazine).second;
     weapon.owned = true;
     weapon.itemId = item.id();

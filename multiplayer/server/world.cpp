@@ -909,7 +909,7 @@ void World::step(Clock::time_point wallTime) {
             if (const auto hiss=player.spray.update(player.weapons,player.inventory,*scene_.collision,
                     scene_.paint,player.camera.position(),player.camera.direction(),tickSeconds/inputs))
                 noises.push_back(*hiss);
-            if (canThrow && player.weapons.fireAttempt(now, [&](float throwPower) {
+            if (canThrow && player.weapons.fireAttempt(now, player.inventory, [&](float throwPower) {
                     if (player.weapons.slot() == viewer::kickSlot) {
                         if (!consumed || !canKick) return false;
                         return player.kick.start(player.controller, player.controller.movementState(), now,

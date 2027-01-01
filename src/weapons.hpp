@@ -125,6 +125,9 @@ public:
     WeaponFireResult fireAttempt(double seconds, const std::function<bool()>& accept = {});
     // The proposed throw fraction is available before committing the shot.
     WeaponFireResult fireAttempt(double seconds, const std::function<bool(float)>& accept);
+    // Live throws check the exact bottle and spend its fuel only on acceptance.
+    WeaponFireResult fireAttempt(double seconds, PlayerInventory& inventory,
+                                 const std::function<bool(float)>& accept = {});
     void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
         const std::string& equippedItem = {}, const std::map<std::string, WeaponItem>& magazines = {});
     void syncAmmo(const PlayerInventory& inventory);
@@ -134,7 +137,7 @@ public:
     std::optional<WeaponItem> discard();
     std::optional<WeaponItem> discard(std::size_t slot);
     // Inventory transfers address an exact instance and never change selection on pickup.
-    bool storeWeapon(const Item& item, const WeaponItem& weapon);
+    bool storeWeapon(const Item& item, WeaponItem weapon);
     std::optional<WeaponItem> carriedWeapon(const std::string& id) const;
     std::optional<WeaponItem> discardItem(const std::string& id);
     std::string status() const;

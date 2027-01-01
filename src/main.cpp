@@ -1375,16 +1375,16 @@ bool updateWeapons(AppState& app, double seconds) {
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
     if (viewer::spraySlot(app.weapons.slot())) return false;
-    const auto result = app.weapons.fireAttempt(seconds);
+    const auto result = app.weapons.fireAttempt(seconds, app.inventory, [&](float power) {
+        return !config.grenade || app.grenades->throwFrom(app.rig.camera().position(), app.rig.camera().direction(),
+            app.playerVelocity, seconds, *config.grenade, app.world, power);
+    });
     if (result == viewer::WeaponFireResult::empty && app.audio) app.audio->emptyClick();
     if (result != viewer::WeaponFireResult::fired) return false;
     const float sway = viewer::sniperSwayScale(glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),
         app.rig.player().movementState().posture, app.rig.player().config());
     const auto aim = app.weaponMotion.aimCamera(app.firingCamera(), app.weapons.slot(), seconds, !app.driver.occupied(), sway);
     if (config.grenade) {
-        if (!app.grenades->throwFrom(app.rig.camera().position(), app.rig.camera().direction(),
-                app.playerVelocity, seconds, *config.grenade, app.world, app.weapons.grenadeThrowPower()))
-            throw std::logic_error("Accepted grenade throw failed");
         app.weaponReload.begin(app.weapons, app.inventory, seconds);
     } else if (app.audio) app.audio->shot(app.weapons.slot());
     if (!config.grenade) {

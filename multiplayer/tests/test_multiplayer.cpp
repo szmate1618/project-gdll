@@ -1959,6 +1959,8 @@ void serverMolotov(const std::filesystem::path& asset, bool hitZombie = false) {
     auto state=world.snapshot(id);
     require(state.grenades.size()==1 && state.grenades[0].kind==viewer::GrenadeKind::molotov && state.players[0].loaded==0,
         "Molotov throw lost its bottle kind or failed to consume ammunition");
+    require(world.players().at(id).inventory.find("molotov")->liquidFillLitres()==0,
+        "The server must spend the thrown bottle's fuel before the next reload");
     if (hitZombie) {
         scene.zombies.setPerceptionEnabled(false);
         scene.zombies.assets.emplace_back();

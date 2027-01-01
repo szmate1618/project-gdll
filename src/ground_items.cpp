@@ -161,7 +161,7 @@ void GroundItems::spawn(std::uint64_t id, const Item& item, int quantity, std::o
         if (item.hasTag("canopy")) canopies_.emplace(id,std::make_unique<Canopy>(bodies_.prop(index),replica_));
         entries_.push_back({id,item,quantity,weapon});
         refreshMount(index);
-        attachLiquidOpening(index);
+        syncLiquidContainer(index);
         refreshAbsorbentShapes(index);
     } catch (...) {
         if (entries_.size()>index) entries_.pop_back();
@@ -570,7 +570,7 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
         }
         bodies_.setPose(index,pose.body.center,pose.body.rotation);
         refreshMount(index);
-        attachLiquidOpening(index);
+        syncLiquidContainer(index);
         refreshAbsorbentShapes(index);
         if (const auto canopy=canopies_.find(pose.entry.id); canopy!=canopies_.end()) canopy->second->synchronize(pose.panels);
         nextId_=std::max(nextId_,pose.entry.id+1);
