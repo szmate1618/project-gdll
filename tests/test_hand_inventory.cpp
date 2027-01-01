@@ -1,5 +1,9 @@
 #include "loadout_ids.hpp"
 #include "hand_inventory.hpp"
+#include "furniture.hpp"
+#include "inventory/pickup_placement.hpp"
+#include "torch_item.hpp"
+#include "water_interaction.hpp"
 #include "inventory/inventory_config.hpp"
 #include "weapon_reload.hpp"
 #include "weapon_switch.hpp"
@@ -10,10 +14,70 @@
 
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+void grippedPickups(const std::filesystem::path& root) {
+    auto inventory = viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld collision(viewer::Model{});
+    viewer::Camera camera;
+    camera.setPosition({0,1.65f,0});
+    camera.setOrientation(-90,0);
+    const auto center = camera.position() + camera.direction();
+    const auto rag = inventory.definition("rag")->withTag("soaked_gasoline").withPartTag(0,"soaked_gasoline");
+    const auto torch = rag.withCrafting(rag.inventory().model,{{}}).withId(101);
+    const auto body = ground.place(torch,0,{},center);
+    const auto sword = loadoutId("arming_sword");
+    require(inventory.assignShortcut(9,sword), "Could not bind stored sword");
+    const auto shortcuts = inventory.hotbar();
+    const auto selected = weapons.equipped().itemId;
+    auto full = inventory;
+    const auto can = *inventory.definition("spray_white");
+    viewer::ItemId next = 102;
+    while (const auto spot = viewer::pickupPlacement(full,can,0))
+        require(full.insert(can.withId(next++),0,*spot), "Could not fill remaining storage");
+    const auto fullMass = full.carriedMassKg();
+    require(!ground.pickUp(weapons,full,camera,collision) && !ground.equip(weapons,full,camera,collision,{}) &&
+            ground.prop(body) && !full.owns(torch.id()) && full.hotbar()==shortcuts &&
+            full.carriedMassKg()==fullMass && weapons.equipped().itemId==selected && !weapons.craftedItem(),
+            "A full inventory and hotbar must reject both G and H without losing or equipping the torch");
+    viewer::WeaponSwitch draw;
+    require(draw.begin(weapons,full,viewer::craftedSlot,0,sword) && draw.update(weapons,full,30) &&
+            weapons.equipped().itemId==sword, "Rejected pickup blocked a bound stored weapon");
+    const auto before = inventory.carriedMassKg();
+    require(ground.pickUp(weapons,inventory,camera,collision) && inventory.owns(torch.id()) &&
+            inventory.hotbar()==shortcuts && inventory.owns(sword) && ground.count()==0 &&
+            std::abs(inventory.carriedMassKg()-before-.04f)<1e-5f && viewer::equippedTorchItem(weapons,inventory),
+            "With room, a full hotbar must allow pickup and count the equipped rag exactly once");
+    require(viewer::soakCarriedCloth(inventory), "Submersion did not wet carried cloth");
+    weapons.syncAmmo(inventory);
+    require(weapons.craftedItem() && weapons.craftedItem()->hasTag("soaked_water") &&
+            !viewer::equippedTorchItem(weapons,inventory) &&
+            draw.begin(weapons,inventory,viewer::craftedSlot,40,sword) && draw.update(weapons,inventory,70) &&
+            inventory.assignShortcut(9,torch.id()) && draw.begin(weapons,inventory,viewer::craftedSlot,80,torch.id()) &&
+            draw.update(weapons,inventory,110) && !viewer::equippedTorchItem(weapons,inventory) &&
+            ground.discard(weapons,inventory,camera,collision,{}) && ground.count()==1 &&
+            ground.poses().front().entry.item.hasTag("soaked_water"),
+            "A carried torch must stay extinguished through switches and a drop");
+    ground.clear();
+
+    viewer::PlayerInventory empty(inventory.storage(), {});
+    weapons.synchronizeOwnership(empty,viewer::handlingSlot,0);
+    const auto sofa = viewer::furnitureItem(viewer::FurnitureKind::Sofa);
+    for (const auto& heavy : {sofa.withCrafting(sofa.inventory().model,{{}}).withId(201),
+                              rag.withCrafting(sofa.inventory().model,{{}}).withId(202)}) {
+        const auto id = ground.place(heavy,0,{},center);
+        const auto fit = viewer::pickupPlacement(empty,heavy,0);
+        require(fit && !ground.pickUp(weapons,empty,camera,collision) && !ground.equip(weapons,empty,camera,collision,{}) &&
+                !ground.take(id,empty,weapons,*fit,center) && ground.prop(id) && empty.items().empty() &&
+                weapons.slot()==viewer::handlingSlot, "Saved grips must respect the lift limit even without a furniture tag");
+        ground.clear();
+    }
+}
 }
 int main() {
     try {
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
+        grippedPickups(root);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
         auto physics = std::make_shared<viewer::PhysicsWorld>();
@@ -250,8 +314,7 @@ int main() {
             craftInteraction.cancel();
         }
         {
-            // G owns the equipped custom item even when the backpack has no
-            // room. Dropping and reacquiring it must retain the saved palm.
+            // Rejecting a pickup must leave the physical grip intact for another attempt.
             auto customInventory=viewer::PlayerInventory(storage,fullContents);
             viewer::Weapons customWeapons(root/"storage/weapons",root/"inventory.toml",false);
             viewer::GroundItems customGround(physics);
@@ -261,19 +324,26 @@ int main() {
             const auto model=starting.find(loadoutId("broom"))->inventory().model;
             const viewer::ItemGrip grip{{.025f,.3f,-.015f},glm::angleAxis(.5f,glm::vec3(0,1,0))};
             const auto custom=starting.find(loadoutId("broom"))->withCrafting(model,{grip}).withId(102);
+            customWeapons.synchronizeOwnership(customInventory,viewer::handlingSlot,0);
             const auto id=customGround.place(custom,0,{},camera.position()+camera.direction()*.7f);
             require(customInteraction.grip(camera,boxes,*customGround.prop(id)),"Could not grip a world custom item");
+            require(!customHand.pickUp(customInteraction,customGround,customWeapons,camera,collision) &&
+                    !customHand.equip(customInteraction,customGround,customWeapons,camera,collision,{}) &&
+                    customInteraction.grabbing() && customInteraction.heldProp()==customGround.prop(id) && customGround.count()==1 &&
+                    !customWeapons.craftedItem() && customInventory.items().size()==1 && customInventory.hotbar()[0].empty(),
+                    "A failed pickup must keep the actual grip and leave the hotbar alone");
+            customInventory=viewer::PlayerInventory(starting.storage(),{});
             require(customHand.pickUp(customInteraction,customGround,customWeapons,camera,collision) &&
                     !customInteraction.grabbing() && customGround.count()==0 && customWeapons.slot()==viewer::craftedSlot &&
-                    customWeapons.craftedItem() && !customInventory.owns(custom.id()) && customInventory.items().size()==1 &&
+                    customWeapons.craftedItem() && customInventory.placements().count(custom.id()) &&
                     customInventory.hotbar()[0]==custom.id() && !customInventory.shortcutGround(custom.id()),
-                    "G must equip a gripped custom item despite a full backpack");
+                    "G must store the gripped item and select its exact instance");
             viewer::WeaponSwitch draw;
             require(customWeapons.equip(viewer::handlingSlot) &&
                     !draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,9999) &&
                     draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,customInventory.hotbar()[0].item) &&
                     draw.update(customWeapons,customInventory,10) && customWeapons.equipped().itemId==custom.id(),
-                    "The shortcut must reselect only the exact gripped item retained outside storage");
+                    "The shortcut must reselect only the exact stored item");
             require(customGround.discard(customWeapons,customInventory,camera,collision,{}) &&
                     !customWeapons.craftedItem() && customGround.count()==1,
                     "Dropping a custom item must transfer the complete held copy back to the ground");

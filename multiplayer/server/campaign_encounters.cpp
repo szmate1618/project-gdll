@@ -88,8 +88,7 @@ bool CampaignSession::update(const std::vector<CampaignParticipant>& players) {
         for (const auto& supply : supplies_) {
             if (collected_.count(supply.tag)) continue;
             for (const auto& player : players)
-                if (player.inventory->hasTag(supply.tag) ||
-                    (player.weapons->craftedItem() && player.weapons->craftedItem()->hasTag(supply.tag))) {
+                if (player.inventory->hasTag(supply.tag)) {
                     collected_.insert(supply.tag);
                     break;
                 }

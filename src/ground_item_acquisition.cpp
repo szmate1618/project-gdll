@@ -42,7 +42,8 @@ void GroundItems::calibrateStorage(const PlayerInventory& inventory) {
 }
 bool GroundItems::storeProp(const PhysicsProp& prop,PlayerInventory& inventory,Weapons& weapons,bool gripped) {
     if (!prop.valid() || inventory.held() || weapons.reloading() || (!gripped && prop.grabbed())) return false;
-    if (const auto id=idOf(prop)) return store(*id,inventory,weapons,prop.center(),gripped);
+    if (const auto id=idOf(prop)) return store(*id,inventory,weapons,prop.center(),
+        gripped ? Pickup::StoreHeld : Pickup::Store);
     // Replicas never manufacture a second item while awaiting the authority.
     if (replica_) return false;
     if (!storageCalibrated_) calibrateStorage(inventory);

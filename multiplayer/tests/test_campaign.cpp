@@ -966,8 +966,6 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
         require(state.resolved == sequence && state.inventoryState &&
                 applyInventory(inventory, scene.initialInventory, *state.inventoryState),
                 "Could not restore a campaign inventory snapshot");
-        if (state.equippedCrafted) weapons.synchronizeCrafted(viewer::restoreCraftedItem(*state.equippedCrafted));
-        else weapons.clearCrafted();
         applyCarriedWeapons(weapons, inventory, state);
         return state;
     };
@@ -1078,7 +1076,7 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
         const auto before = player.shots;
         const auto state = send(command);
         require(state.shots == before + 1 && (rounds ? state.loaded == std::uint32_t(rounds - 1) :
-                state.sword.elapsed >= 0 && state.equippedCrafted && state.equippedCrafted->id == state.equippedItem),
+                state.sword.elapsed >= 0 && state.equippedCrafted() && state.equippedCrafted()->id == state.equippedItem),
                 "Confirmed supply weapon failed to fire or animate a knife swing");
     };
     select(1, 0); attack(12);
@@ -1637,8 +1635,8 @@ int main(int argc,char** argv) {
             require(living()==outdoors+8,"Two players need eight house residents and the shared outdoor population");
             for (const auto& [id,player]:world.players()) {
                 const auto state=observed(world,id);
-                require(state.slot==viewer::craftedSlot && state.equippedCrafted &&
-                        state.equippedCrafted->prototype=="hunting_knife" && state.equippedCrafted->id==state.equippedItem &&
+                require(state.slot==viewer::craftedSlot && state.equippedCrafted() &&
+                        state.equippedCrafted()->prototype=="hunting_knife" && state.equippedCrafted()->id==state.equippedItem &&
                         state.inventoryState && state.inventoryState->items.size()==1 &&
                         state.inventoryState->hotbar[1]==state.equippedItem && !state.weaponSwitchRemaining,
                         "The first gameplay snapshot must have the knife drawn and bound to 1");
@@ -1656,8 +1654,8 @@ int main(int argc,char** argv) {
             world.missionControl(late,{MissionAction::Ready,world.missionStatus(late).revision,true});
             const auto arrival=observed(world,late);
             const auto thirdHouse=scene.floorplans->footprints().find(arrival.movement.feet);
-            require(thirdHouse && thirdHouse!=houseA && thirdHouse!=houseB && arrival.equippedCrafted &&
-                    arrival.equippedCrafted->prototype=="hunting_knife" && arrival.equippedItem!=originalKnife &&
+            require(thirdHouse && thirdHouse!=houseA && thirdHouse!=houseB && arrival.equippedCrafted() &&
+                    arrival.equippedCrafted()->prototype=="hunting_knife" && arrival.equippedItem!=originalKnife &&
                     arrival.inventoryState && arrival.inventoryState->hotbar[1]==arrival.equippedItem,
                 "A late arrival needs an unused house and their own drawn knife while a teammate is in briefing");
             require(world.players().at(late).deployed && scene.groundItems->count()==15 && living()==outdoors+12,
@@ -1723,7 +1721,7 @@ int main(int argc,char** argv) {
             const auto beforeReplacement=scene.groundItems->instances().lastSerial();
             start();
             const auto retry=observed(world,b);
-            require(retry.equippedCrafted && retry.equippedCrafted->prototype=="hunting_knife" &&
+            require(retry.equippedCrafted() && retry.equippedCrafted()->prototype=="hunting_knife" &&
                 saves.read(run.id).lastItemId==beforeReplacement+1 && scene.groundItems->count()==priorDrops,
                 "A new operator needs a fresh knife without restocking an occupied house");
             require(retry.health==1 && !retry.damageEvents && retry.medical && retry.medical->injuries().empty() &&

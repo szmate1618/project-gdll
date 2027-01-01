@@ -80,9 +80,9 @@ void World::deployOperator(std::uint32_t id,ServerPlayer& player) {
     if (spawn.equipped) {
         const auto& item=*spawn.equipped;
         const auto storage=viewer::pickupPlacement(player.inventory,item,0);
-        if (!storage || !player.inventory.insert(item,0,*storage) || !player.weapons.equipCrafted(item))
+        if (!storage || !player.inventory.insert(item,0,*storage) || !player.weapons.equipCrafted(player.inventory,item.id()))
             throw std::runtime_error("Cannot equip campaign starting item: "+item.prototype());
-        player.inventory.assignPickupShortcut(item);
+        player.inventory.assignPickupShortcut(item.id());
     }
 }
 void World::loadOperator(ServerPlayer& p) {
@@ -99,16 +99,12 @@ void World::loadOperator(ServerPlayer& p) {
     for (const auto& entry:saved.inventory.items)
         if (entry.weapon) magazines.emplace(entry.id,*entry.weapon);
     p.weapons.synchronizeOwnership(p.inventory,viewer::punchSlot,0,{},magazines);
-    if (saved.inHand) p.weapons.equipCrafted(viewer::restoreCraftedItem(*saved.inHand));
 }
 void World::storeOperator(std::uint32_t id,ServerPlayer& p) {
     auto& saved=checkpoint_.operators[p.key()];
     saved.health=p.vitals.healthState();
     saved.damageEvents=p.vitals.damageEvents();
     saved.inventory=captureInventory(p.inventory,&p.weapons);
-    saved.inHand.reset();
-    if (const auto* item=p.weapons.craftedItem(); item && !p.inventory.find(item->id()))
-        saved.inHand=viewer::captureCraftedItem(*item);
     if (p.vitals.health()<=0) {
         checkpoint_.positions.erase(p.key());
         return;
@@ -135,8 +131,7 @@ void World::releaseRagdoll(std::uint32_t id,ServerPlayer& p) {
 }
 void World::dropOperator(std::uint32_t player,ServerPlayer& p) {
     // HandInventory::release has already unreserved any physical prop and
-    // removed its inventory reservation. Guns and hotbar slots reference the
-    // same physical items by ID. Only a loose crafted item can be additional.
+    // removed its inventory reservation. Each carried item drops once by ID.
     const auto* seat=vehicleSeats_.cabinSeat(player);
     std::size_t n=0;
     const auto drop=[&](const viewer::Item& item,int quantity,std::optional<viewer::WeaponItem> magazine) {
@@ -148,7 +143,6 @@ void World::dropOperator(std::uint32_t player,ServerPlayer& p) {
         const int quantity=item.inventory().stackable ? p.inventory.quantity(id) : 0;
         if (!item.inventory().stackable || quantity) drop(item,quantity,p.weapons.carriedWeapon(id));
     }
-    if (const auto* item=p.weapons.craftedItem(); item && !p.inventory.find(item->id())) drop(*item,0,{});
     p.weapons=scene_.initialWeapons;
     p.inventory=scene_.initialInventory;
 }

@@ -100,7 +100,7 @@ void craftedSwingSpeed() {
     const float rate=viewer::craftedSwingProperties(item).playbackRate;
     require(rate<.5f,"The remote speed fixture must describe a slow heavy tool");
     PlayerState player; player.id=2; player.slot=static_cast<std::uint8_t>(viewer::craftedSlot);
-    player.equippedCrafted=viewer::captureCraftedItem(item);
+    player.equippedItem=item.id(); player.visibleCrafted=viewer::captureCraftedItem(item);
     player.sword={{-1,0},0}; player.swordSampleSeconds=10;
     player.sword.playbackRate=rate;
     RemoteWeaponPlayback playback;

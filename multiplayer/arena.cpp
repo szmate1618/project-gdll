@@ -53,9 +53,7 @@ viewer::PlayerInventory arenaInventory(const std::filesystem::path& root) {
 }
 viewer::Weapons arenaWeapons(const std::filesystem::path& root, const viewer::PlayerInventory& inventory) {
     viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml",true);
-    weapons.synchronizeOwnership(inventory,viewer::craftedSlot,0);
-    if (!weapons.equipCrafted(*inventory.find(inventory.hotbar()[0].item)))
-        throw std::runtime_error("Cannot equip arena reference axe");
+    weapons.synchronizeOwnership(inventory,viewer::craftedSlot,0,inventory.hotbar()[0].item);
     weapons.retainOnly(viewer::craftedSlot);
     return weapons;
 }

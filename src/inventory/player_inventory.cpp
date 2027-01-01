@@ -40,22 +40,17 @@ const Item* PlayerInventory::shortcutItem(ItemId id) const {
     const auto found = contents_.shortcutItems.find(id);
     return found == contents_.shortcutItems.end() ? nullptr : &found->second;
 }
-void PlayerInventory::assignPickupShortcut(const Item& item) {
-    if (!item.id() || held_ || (item.inventory().type != "weapon" && !item.crafted() && item.sprayColor() == noSprayColor)) return;
+void PlayerInventory::assignPickupShortcut(ItemId id) {
+    const auto* item = find(id);
+    if (!item || held_ || (item->inventory().type != "weapon" && !item->crafted() && item->sprayColor() == noSprayColor)) return;
     auto& slots = contents_.hotbar;
     // Keep one automatic binding per throwable type. Players can still bind specific copies.
-    if (item.gameplay().grenade)
+    if (item->gameplay().grenade)
         for (const auto& shortcut : slots)
-            if (const auto* other = find(shortcut.item); other && other->prototype() == item.prototype()) return;
-    auto slot = std::find(slots.begin(), slots.end(), item.id());
-    if (slot == slots.end()) slot = std::find(slots.begin(), slots.end(), Shortcut{});
-    if (slot == slots.end()) return;
-    if (!owns(item.id())) {
-        if (!item.crafted()) return;
-        contents_.shortcutItems.insert_or_assign(item.id(), item);
-        contents_.shortcutGround.erase(item.id());
-    }
-    *slot = item.id();
+            if (const auto* other = find(shortcut.item); other && other->prototype() == item->prototype()) return;
+    if (std::find(slots.begin(), slots.end(), id) != slots.end()) return;
+    const auto slot = std::find(slots.begin(), slots.end(), Shortcut{});
+    if (slot != slots.end()) *slot = id;
 }
 bool PlayerInventory::validShortcut(const Shortcut& reference) const {
     if (!reference.skill.empty()) return !reference.item && contents_.skills.count(reference.skill);

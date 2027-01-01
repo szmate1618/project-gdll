@@ -996,7 +996,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 148. Rebuild both client and server together.
+The current wire protocol is version 149. Rebuild both client and server together.
 A box hidden while its interior is unloaded can reappear in its original slot.
 Older clients treated every hidden slot as permanently removed.
 Campaign snapshots carry elapsed campaign ticks alongside the session tick.
@@ -1196,9 +1196,12 @@ charge and automatic release after two seconds). Without grabbing first, **F**
 pushes the object under the crosshair within reach; holding **F** charges a stronger push. Switching
 actions, opening menus or releasing input cancels grips and charges.
 **G** picks up a held or targeted equippable item. The server chooses the
-fastest compatible spot across body and backpack storage. **H** picks up and
-equips a weapon, dropping the current weapon. Both keys equip items with saved
-grips. Firearms, melee weapons, HE grenades, Molotovs and spray cans take the
+fastest compatible spot across body and backpack storage. **H** also equips
+spray cans and swaps firearms and throwables. Both keys equip items with
+saved grips only if the item is liftable and fits in inventory. The owner's
+complete snapshot identifies the equipped item by ID. Other players and
+owners mid-drag receive the active crafted model directly.
+Firearms, melee weapons, HE grenades, Molotovs and spray cans take the
 first free hotbar slot from **0** through **9**. Extra HE grenades or Molotovs
 leave the remaining keys free while a carried copy of that type has a shortcut.
 Failed transfers preserve both items. Outside
@@ -1243,7 +1246,7 @@ group starts resting. On natural completion it checks remaining injuries for
 splints and at most one additional dose. Guards joining sleep later get their
 own check at that point.
 
-Live snapshots and campaign checkpoint version 10 preserve the strength and
+Live snapshots and campaign checkpoint version 11 preserve the strength and
 remaining duration of each active dose independently.
 
 Once everyone agrees, sleepers see a black screen with the remaining time

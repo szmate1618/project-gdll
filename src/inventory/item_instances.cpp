@@ -58,7 +58,6 @@ void ItemInstances::issueLoadout(PlayerInventory& inventory, Weapons& weapons) {
     const auto loaded = weapons.equipped().loaded;
     const auto initial = weapons.equipped().itemId;
     auto equipped = initial;
-    const auto crafted = weapons.craftedItem() ? weapons.craftedItem()->id() : 0;
     for (const auto& [key, source] : inventory.items()) {
         auto item = create(source);
         const auto id = item.id();
@@ -69,8 +68,6 @@ void ItemInstances::issueLoadout(PlayerInventory& inventory, Weapons& weapons) {
             if (inventory.hotbar()[i].item == key) issued.hotbar[i] = id;
         if (const auto magazine = weapons.carriedWeapon(key)) magazines.emplace(id, *magazine);
         if (key == initial) equipped = id;
-        if (key == crafted)
-            weapons.synchronizeCrafted(&item);
         issued.owned.emplace(id, std::move(item));
     }
     inventory = PlayerInventory(inventory.storage(), std::move(issued));

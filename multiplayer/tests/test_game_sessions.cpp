@@ -75,8 +75,8 @@ void campaignSessions(const std::filesystem::path& map) {
             require(snapshot.missionAttempt && snapshot.mapMarks.size()==(mission==0?1u:2u),"Campaign targets were not transmitted");
             if (mission==0) {
                 const auto& self=snapshot.players.at(0);
-                require(self.slot==viewer::craftedSlot && self.equippedCrafted &&
-                        self.equippedCrafted->prototype=="hunting_knife" && self.equippedCrafted->id==self.equippedItem,
+                require(self.slot==viewer::craftedSlot && self.equippedCrafted() &&
+                        self.equippedCrafted()->prototype=="hunting_knife" && self.equippedCrafted()->id==self.equippedItem,
                         "First gameplay snapshot arrived without the drawn knife");
                 for (const auto* item:{"reference_axe","spray_white"})
                     require(std::count_if(snapshot.groundItems.begin(),snapshot.groundItems.end(),[&](const auto& entry) {

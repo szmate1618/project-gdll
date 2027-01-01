@@ -105,23 +105,29 @@ void geometry() {
         require(!viewer::castMeleeShape(viewer::meleeSweep(shape.solid.data(),8,glm::mat4(1),glm::mat4(1)),target),
                 "Separate model parts must preserve empty space rather than fill one bounding box");
 }
+bool equipTool(viewer::Weapons& weapons, const viewer::Item& item) {
+    static const auto storage = viewer::loadStorageLoadout(std::filesystem::path(VIEWER_ITEM_ROOT)/"storage");
+    viewer::PlayerInventory inventory(storage,{});
+    return inventory.insert(item,0,{viewer::backpackStorageReference(storage.backpack->id),0,0}) &&
+        weapons.equipCrafted(inventory,item.id());
+}
 void equipment() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",false);
-    require(!weapons.equip(viewer::craftedSlot) && !weapons.equipCrafted(prototype()),
+    require(!weapons.equip(viewer::craftedSlot) && !equipTool(weapons,prototype()),
             "An empty custom slot or an item without a saved grip cannot equip");
     auto item=tool();
-    require(weapons.equipCrafted(item) && weapons.slot()==viewer::craftedSlot && weapons.craftedItem() &&
+    require(equipTool(weapons,item) && weapons.slot()==viewer::craftedSlot && weapons.craftedItem() &&
             weapons.craftedItem()->id()==item.id() && viewer::directionalMeleeSlot(weapons.slot()),
             "A crafted item must equip even without the prototype melee skills");
     weapons.trigger(true); weapons.directionalMelee().drag({-40,0});
     require(weapons.directionalMelee().update(1),"Custom equipment must accept the ordinary directional swing input");
-    weapons.synchronizeCrafted(&item);
+    weapons.synchronizeCrafted(item);
     require(weapons.craftedMelee().startedAt()==1 && weapons.status().find(item.inventory().name)!=std::string::npos,
             "Replicating an equipped definition must retain the active swing and item name");
-    require(weapons.equip(viewer::handlingSlot) && weapons.craftedItem() && weapons.equip(viewer::craftedSlot),
-            "Changing equipment must retain the custom held slot");
-    weapons.clearCrafted();
+    require(weapons.equip(viewer::handlingSlot) && !weapons.craftedItem() && !weapons.equip(viewer::craftedSlot) &&
+            equipTool(weapons,item), "Changing equipment must release the combat model until drawn from storage");
+    weapons.syncAmmo(viewer::PlayerInventory(viewer::loadStorageLoadout(root/"storage"),{}));
     require(!weapons.craftedItem() && weapons.slot()==viewer::handlingSlot && !weapons.equip(viewer::craftedSlot),
             "Dropping a custom item must clear ownership and return to object handling");
 
@@ -129,11 +135,11 @@ void equipment() {
     const auto heavy=item.withCrafting(heavyModel,item.grips());
     const auto lightRate=viewer::craftedSwingProperties(item).playbackRate;
     const auto heavyRate=viewer::craftedSwingProperties(heavy).playbackRate;
-    require(heavyRate<lightRate && weapons.equipCrafted(heavy),"A heavier crafted tool must equip with a slower swing");
+    require(heavyRate<lightRate && equipTool(weapons,heavy),"A heavier crafted tool must equip with a slower swing");
     weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({-40,0});
     require(weapons.craftedMelee().update(10) && weapons.craftedMelee().playbackRate()==heavyRate,
             "Equipping a crafted tool must apply its geometry-dependent swing speed");
-    weapons.synchronizeCrafted(&heavy);
+    weapons.synchronizeCrafted(heavy);
     viewer::SwordMelee preview;
     preview.trigger(true); preview.drag({-40,0});
     preview.copyPlaybackRatesFrom(weapons.directionalMelee());
@@ -152,7 +158,7 @@ void equipment() {
             "The next swing must pick up a strength change without re-equipping");
     auto farGrips=heavy.grips(); farGrips.front().position.y=-1;
     const auto endHeld=heavy.withCrafting(heavyModel,farGrips);
-    require(viewer::craftedSwingProperties(endHeld).playbackRate<heavyRate && weapons.equipCrafted(endHeld),
+    require(viewer::craftedSwingProperties(endHeld).playbackRate<heavyRate && equipTool(weapons,endHeld),
             "Moving the saved grip farther from the same tool's mass must reduce swing speed");
     weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({-40,0});
     require(weapons.craftedMelee().update(20) &&
@@ -228,7 +234,7 @@ void thrustContacts() {
     const viewer::CollisionWorld world(viewer::Model{});
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml");
-    require(weapons.equipCrafted(physical),"The physical spear must equip");
+    require(equipTool(weapons,physical),"The physical spear must equip");
     float baseDamage=0;
     for (const float strength:{1.f,.5f,2.f}) {
         auto zombies=thrustTargets(); viewer::CraftedCombat combat;
@@ -272,7 +278,7 @@ void effortAndRecovery() {
     viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml");
     const auto item=tool();
     const auto start=[&](const viewer::Item& weapon,bool thrust,const viewer::PlayerExertion& state) {
-        require(weapons.equipCrafted(weapon),"Effort fixture could not equip tool");
+        require(equipTool(weapons,weapon),"Effort fixture could not equip tool");
         viewer::SwordMelee gesture;
         gesture.copyPlaybackRatesFrom(weapons.craftedMelee());
         if (thrust) gesture.thrust(true);
@@ -681,7 +687,7 @@ void relativeVelocity() {
         zombies.instances[0].locomotionVelocity=targetVelocity;
         auto weapons=initial;
         weapons.setMeleeStrength(muscle);
-        require(weapons.equipCrafted(item),"The relative-velocity fixture must equip its tool");
+        require(equipTool(weapons,item),"The relative-velocity fixture must equip its tool");
         weapons.setMeleeStrength(muscle);
         viewer::CraftedCombat combat;
         auto& swing=weapons.craftedMelee();

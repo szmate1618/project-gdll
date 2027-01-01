@@ -440,7 +440,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     CampaignSession session(scene,CampaignRun{{"test-encounters","Encounters"}});
     auto inventory=scene.initialInventory;
     auto weapons=scene.initialWeapons;
-    std::vector<CampaignParticipant> team{{session.extraction(),true,&inventory,&weapons}};
+    std::vector<CampaignParticipant> team{{session.extraction(),true,&inventory}};
     auto& survivor=team.front();
     const auto status=[&] {
         MissionStatus result;

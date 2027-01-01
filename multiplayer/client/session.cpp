@@ -1319,10 +1319,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #endif
                     spray.acknowledge(p.resolved);
                     snapshots.bulletHoles().acknowledge(p.resolved);
-                    const auto crafted = p.equippedCrafted ?
-                        std::optional<viewer::Item>(viewer::restoreCraftedItem(*p.equippedCrafted)) : std::nullopt;
-                    weaponDefinitions.synchronizeCrafted(crafted);
-                    inventoryWeapons.synchronizeCrafted(crafted);
+                    if (const auto* crafted = p.equippedCrafted())
+                        weaponDefinitions.synchronizeCrafted(viewer::restoreCraftedItem(*crafted));
                     if (viewer::spraySlot(p.slot)) {
                         const auto* can=scene.initialInventory.definition(viewer::sprayColors[p.slot-viewer::firstSpraySlot].id);
                         if (!can || !weaponDefinitions.equipSpray(*can))

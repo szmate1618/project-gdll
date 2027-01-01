@@ -11,8 +11,8 @@
 namespace viewer {
 namespace {
 bool usesEquipmentPreview(const ActionShortcut& action, const PlayerInventory& inventory) {
-    if (action.equipment == craftedSlot) return !inventory.shortcutGround(action.item);
-    return action.equipment && spraySlot(*action.equipment) && inventory.owns(action.item);
+    return action.equipment && (*action.equipment == craftedSlot || spraySlot(*action.equipment)) &&
+        inventory.owns(action.item);
 }
 }
 const char* equipmentIconClass(std::size_t equipment) {
@@ -34,8 +34,7 @@ void populateActionHotbar(Rml::ElementDocument& document, const PlayerInventory&
             const bool owned = inventory.owns(id);
             const bool preview = action.equipment ? usesEquipmentPreview(action, inventory) : owned;
             const auto icon = action.equipment && !preview ? equipmentIconClass(*action.equipment) : "";
-            const bool handOnly = !owned && action.equipment == craftedSlot && !inventory.shortcutGround(id);
-            const std::string label = action.skill ? "SKILL" : owned ? "ITEM" : handOnly ? "HELD" : "GROUND";
+            const std::string label = action.skill ? "SKILL" : owned ? "ITEM" : "GROUND";
             contents += "<span class='assignment-type'>" + label +
                 "</span><div class='selection-icon " + icon + "'>" +
                 (preview ? itemPreviewMarkup(id) : "") +

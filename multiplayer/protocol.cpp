@@ -18,6 +18,13 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace multiplayer {
+const viewer::CraftedItemData* PlayerState::equippedCrafted() const {
+    if (slot != viewer::craftedSlot) return nullptr;
+    if (!inventoryState) return visibleCrafted ? &*visibleCrafted : nullptr;
+    for (const auto& entry : inventoryState->items)
+        if (entry.id == equippedItem && entry.crafted) return &*entry.crafted;
+    return nullptr;
+}
 namespace {
 // Explicit little-endian fields: never transmit native structs or GLM padding.
 struct Wire {
@@ -1103,6 +1110,7 @@ void inventoryRecords(Wire& w, InventoryState& inventory) {
         w.integer(entry.id);
         if (!entry.id) throw std::runtime_error("Invalid inventory instance ID");
         w.text(entry.prototype, 128); w.integer(entry.ground); craftedItem(w, entry.crafted);
+        if (!entry.ground) throw std::runtime_error("Missing ground item for shortcut");
         if (entry.crafted && (entry.crafted->id != entry.id || entry.crafted->prototype != entry.prototype))
             throw std::runtime_error("Shortcut definition disagrees with its instance");
     });
@@ -1438,9 +1446,6 @@ void payload(Wire& w, Snapshot& s) {
         for (auto& item : p.ammoItemIds) w.integer(item);
         w.flag(p.handInventoryActive); w.flag(p.holdingProp); w.number(p.handAccessRemaining);
         playerGrip(w, p);
-        craftedItem(w,p.equippedCrafted);
-        if (p.equippedCrafted && p.equippedCrafted->grips.empty()) throw std::runtime_error("Custom combat equipment has no authored grip");
-        if (p.slot==viewer::craftedSlot && !p.equippedCrafted) throw std::runtime_error("Custom equipment slot has no authored item");
         w.integer(p.handStoreRejections);
         if (p.handAccessRemaining < 0 || (!p.handInventoryActive && p.handAccessRemaining != 0))
             throw std::runtime_error("Invalid hand inventory access progress");
@@ -1454,6 +1459,13 @@ void payload(Wire& w, Snapshot& s) {
             if (w.reading) p.inventoryState.emplace();
             auto& inventory = *p.inventoryState;
             inventoryRecords(w, inventory);
+        }
+        if (p.slot == viewer::craftedSlot && !hasInventory) craftedItem(w, p.visibleCrafted);
+        else if (p.visibleCrafted) throw std::runtime_error("Unexpected extra crafted weapon");
+        if (p.slot == viewer::craftedSlot) {
+            const auto* item = p.equippedCrafted();
+            if (!item || item->id != p.equippedItem || item->grips.empty())
+                throw std::runtime_error("Invalid equipped crafted item");
         }
         if (p.inventoryDragging && hasInventory) throw std::runtime_error("Held complete inventory snapshot");
         if (p.inventoryDragging && !p.inventoryPlacements.empty()) throw std::runtime_error("Invalid held inventory snapshot");
@@ -1793,7 +1805,6 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
         if (w.reading) entry.health=std::move(*medical);
         w.integer(entry.damageEvents);
         inventoryRecords(w,entry.inventory);
-        craftedItem(w,entry.inHand);
     });
     groundItemsRecords(w,state.ground,65536);
     vehiclesRecords(w,state.vehicles,maxVehicles);

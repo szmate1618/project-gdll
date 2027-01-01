@@ -13,6 +13,7 @@
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -20,6 +21,18 @@
 namespace {
 using namespace multiplayer;
 void require(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
+bool equipForMelee(ServerPlayer& player, const viewer::Item& tool) {
+    // Replace the spare tool in the fixture, preserving the rest of the loadout.
+    const auto& items = player.inventory.items();
+    const auto axe = std::find_if(items.begin(), items.end(), [](const auto& entry) {
+        return entry.second.prototype() == "reference_axe";
+    });
+    if (axe == items.end()) return false;
+    const auto placement = player.inventory.placements().at(axe->first);
+    auto& drag = player.inventoryDrag;
+    return drag.pickUp(axe->first) && drag.release() && player.inventory.insert(tool,0,placement) &&
+        player.weapons.equipCrafted(player.inventory,tool.id());
+}
 template<class F> void rejects(F f,const char* message) {
     bool rejected=false;
     try { f(); } catch (const std::exception&) { rejected=true; }
@@ -503,7 +516,7 @@ void knifeThrusts(const Options& options) {
     for (int tick=0;tick<5;++tick) world.step();
     auto& player=const_cast<ServerPlayer&>(world.players().at(id));
     const auto knife=viewer::loadItem(resourceRoot()/"storage/items","hunting_knife");
-    require(player.weapons.equipCrafted(knife.withCrafting(knife.inventory().model,
+    require(equipForMelee(player,knife.withCrafting(knife.inventory().model,
             {viewer::modelYMeleeGrip({0,-.06f,0})}).withId(101)),"Cannot equip knife");
     auto command=fists(1);
     command.slot=viewer::craftedSlot;
@@ -544,7 +557,7 @@ void thrustAuthority(const Options& options) {
         player.vitals.attributes().setUpperBodyMuscleMass(.5f);
         if (slot==viewer::craftedSlot) {
             const auto* reference=player.inventory.definition("reference_axe");
-            require(reference && player.weapons.equipCrafted(reference->withCrafting(
+            require(reference && equipForMelee(player,reference->withCrafting(
                 reference->inventory().model,{viewer::modelYMeleeGrip()}).withId(102)),
                 "Thrust fixture must equip a gripped crafted item");
         } else require(player.weapons.equip(slot),"Thrust fixture must equip the native melee skill");
@@ -613,7 +626,7 @@ void thrustAuthority(const Options& options) {
 void equipPhysicalAxe(ServerPlayer& player) {
     const auto* reference = player.inventory.definition("reference_axe");
     // Keep this gripped fixture distinct from the ungripped inventory prototype.
-    require(reference && player.weapons.equipCrafted(
+    require(reference && equipForMelee(player,
                 reference->withCrafting(reference->inventory().model, {viewer::modelYMeleeGrip()}).withId(103)),
             "Velocity fixture must equip the physical reference axe");
 }
@@ -707,12 +720,15 @@ void authoritativeSwingMovement(const Options& options) {
         definition.name = "Swing movement fixture"; definition.type = "equipment";
         definition.width = definition.height = 1;
         viewer::ItemModelConfig model;
-        model.massKg = 6 * viewer::swingStopInertiaKgM2 * fraction;
+        // Vary the lever arm at a fixed, liftable weight. A unit cube about
+        // the grip has inertia m * (1/6 + distance^2) in kg m^2.
+        model.massKg = 12;
         viewer::ItemModelPart cube; cube.name = "load"; cube.material = "steel"; cube.size = {1, 1, 1};
+        cube.center.x = std::sqrt(viewer::swingStopInertiaKgM2 * fraction / model.massKg - 1.f / 6);
         model.parts.push_back(cube);
         const auto item = viewer::Item("swing_movement_fixture", definition, {}, {}).withCrafting(model, {{}}).withId(104);
         player.vitals.attributes().setUpperBodyMuscleMass(2.f);
-        require(player.weapons.equipCrafted(item), "The server fixture must equip the physical swing load");
+        require(equipForMelee(player,item), "The server fixture must equip the physical swing load");
         auto command = fists(1, true);
         command.slot = static_cast<std::uint8_t>(viewer::craftedSlot);
         command.drag = {40, 0}; command.movement.right = 1; command.movement.run = true;

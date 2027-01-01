@@ -66,11 +66,12 @@ void transformedFlameAnchor() {
 }
 void equippedSelectionAndPersistentLight() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
-    const auto inventory=viewer::loadPlayerInventory(root);
+    viewer::PlayerInventory inventory(viewer::loadStorageLoadout(root/"storage"),{});
     viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
     require(!viewer::equippedTorchItem(weapons,inventory),"A selected dry firearm must retain its ordinary lighting");
-    const auto torch=clothOnStick("gasoline").withId(1);
-    require(weapons.equipCrafted(torch) && viewer::equippedTorchItem(weapons,inventory),
+    const auto torch=clothOnStick("gasoline").withId(101);
+    require(inventory.insert(torch,0,{viewer::backpackStorageReference(inventory.storage().backpack->id),0,0}) &&
+            weapons.equipCrafted(inventory,torch.id()) && viewer::equippedTorchItem(weapons,inventory),
         "An equipped saved item with a soaked binding must select torch lighting");
     const auto flames=viewer::itemTorchFlames(torch,glm::translate(glm::mat4(1),glm::vec3(0,2,0)));
     for (const double seconds:{0.,100.,10000.}) {

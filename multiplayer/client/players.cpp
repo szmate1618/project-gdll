@@ -184,14 +184,15 @@ PlayerRenderer::WeaponEffects PlayerRenderer::weaponEffects(const std::vector<Pl
     if (!weapon_) return result;
     for (const auto& player:players) {
         if (player.id == self || player.movement.vault) continue;
-        if (player.slot != viewer::swordSlot && (player.slot != viewer::craftedSlot || !player.equippedCrafted)) continue;
+        const auto* crafted = player.equippedCrafted();
+        if (player.slot != viewer::swordSlot && !crafted) continue;
         const auto sample=weapons_.sample(player,seconds);
         if (!sample) continue;
         if (sample->slot == viewer::swordSlot) {
             result.lights.push_back(weapon_->swordLight(sample->motion, sample->eyeToWorld));
             continue;
         }
-        const auto item=viewer::restoreCraftedItem(*player.equippedCrafted);
+        const auto item=viewer::restoreCraftedItem(*crafted);
         const auto flames=weapon_->torchFlames(sample->slot,&item,sample->motion,sample->eyeToWorld);
         result.flames.insert(result.flames.end(),flames.begin(),flames.end());
     }
@@ -329,8 +330,8 @@ void PlayerRenderer::draw(const viewer::Camera& camera, const std::vector<Player
     if (weapon_) for (const auto& player : players) {
         if (player.id == self || player.movement.vault) continue;
         if (const auto sample = weapons_.sample(player, serverSeconds)) {
-            const auto crafted=sample->slot==viewer::craftedSlot && player.equippedCrafted ?
-                std::optional<viewer::Item>(viewer::restoreCraftedItem(*player.equippedCrafted)) : std::nullopt;
+            const auto* model = player.equippedCrafted();
+            const auto crafted = model ? std::optional<viewer::Item>(viewer::restoreCraftedItem(*model)) : std::nullopt;
             weapon_->drawWorld(sample->slot, camera, static_cast<float>(width) / height,
                 sample->eyeToWorld, sample->flash, sample->motion,crafted ? &*crafted : nullptr);
         }

@@ -12,7 +12,6 @@ struct CampaignOperator {
     viewer::PlayerHealth health;
     std::uint64_t damageEvents = 0;
     InventoryState inventory;
-    std::optional<viewer::CraftedItemData> inHand;
 };
 struct CampaignActor {
     std::uint32_t id = 0;
@@ -45,7 +44,7 @@ struct CampaignCheckpoint {
     std::map<std::string,CampaignPosition> positions;
     std::string fingerprint;
 };
-inline constexpr std::uint32_t checkpointVersion = 10;
+inline constexpr std::uint32_t checkpointVersion = 11;
 inline constexpr std::size_t checkpointLimit = 15*1024*1024;
 std::vector<std::uint8_t> encodeCheckpoint(const CampaignCheckpoint& checkpoint);
 CampaignCheckpoint decodeCheckpoint(const std::vector<std::uint8_t>& encoded);

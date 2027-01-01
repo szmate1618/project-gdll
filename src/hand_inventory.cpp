@@ -50,7 +50,6 @@ void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground,
         if (ground.prop(*groundId_)) {
             const auto item = drag_.held()->item;
             weapons.discardItem(item);
-            if (weapons.craftedItem() && weapons.craftedItem()->id()==item) weapons.clearCrafted();
             drag_.release(thrown);
             inventory_.rememberGroundShortcut(item, *groundId_);
         } else drag_.cancel();
@@ -100,7 +99,6 @@ bool HandInventory::finishCraftingPlacement(PlayerInteraction& interaction, Grou
     ground.reserve(*groundId_, false);
     if (!singleNail_) {
         weapons.discardItem(item_);
-        if (weapons.craftedItem() && weapons.craftedItem()->id()==item_) weapons.clearCrafted();
         drag_.release();
         inventory_.rememberGroundShortcut(item_, *groundId_);
     }
@@ -146,7 +144,7 @@ bool HandInventory::store(PlayerInteraction& interaction, GroundItems& ground, W
     const bool restoreStack = source != inventory_.placements().end() &&
         canMergePickup(inventory_, entry->item, entry->quantity, entry->sourceStack);
     const bool stored = restoreStack
-        ? ground.takeImpl(entry->id, inventory_, weapons, source->second, prop->center(), true)
+        ? ground.takeImpl(entry->id, inventory_, weapons, source->second, prop->center(), GroundItems::Pickup::StoreHeld)
         : ground.storeProp(*prop, inventory_, weapons, true);
     if (stored) {
         interaction.cancel();
@@ -159,59 +157,42 @@ bool HandInventory::store(PlayerInteraction& interaction, GroundItems& ground, W
 bool HandInventory::pickUp(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons,
     const Camera& camera, const CollisionWorld& collision) {
     syncLiquidFill(ground);
-    const auto gripped=interaction.heldProp();
-    if (gripped) if (const auto* entry=ground.find(*gripped); entry && !entry->item.grips().empty()) {
-        if (active()) {
-            if (!groundId_ || !(ground.prop(*groundId_)==gripped)) return false;
-            auto candidateInventory=inventory_;
-            auto candidateWeapons=weapons;
-            InventoryDrag candidateDrag(candidateInventory);
-            if (!singleNail_ && !candidateDrag.release()) return false;
-            if (!ground.equipCrafted(candidateWeapons,candidateInventory,camera,collision,gripped,true)) {
-                ++rejectedStores_; return false;
-            }
-            if (!singleNail_) drag_.release();
-            inventory_=std::move(candidateInventory); weapons=std::move(candidateWeapons);
-            interaction.cancel();
-            item_ = 0; groundId_.reset(); remaining_=duration_=0;
-            singleNail_=finishWhenRetrieved_=false;
-            return true;
-        }
-        if (!ground.equipCrafted(weapons,inventory_,camera,collision,gripped)) { ++rejectedStores_; return false; }
-        interaction.cancel();
-        return true;
-    }
-    if (active() && singleNail_) return store(interaction, ground, weapons);
+    const auto prop = interaction.heldProp();
+    const auto* entry = prop ? ground.find(*prop) : nullptr;
+    const bool crafted = entry && entry->item.crafted();
+    if (crafted && glm::distance(prop->center(), camera.position()) > 5) return false;
+    if (active() && singleNail_ && !crafted) return store(interaction, ground, weapons);
     if (active()) {
-        const auto prop = interaction.heldProp();
-        if (!groundId_ || !prop || !(ground.prop(*groundId_) == prop)) return false;
+        if (!groundId_ || !entry || entry->id != *groundId_) return false;
+        // Test the whole transfer with the preview's reserved space available.
         auto candidateInventory = inventory_;
         auto candidateWeapons = weapons;
         InventoryDrag candidateDrag(candidateInventory);
-        if (!candidateDrag.release()) return false;
-        candidateWeapons.discardItem(item_);
-        if (!ground.store(*groundId_, candidateInventory, candidateWeapons, prop->center(), true, true)) {
+        if (!singleNail_ && !candidateDrag.release()) return false;
+        if (!crafted) candidateWeapons.discardItem(item_);
+        const auto mode = crafted ? GroundItems::Pickup::EquipTool : GroundItems::Pickup::StoreHeld;
+        if (!ground.store(*groundId_, candidateInventory, candidateWeapons, prop->center(), mode, true)) {
             ++rejectedStores_;
             return false;
         }
-        candidateWeapons.equip(weapons.slot(), weapons.equipped().itemId);
-        drag_.release();
+        if (!crafted) candidateWeapons.equip(weapons.slot(), weapons.equipped().itemId);
+        if (!singleNail_) drag_.release();
         inventory_ = std::move(candidateInventory);
         weapons = std::move(candidateWeapons);
         interaction.cancel();
         item_ = 0; groundId_.reset(); remaining_ = duration_ = 0;
+        singleNail_ = finishWhenRetrieved_ = false;
         return true;
     }
-    if (interaction.grabbing()) {
-        const auto prop = interaction.heldProp();
-        if (!prop) return false;
-        if (!ground.storeProp(*prop,inventory_,weapons,true)) {
-            ++rejectedStores_;
-            return false;
-        }
+    if (prop) {
+        const bool stored = crafted
+            ? ground.store(entry->id, inventory_, weapons, prop->center(), GroundItems::Pickup::EquipTool)
+            : ground.storeProp(*prop, inventory_, weapons, true);
+        if (!stored) { ++rejectedStores_; return false; }
         interaction.cancel();
         return true;
     }
+    if (interaction.grabbing()) return false;
     return ground.pickUp(weapons, inventory_, camera, collision);
 }
 bool HandInventory::equip(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons,

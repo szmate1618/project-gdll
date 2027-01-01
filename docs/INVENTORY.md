@@ -87,12 +87,14 @@ optional flat-colored visual mesh.
 from primitive geometry and local `ItemGrip` frames. Positions are metres in the
 model's Y-up frame; grip +Z points into the object and +Y points toward the
 knuckles. Primitive rotations are local quaternions. Complete model, material,
-and grip data travel with inventory/ground records and the retained equipped
-custom item, including when no backpack space is available. Saved definitions
-use `userdata/crafted_items/<world-id>/<item-id>.toml`. The game validates a
-temporary file before replacing the prior definition. Campaigns use their run
-ID as the directory name. Each free-play world gets a separate directory
-when it first saves a craft.
+and grip data travel with the physical item in inventory or on the ground.
+Equipping requires a compatible storage footprint. Adding a grip preserves the
+180 N lift limit for world props and assemblies.
+
+Saved definitions use `userdata/crafted_items/<world-id>/<item-id>.toml`.
+The game validates a temporary file before replacing the prior definition.
+Campaigns use their run ID as the directory name. Each free-play world gets
+a separate directory when it first saves a craft.
 
 Crafted swing speed follows the object's mass distribution about that grip:
 heavy parts farther from the palm slow the cut and recovery. The
@@ -140,8 +142,9 @@ Unknown item IDs produce `false`, `nullptr` or an empty optional. Query lists
 contain borrowed item pointers and value copies of their current locations.
 Do not retain a location snapshot and expect it to update after a move.
 `InventoryLocationKind::Storage` includes the compartment, cell position and
-rotation. `InventoryLocationKind::Hand` has no stored placement. A held item is
-still owned and appears in tag/type queries, including immediately after a swap.
+rotation. `InventoryLocationKind::Hand` represents an unfinished inventory
+move. The item temporarily has no placement but remains owned and appears in
+tag/type queries, including immediately after a swap.
 During a move, the cursor and grid can also contain temporary empty frames.
 Use `layoutItem(id)` for their geometry and storage restrictions. Use `find(id)`,
 `items()` or `itemsIn(storage)` for actual belongings.
@@ -182,10 +185,10 @@ Existing assignments stay in place. A full bar or a pickup that already has a
 shortcut leaves the bar unchanged. Reserve ammunition, ordinary supplies,
 snapshot loads and moves within storage never trigger automatic assignment.
 
-If a gripped weapon cannot fit any compartment, `Weapons` retains it in the
-hand slot. Its shortcut keeps only metadata and shows **HELD**. It can select
-that exact weapon after switching away. Dropping it associates the shortcut
-with its ground body, just as for a stored item.
+A gripped weapon remains in inventory while equipped. `Weapons` caches its
+active combat model and clears it on a switch or drop. Drawing the weapon
+again resolves its ID in inventory. A failed pickup leaves the world item,
+current selection and shortcuts intact.
 
 Dropping an assigned item preserves its shortcut and remembers metadata plus the
 specific ground-body ID separately from carried ownership. It contributes no
@@ -412,6 +415,11 @@ gripped items such as campaign hunting knives. Each gun keeps its own magazine
 and cooldown through switches, ground transfers and owner snapshots. Spare
 rounds are shared by ammo type. Picking up another player's weapon preserves
 its ID even when the recipient carries the same model.
+
+A complete owner snapshot uses the equipped ID to select the crafted model
+from inventory. Remote players and owners mid-move receive the visible model
+only while it is equipped. Campaign checkpoints and death drops enumerate
+the inventory once, including equipped items.
 
 Multiplayer replays sequenced pickups, rotations, placements and cancellations
 through the server's `InventoryDrag`. The HUD uses the latest reload and weapon

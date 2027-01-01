@@ -3,6 +3,7 @@
 #include "inventory/item_config.hpp"
 #include "inventory/crafted_item.hpp"
 #include "torch_item.hpp"
+#include "water_interaction.hpp"
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
@@ -40,31 +41,48 @@ void authoritativeTorchPolicy(const std::filesystem::path& asset) {
     player.held.flashlight=true;
 
     const auto gasoline=scene.groundItems->instances().create(clothTorch(root,"gasoline"));
-    require(player.weapons.equipCrafted(gasoline),"Could not equip the fuel-soaked crafted torch");
+    const auto& items=player.inventory.items();
+    const auto broom=std::find_if(items.begin(),items.end(),[](const auto& item) { return item.second.prototype()=="broom"; });
+    require(broom!=items.end(),"Missing broom fixture");
+    const auto placement=player.inventory.placements().at(broom->first);
+    require(player.inventoryDrag.pickUp(broom->first) && player.inventoryDrag.release() &&
+            player.inventory.insert(gasoline,0,placement) && player.weapons.equipCrafted(player.inventory,gasoline.id()),
+            "Could not equip the fuel-soaked crafted torch");
+    const auto own=wire(world.snapshot(holder));
+    require(state(own,holder).equippedCrafted() && !state(own,holder).visibleCrafted,
+        "An owner with a full inventory record must use the stored model");
+    require(player.inventoryDrag.pickUp(gasoline.id()),"Could not move the lit torch");
+    const auto moving=wire(world.snapshot(holder));
+    require(!state(moving,holder).inventoryState && state(moving,holder).visibleCrafted &&
+            state(moving,holder).visibleCrafted->id==gasoline.id(),"A drag must keep the active torch visible");
+    player.inventoryDrag.cancel();
     const auto lit=wire(world.snapshot(observer));
     const auto& torchState=state(lit,holder);
-    require(!torchState.flashlight && player.held.flashlight && torchState.equippedCrafted.has_value(),
+    require(!torchState.flashlight && player.held.flashlight && torchState.visibleCrafted.has_value(),
         "Equipped fuel-soaked cloth must suppress the published beam while retaining the player's toggle preference");
-    const auto restored=viewer::restoreCraftedItem(*torchState.equippedCrafted);
+    const auto restored=viewer::restoreCraftedItem(*torchState.equippedCrafted());
     require(viewer::itemHasTorchParts(restored) &&
             restored.inventory().model.parts.back().tags==gasoline.inventory().model.parts.back().tags &&
             remoteFlashlights(lit.players,observer).empty(),
         "Wire transfer must retain soaked component identity and prevent an observer from drawing a torch holder's flashlight");
 
-    const auto water=scene.groundItems->instances().create(clothTorch(root,"water"));
-    require(player.weapons.equipCrafted(water),"Could not equip the water-soaked comparison item");
+    require(viewer::soakCarriedCloth(player.inventory),"Could not soak the stored torch");
+    player.weapons.syncAmmo(player.inventory);
     const auto wet=wire(world.snapshot(observer));
     const auto& wetState=state(wet,holder);
-    require(wetState.flashlight && !viewer::itemHasTorchParts(viewer::restoreCraftedItem(*wetState.equippedCrafted)) &&
+    require(wetState.flashlight && wetState.equippedCrafted() && wetState.equippedItem==gasoline.id() &&
+            !viewer::itemHasTorchParts(viewer::restoreCraftedItem(*wetState.equippedCrafted())) &&
             remoteFlashlights(wet.players,observer).size()==1,
         "Water-soaked cloth must preserve its metadata without suppressing the normal flashlight");
 
-    require(player.weapons.equipCrafted(gasoline) && player.weapons.equip(0),"Could not switch from torch to pistol");
+    require(player.inventory.setItemTags(gasoline) && player.weapons.equipCrafted(player.inventory,gasoline.id()) &&
+            player.weapons.equip(0),"Could not switch from torch to pistol");
     const auto pistol=wire(world.snapshot(observer));
-    require(state(pistol,holder).flashlight && remoteFlashlights(pistol.players,observer).size()==1,
-        "Switching away from a torch must restore the held flashlight preference even while its custom item remains cached");
+    require(state(pistol,holder).flashlight && !state(pistol,holder).visibleCrafted &&
+            remoteFlashlights(pistol.players,observer).size()==1,
+        "Switching away must restore the flashlight preference and stop transmitting the torch");
     player.held.flashlight=false;
-    require(player.weapons.equipCrafted(gasoline) && player.weapons.equip(0),"Could not repeat the torch switch with the light disabled");
+    require(player.weapons.equipCrafted(player.inventory,gasoline.id()) && player.weapons.equip(0),"Could not repeat the torch switch with the light disabled");
     const auto disabled=wire(world.snapshot(observer));
     require(!state(disabled,holder).flashlight && !player.held.flashlight && remoteFlashlights(disabled.players,observer).empty(),
         "Leaving a torch must not turn on a flashlight that the player had disabled");

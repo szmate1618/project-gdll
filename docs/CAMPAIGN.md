@@ -144,8 +144,9 @@ completion. A new run has no played time until launched. The server uses
 stable library and character IDs to keep operator records separate across
 players and runs. Clients never receive save paths.
 
-Only checkpoint version 10 is supported. It stores numeric item IDs. Earlier
-runs are skipped with their files left intact. A saved world must match the current
+Only checkpoint version 11 is supported. Equipped items are saved once in
+the operator's inventory, with their IDs and shortcuts. Earlier runs are
+skipped with their files left intact. A saved world must match the current
 scene fingerprint, including protocol, map, resources and campaign definition.
 Start a new run after changing these inputs. Checkpoints retain operator health
 and equipment, living enemies, fallen operators, issued kits, all 36 pickup

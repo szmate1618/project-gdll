@@ -11,7 +11,7 @@ std::optional<WeaponSwitchTiming> weaponSwitchTiming(const PlayerInventory& inve
     if (oldId == newId && from.config.id == to.config.id) return WeaponSwitchTiming{};
     struct Access { const StorageGrid* grid = nullptr; InventoryAccessScores scores; };
     const auto access = [&](ItemId id, ItemId partner) -> std::optional<Access> {
-        if (!inventory.owns(id)) return Access{}; // Skills and items held outside storage.
+        if (!id) return Access{}; // Skills have no storage footprint.
         const auto location = inventory.locationOf(id);
         if (!location || !location->placement) return {};
         const auto& container = inventory.layout().at(location->placement->storage);
@@ -32,25 +32,22 @@ bool WeaponSwitch::begin(Weapons& weapons, const PlayerInventory& inventory, std
     const auto& to = weapons.state(target);
     const auto id = item ? item : to.itemId;
     if (target == weapons.slot() && id == from.itemId) return false;
-    const bool storedGrip = target == craftedSlot && item && inventory.owns(id);
     if (spraySlot(target)) {
         const auto* can=inventory.find(id);
         if (!can || firstSpraySlot+can->sprayColor()!=target) return false;
-    } else if (storedGrip) {
+    } else if (target == craftedSlot) {
         const auto* stored = inventory.find(id);
         if (!stored || !stored->crafted() || stored->inventory().model.parts.empty()) return false;
-        // Never overwrite an item whose only owner is the hand slot.
-        if (to.owned && to.itemId != id && !inventory.owns(to.itemId)) return false;
     } else if (target < weaponIds.size()) {
         const auto carried = weapons.carriedWeapon(id);
         if (!carried || carried->slot != target) return false;
-    } else if (!to.owned || to.itemId != id) return false; // Skills or the exact gripped item retained outside storage.
+    } else if (!to.owned || to.itemId != id) return false; // Skills.
 
     // Both access scores use the actual reserved footprints, even between
     // two copies with the same gameplay definition.
     const auto timing = weaponSwitchTiming(inventory, from, to, id);
     if (!timing || !std::isfinite(seconds + timing->total())) return false;
-    pending_ = Pending{weapons.slot(), target, seconds + timing->total(), *timing, from.itemId, id, storedGrip};
+    pending_ = Pending{weapons.slot(), target, seconds + timing->total(), *timing, from.itemId, id};
     weapons.cancelTrigger();
     return true;
 }
@@ -62,7 +59,7 @@ bool WeaponSwitch::update(Weapons& weapons, const PlayerInventory& inventory, do
     if (spraySlot(pending_->to)) {
         const auto* can=inventory.find(pending_->toItem);
         targetPresent=can && firstSpraySlot+can->sprayColor()==pending_->to;
-    } else if (pending_->storedGrip) {
+    } else if (pending_->to == craftedSlot) {
         targetPresent = inventory.owns(pending_->toItem);
     } else if (!targetPresent && pending_->to < weaponIds.size()) {
         const auto spare = weapons.carriedWeapon(pending_->toItem);
@@ -77,10 +74,7 @@ bool WeaponSwitch::update(Weapons& weapons, const PlayerInventory& inventory, do
     const auto target = std::move(*pending_);
     pending_.reset();
     if (spraySlot(target.to)) return weapons.equipSpray(*inventory.find(target.toItem));
-    if (target.storedGrip) {
-        const auto* item = inventory.find(target.toItem);
-        return item && weapons.equipCrafted(*item);
-    }
+    if (target.to == craftedSlot) return weapons.equipCrafted(inventory, target.toItem);
     return weapons.equip(target.to, target.toItem);
 }
 double WeaponSwitch::remaining(double seconds) const {

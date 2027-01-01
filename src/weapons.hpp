@@ -88,9 +88,8 @@ public:
     const SwordMelee& craftedMelee() const { return crafted_; }
     SwordMelee& directionalMelee() { return slot_ == craftedSlot ? crafted_ : slot_ == axeSlot ? axe_ : sword_; }
     const SwordMelee& directionalMelee() const { return slot_ == craftedSlot ? crafted_ : slot_ == axeSlot ? axe_ : sword_; }
-    // The equipped copy retains its saved geometry/grips even when no backpack
-    // compartment can hold it. Ground/inventory transactions own acquisition.
-    bool equipCrafted(const Item& item);
+    // Inventory owns the item. Cache its combat model only while selected.
+    bool equipCrafted(const PlayerInventory& inventory, ItemId id);
     const Item* craftedItem() const { return craftedItem_ ? &*craftedItem_ : nullptr; }
     const Item* meleeItem() const;
     const Item& axeItem() const { return *meleeItems_[1]; }
@@ -98,9 +97,9 @@ public:
     // The pose overload also supports locally predicted multiplayer animation.
     float swingMovementScale(double seconds) const;
     float swingMovementScale(const SwordPose& pose) const;
-    void synchronizeCrafted(const Item* item); // Does not restart an active swing.
-    void synchronizeCrafted(const std::optional<Item>& item) { synchronizeCrafted(item ? &*item : nullptr); }
-    void clearCrafted();
+    // Visual replicas may receive the active model without an inventory snapshot.
+    // Refreshing it must not restart an active swing.
+    void synchronizeCrafted(const Item& item);
     // Grenades: tap (<= 0.2 s) drops; hold charges linearly to an automatic
     // full-power throw at 2 s. Uses the same simulation clock as fireAttempt.
     void secondaryTrigger(bool held, double seconds);
@@ -144,6 +143,7 @@ private:
     friend class WeaponReload;
     WeaponFireResult tryFire(double seconds, const std::function<bool(float)>& accept);
     void updateCraftedRates();
+    void clearCrafted();
     std::array<WeaponState, equipmentSlotCount> weapons_;
     // Each native slot keeps one selected magazine. Only additional copies
     // need separate storage, keyed by their inventory instance ID.

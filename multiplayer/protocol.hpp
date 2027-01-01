@@ -64,7 +64,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 148; // Inventory drag item IDs and expected placement outcomes.
+constexpr std::uint32_t protocolVersion = 149; // Equipped crafted items reference the owner inventory by ID.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -256,7 +256,9 @@ struct PlayerState {
     std::optional<viewer::PlayerHealth> medical{}; // Observer medical records only.
     std::uint64_t damageEvents = 0; // Monotonic successful direct hits, independent of blood loss.
     bool holdingProp = false; // Allows the owner to rotate a grip without moving the local camera.
-    std::optional<viewer::CraftedItemData> equippedCrafted{}; // Complete held model, independent of inventory transaction snapshots.
+    // Remote players and owners mid-drag have no complete inventory snapshot.
+    std::optional<viewer::CraftedItemData> visibleCrafted{};
+    const viewer::CraftedItemData* equippedCrafted() const;
     std::optional<RaceProgress> race{};
     viewer::PlayerAttributes attributes{}; // Server owned; local rendering uses the observer's values.
     std::optional<ArenaProgress> arena{};
@@ -266,7 +268,7 @@ struct PlayerState {
     PunchSamples punchSamples{};
     viewer::KickPose kick{};
     bool spraying = false;
-    viewer::ItemId equippedItem = 0; // Observer's exact native weapon or gripped item.
+    viewer::ItemId equippedItem = 0; // Observer's selected item, also identifies remote crafted models.
     viewer::FirearmPose firearm{};
     std::shared_ptr<const viewer::PhysicalPlayerPose> physical{};
 };

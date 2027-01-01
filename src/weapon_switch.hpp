@@ -34,7 +34,6 @@ private:
         double readyAt;
         WeaponSwitchTiming timing;
         ItemId fromItem, toItem;
-        bool storedGrip;
     };
     std::optional<Pending> pending_;
 };

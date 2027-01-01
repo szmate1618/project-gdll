@@ -36,9 +36,11 @@ void swingMovementLoad() {
     viewer::ItemModelPart cube;
     cube.name = "load"; cube.material = "steel"; cube.size = {1, 1, 1};
     model.parts.push_back(cube); // A unit cube has I = mass / 6 around its centre.
-    require(!weapons.equipCrafted(prototype.withCrafting(model, {{}})), "An unissued definition was equippable");
-    const auto partial = prototype.withCrafting(model, {{}}).withId(1);
-    require(weapons.equipCrafted(partial) && weapons.swingMovementScale(1.) == 1,
+    viewer::PlayerInventory inventory(viewer::loadStorageLoadout(std::filesystem::path(VIEWER_INVENTORY).parent_path()/"storage"),{});
+    require(!weapons.equipCrafted(inventory,0), "An unissued definition was equippable");
+    const auto partial = prototype.withCrafting(model, {{}}).withId(101);
+    require(inventory.insert(partial,0,{viewer::backpackStorageReference(inventory.storage().backpack->id),0,0}) &&
+            weapons.equipCrafted(inventory,partial.id()) && weapons.swingMovementScale(1.) == 1,
             "Carrying a crafted object without swinging must not limit movement");
     weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({40, 0});
     require(weapons.craftedMelee().update(3), "The movement fixture must start a crafted swing");

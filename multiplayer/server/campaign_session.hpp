@@ -13,7 +13,6 @@ struct CampaignParticipant {
     glm::vec3 feet;
     bool alive;
     const viewer::PlayerInventory* inventory;
-    const viewer::Weapons* weapons;
 };
 struct CampaignSpawn {
     glm::vec3 feet;

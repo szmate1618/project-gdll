@@ -165,6 +165,7 @@ void Weapons::retainOnly(std::size_t slot, std::optional<std::size_t> alternate)
     }
     spares_.clear();
     slot_=slot;
+    if (slot != craftedSlot && craftedItem_) clearCrafted();
 }
 bool Weapons::equip(std::size_t slot, ItemId itemId) {
     if (reloading_ || slot >= weapons_.size() || !weapons_[slot].owned) return false;
@@ -180,6 +181,7 @@ bool Weapons::equip(std::size_t slot, ItemId itemId) {
         spares_.erase(spare);
     }
     slot_ = slot;
+    if (slot != craftedSlot && craftedItem_) clearCrafted();
     cancelTrigger();
     return true;
 }
@@ -191,9 +193,10 @@ bool Weapons::equipSpray(const Item& can) {
     state.owned=true;
     return equip(slot);
 }
-bool Weapons::equipCrafted(const Item& item) {
-    if (reloading_ || !item.id() || item.grips().empty() || item.inventory().model.parts.empty()) return false;
-    synchronizeCrafted(&item);
+bool Weapons::equipCrafted(const PlayerInventory& inventory, ItemId id) {
+    const auto* item = inventory.find(id);
+    if (reloading_ || !item || !item->crafted() || item->inventory().model.parts.empty()) return false;
+    synchronizeCrafted(*item);
     return equip(craftedSlot);
 }
 const Item* Weapons::meleeItem() const {
@@ -209,10 +212,10 @@ float Weapons::swingMovementScale(const SwordPose& pose) const {
     if (!directionalMeleeSlot(slot_) || !(pose.elapsed >= 0 && pose.elapsed < swordDurationSeconds)) return 1;
     return swingMovementScales_[slot_ - swordSlot];
 }
-void Weapons::synchronizeCrafted(const Item* item) {
-    if (!item || !item->id() || item->grips().empty() || item->inventory().model.parts.empty()) { clearCrafted(); return; }
-    craftedItem_ = *item;
-    const auto swing = craftedSwingProperties(*item);
+void Weapons::synchronizeCrafted(const Item& item) {
+    if (!item.id() || !item.crafted() || item.inventory().model.parts.empty()) { clearCrafted(); return; }
+    craftedItem_ = item;
+    const auto swing = craftedSwingProperties(item);
     baseCraftedSwingRate_ = swing.playbackRate;
     // For fixed work, momentum grows with the square root of the load.
     // Reversing a cut also costs angular effort about the saved grip.
@@ -225,8 +228,8 @@ void Weapons::synchronizeCrafted(const Item* item) {
     swingMovementScales_[2] = viewer::swingMovementScale(swing.inertiaKgM2);
     auto& state = weapons_[craftedSlot];
     state.owned = true;
-    state.itemId = item->id();
-    state.config.name = item->inventory().name;
+    state.itemId = item.id();
+    state.config.name = item.inventory().name;
 }
 void Weapons::clearCrafted() {
     craftedItem_.reset();
@@ -383,7 +386,9 @@ void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t
             WeaponItem{*slot, item.gameplay().grenade ? 1 : weapons_[*slot].loaded, 0} : found->second;
         if (!storeWeapon(item, magazine)) throw std::invalid_argument("Invalid inventory weapon " + std::to_string(id));
     }
-    if (spraySlot(equipped)) {
+    if (equipped == craftedSlot) {
+        if (!equipCrafted(inventory, equippedItem)) throw std::invalid_argument("Invalid equipped crafted item");
+    } else if (spraySlot(equipped)) {
         const auto* can=inventory.find(equippedItem);
         if (!can || firstSpraySlot+can->sprayColor()!=equipped || !equipSpray(*can))
             throw std::invalid_argument("Invalid equipped spray can");
@@ -417,7 +422,9 @@ void Weapons::syncAmmo(const PlayerInventory& inventory) {
         if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, id, spare.loaded);
         if (weapon.config.grenade) weapon.reserve += spare.loaded;
     }
-    if (craftedItem_) if (const auto* stored=inventory.find(craftedItem_->id())) {
+    if (craftedItem_) {
+        const auto* stored = inventory.find(craftedItem_->id());
+        if (!stored || !stored->crafted()) { clearCrafted(); return; }
         bool changed=stored->tags()!=craftedItem_->tags();
         const auto& parts=stored->inventory().model.parts;
         const auto& previous=craftedItem_->inventory().model.parts;

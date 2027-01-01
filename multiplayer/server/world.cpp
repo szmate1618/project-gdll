@@ -1211,8 +1211,12 @@ Snapshot World::snapshot(std::uint32_t id) {
         if (arena_) s.players.back().arena = arena_->progress();
         s.players.back().sword = viewer::directionalMeleeSlot(player.weapons.slot()) ?
             player.weapons.directionalMelee().pose(viewer::SimulationClock::instance().seconds()) : viewer::SwordPose{};
-        if (const auto* crafted = player.weapons.craftedItem())
-            s.players.back().equippedCrafted = viewer::captureCraftedItem(*crafted);
+        if (player.weapons.slot() == viewer::craftedSlot) {
+            auto& state = s.players.back();
+            state.equippedItem = player.weapons.equipped().itemId;
+            if (playerId != id || state.inventoryDragging)
+                state.visibleCrafted = viewer::captureCraftedItem(player.inventory.items().at(state.equippedItem));
+        }
         s.players.back().swordSampleSeconds = static_cast<float>(viewer::SimulationClock::instance().seconds());
         s.players.back().flashlight = player.held.flashlight && !viewer::equippedTorchItem(player.weapons,player.inventory);
         s.players.back().handAccessRemaining = static_cast<float>(player.handInventory.remaining());

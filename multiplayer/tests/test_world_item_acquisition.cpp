@@ -101,7 +101,7 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
             player.inventory.items().size()==initialCount+3 && importedItems().size()==3,
         "Returning a freehand world prop through the authoritative drawer must convert and acquire it exactly once");
     const auto snapshot=wire(world.snapshot(id)); const auto& self=snapshot.players.front();
-    require(self.inventoryState && !self.equippedCrafted && self.slot!=viewer::craftedSlot,
+    require(self.inventoryState && !self.equippedCrafted() && self.slot!=viewer::craftedSlot,
         "Ungipped imported objects must replicate as inventory items rather than equipped melee definitions");
     for (const auto index:{g,h,held}) {
         const auto removed=std::find_if(snapshot.boxes.begin(),snapshot.boxes.end(),[&](const auto& state) { return state.id==index; });

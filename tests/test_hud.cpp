@@ -4,6 +4,7 @@
 #include "gui/hud_recording.hpp"
 #include "player_medical.hpp"
 #include "inventory/item_config.hpp"
+#include "inventory/pickup_placement.hpp"
 #include "ground_items.hpp"
 #include "weapons.hpp"
 #include "weapon_reload.hpp"
@@ -2011,16 +2012,20 @@ int main(int argc, char** argv) {
             const auto knife = viewer::loadItem(root/"storage/items", "hunting_knife");
             const auto held = knife.withCrafting(knife.inventory().model, {{}}).withId(101);
             inventory.assignShortcut(7, {});
-            inventory.assignPickupShortcut(held);
+            inventory.assignPickupShortcut(held.id());
+            require(inventory.hotbar()[7].empty(), "An unstored weapon acquired a shortcut");
+            const auto destination = viewer::pickupPlacement(inventory,held,0);
+            require(destination && inventory.insert(held,0,*destination), "Cannot store the gripped knife");
+            inventory.assignPickupShortcut(held.id());
             hud.refreshInventoryLayout();
             const auto inHand = draw();
             auto* heldSlot = inventoryPage->GetElementById("hotbar-slots")->GetChild(7);
             Rml::ElementList previews;
             heldSlot->GetElementsByClassName(previews, "item-preview");
-            require(heldSlot->GetInnerRML().find("HELD") != std::string::npos && previews.size() == 1 &&
+            require(heldSlot->GetInnerRML().find("ITEM") != std::string::npos && previews.size() == 1 &&
                     previews[0]->GetAttribute<Rml::String>("data-preview-item", "") == std::to_string(held.id()) &&
                     !previews[0]->GetAttribute<Rml::String>("src", "").empty(),
-                    "A gripped weapon carried outside storage must be labeled HELD with its own preview");
+                    "A stored gripped weapon must be labeled ITEM with its own preview");
             if (argc > 1) capture((std::string(argv[1]) + "-held.ppm").c_str(), inHand, 1280, 720);
         }
         {

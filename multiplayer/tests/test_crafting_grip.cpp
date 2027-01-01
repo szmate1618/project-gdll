@@ -85,7 +85,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     scene.groundItems->grips(scene.boxes.get(),directory);
     World world(scene); const auto id=world.join();
     for (int tick=0;tick<5;++tick) world.step();
-    const auto& player=world.players().at(id);
+    auto& player=const_cast<ServerPlayer&>(world.players().at(id));
     std::uint64_t sequence=0;
     glm::vec3 cursor=player.camera.position()+glm::vec3(0,0,-1.2f);
     const auto send=[&](Command command={},std::optional<std::size_t> requestedSlot={}) {
@@ -151,7 +151,15 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     Command pickup; pickup.inventoryActions={{Action::AssignShortcut,0,"",9},{Action::PickUpBackpack,0,""}};
     pickup.preserveEquippedSlot=true;
     send(pickup);
-    require(player.weapons.slot()==viewer::craftedSlot && player.weapons.craftedItem() &&
+    require(!player.inventory.owns(saved.id()) && !player.weapons.craftedItem() &&
+            scene.groundItems->prop(savedPose.entry.id) && player.inventory.hotbar()[9].empty(),
+            "A failed server pickup must preserve the world item and leave the shortcut free");
+    const auto& items=player.inventory.items();
+    const auto spare=std::find_if(items.begin(),items.end(),[](const auto& entry) { return entry.second.prototype()=="broom"; });
+    require(spare!=items.end() && player.inventoryDrag.pickUp(spare->first) && player.inventoryDrag.release(),
+            "Could not clear storage for the authored broom");
+    send(pickup);
+    require(player.inventory.owns(saved.id()) && player.weapons.slot()==viewer::craftedSlot && player.weapons.craftedItem() &&
             player.weapons.craftedItem()->id()==saved.id() && scene.groundItems->count()==0,
             "G must acquire and equip the saved gripped item through the authoritative shortcut");
     send(); // A physical release arms the next real click after leaving Crafting.
@@ -161,26 +169,32 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             player.weapons.craftedMelee().pose(viewer::SimulationClock::instance().seconds()).elapsed>=0,
             "The equipped crafted object must start the axe-style directional swing");
     const auto equipped=wire(world.snapshot(id));
-    require(equipped.players.front().slot==viewer::craftedSlot && equipped.players.front().equippedCrafted &&
-            equipped.players.front().equippedCrafted->id==saved.id() && equipped.players.front().sword.elapsed>=0,
+    require(equipped.players.front().slot==viewer::craftedSlot && equipped.players.front().equippedCrafted() &&
+            equipped.players.front().equippedCrafted()->id==saved.id() && equipped.players.front().sword.elapsed>=0,
             "The custom equipped definition and directional swing must survive snapshot encoding");
-    send({},viewer::handlingSlot);
-    for (int tick=0;tick<60 && player.weapons.slot()!=viewer::handlingSlot;++tick) send({},viewer::handlingSlot);
+    const auto switchWeapon=[&](Command command,std::size_t slot) {
+        send(command,slot);
+        const auto* timing=player.weaponSwitch.timing();
+        require(timing && timing->storageAccess>0,"A stored weapon must pay its backpack access time");
+        const int ticks=static_cast<int>(std::ceil(timing->total()/tickSeconds));
+        for (int tick=0;tick<=ticks && player.weaponSwitch.pending();++tick) send({},slot);
+        require(!player.weaponSwitch.pending() && player.weapons.slot()==slot,"Weapon switch missed its deadline");
+    };
+    switchWeapon({},viewer::handlingSlot);
     const auto switched=wire(world.snapshot(id));
-    require(player.weapons.slot()==viewer::handlingSlot && switched.players.front().equippedCrafted &&
-            switched.players.front().equippedCrafted->id==saved.id(),
-            "Switching away from a crafted item must retain its replicated held definition");
+    require(player.weapons.slot()==viewer::handlingSlot && !switched.players.front().visibleCrafted &&
+            !switched.players.front().equippedCrafted(),
+            "Switching away must leave the grip only in the inventory snapshot");
     auto inventory = scene.initialInventory;
     require(switched.players.front().inventoryState &&
             applyInventory(inventory,scene.initialInventory,*switched.players.front().inventoryState) &&
-            inventory.hotbar()[9]==saved.id() && inventory.shortcutItem(saved.id()) && inventory.shortcutItem(saved.id())->crafted(),
+            inventory.hotbar()[9]==saved.id() && inventory.owns(saved.id()) && inventory.find(saved.id())->crafted(),
             "The acquired grip's automatic shortcut must survive snapshot restoration");
     Command draw;
     draw.switchItem=inventory.hotbar()[9].item;
-    send(draw,viewer::craftedSlot);
-    for (int tick=0;tick<60 && player.weapons.slot()!=viewer::craftedSlot;++tick) send({},viewer::craftedSlot);
-    require(player.weapons.slot()==viewer::craftedSlot && wire(world.snapshot(id)).players.front().equippedCrafted->grips.size()==1,
-            "A retained custom item must switch back with its saved grip");
+    switchWeapon(draw,viewer::craftedSlot);
+    require(player.weapons.slot()==viewer::craftedSlot && wire(world.snapshot(id)).players.front().equippedCrafted()->grips.size()==1,
+            "A stored custom item must switch back with its saved grip");
 
     // Returning an immediate Crafting preview restores its source before the
     // permanent tool begins editing the separate world object.
@@ -219,7 +233,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     require(!player.handInventory.active() && !player.interaction.settingGrip() && player.inventory.owns(pistol) &&
             scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.item.id()==secondCustom,
             "The cancelled retrieval timer must not create a ghost prop or replace the saved assembly later");
-    require(std::filesystem::exists(directory/(secondCustom+".toml")),"The second authored grip was not durably saved");
+    require(std::filesystem::exists(directory/(std::to_string(secondCustom)+".toml")),"The second authored grip was not durably saved");
     const auto beforeReturn=craftedGround(*scene.groundItems);
     send(craft({{Action::SetGripBegin,0,""}},true));
     send(craft({{Action::HandEndDrag,0,""}}));

@@ -87,15 +87,17 @@ void transitions() {
             "Axe must use gesture melee without ammunition or a dropped equippable");
     const auto separate = viewer::weaponSwitchTiming(inventory, weapons.state(0), weapons.state(4));
     near(separate->storageAccess, 1.0, "Holster and vest pouch must each charge their access time");
-    const auto* broom=inventory.find(loadoutId("broom"));
-    const auto custom=broom->withCrafting(broom->inventory().model,{{}}).withId(101);
-    require(!inventory.owns(custom.id()) && weapons.equipCrafted(custom),"Could not equip a custom item owned only by the hand slot");
-    require(switching.begin(weapons,inventory,viewer::handlingSlot,210) && switching.update(weapons, inventory, 211) &&
-            weapons.slot()==viewer::handlingSlot && weapons.craftedItem(),
-            "A hand-owned custom item must switch away without an inventory definition or placement");
-    require(switching.begin(weapons,inventory,viewer::craftedSlot,212) && switching.update(weapons, inventory, 213) &&
-            switching.begin(weapons,inventory,0,214) && switching.update(weapons, inventory, 220) && weapons.slot()==0,
-            "The retained custom slot must support ordinary timed switches in both directions");
+    const auto sword = loadoutId("arming_sword");
+    require(!weapons.equipCrafted(inventory,101) && !switching.begin(weapons,inventory,viewer::craftedSlot,210,101),
+            "An absent instance cannot be equipped or drawn");
+    require(switching.begin(weapons,inventory,viewer::craftedSlot,210,sword) && switching.update(weapons,inventory,220) &&
+            switching.begin(weapons,inventory,viewer::handlingSlot,221) && switching.update(weapons,inventory,231) &&
+            !weapons.craftedItem() && inventory.owns(sword) && !weapons.equip(viewer::craftedSlot),
+            "Switching away must keep the sword in storage and clear the active model");
+    require(!switching.begin(weapons,inventory,viewer::craftedSlot,232) &&
+            switching.begin(weapons,inventory,viewer::craftedSlot,232,sword) && switching.update(weapons,inventory,242) &&
+            switching.begin(weapons,inventory,0,243) && switching.update(weapons,inventory,253) && weapons.slot()==0,
+            "Drawing a stored crafted item by ID must support ordinary timed switches in both directions");
 }
 void sharedStorageAndBothAdjustments() {
     const auto original = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);

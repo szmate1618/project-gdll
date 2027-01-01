@@ -5159,12 +5159,15 @@ Automatic pickups use the fastest compatible location across body storage,
 backpack pockets and the main grid. They consider both orientations, including
 the effect of other items on backpack access. To choose the exact cells yourself,
 use the Inventory ground grid. **G** keeps your current weapon selected except
-when picking up a melee item with a saved grip. Such items can go straight into
-your hands even when storage is full. Their shortcuts then show **HELD**.
-Other items stay in place if nothing fits.
-**H** picks up and equips a weapon, dropping the currently equipped weapon into
-the world. In slot 0 there is no current weapon to drop; with temporary Alt
-handling, the lowered weapon is replaced. Scenery blocks targeted pickups.
+when picking up a melee item with a saved grip. **G** and **H** both equip
+gripped items if you can lift them and they fit in storage. Otherwise the item
+stays where it is, including in an existing freehand grip. A full hotbar still
+allows pickup. You can assign the stored item to a key later in Inventory.
+
+**H** also equips spray cans and swaps firearms and throwables. A successful
+swap drops the previously selected firearm or throwable into the world,
+including one lowered during temporary Alt handling. Scenery blocks
+targeted pickups.
 Transfers preserve quantities, loaded rounds and shot cooldowns. A failed
 transfer keeps the current weapon and target item. You can carry and assign
 several copies of a weapon, including another player's dropped pistol.

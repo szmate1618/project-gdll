@@ -14,8 +14,6 @@ void ItemPreviewsUi::discover(const PlayerInventory& inventory, const std::vecto
     items_.clear(); ground_.clear();
     // All carried items are discovered even while their storage page is closed.
     for (const auto& [id,item] : inventory.items()) items_.emplace(id,cache_.request(item));
-    for (const auto& [id,item] : inventory.shortcutItems())
-        if (item.crafted() && !inventory.shortcutGround(id)) items_.emplace(id,cache_.request(item));
     for (const auto& entry : ground) ground_.emplace(entry.id,cache_.request(entry.item));
     std::set<std::string> active;
     for (const auto& [id,key] : items_) { (void)id; active.insert(key); }

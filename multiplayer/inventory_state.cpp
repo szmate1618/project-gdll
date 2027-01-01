@@ -121,6 +121,9 @@ void applyCarriedWeapons(viewer::Weapons& weapons, const viewer::PlayerInventory
         if (equipped == magazines.end() || equipped->second.slot != player.slot ||
             static_cast<std::uint32_t>(equipped->second.loaded) != player.loaded)
             throw std::runtime_error("Equipped weapon disagrees with inventory snapshot");
+    } else if (player.slot == viewer::craftedSlot) {
+        const auto* item = inventory.find(player.equippedItem);
+        if (!item || !item->crafted()) throw std::runtime_error("Equipped crafted item missing from inventory");
     } else if (viewer::spraySlot(player.slot)) {
         const auto* can=inventory.find(player.equippedItem);
         if (!can || viewer::firstSpraySlot+can->sprayColor()!=player.slot)
@@ -146,11 +149,11 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
     contents.hotbar = state.hotbar;
     contents.vacantSlots = state.vacantSlots;
     for (const auto& entry : state.shortcutItems) {
-        if (contents.shortcutItems.count(entry.id)) return false;
+        if (!entry.ground || contents.shortcutItems.count(entry.id)) return false;
         changed |= inventory.shortcutGround(entry.id) != entry.ground;
         try { contents.shortcutItems.emplace(entry.id, viewer::restoreItemDefinition(catalog, entry.id, entry.prototype, entry.crafted)); }
         catch (const std::exception&) { return false; }
-        if (entry.ground) contents.shortcutGround.emplace(entry.id, entry.ground);
+        contents.shortcutGround.emplace(entry.id, entry.ground);
     }
     for (const auto& entry : state.items) {
         if (contents.owned.count(entry.id)) return false;

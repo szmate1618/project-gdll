@@ -91,8 +91,6 @@ public:
     // weapon swap leaves both ownership and the grip untouched.
     bool equip(Weapons& weapons, PlayerInventory& inventory, const Camera& camera,
         const CollisionWorld& collision, glm::vec3 velocity, std::optional<PhysicsProp> held = {});
-    bool equipCrafted(Weapons&,PlayerInventory&,const Camera&,const CollisionWorld&,
-        std::optional<PhysicsProp> held={},bool reserved=false);
     // Bound native weapon or gripped item. Normal interaction reach/visibility, no aim requirement.
     std::optional<GroundWeaponShortcut> shortcutWeapon(std::size_t slot, const PlayerInventory& inventory,
         const Camera& camera, const CollisionWorld& collision, ItemId item = {}) const;
@@ -148,10 +146,12 @@ private:
     GroundItemPose pose(std::size_t index) const;
     glm::vec3 boxSize(const Item& item, std::optional<WeaponItem> weapon) const;
     bool storeProp(const PhysicsProp&,PlayerInventory&,Weapons&,bool gripped);
+    // StoreHeld and EquipTool require the caller to validate the physical grip or aim ray.
+    enum class Pickup { Store, StoreHeld, EquipTool };
     bool store(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
-        glm::vec3 reachOrigin, bool gripped, bool reserved = false);
+        glm::vec3 reachOrigin, Pickup mode, bool reserved = false);
     bool takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
-        const ItemPlacement& destination, glm::vec3 reachOrigin, bool gripped, bool reserved = false);
+        const ItemPlacement& destination, glm::vec3 reachOrigin, Pickup mode, bool reserved = false);
     bool equipImpl(Weapons& weapons, PlayerInventory& inventory, const Camera& camera,
         const CollisionWorld& collision, glm::vec3 velocity, std::optional<PhysicsProp> held, bool reserved);
     bool inReach(std::size_t index, glm::vec3 feet) const;

@@ -3,6 +3,7 @@
 #include "campaign_checkpoint.hpp"
 #include "inventory/crafted_item.hpp"
 #include "inventory/inventory_config.hpp"
+#include "inventory/pickup_placement.hpp"
 #include "collision_world.hpp"
 #include "weapons.hpp"
 #include "physics_world.hpp"
@@ -119,7 +120,7 @@ void ungrippedTransfers(const viewer::PlayerInventory& catalog,const std::filesy
     require(ground.take(source.entry.id,owner,weapons,{reference,0,0,0},source.body.center) && owner.find(item.id())->custom(),
         "An imported ground object must return to inventory without losing its custom marker");
     auto invalid=decoded; invalid.players[0].slot=static_cast<std::uint8_t>(viewer::craftedSlot);
-    invalid.players[0].equippedCrafted=decoded.players[0].inventoryState->items[0].crafted;
+    invalid.players[0].equippedItem=item.id();
     rejects([&] { multiplayer::encode(invalid); },"An ungripped custom definition must not become combat equipment");
     invalid=decoded; invalid.players[0].inventoryState->items[0].crafted->model.mesh.pop_back();
     rejects([&] { multiplayer::encode(invalid); },"Wire accepted an incomplete imported visual triangle");
@@ -192,8 +193,10 @@ void soakingTransfers(const viewer::PlayerInventory& catalog) {
     require(owner.setItemTags(wet),"Could not apply native cloth soaking state");
     const auto torch=wet.withCrafting(wet.inventory().model,{{{0,0,0},{1,0,0,0}}}).withId(105);
     multiplayer::Snapshot snapshot; multiplayer::PlayerState player; player.id=1;
+    const auto fit=viewer::pickupPlacement(owner,torch,0);
+    require(fit && owner.insert(torch,0,*fit),"Could not store the soaked torch");
     player.inventoryState=multiplayer::captureInventory(owner);
-    player.slot=static_cast<std::uint8_t>(viewer::craftedSlot); player.equippedCrafted=viewer::captureCraftedItem(torch);
+    player.slot=static_cast<std::uint8_t>(viewer::craftedSlot); player.equippedItem=torch.id();
     snapshot.players.push_back(player);
     viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
     ground.add(wet,1,{}, {0,.5f,0});
@@ -209,14 +212,17 @@ void soakingTransfers(const viewer::PlayerInventory& catalog) {
     viewer::GroundItems replicaGround(std::make_shared<viewer::PhysicsWorld>(),true);
     multiplayer::applyGround(replicaGround,catalog,decoded.groundItems);
     require(replicaGround.poses()[0].entry.item.hasTag("soaked_alcohol") &&
-            decoded.players[0].equippedCrafted->model.parts[0].tags==wet.inventory().model.parts[0].tags &&
+            decoded.players[0].equippedCrafted()->model.parts[0].tags==wet.inventory().model.parts[0].tags &&
             decoded.liquidDrops[0].liquidId=="alcohol",
         "Ground, equipped custom and droplet records must retain component tags and liquid identity");
     auto invalid=*decoded.players[0].inventoryState;
     for (auto& entry:invalid.items) if (entry.id==loadoutId("bandages")) entry.tagState->partTags.clear();
     require(!multiplayer::applyInventory(replica,catalog,invalid),"Native tag state with the wrong component count was accepted");
     auto malformed=decoded;
-    malformed.players[0].equippedCrafted->model.parts[0].tags={"rag","rag"};
+    auto& entries=malformed.players[0].inventoryState->items;
+    const auto selected=std::find_if(entries.begin(),entries.end(),[&](const auto& entry) { return entry.id==torch.id(); });
+    require(selected!=entries.end() && selected->crafted,"Missing inventory torch");
+    selected->crafted->model.parts.at(0).tags={"rag","rag"};
     rejects([&] { multiplayer::encode(malformed); },"Duplicate component tags must fail wire validation");
 }
 void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
@@ -274,17 +280,25 @@ void painkillerCheckpoint() {
     require(resumed.painkillerDoses().size() == 1 && std::abs(resumed.painRelief() - .05f) < 1e-6f,
             "Re-saving must let the old dose expire on its original schedule");
 }
-void handOnlyShortcut(const viewer::PlayerInventory& catalog, const viewer::Item& item) {
+void droppedShortcut(const viewer::PlayerInventory& catalog, const viewer::Item& item) {
     viewer::PlayerInventory owner(catalog.storage(),{}), replica(catalog.storage(),{});
-    owner.assignPickupShortcut(item);
+    owner.assignPickupShortcut(item.id());
+    require(owner.hotbar()[0].empty() && owner.shortcutItems().empty(), "An absent weapon cannot take a shortcut");
+    require(owner.insert(item,0,{viewer::backpackStorageReference(catalog.storage().backpack->id),0,0}),
+            "Could not store the shortcut fixture");
+    owner.assignPickupShortcut(item.id());
     require(multiplayer::applyInventory(replica,catalog,multiplayer::captureInventory(owner)) &&
-            !replica.owns(item.id()) && replica.hotbar()[0]==item.id(),
-        "An equipped grip outside storage must keep its shortcut on the client");
+            replica.owns(item.id()) && replica.hotbar()[0]==item.id(), "The stored shortcut did not replicate");
+    viewer::InventoryDrag drag(owner);
+    require(drag.pickUp(item.id()) && drag.release(), "Cannot drop the bound weapon");
     owner.rememberGroundShortcut(item.id(),17);
     bool changed=false;
-    require(multiplayer::applyInventory(replica,catalog,multiplayer::captureInventory(owner),&changed) &&
-            changed && replica.shortcutGround(item.id())==17,
-        "Dropping a hand-only grip must refresh the hotbar even when its key stays the same");
+    auto dropped=multiplayer::captureInventory(owner);
+    require(multiplayer::applyInventory(replica,catalog,dropped,&changed) && changed && !replica.owns(item.id()) &&
+            replica.shortcutGround(item.id())==17, "Dropping must refresh the shortcut without losing the key");
+    dropped.shortcutItems.front().ground=0;
+    require(!multiplayer::applyInventory(replica,catalog,dropped) && replica.shortcutGround(item.id())==17,
+            "An absent weapon without a ground body must not restore a shortcut");
 }
 void liquidTransfers(const viewer::PlayerInventory& catalog) {
     const auto* definition=catalog.definition("gasoline_can");
@@ -342,7 +356,7 @@ int main() {
         auto definition=base.inventory(); definition.meleeDamage=.35f;
         const auto custom=viewer::Item(base.prototype(),definition,base.gameplay(),base.tags()).withCrafting(model,
             {{{0,.45f,.015f},glm::angleAxis(.7f,glm::vec3(0,1,0))}}).withId(101);
-        handOnlyShortcut(catalog,custom);
+        droppedShortcut(catalog,custom);
         viewer::InventoryContents empty; empty.skills=catalog.skills();
         viewer::PlayerInventory owner(catalog.storage(),empty), replicaInventory(catalog.storage(),empty);
         const auto reference=viewer::backpackStorageReference(catalog.storage().backpack->id);
@@ -350,35 +364,45 @@ int main() {
         multiplayer::Snapshot snapshot;
         multiplayer::PlayerState player; player.id=1; player.slot=static_cast<std::uint8_t>(viewer::craftedSlot);
         player.inventoryState=multiplayer::captureInventory(owner);
-        player.equippedCrafted=viewer::captureCraftedItem(custom);
+        player.equippedItem=custom.id();
         snapshot.players.push_back(player);
         snapshot.gripPreviews.push_back({{1,2,3},glm::angleAxis(.5f,glm::vec3(1,0,0))});
         const auto decoded=roundTrip(snapshot);
-        require(decoded.players[0].equippedCrafted && decoded.players[0].inventoryState->items[0].crafted &&
+        require(decoded.players[0].equippedCrafted() && decoded.players[0].inventoryState->items[0].crafted &&
                 decoded.gripPreviews.size()==1 && decoded.gripPreviews[0].position==glm::vec3(1,2,3),
             "Wire transfer discarded the held model, inventory custom data, or ghost grip");
-        require(decoded.players[0].equippedCrafted->meleeDamage==.35f &&
-                decoded.players[0].equippedCrafted->model.parts[0].massKg==.12f &&
+        require(decoded.players[0].equippedCrafted()->meleeDamage==.35f &&
+                decoded.players[0].equippedCrafted()->model.parts[0].massKg==.12f &&
                 decoded.players[0].inventoryState->items[0].crafted->model.parts[2].massKg==.40f,
             "Equipped and inventory definitions must transfer exact part masses and damage overrides");
-        auto retained=snapshot; retained.players[0].slot=static_cast<std::uint8_t>(viewer::axeSlot);
-        require(roundTrip(retained).players[0].equippedCrafted->id==custom.id(),
-            "Switching to the axe must retain the custom equipment definition");
-        auto missing=snapshot; missing.players[0].equippedCrafted.reset();
-        rejects([&] { multiplayer::encode(missing); },"A selected custom slot must include its complete item definition");
+        const auto& equipped=decoded.players[0];
+        require(!equipped.visibleCrafted && equipped.equippedCrafted()==&*equipped.inventoryState->items[0].crafted,
+            "The owner's active model must come directly from inventory");
+        auto switched=snapshot; switched.players[0].slot=static_cast<std::uint8_t>(viewer::axeSlot);
+        switched.players[0].equippedItem=0;
+        require(!roundTrip(switched).players[0].equippedCrafted(), "Stowed items must have no active model");
+        auto missing=snapshot; missing.players[0].equippedItem=99999;
+        rejects([&] { multiplayer::encode(missing); },"An absent crafted item was selected");
+        auto remote=snapshot;
+        remote.players[0].visibleCrafted=viewer::captureCraftedItem(custom);
+        rejects([&] { multiplayer::encode(remote); },"An owner snapshot supplied a second active definition");
+        remote.players[0].inventoryState.reset();
+        require(roundTrip(remote).players[0].equippedCrafted()->id==custom.id(), "Lost remote weapon appearance");
+        remote.players[0].equippedItem++;
+        rejects([&] { multiplayer::encode(remote); },"A remote appearance was accepted for another item");
         auto malformed=snapshot;
-        malformed.players[0].equippedCrafted->model.parts[1].bladeEdges[0][1].y=1;
+        malformed.players[0].inventoryState->items[0].crafted->model.parts[1].bladeEdges[0][1].y=1;
         rejects([&] { multiplayer::encode(malformed); },"An edge extending outside the part passed wire validation");
         bool changed=false;
         require(multiplayer::applyInventory(replicaInventory,catalog,*decoded.players[0].inventoryState,&changed) && changed,
             "A complete custom definition must apply to a replica inventory");
         const auto* restored=replicaInventory.find(custom.id());
         require(restored && restored->inventory().model.parts[1].tags==model.parts[1].tags &&
-                decoded.players[0].equippedCrafted->model.parts[1].tags==model.parts[1].tags &&
+                decoded.players[0].equippedCrafted()->model.parts[1].tags==model.parts[1].tags &&
                 restored->inventory().model.parts[0].tags==model.parts[0].tags &&
                 restored->inventory().model.parts[2].tags==model.parts[2].tags,
             "Only the authored cutting component may carry the blade tag through replication");
-        for (const auto* part : {&restored->inventory().model.parts[1], &decoded.players[0].equippedCrafted->model.parts[1]})
+        for (const auto* part : {&restored->inventory().model.parts[1], &decoded.players[0].equippedCrafted()->model.parts[1]})
             require(part->bladeEdges==model.parts[1].bladeEdges && part->thrustPoint==model.parts[1].thrustPoint,
                 "Inventory and held definitions must retain the exact cutting line and point");
         require(restored && restored->crafted() && restored->prototype()==base.prototype() && restored->grips().size()==1 &&
@@ -441,17 +465,17 @@ int main() {
         generatedInventory.items[0].crafted=generated;
         require(multiplayer::applyInventory(replicaInventory,catalog,generatedInventory),
             "A self-contained crafted world object must not require a catalog prototype");
-        auto invalid=snapshot; invalid.players[0].equippedCrafted->grips[0].rotation={0,0,0,0};
+        auto invalid=snapshot; invalid.players[0].inventoryState->items[0].crafted->grips[0].rotation={0,0,0,0};
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted a zero custom grip orientation");
-        invalid=snapshot; invalid.players[0].equippedCrafted->model.parts.resize(65);
+        invalid=snapshot; invalid.players[0].inventoryState->items[0].crafted->model.parts.resize(65);
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted more than 64 custom model parts");
-        invalid=snapshot; invalid.players[0].equippedCrafted->model.parts[0].center.x=std::numeric_limits<float>::quiet_NaN();
+        invalid=snapshot; invalid.players[0].inventoryState->items[0].crafted->model.parts[0].center.x=std::numeric_limits<float>::quiet_NaN();
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted a nonfinite custom model coordinate");
-        invalid=snapshot; invalid.players[0].equippedCrafted->model.parts[0].massKg.reset();
+        invalid=snapshot; invalid.players[0].inventoryState->items[0].crafted->model.parts[0].massKg.reset();
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted incomplete authored component weights");
-        invalid=snapshot; invalid.players[0].equippedCrafted->model.parts[0].massKg=.5f;
+        invalid=snapshot; invalid.players[0].inventoryState->items[0].crafted->model.parts[0].massKg=.5f;
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted component masses disagreeing with total mass");
-        invalid=snapshot; invalid.players[0].equippedCrafted->meleeDamage=1.1f;
+        invalid=snapshot; invalid.players[0].inventoryState->items[0].crafted->meleeDamage=1.1f;
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted an out-of-range damage override");
         invalid=snapshot; invalid.gripPreviews[0].rotation={0,0,0,0};
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted a nonrigid ghost grip");

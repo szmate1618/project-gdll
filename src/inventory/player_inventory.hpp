@@ -29,7 +29,7 @@ struct InventoryContents {
     std::map<std::string, std::string> skills; // Registered action labels; no storage or combat state.
     std::map<ItemId, int> quantities; // Stack ID -> item quanta (counts or millimetres); empty stacks remain placed.
     std::shared_ptr<const std::map<std::string, Item>> definitions{}; // Read-only native world-item prototypes.
-    std::map<ItemId, Item> shortcutItems; // Ground or hand-only items. Metadata only, never carried ownership.
+    std::map<ItemId, Item> shortcutItems; // Dropped item metadata for bound ground shortcuts.
     std::map<ItemId, std::uint64_t> shortcutGround; // Body for this drop, independent of the item ID.
     std::vector<ReadyAccessSlot> vacantSlots{};
 };
@@ -91,9 +91,8 @@ public:
     std::uint64_t shortcutGround(ItemId id) const;
     void rememberGroundShortcut(ItemId id, std::uint64_t ground);
     const Item* shortcutItem(ItemId id) const;
-    // Called after acquisition. A gripped item can be held by Weapons alone
-    // when it doesn't fit storage. Its shortcut must still identify that copy.
-    void assignPickupShortcut(const Item& item);
+    // Only a newly stored instance is eligible for automatic assignment.
+    void assignPickupShortcut(ItemId id);
     bool assignShortcut(int slot, const Shortcut& reference); // Empty clears; instant, idle inventory only.
     bool swapShortcuts(int source, int destination);
     const auto& skills() const { return contents_.skills; }
