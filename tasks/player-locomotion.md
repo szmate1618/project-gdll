@@ -13,6 +13,18 @@ Keep zombie, dog and other NPC movement, navigation and animation unchanged.
   with live hand and foot placement.
 - [x] Add hands-free hurdles, one-handed vaults, [ledge catches, drops and pull-ups](#ledge-grabs).
   Replay the same paths in the demo, client prediction and server simulation.
+- [ ] Let players crouch on the near side of a [windowsill](../src/player_vault.cpp)
+  when the exit is already blocked. Check the climb onto the sill and the
+  crouched pose separately from the path out. A wall 10 cm beyond the window
+  should block only the exit if the player fits. Refuse entry if the player
+  would intersect the frame, a swinging leaf or the wall.
+  - Press **S** to back out or **W** to continue once the exit clears.
+    Keep clear crossings uninterrupted and limit sideways adjustments
+    to the existing 12 cm. Leave full automatic centering out of scope.
+  - [Test](../tests/test_player_traversal.cpp) both directions, a sill too
+    shallow to crouch on, and an obstruction that moves away while the player
+    waits. Check that [multiplayer playback](../multiplayer/tests/test_replication.cpp)
+    preserves the crouch and the chosen exit.
 - [x] Adapt the [soles and body](../src/player_terrain.cpp) to curbs, uneven ground and steep grades.
 - [x] Coordinate both hands, shoulders, spine, hips and knees with [full-body IK](../src/player_body_ik.cpp).
 - [ ] Restore spinal flexion in the player ragdoll. The [physical pose](../src/player_fall_pose.cpp)
