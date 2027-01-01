@@ -10,6 +10,7 @@
 namespace viewer {
 namespace {
 constexpr float weld = .01f;
+constexpr float verticalPadding = 10.f;
 bool finite(glm::vec3 p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }
 struct Shell {
     std::vector<std::pair<glm::vec2, glm::vec2>> walls;
@@ -147,10 +148,10 @@ BuildingFootprints::BuildingFootprints(const Model& model) {
         float area = 0;
         for (const auto& ring : boundary) {
             area += house_polygon::area(ring);
-            for (const auto p : ring) { low = glm::min(low, {p.x, shell.low - 10, p.y}); high = glm::max(high, {p.x, shell.high + 10, p.y}); }
+            for (const auto p : ring) { low = glm::min(low, {p.x, shell.low - verticalPadding, p.y}); high = glm::max(high, {p.x, shell.high + verticalPadding, p.y}); }
         }
         byId_.emplace(id, buildings_.size());
-        buildings_.push_back({id, std::move(boundary), shell.low - 10, shell.high + 10, area});
+        buildings_.push_back({id, std::move(boundary), shell.low - verticalPadding, shell.high + verticalPadding, area});
         bounds.push_back({low, high});
     }
     index_ = VisibilityIndex(bounds);
@@ -177,6 +178,13 @@ std::optional<std::string> BuildingFootprints::find(glm::vec3 point) const {
 bool BuildingFootprints::contains(const std::string& building, glm::vec3 point) const {
     const auto found = byId_.find(building);
     return found != byId_.end() && buildings_[found->second].contains(point);
+}
+bool BuildingFootprints::containsInterior(const std::string& building, glm::vec3 point) const {
+    const auto found = byId_.find(building);
+    if (found == byId_.end()) return false;
+    const auto& shell = buildings_[found->second];
+    // Keep the lower allowance for runtime basements below the mapped walls.
+    return point.y < shell.high - verticalPadding && shell.contains(point);
 }
 
 const std::vector<std::vector<glm::vec2>>* BuildingFootprints::rings(const std::string& building) const {

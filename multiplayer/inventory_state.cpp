@@ -1,5 +1,4 @@
 #include "inventory_state.hpp"
-#include "canopy.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -32,16 +31,6 @@ bool sameCrafting(const viewer::Item& item,const viewer::CraftedItemData& data) 
             glm::distance(glm::normalize(a.model.mesh[i].normal),glm::normalize(data.model.mesh[i].normal))>1e-6f ||
             a.model.mesh[i].color!=data.model.mesh[i].color) return false;
     return true;
-}
-viewer::Item restore(const viewer::PlayerInventory& catalog,const std::string& id,const std::string& prototype,
-    const std::optional<viewer::CraftedItemData>& crafted) {
-    if (crafted) {
-        if (crafted->id!=id || crafted->prototype!=prototype) throw std::runtime_error("Custom item identity disagrees with transfer");
-        return viewer::restoreCraftedItem(*crafted);
-    }
-    const auto* definition=catalog.definition(prototype);
-    if (!definition) throw std::runtime_error("Unknown item prototype");
-    return definition->renamed(id);
 }
 bool validMagazine(const viewer::Item& item, const InventoryEntryState& entry) {
     const auto& magazine = *entry.weapon;
@@ -137,7 +126,7 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
     for (const auto& entry : state.shortcutItems) {
         if (contents.shortcutItems.count(entry.id)) return false;
         changed |= inventory.shortcutGround(entry.id) != entry.ground;
-        try { contents.shortcutItems.emplace(entry.id, restore(catalog, entry.id, entry.prototype, entry.crafted)); }
+        try { contents.shortcutItems.emplace(entry.id, viewer::restoreItemDefinition(catalog, entry.id, entry.prototype, entry.crafted)); }
         catch (const std::exception&) { return false; }
         if (entry.ground) contents.shortcutGround.emplace(entry.id, entry.ground);
     }
@@ -145,7 +134,7 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
         if (contents.owned.count(entry.id)) return false;
         std::optional<viewer::Item> item;
         try {
-            item=restore(catalog,entry.id,entry.prototype,entry.crafted);
+            item=viewer::restoreItemDefinition(catalog,entry.id,entry.prototype,entry.crafted);
             if (entry.liquidFillLitres.has_value()!=item->hasLiquidFill()) return false;
             if (entry.liquidFillLitres) *item=item->withLiquidFill(*entry.liquidFillLitres);
             if (entry.tagState) *item=item->withTagState(*entry.tagState);
@@ -181,21 +170,11 @@ static std::vector<GroundItemState> groundState(const viewer::GroundItems& groun
     }
     // Distance changes affect membership, while retained records keep a stable
     // wire order independent of observer motion and dense body-slot removal.
-    std::sort(poses.begin(), poses.end(), [](const auto& a, const auto& b) { return a.entry.id < b.entry.id; });
     std::vector<GroundItemState> result;
     result.reserve(poses.size());
-    for (const auto& pose : poses) {
-        const auto& entry = pose.entry;
-        result.push_back({entry.id, entry.item.id(), entry.item.prototype(), static_cast<std::uint32_t>(entry.quantity),
-            entry.weapon ? static_cast<std::uint32_t>(entry.weapon->loaded) : 0,
-            entry.weapon ? static_cast<float>(entry.weapon->readyAt) : 0,
-            entry.weapon ? static_cast<std::uint8_t>(entry.weapon->slot) : std::uint8_t(255),
-            pose.body.center, pose.body.halfExtents, pose.body.rotation});
-        if (entry.item.custom()) result.back().crafted=viewer::captureCraftedItem(entry.item);
-        if (entry.item.hasLiquidFill()) result.back().liquidFillLitres=entry.item.liquidFillLitres();
-        if (entry.item.hasRuntimeTagState()) result.back().tagState=entry.item.tagState();
-        for (const auto& panel : pose.panels) result.back().panels.push_back({panel.center,panel.rotation});
-    }
+    for (const auto& pose : poses) result.push_back(viewer::captureGroundItem(pose));
+    if (!observer) ground.appendDormant(result);
+    std::sort(result.begin(),result.end(),[](const auto& a, const auto& b) { return a.id < b.id; });
     return result;
 }
 std::vector<GroundItemState> captureGround(const viewer::GroundItems& ground, glm::vec3 observer) {
@@ -208,29 +187,8 @@ void applyGround(viewer::GroundItems& ground, const viewer::PlayerInventory& cat
     std::vector<viewer::GroundItemPose> poses;
     std::set<std::uint64_t> ids;
     for (const auto& entry : state) {
-        auto item=restore(catalog,entry.item,entry.prototype,entry.crafted);
-        if (entry.liquidFillLitres.has_value()!=item.hasLiquidFill())
-            throw std::runtime_error("Liquid fill disagrees with ground item type");
-        if (entry.liquidFillLitres) item=item.withLiquidFill(*entry.liquidFillLitres);
-        if (entry.tagState) item=item.withTagState(*entry.tagState);
-        const auto* prototype=catalog.definition(entry.prototype);
-        if (!ids.insert(entry.id).second || entry.quantity > static_cast<std::uint32_t>(item.inventory().maxStack) ||
-            (item.inventory().stackable && entry.quantity==0) ||
-            (entry.slot == 255) != (item.inventory().type!="weapon") ||
-            (item.hasTag("canopy") ? entry.panels.size()!=viewer::Canopy::panelCount : !entry.panels.empty()) ||
-            (entry.crafted && entry.quantity!=0) ||
-            (entry.slot != 255 && (!prototype || entry.slot>=viewer::weaponIds.size() || prototype->id() != viewer::weaponIds.at(entry.slot) ||
-                entry.loaded > static_cast<std::uint32_t>(prototype->gameplay().magazineCapacity))))
-            throw std::runtime_error("Invalid ground item definition");
-        std::optional<viewer::WeaponItem> weapon;
-        if (entry.slot != 255) weapon = viewer::WeaponItem{entry.slot, static_cast<int>(entry.loaded), entry.readyAt};
-        poses.push_back({{entry.id, item, static_cast<int>(entry.quantity), weapon},
-            {poses.size(), entry.center, entry.halfExtents, entry.rotation}});
-        for (std::size_t p=0; p<entry.panels.size(); ++p)
-            poses.back().panels.push_back({p,entry.panels[p].center,{.25f,viewer::Canopy::thickness*.5f,.25f},entry.panels[p].rotation});
-        if (!entry.panels.empty() && (glm::distance(entry.panels[viewer::Canopy::rootPanel].center,entry.center)>.001f ||
-            std::abs(glm::dot(entry.panels[viewer::Canopy::rootPanel].rotation,entry.rotation))<.99999f))
-            throw std::runtime_error("Canopy root disagrees with its panel snapshot");
+        if (!ids.insert(entry.id).second) throw std::runtime_error("Duplicate ground item ID");
+        poses.push_back(viewer::restoreGroundItem(catalog,entry));
     }
     ground.synchronize(poses);
 }

@@ -5,6 +5,7 @@
 #include "collision_box.hpp"
 #include "physics_world.hpp"
 #include "physics_impacts.hpp"
+#include "simulation_clock.hpp"
 
 #include <box3d/box3d.h>
 #include <box3d/constants.h>
@@ -199,13 +200,21 @@ glm::mat4 BoxPose::transform() const {
 }
 
 struct BoxLayer::Impl {
+    struct RestPose {
+        glm::vec3 center;
+        glm::quat rotation;
+        double since, last;
+    };
     struct Entry {
         Impl* owner;
-        b3BodyId body;
+        b3BodyId body{};
         glm::vec3 halfExtents;
         std::size_t index;
         glm::vec2 damping;
         BoxPose retiredPose{};
+        std::string dormantBuilding;
+        std::unique_ptr<BoxSpawnMotion> boxMotion;
+        std::unique_ptr<RestPose> rest;
         std::vector<PropCollider> parts;
         std::vector<b3ShapeId> shapes;
         float mass = 0, displacement = 0;
@@ -254,7 +263,11 @@ std::optional<std::size_t> BoxLayer::indexOf(const PhysicsProp& prop) const {
 std::size_t BoxLayer::add(glm::vec3 center, glm::vec3 size, const BoxSpawnMotion& motion) {
     if (!finite(size) || glm::any(glm::lessThan(size,glm::vec3(.01f))))
         throw std::invalid_argument("Invalid box dimensions");
-    return addCompound(center,{{PropColliderShape::Box,{},size*.5f,motion.materialId}},motion);
+    // Articulated canopy panels are always recreated by their ground item.
+    auto settings = motion.filter.categoryBits & canopyBodyCategory ? nullptr : std::make_unique<BoxSpawnMotion>(motion);
+    const auto index = addCompound(center,{{PropColliderShape::Box,{},size*.5f,motion.materialId}},motion);
+    impl_->entries[index]->boxMotion = std::move(settings);
+    return index;
 }
 std::size_t BoxLayer::addCompound(glm::vec3 center,const std::vector<PropCollider>& parts,const BoxSpawnMotion& motion) {
     const auto half=colliderEnvelope(parts);
@@ -340,6 +353,8 @@ void BoxLayer::remove(std::size_t index) {
 }
 void BoxLayer::retire(std::size_t index) {
     auto& entry = *impl_->entries.at(index);
+    entry.dormantBuilding.clear();
+    entry.rest.reset();
     if (!active(index)) return;
     entry.retiredPose = pose(index);
     impl_->world->untrackBodyMotion(entry.body);
@@ -347,6 +362,47 @@ void BoxLayer::retire(std::size_t index) {
     b3DestroyBody(entry.body);
     entry.body = b3_nullBodyId;
     ++impl_->revision;
+}
+void BoxLayer::addInactive(BoxPose pose, std::string building) {
+    if (pose.index != count() || !finite(pose.center) || !finite(pose.halfExtents) ||
+        glm::any(glm::lessThan(pose.halfExtents,glm::vec3(.005f))) ||
+        !std::isfinite(glm::length(pose.rotation)) || std::abs(glm::length(pose.rotation)-1)>.001f)
+        throw std::invalid_argument("Invalid inactive box");
+    auto entry = std::make_unique<Impl::Entry>();
+    entry->owner = impl_.get();
+    entry->index = pose.index;
+    entry->halfExtents = pose.halfExtents;
+    entry->retiredPose = pose;
+    entry->dormantBuilding = std::move(building);
+    impl_->entries.push_back(std::move(entry));
+    ++impl_->revision;
+}
+const std::string& BoxLayer::dormantBuilding(std::size_t index) const {
+    return impl_->entries.at(index)->dormantBuilding;
+}
+bool BoxLayer::canUnload(std::size_t index) const {
+    const auto& entry = *impl_->entries.at(index);
+    return entry.boxMotion && active(index) && settledForUnload(index) &&
+        !impl_->world->isGrabbed(entry.body) && !impl_->world->isCraftingHeld(entry.body) &&
+        b3Body_GetJointCount(entry.body)==0;
+}
+void BoxLayer::unload(std::size_t index, const std::string& building) {
+    auto& entry = *impl_->entries.at(index);
+    retire(index);
+    entry.dormantBuilding = building;
+}
+void BoxLayer::reactivate(std::size_t index) {
+    const auto& entry = *impl_->entries.at(index);
+    if (active(index)) throw std::logic_error("Box slot already active");
+    const auto& pose = entry.retiredPose;
+    auto motion = entry.boxMotion ? *entry.boxMotion : BoxSpawnMotion{};
+    motion.rotation = pose.rotation;
+    motion.velocity = motion.angularVelocity = glm::vec3(0);
+    add(pose.center, pose.halfExtents*2.f, motion);
+    // Shape user data borrows the heap entry, independent of its vector slot.
+    impl_->entries[index] = std::move(impl_->entries.back());
+    impl_->entries[index]->index = index;
+    impl_->entries.pop_back();
 }
 bool BoxLayer::active(std::size_t index) const {
     return B3_IS_NON_NULL(impl_->entries.at(index)->body);
@@ -383,26 +439,56 @@ glm::vec3 BoxLayer::velocity(std::size_t index) const {
 float BoxLayer::mass(std::size_t index) const { return impl_->entries.at(index)->mass; }
 BoxPointState BoxLayer::pointState(std::size_t index, glm::vec3 localPoint) const { return prop(index).pointState(localPoint); }
 void BoxLayer::applyImpulse(std::size_t index, glm::vec3 impulse, glm::vec3 point) { prop(index).applyImpulse(impulse,point); }
+namespace {
+bool hasGroundContact(b3BodyId body, std::vector<b3ContactData>& contacts) {
+    contacts.resize(b3Body_GetContactCapacity(body));
+    const int count = b3Body_GetContactData(body,contacts.data(),static_cast<int>(contacts.size()));
+    for (int i=0; i<count; ++i) {
+        const auto& contact = contacts[i];
+        const float sign = B3_ID_EQUALS(b3Shape_GetBody(contact.shapeIdB), body) ? 1.f : -1.f;
+        for (int j=0; j<contact.manifoldCount; ++j) {
+            const auto& manifold = contact.manifolds[j];
+            if (sign*manifold.normal.y < .5f) continue;
+            for (int k=0; k<manifold.pointCount; ++k)
+                if (manifold.points[k].totalNormalImpulse > 0 || manifold.points[k].separation <= .005f)
+                    return true;
+        }
+    }
+    return false;
+}
+}
+bool BoxLayer::settledForUnload(std::size_t index) const {
+    auto& entry=*impl_->entries.at(index);
+    if (!active(index)) return false;
+    if (!b3Body_IsAwake(entry.body)) return true;
+    // A stack can vibrate indefinitely, keeping its entire contact island
+    // awake. Require a stable pose across simulation time and an upward
+    // contact, so a pause in mid-air or a slowly rolling prop cannot qualify.
+    const double now=SimulationClock::instance().seconds();
+    const auto current=pose(index);
+    const auto rotationDelta=[&](glm::quat rotation) {
+        return std::min(glm::length(rotation-current.rotation),glm::length(rotation+current.rotation));
+    };
+    auto& rest=entry.rest;
+    if (!rest || now<rest->last || now-rest->last>.25 ||
+        glm::distance(current.center,rest->center)>.01f || rotationDelta(rest->rotation)>.01f) {
+        if (!rest) rest=std::make_unique<Impl::RestPose>();
+        *rest={current.center,current.rotation,now,now};
+        return false;
+    }
+    rest->last=now;
+    if (now-rest->since<.75 || glm::length(velocity(index))>.1f ||
+        b3Length(b3Body_GetAngularVelocity(entry.body))>.25f) return false;
+    std::vector<b3ContactData> contacts;
+    return hasGroundContact(entry.body,contacts);
+}
 void BoxLayer::dampOnGroundContact(float linearDamping, float angularDamping) {
     std::vector<b3ContactData> contacts;
     for (const auto& entry : impl_->entries) {
         const auto body = entry->body;
         if (B3_IS_NULL(body) || !b3Body_IsAwake(body)) continue;
         const bool held = impl_->world->isGrabbed(body);
-        contacts.resize(held ? 0 : b3Body_GetContactCapacity(body));
-        const int count = held ? 0 : b3Body_GetContactData(body, contacts.data(), static_cast<int>(contacts.size()));
-        bool supported = false;
-        for (int i=0; i<count && !supported; ++i) {
-            const auto& contact = contacts[i];
-            const float sign = B3_ID_EQUALS(b3Shape_GetBody(contact.shapeIdB), body) ? 1.0f : -1.0f;
-            for (int j=0; j<contact.manifoldCount && !supported; ++j) {
-                const auto& manifold = contact.manifolds[j];
-                if (sign*manifold.normal.y < .5f) continue;
-                for (int k=0; k<manifold.pointCount; ++k)
-                    if (manifold.points[k].totalNormalImpulse > 0 || manifold.points[k].separation <= .005f)
-                        supported = true;
-            }
-        }
+        const bool supported = !held && hasGroundContact(body,contacts);
         b3Body_SetLinearDamping(body,supported ? linearDamping : entry->damping.x);
         b3Body_SetAngularDamping(body,supported ? angularDamping : entry->damping.y);
     }

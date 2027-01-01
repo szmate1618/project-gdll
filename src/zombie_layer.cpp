@@ -153,12 +153,12 @@ void ZombieLayer::markRenderChanged(std::size_t id, bool bounds) {
     renderUpdates_.mark(id, bounds);
 }
 
-void ZombieLayer::registerRagdoll(std::size_t zombie) {
+void ZombieLayer::registerRagdoll(std::size_t zombie, bool newDeath) {
     const auto inserted = ragdollSlots_.emplace(zombie, ragdollIds_.size());
     if (!inserted.second) return;
     try {
         ragdollIds_.push_back(zombie);
-        beginBleeding(zombie);
+        if (newDeath) beginBleeding(zombie);
     } catch (...) {
         ragdollSlots_.erase(inserted.first);
         throw;
@@ -412,21 +412,14 @@ void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> s
     if (!physics_) physics_ = std::make_unique<Physics>();
     auto& instance = instances[selected];
     if (navigation_) navigation_->reset(selected);
-    const auto feet = glm::vec3(instance.restRoot[3]);
-    const float yaw = std::atan2(instance.restRoot[2][0], instance.restRoot[0][0]);
     const auto& asset = assets[instance.asset];
     constexpr float motionSampleSeconds = 1.0f / 30;
     const auto previousPose = sampleZombiePose(asset, instance, animationSeconds, -motionSampleSeconds);
     const bool promotedRig = instance.activeRagdoll;
-    RagdollPose reference, current;
     bool mappedRig = false;
     if (!promotedRig) {
         instance.activationPose = std::move(selectedPose);
-        mappedRig = makeZombieRagdollPoses(instance, asset, reference, current);
-        if (mappedRig)
-            instance.ragdollHandle = physics_->world.create(feet, yaw, velocity, reference, current);
-        else
-            instance.ragdollHandle = physics_->world.create(feet, yaw, velocity);
+        mappedRig = physics_->createRig(instance, asset, velocity);
     }
     try {
         registerRagdoll(selected);
@@ -469,7 +462,7 @@ void ZombieLayer::activateRagdoll(std::size_t selected, std::vector<glm::mat4> s
 }
 
 void ZombieLayer::attachPhysics(std::shared_ptr<PhysicsWorld> world) {
-    if (ragdollCount() != 0 || (physics_ && !physics_->livingRigs.empty()))
+    if (ragdollCount() != 0 || (physics_ && (!physics_->livingRigs.empty() || !physics_->dormant.empty())))
         throw std::logic_error("Attach physics before creating ragdolls");
     auto replacement = std::make_unique<Physics>(std::move(world));
     physics_ = std::move(replacement);
@@ -614,7 +607,10 @@ void ZombieLayer::removeRagdoll(std::size_t zombie) {
     if (!instance.ragdoll) return;
     if (navigation_) navigation_->reset(zombie);
     if (instance.physicsRagdoll && physics_) physics_->world.destroy(instance.ragdollHandle);
-    if (physics_) physics_->cavities.remove(zombie);
+    if (physics_) {
+        physics_->dormant.erase(zombie);
+        physics_->cavities.remove(zombie);
+    }
     wounds_.remove(zombie);
     instance.bodyStains = 0;
     unregisterRagdoll(zombie);

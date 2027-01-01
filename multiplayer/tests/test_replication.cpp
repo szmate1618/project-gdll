@@ -353,6 +353,17 @@ void retiredBoxes(Scene& scene, const Options& options) {
     playback.push(replication.snapshot(scene,{},base),2); playback.apply(client,2);
     require(client.boxes->count() == 3 && client.boxes->active(2) && !client.boxes->active(0),
             "Later snapshots must not resurrect retired bodies or shift IDs");
+    scene.boxes->unload(1,"house");
+    base.tick += 60;
+    playback.push(replication.snapshot(scene,{},base),3); playback.apply(client,3);
+    require(!client.boxes->active(1),"Dormant boxes must lose client collision bodies");
+    scene.boxes->reactivate(1);
+    scene.boxes->setPose(1,{8,3,2},{1,0,0,0});
+    base.tick += 60;
+    playback.push(replication.snapshot(scene,{},base),4); playback.apply(client,4);
+    require(!client.boxes->active(0) && client.boxes->active(1) && client.boxes->count()==3 &&
+            client.boxes->pose(1).center==glm::vec3(8,3,2) && client.boxes->pose(1).halfExtents.x==.25f,
+            "A returning box must reuse its original slot without reviving a retired neighbour");
 }
 void installHouse(Scene& scene) {
     scene.floorplans.reset();

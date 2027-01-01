@@ -68,8 +68,18 @@ public:
     // matching records and release any grips referencing these two indices.
     void remove(std::size_t index);
     // Destroy physics while preserving the slot/last pose for stable network IDs.
-    // Retired slots never become active again; count() includes these tombstones.
+    // Retired slots never become active again on the authority. count() also
+    // includes dormant interior slots which can regain their original IDs.
     void retire(std::size_t index);
+    // Reserve a dense slot without ever allocating a body. An empty building
+    // denotes a permanently removed box (or an absent network replica).
+    void addInactive(BoxPose pose, std::string building = {});
+    const std::string& dormantBuilding(std::size_t index) const;
+    // Tests sleep or a sustained, supported rest pose while eviction is pending.
+    bool settledForUnload(std::size_t index) const;
+    bool canUnload(std::size_t index) const;
+    void unload(std::size_t index, const std::string& building);
+    void reactivate(std::size_t index);
     bool active(std::size_t index) const;
     bool belowHeight(std::size_t index, float cutoffY) const; // Complete world AABB below Y.
     void retireBelow(float cutoffY);

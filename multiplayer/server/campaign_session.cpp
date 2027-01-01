@@ -1,5 +1,5 @@
 #include "campaign_session.hpp"
-#include "inventory_state.hpp"
+#include "interior_objects.hpp"
 #include "melee_grip.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -79,7 +79,7 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
             goals.at(actor.id)=actor.destination;
         }
         zombies.setScenarioRoutes(goals);
-        for (const auto& pose:scene_.groundItems->poses()) scene_.groundItems->erase(pose.entry.id);
+        scene_.groundItems->clear();
     }
     if (mission==0) {
         for (const auto& house : houses_) buildings_.push_back(house.name);
@@ -87,10 +87,14 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     }
     if (mission==2) buildings_.push_back(config_.church);
     scene_.floorplans->pinBuildings(buildings_);
-    scene_.floorplans->update({});
+    if (live) {
+        scene_.floorplans->loadRequired();
+        viewer::InteriorObjects::activate(*scene_.floorplans,*scene_.groundItems,*scene_.boxes,scene_.initialInventory);
+        zombies.activateInteriors(*scene_.floorplans);
+    } else scene_.floorplans->update({});
     target_=mission==0 ? escapeExit_ : mission==1 ? cache_ : church_;
     if (mission && (!live || !truck_)) prepareTruck();
-    if (prior && !live) applyGround(*scene_.groundItems,scene_.initialInventory,prior->ground);
+    if (prior && !live) scene_.groundItems->restore(scene_.initialInventory,*scene_.floorplans,prior->ground);
     if (mission==1) prepareSupplies(resume);
     if (mission==2) {
         remaining_=garrison_=config_.garrison.countFor(config_.garrisonSolo,players);

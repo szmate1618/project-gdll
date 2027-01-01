@@ -2,6 +2,7 @@
 
 #include "collision_box.hpp"
 #include "model.hpp"
+#include <functional>
 #include <map>
 #include <memory>
 #include <limits>
@@ -13,6 +14,8 @@ class CollisionWorld;
 class PhysicsScene;
 class GroundItems;
 class FloorplanLayer;
+struct HouseFloorplan;
+class PlayerInventory;
 
 // Immutable scene and doors are borrowed. Family houses populate once per
 // session; apartment contents activate independently around nearby observers.
@@ -27,6 +30,14 @@ public:
     // Reserve world-space room for future arrivals without triggering furnishing.
     // Replaces the previous mission's reservations, keyed by house name.
     void setHouseClearance(std::map<std::string,CollisionBox> clearance);
+    // Authoritative streaming runs before furnishing and physics. A room
+    // unloads as a unit so stacked props never lose their supports mid-solve.
+    static void stream(FloorplanLayer& floors, GroundItems& items, BoxLayer& boxes,
+                       const PlayerInventory& catalog, const std::vector<glm::vec3>& observers,
+                       const std::vector<glm::vec3>& support,
+                       const std::function<bool(const HouseFloorplan&)>& releaseOthers = {});
+    static void activate(const FloorplanLayer& floors, GroundItems& items, BoxLayer& boxes,
+                         const PlayerInventory& catalog);
     // Call after streaming, including on steps with no floorplan changes.
     // Only approaching players request contents. A pin or a support point
     // can keep the structure resident without spawning any physical objects.

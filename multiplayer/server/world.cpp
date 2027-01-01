@@ -395,8 +395,17 @@ void World::step(Clock::time_point wallTime) {
         windows->setObservers(std::move(views));
     }
     auto interiorSupports = scene_.zombies.physicsSupportPositions();
-    scene_.groundItems->appendPhysicsSupportPositions(interiorSupports);
-    scene_.floorplans->update(interiorObservers, interiorSupports);
+    for (const auto& [id,player]:players_)
+        if (player.deployed && !player.playing()) interiorSupports.push_back(player.controller.feet());
+    const auto revision=scene_.floorplans->revision();
+    interiors_.stream(*scene_.floorplans, *scene_.groundItems, *scene_.boxes, scene_.initialInventory,
+                      interiorObservers, interiorSupports, [&](const auto& plan) {
+                          return scene_.zombies.releaseInterior(plan, [&] { return fallen_.release(plan); });
+                      });
+    if (revision!=scene_.floorplans->revision()) {
+        scene_.zombies.activateInteriors(*scene_.floorplans);
+        fallen_.activate(scene_.physics,*scene_.floorplans);
+    }
     interiors_.furnish(*scene_.floorplans, *scene_.collision, physicsScene_, *scene_.boxes, *scene_.groundItems,
                       maxBoxes, interiorObservers);
     for (const auto position : interiorObservers) physicsScene_.prewarmGround(position);

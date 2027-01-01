@@ -24,6 +24,7 @@
 #include "prop_item_geometry.hpp"
 
 #include <memory>
+#include <functional>
 #include <deque>
 #include <optional>
 #include <unordered_map>
@@ -37,6 +38,7 @@ class ZombieNavigation;
 class PhysicsScene;
 class DoorLayer;
 class VehicleLayer;
+struct HouseFloorplan;
 struct ZombieAnimationBlend;
 
 struct ZombieInstance {
@@ -188,9 +190,12 @@ struct ZombieLayer {
     void prepareAttackPhysics(PhysicsScene& scene, DoorLayer* doors = nullptr);
     // Prepare shared ground/building contacts for corpses before each fixed step.
     void prepareScenePhysics(PhysicsScene& scene);
-    // Current physical part centers, including sleeping and detached parts, for
-    // retaining already-resident interiors. Does not activate new interiors.
+    // Living knockdowns retain their floor until recovery. Corpses are
+    // checked at eviction so a sleeping body can leave with the building.
     std::vector<glm::vec3> physicsSupportPositions() const;
+    // Only commit once every physical owner agrees to release this interior.
+    bool releaseInterior(const HouseFloorplan& plan, const std::function<bool()>& releaseOthers = {});
+    void activateInteriors(const FloorplanLayer& floors);
     std::optional<std::size_t> activeAttackOwner(b3BodyId body) const;
     std::vector<ZombieContentPose> woundContents() const;
     std::vector<ZombieContentPose> woundContents(const std::vector<std::size_t>& ids, std::size_t maxCount) const;
@@ -415,7 +420,7 @@ private:
                               const std::vector<ZombiePlayer>* players, bool advanceLooking = false);
     void abandonScenarioRoute(std::size_t id);
     ZombieRenderUpdates renderUpdates_;
-    void registerRagdoll(std::size_t zombie);
+    void registerRagdoll(std::size_t zombie, bool newDeath = true);
     void unregisterRagdoll(std::size_t zombie);
     void rebuildRagdollIndex();
     std::vector<std::size_t> ragdollIds_;

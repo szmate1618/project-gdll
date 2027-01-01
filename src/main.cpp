@@ -2945,10 +2945,13 @@ int run(const Options& options) {
         const double simulationStart = glfwGetTime();
         viewer::frame_stage_profile::Capture frameStageCapture(options.profile ? &frameStages : nullptr);
         auto interiorSupports = zombies ? zombies->physicsSupportPositions() : std::vector<glm::vec3>{};
-        groundItems.appendPhysicsSupportPositions(interiorSupports);
+        if (app.rig.hasPlayer() && !app.rig.walking()) interiorSupports.push_back(app.rig.player().feet());
         if (auto* windows=collision.windows())
             windows->setObservers({{app.rig.camera().position(),app.rig.camera().projection(1)[1][1]}});
-        floorplans.update({app.rig.camera().position()}, interiorSupports);
+        const auto floorRevision = floorplans.revision();
+        interiors.stream(floorplans, groundItems, boxes, app.inventory, {app.rig.camera().position()}, interiorSupports,
+                         [&](const auto& plan) { return !zombies || zombies->releaseInterior(plan); });
+        if (zombies && floorRevision != floorplans.revision()) zombies->activateInteriors(floorplans);
         interiors.furnish(floorplans, collision, physicsScene, boxes, groundItems,
                          std::numeric_limits<std::size_t>::max(), {app.rig.camera().position()});
         physicsScene.prewarmGround(app.rig.camera().position());

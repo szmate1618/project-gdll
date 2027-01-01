@@ -1,5 +1,6 @@
 #include "zombie_cavity_physics.hpp"
 #include "box_layer.hpp"
+#include "house_floorplan.hpp"
 #include "physics_world.hpp"
 #include "physics_scene.hpp"
 #include "zombie_wound_surface.hpp"
@@ -30,7 +31,8 @@ b3WorldTransform transform(const glm::mat4& matrix) {
 }
 // Fold the chain across the lower abdomen in the actor's reference axes.
 // Each joint belongs to its two bodies and is destroyed with them.
-void spawnRope(BoxLayer& segments, glm::vec3 center, glm::quat orientation, BoxSpawnMotion motion) {
+void spawnRope(BoxLayer& segments, glm::vec3 center, glm::quat orientation, BoxSpawnMotion motion,
+               const ZombieCavityPhysics::Saved* saved) {
     constexpr glm::vec3 size(Pose::segmentLength,Pose::diameter,Pose::diameter);
     motion.mass=contentsDensity*size.x*size.y*size.z;
     constexpr float step=.024f;
@@ -39,9 +41,14 @@ void spawnRope(BoxLayer& segments, glm::vec3 center, glm::quat orientation, BoxS
         return glm::vec3((float(i%2)-.5f)*width,-.16f,(float(i)-Pose::segments*.5f)*step);
     };
     for (std::size_t i=0; i<Pose::segments; ++i) {
-        const auto start=point(i), end=point(i+1);
-        motion.rotation=orientation*glm::angleAxis(-std::atan2(step,end.x-start.x),glm::vec3(0,1,0));
-        segments.add(center+orientation*((start+end)*.5f),size,motion);
+        if (saved) {
+            motion.rotation=saved->rope[i].rotation;
+            segments.add(saved->rope[i].center,size,motion);
+        } else {
+            const auto start=point(i), end=point(i+1);
+            motion.rotation=orientation*glm::angleAxis(-std::atan2(step,end.x-start.x),glm::vec3(0,1,0));
+            segments.add(center+orientation*((start+end)*.5f),size,motion);
+        }
         if (!i) continue;
         auto joint=b3DefaultSphericalJointDef();
         joint.base.bodyIdA=b3Shape_GetBody(segments.colliderShape(i-1,0));
@@ -138,8 +145,51 @@ ZombieCavityPhysics::ZombieCavityPhysics(std::shared_ptr<PhysicsWorld> world) : 
     impl_->world=std::move(world);
 }
 ZombieCavityPhysics::~ZombieCavityPhysics() = default;
+bool ZombieCavityPhysics::canUnload(std::size_t id, const HouseFloorplan& plan, bool ownerInside) const {
+    const auto found=impl_->entries.find(id);
+    if (found==impl_->entries.end()) return true;
+    const auto ready=[&](const BoxLayer& layer,bool rope) {
+        for (std::size_t i=0;i<layer.count();++i) {
+            const auto center=layer.pose(i).center;
+            if (!ownerInside) {
+                if (plan.containsInterior(center)) return false;
+                continue;
+            }
+            if (!plan.containsInterior(center) || !layer.settledForUnload(i)) return false;
+            const auto body=b3Shape_GetBody(layer.colliderShape(i,0));
+            const int joints=rope ? int(i>0)+int(i+1<layer.count()) : 0;
+            if (impl_->world->isGrabbed(body) || impl_->world->isCraftingHeld(body) ||
+                b3Body_GetJointCount(body)!=joints) return false;
+        }
+        return true;
+    };
+    for (const auto& entry:found->second)
+        if (entry && (!ready(entry->objects,false) || (entry->rope && !ready(*entry->rope,true)))) return false;
+    return true;
+}
+
+std::vector<ZombieCavityPhysics::Saved> ZombieCavityPhysics::capture(std::size_t id) const {
+    std::vector<Saved> saved;
+    const auto found=impl_->entries.find(id);
+    if (found==impl_->entries.end()) return saved;
+    for (std::size_t r=0;r<found->second.size();++r) {
+        const auto& entry=found->second[r];
+        if (!entry) continue;
+        auto& region=saved.emplace_back(Saved{ZombieWoundRegion(r),{},{}});
+        for (std::size_t i=0;i<entry->objects.count();++i) {
+            const auto pose=entry->objects.pose(i);
+            region.objects.push_back({entry->keys[i],pose.center,pose.rotation});
+        }
+        if (entry->rope) for (std::size_t i=0;i<entry->rope->count();++i) {
+            const auto pose=entry->rope->pose(i);
+            region.rope.push_back({Pose::key(id,Pose::ropeSlot),pose.center,pose.rotation});
+        }
+    }
+    return saved;
+}
+
 void ZombieCavityPhysics::wound(std::size_t id, const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
-                               const ZombieWound& wound, const glm::mat4& frame, glm::vec3 velocity) {
+                               const ZombieWound& wound, const glm::mat4& frame, glm::vec3 velocity, const Saved* saved) {
     auto& owned=impl_->entries[id][std::size_t(geometry.region)];
     const bool fresh=!owned;
     if (fresh) owned=std::make_unique<Impl::Entry>(impl_->world);
@@ -190,21 +240,38 @@ void ZombieCavityPhysics::wound(std::size_t id, const AnimatedModel& asset, cons
         motion.filter={zombieContentsCategory,
             ordinaryBodyCategory|interiorBoxCategory|doorBodyCategory|zombieCavityCategory|zombieContentsCategory,entry.ownerGroup};
         const bool head = geometry.region == ZombieWoundRegion::head;
-        for (std::size_t i=0; i<(head ? 1 : Pose::torsoPieces); ++i) {
+        const auto count=saved ? saved->objects.size() : (head ? 1 : Pose::torsoPieces);
+        for (std::size_t i=0; i<count; ++i) {
+            if (saved) {
+                const auto& piece=saved->objects[i];
+                motion.rotation=piece.rotation;
+                entry.keys[i]=piece.key;
+                entry.objects.add(piece.center,Pose::pieceSize,motion);
+                continue;
+            }
             // Two columns and three rows leave gaps between the larger contents.
             const auto local=localCenter+(head ? glm::vec3(0) : glm::vec3((float(i%2)-.5f)*.09f,(float(i/2)-1)*.10f,0));
             const auto center=frame*glm::vec4(local,1);
             entry.keys[i]=Pose::key(id,head ? Pose::brainSlot : i);
             entry.objects.add(glm::vec3(center),Pose::pieceSize,motion);
         }
-        if (!head) {
+        if (!head && (!saved || !saved->rope.empty())) {
             entry.rope=std::make_unique<BoxLayer>(impl_->world);
             const auto rotation=frameRotation(frame*glm::inverse(geometry.referenceFrame));
-            spawnRope(*entry.rope,glm::vec3(frame*glm::vec4(localCenter,1)),rotation,motion);
+            spawnRope(*entry.rope,glm::vec3(frame*glm::vec4(localCenter,1)),rotation,motion,saved);
         }
     }
-    entry.objects.wake();
-    if (entry.rope) entry.rope->wake();
+    if (saved) {
+        const auto sleep=[](const BoxLayer& layer) {
+            for (std::size_t i=0;i<layer.count();++i)
+                b3Body_SetAwake(b3Shape_GetBody(layer.colliderShape(i,0)),false);
+        };
+        sleep(entry.objects);
+        if (entry.rope) sleep(*entry.rope);
+    } else {
+        entry.objects.wake();
+        if (entry.rope) entry.rope->wake();
+    }
     entry.revision=wound.revision;
 }
 void ZombieCavityPhysics::move(std::size_t id, ZombieWoundRegion region, const glm::mat4& frame, float seconds) {

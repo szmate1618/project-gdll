@@ -1,6 +1,7 @@
 #pragma once
 
 #include "box_layer.hpp"
+#include "ground_item_state.hpp"
 #include "inventory/inventory_drag.hpp"
 #include "weapons.hpp"
 #include "grip_preview.hpp"
@@ -14,6 +15,7 @@
 namespace viewer {
 class Camera;
 class DoorLayer;
+class FloorplanLayer;
 class CollisionWorld;
 struct VehicleSeatRef;
 class WaterWorld;
@@ -93,10 +95,17 @@ public:
     void prepare(PhysicsScene& scene, DoorLayer* doors = nullptr);
     // Replace a replica's complete visible set. Never advances replica physics.
     void synchronize(const std::vector<GroundItemPose>& poses);
+    // Authoritative contents. Only resident entries have body indices, appear
+    // in poses() or count towards count(). Checkpoints also include dormant IDs.
+    void clear();
+    void restore(const PlayerInventory& catalog, const FloorplanLayer& floors,
+                 const std::vector<GroundItemState>& saved);
+    void appendDormant(std::vector<GroundItemState>& saved) const;
+    std::size_t totalCount() const;
     const auto& centers() const { return centers_; }
     // Borrowed by CollisionWorld for walking, support and sight queries.
     BoxLayer& collisionBodies() { return bodies_; }
-    // Keeps streamed floors beneath resting items, including furniture upstairs.
+    // For owners that retain every body instead of streaming dormant records.
     void appendPhysicsSupportPositions(std::vector<glm::vec3>& positions) const;
     std::size_t count() const { return entries_.size(); }
     std::optional<GroundItemBody> rootBody(std::uint64_t id) const;
@@ -123,6 +132,12 @@ public:
 private:
     friend class HandInventory;
     friend class GripPlacement;
+    friend class InteriorObjects;
+    void spawn(std::uint64_t id, const Item& item, int quantity, std::optional<WeaponItem> weapon,
+               glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity);
+    void spawnSaved(const GroundItemPose& pose);
+    bool canUnload(std::size_t index) const;
+    GroundItemPose pose(std::size_t index) const;
     glm::vec3 boxSize(const Item& item, std::optional<WeaponItem> weapon) const;
     bool storeProp(const PhysicsProp&,PlayerInventory&,Weapons&,bool gripped);
     bool store(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
@@ -145,6 +160,7 @@ private:
     bool absorbLiquid(const PhysicsProp& prop, b3ShapeId shape, std::string_view liquidId);
     BoxLayer bodies_;
     std::vector<GroundItem> entries_;
+    std::map<std::string,std::vector<GroundItemState>> dormant_;
     std::set<std::size_t> absorbentItems_; // Body indices with at least one cloth collider.
     std::map<std::uint64_t, std::unique_ptr<PhysicsMount>> mounts_;
     std::map<std::uint64_t,std::unique_ptr<Canopy>> canopies_;

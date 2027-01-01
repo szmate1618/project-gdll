@@ -56,8 +56,8 @@ Item rug() {
     ItemModelConfig model; model.massKg = 0;
     const glm::vec3 cream{.68f,.61f,.47f}, rust{.52f,.32f,.24f}, green{.28f,.38f,.36f};
     box(model,"woven_base","fiber",{0,.006f,0},{1.60f,.012f,2.20f},{.39f,.35f,.29f},2.2f);
-    // The pattern is only two millimetres above the backing. Every stripe is
-    // also a physical box, keeping the complete rug below ordinary step height.
+    // The raised pattern is visual. GroundItems uses one smooth contact surface
+    // over the full 14 mm thickness so chair feet cannot catch on the stripes.
     box(model,"border_left","fiber",{-.73f,.013f,0},{.055f,.002f,2.08f},cream,.05f);
     box(model,"border_right","fiber",{.73f,.013f,0},{.055f,.002f,2.08f},cream,.05f);
     box(model,"border_front","fiber",{0,.013f,1.03f},{1.405f,.002f,.055f},cream,.05f);

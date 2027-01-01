@@ -647,31 +647,46 @@ membership are indexed. Apartment-block shell metadata is classified and cached
 to reserve stable door IDs; rooms, ramps, partitions and meshes are generated
 only on demand. Family-house layout generation remains lazy.
 
-The interior stays resident while an observer is within 30 metres of the
-building's footprint and vertical interior interval, even if the
-exterior doors close. Standalone and client observers are the local player.
-The server considers all deployed players. Invalid observer positions are
-ignored. The viewer and authoritative server also retain an existing interior
-when a physical corpse part or ground item is within one metre of its footprint
-and vertical interior interval. This includes sleeping furniture. Glass shards
-provide no support points. Distant rendering still streams out while the
-supporting geometry and doors remain available to physics. Support points
-cannot generate new interiors. Unchanged runtime collision chunks keep their
-bodies across changes elsewhere.
+An observer inside a building can load its interior even with all entrances
+closed. This also applies when a campaign resumes upstairs. An interior stays
+resident while any observer is within 30 metres of its footprint and vertical
+interval. The server considers all playing members of the team. Mission pins
+and living zombies recovering from a knockdown also retain existing floors.
+A support point cannot generate a new interior. Distant rendering can stop
+while physics still needs the structure.
+
+Before releasing a building, the viewer and server query the local physics
+bodies. They use current world positions, so a chair carried outdoors stays
+outdoors. They keep the building live while its contents are moving, held,
+reserved, pouring or attached to other objects. Sleeping props can unload.
+For stacks that keep vibrating, the game also accepts a supported pose that
+stays within 1 cm and about 1 degree for 0.75 seconds at low speed. Wall
+mounts and articulated canopies have enough saved state to recreate their
+own joints. Fallen operators and zombie corpses wait for their entire rig
+to sleep. A zombie corpse can unload when all its parts and loose contents
+have settled inside the same building. A limb crossing a doorway, a carried
+arm or an external joint keeps the supporting floor in place.
+
+The game records the contents together before removing collision geometry.
+On return it installs floors and doors first. It recreates ground items in
+order of their original IDs. Glass shards follow their own reconstruction
+rules. Unchanged collision chunks keep their bodies across changes elsewhere.
 
 After each floorplan update, the viewer and server [furnish](FURNITURE.md)
 houses, shops and industrial buildings when a player enters or comes within
 3 metres of the footprint and vertical interval. The distance check continues
-while the structure stays loaded. A mission pin alone never creates contents.
+while the structure stays loaded. A mission pin alone never generates new furniture.
 Apartment blocks activate individual flats as players approach on the same
 storey. The server sends physical items to clients.
 
 With no observers, physical support or mission pins, interiors are evicted. Plans, room polygons,
 CPU/GPU meshes, generated collision and interior door bodies are released.
 Reentry regenerates the same topology, coordinates, polygons and door IDs.
-The server resets generated door movement after a complete eviction, preserving
-permanent restraint stretch and release state for the session. A client that
-evicts independently recovers the server's current door angles and restraints on return.
+The server resets generated door movement after a complete eviction but keeps
+permanent restraint stretch and release state. [Campaign checkpoints](CAMPAIGN.md#campaign-runs)
+save that damage by stable door ID even while the building is unloaded.
+A client that evicts independently recovers the server's current door angles
+and restraints on return.
 
 Generated interior door IDs are reserved after exterior IDs, in sorted building
 order. Each building reserves `3 * exterior_door_count + 2 + 8 * upper_storeys`
@@ -848,8 +863,9 @@ sleeping does not add a new wire message.
 Each selected house is attempted once per session. On geometry eviction, living
 zombies still inside it sleep with their ID, position and injuries retained; they
 wake at those positions when it regenerates. Zombies that have escaped continue
-outdoors. Dead actors follow normal corpse cleanup and never respawn. Slots are
-not recycled, including after death, so exhausting the pool suppresses new
+outdoors. A [settled corpse](VIEWER.md#zombie-crowd) returns in its last pose
+and never respawns as a living zombie. Slots remain reserved after death,
+so exhausting the pool suppresses new
 encounters for the rest of the session. An empty or blocked first attempt is also
 remembered. This state is session-local and is not saved to disk.
 

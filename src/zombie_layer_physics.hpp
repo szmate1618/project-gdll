@@ -5,6 +5,7 @@
 #include "physics_world.hpp"
 
 #include <unordered_map>
+#include <map>
 
 namespace viewer {
 // Shared by corpse and living rigs. The application steps the world.
@@ -15,6 +16,14 @@ struct ZombieLayer::Physics {
     std::shared_ptr<PhysicsWorld> simulation;
     ZombieRagdollWorld world;
     ZombieCavityPhysics cavities;
+    bool createRig(ZombieInstance& instance, const AnimatedModel& asset, glm::vec3 velocity);
+    // Skinning reference, wounds and appearance stay with the stable instance.
+    struct StoredCorpse {
+        std::string building;
+        std::array<b3WorldTransform,ragdollPartCount> parts;
+        std::vector<ZombieCavityPhysics::Saved> contents;
+    };
+    std::map<std::size_t,StoredCorpse> dormant;
     struct Recovery {
         glm::mat4 root{1}, transform{1};
         std::vector<glm::mat4> from, to;

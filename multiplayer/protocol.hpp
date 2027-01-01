@@ -1,5 +1,6 @@
 #pragma once
 #include "window_state.hpp"
+#include "ground_item_state.hpp"
 #include "zombie_skeleton.hpp"
 #include "zombie_impact.hpp"
 #include "inventory/inventory_action.hpp"
@@ -63,7 +64,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 144; // Persistent campaign calendar in snapshots.
+constexpr std::uint32_t protocolVersion = 145; // A hidden box slot can return when its interior reloads.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -206,23 +207,8 @@ struct InventoryState {
     std::vector<InventoryShortcutState> shortcutItems; // Metadata only, never carried ownership.
     std::vector<viewer::ReadyAccessSlot> vacantSlots{};
 };
-struct GroundPanelState {
-    glm::vec3 center{0};
-    glm::quat rotation{1,0,0,0};
-};
-struct GroundItemState {
-    std::uint64_t id = 0;
-    std::string item, prototype;
-    std::uint32_t quantity = 0, loaded = 0;
-    float readyAt = 0;
-    std::uint8_t slot = 255; // 255 has no combat weapon state (ammo/equipment).
-    glm::vec3 center{0}, halfExtents{.1f};
-    glm::quat rotation{1,0,0,0};
-    std::vector<GroundPanelState> panels{}; // Empty, or 36 canonical canopy panels.
-    std::optional<viewer::CraftedItemData> crafted{};
-    std::optional<float> liquidFillLitres{};
-    std::optional<viewer::ItemTagState> tagState{};
-};
+using viewer::GroundPanelState;
+using viewer::GroundItemState;
 struct ArenaProgress {
     std::uint32_t wave = 0, remaining = 0;
     bool finished = false;
@@ -343,7 +329,7 @@ struct BoxState {
     std::uint32_t id = 0;
     glm::vec3 center{0}, halfExtents{.5f};
     glm::quat rotation{1, 0, 0, 0};
-    bool removed = false;
+    bool removed = false; // Absent in this snapshot. Permanent removal in a checkpoint.
 };
 struct RigidPose {
     glm::vec3 center{0};

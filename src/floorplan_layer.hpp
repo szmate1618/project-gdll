@@ -2,8 +2,10 @@
 
 #include "house_floorplan.hpp"
 #include "stair_geometry.hpp"
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 
 namespace viewer {
 class CollisionWorld;
@@ -20,13 +22,23 @@ public:
     ~FloorplanLayer();
     FloorplanLayer(const FloorplanLayer&) = delete;
     FloorplanLayer& operator=(const FloorplanLayer&) = delete;
-    // Physical support points retain existing interiors without opening or
-    // generating additional buildings. Points include sleeping corpse parts.
+    // Called only for a building that would otherwise unload. Returning
+    // false retains its geometry and doors for an ongoing interaction.
+    using ReleaseContents = std::function<bool(const HouseFloorplan&)>;
+    // Physics support (including sleeping zombie parts) can retain an existing
+    // interior without causing new layouts to be generated.
     void update(const std::vector<glm::vec3>& observers,
-                const std::vector<glm::vec3>& physicsSupport = {});
+                const std::vector<glm::vec3>& physicsSupport = {},
+                const ReleaseContents& release = {});
     // Mission-owned spawn/target interiors must exist even behind closed doors.
     // Replacing this list releases residency to the ordinary streaming policy.
     void pinBuildings(const std::vector<std::string>& buildings);
+    // Load mission pins and indoor return points without evicting the live field.
+    void loadRequired(const std::vector<glm::vec3>& returns = {});
+    // A cold checkpoint can classify positions against the indexed shell
+    // without generating any layouts. Missing/rejected interiors stay live.
+    std::optional<std::string> unloadedInterior(glm::vec3 center) const;
+    bool unloaded(const std::string& building) const;
     std::uint64_t revision() const;
     std::size_t residentCount() const;
     const std::map<std::string, HouseFloorplan>& resident() const;

@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
         campaign.campaignMode = true;
         const auto campaignSettings = std::string(referenceSettings, sizeof(referenceSettings)-1) + "campaign-mariabesnyo-v1";
         const auto current = multiplayer::sceneFingerprint(campaign, 7, spawn, {first});
-        require(current == referenceFingerprint(campaignSettings) && current != referenceFingerprint(campaignSettings,142),
+        require(current == referenceFingerprint(campaignSettings) && current != referenceFingerprint(campaignSettings,multiplayer::protocolVersion-1),
                 "Campaign fingerprint must match only the current protocol");
         require(multiplayer::sceneFingerprint(campaign, 8, spawn, {first}) != current,
                 "Campaign fingerprint ignored a changed population");

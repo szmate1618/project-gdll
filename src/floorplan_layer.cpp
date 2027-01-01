@@ -186,7 +186,7 @@ FloorplanLayer::~FloorplanLayer() {
     if (!impl_->resident.empty()) impl_->collision->setRuntimeGeometry({});
 }
 void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
-                           const std::vector<glm::vec3>& physicsSupport) {
+                           const std::vector<glm::vec3>& physicsSupport, const ReleaseContents& release) {
     auto& data = *impl_;
     bool changed = false;
     // Physics support matters only when an interior would otherwise be evicted.
@@ -211,7 +211,7 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
                 }
             }
         }
-        if (supportedBuildings->count(it->first)) { ++it; continue; }
+        if (supportedBuildings->count(it->first) || (release && !release(plan))) { ++it; continue; }
         for (const auto& door : plan.doors) data.doors->evictRuntimeDoor(door.id);
         data.graphs.erase(it->first);
         it = data.resident.erase(it); changed = true;
@@ -232,7 +232,8 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
         }
         for (const auto& name : data.footprints->near(p, 20)) {
             const auto found = data.sources.find(name);
-            if (found != data.sources.end() && found->second.doors.empty()) candidates.insert(name);
+            if (found != data.sources.end() && (found->second.doors.empty() ||
+                data.footprints->containsInterior(name,p))) candidates.insert(name);
         }
         for (int x = cell(p.x - 20); x <= cell(p.x + 20); ++x) for (int z = cell(p.z - 20); z <= cell(p.z + 20); ++z) {
             const auto found = data.cells.find({x, z});
@@ -292,7 +293,12 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
             }
         }
         if (!plan) plan = generateBasicFloorplan(*data.source, source, data.entrances, *data.footprints);
-        if (!plan) { data.rejected.insert(name); continue; }
+        if (!plan) {
+            // Records for a shell without a usable interior can now wake on terrain.
+            data.rejected.insert(name);
+            ++data.revision;
+            continue;
+        }
         applyBuildingUse(*plan,use);
         for (const auto& door : plan->doors) data.doors->installRuntimeDoor(door.id, door.panel);
         data.resident.emplace(name, std::move(*plan)); changed = true;
@@ -316,6 +322,18 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
 }
 void FloorplanLayer::pinBuildings(const std::vector<std::string>& buildings) {
     impl_->pinned = {buildings.begin(), buildings.end()};
+}
+void FloorplanLayer::loadRequired(const std::vector<glm::vec3>& returns) {
+    update(returns, {}, [](const HouseFloorplan&) { return false; });
+}
+bool FloorplanLayer::unloaded(const std::string& building) const {
+    return !impl_->resident.count(building) && impl_->sources.count(building) && !impl_->rejected.count(building);
+}
+std::optional<std::string> FloorplanLayer::unloadedInterior(glm::vec3 center) const {
+    const auto name = impl_->footprints->find(center);
+    if (name && unloaded(*name) && impl_->footprints->containsInterior(*name,center) &&
+        buildingUsePolicy(buildingUse(*impl_->source,*name))!=BuildingUsePolicy::OpenShelter) return name;
+    return {};
 }
 std::uint64_t FloorplanLayer::revision() const { return impl_->revision; }
 std::size_t FloorplanLayer::residentCount() const { return impl_->resident.size(); }

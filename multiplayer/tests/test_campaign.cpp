@@ -4,6 +4,7 @@
 #include "session_settings.hpp"
 #include "simulation_clock.hpp"
 #include "weather.hpp"
+#include "window_layer.hpp"
 #include "model_merge.hpp"
 #include "building_footprints.hpp"
 #include "house_navigation.hpp"
@@ -217,7 +218,7 @@ void saveManagement(const std::filesystem::path& base) {
     for (std::uint32_t mission=0;mission<campaignMissionCount;++mission) saves.complete(created.id,mission);
     rejects([&] { setup.options(false); });
 }
-void fixture(Scene& scene) {
+void fixture(Scene& scene,bool upstairs=false) {
     scene.floorplans.reset(); scene.collision.reset(); scene.doors.reset();
     viewer::Model model; model.materials.resize(1);
     interior_fixture::quad(model,{-500,0,-2000},{-500,0,2000},{500,0,2000},{500,0,-2000},"terrain");
@@ -225,7 +226,7 @@ void fixture(Scene& scene) {
     for (int i=0;i<=houses;++i) {
         const auto name=i==houses ? campaignConfig().church : "building_campaign_"+std::to_string(i);
         const auto center=i==houses ? glm::vec3(-275,0,13) : glm::vec3(float(i%10)*20-465,0,float(i/10)*32+980);
-        auto house=house_fixture::house(glm::translate(glm::mat4(1),center),false);
+        auto house=house_fixture::house(glm::translate(glm::mat4(1),center),upstairs && i==0);
         for (auto& draw:house.draws) if (draw.name.rfind("building_house",0)==0) draw.name.replace(0,14,name);
         house.buildingUses[name]={i==houses?"basilica":"house",{},{}};
         viewer::appendStaticModel(model,std::move(house));
@@ -233,12 +234,182 @@ void fixture(Scene& scene) {
     interior_fixture::bounds(model); scene.model=std::move(model);
     scene.doors=std::make_unique<viewer::DoorLayer>(viewer::prepareDoorPanels(scene.model),scene.physics);
     scene.collision=std::make_unique<viewer::CollisionWorld>(scene.model,std::vector<viewer::TrunkCollider>{},scene.doors.get());
+    if (upstairs) {
+        scene.collision->enableWindows(scene.model);
+        scene.collision->setBoxes(scene.boxes.get());
+    }
     scene.collision->setItemBoxes(&scene.groundItems->collisionBodies());
     scene.floorplans=std::make_unique<viewer::FloorplanLayer>(scene.model,*scene.doors,*scene.collision);
     scene.spawnEye={0,1.7f,0};
     scene.collision->setVehicles(scene.vehicles.get());
     auto mesh = test_navmesh::splitQuad({{-500,-2000},{500,-2000},{500,2000},{-500,2000}});
     scene.zombies.enableNavigation(std::make_unique<viewer::ZombieNavigation>(std::move(mesh),scene.zombies.instances.size()));
+}
+void savedInteriorContents(const Options& options,const std::filesystem::path& directory) {
+    CampaignSaves saves(directory);
+    const auto run=saves.create("Interior contents");
+    saves.complete(run.id,0);
+    const std::string name="building_campaign_0";
+    std::uint64_t gun=0,looted=0,moved=0;
+    std::map<std::uint64_t,glm::vec3> upstairs;
+    std::size_t total=0;
+    for (int session=0;session<3;++session) {
+        Scene scene(options);
+        fixture(scene,true);
+        World world(scene,{true,"Campaign","",run.id,directory});
+        const auto host=world.join("Leader","host","one",true);
+        const auto revision=world.missionStatus(host).revision;
+        world.missionControl(host,{MissionAction::Ready,revision,true});
+        world.missionControl(host,{MissionAction::Start,revision});
+        require(world.missionStatus(host).running,"Could not start the interior contents fixture");
+        auto& controller=const_cast<ServerPlayer&>(world.players().at(host)).controller;
+        auto& floors=*scene.floorplans;
+        auto& windows=*scene.collision->windows();
+        auto& items=*scene.groundItems;
+        auto& boxes=*scene.boxes;
+        const auto start=controller.feet();
+        auto front=scene.doors->panel(0).center+scene.doors->panel(0).outward*1.6f;
+        front.y=.04f;
+        const auto pistol=scene.initialInventory.definition("pistol")->renamed("test-gun");
+        if (!session) {
+            windows.apply({0,0,3200,127,162,true,166});
+            windows.setAngle(2,55);
+            controller.teleport(front);
+            world.step();
+            const auto& plan=floors.resident().at(name);
+            const auto center=glm::vec3(-461.f,plan.upperFloors.at(0)+.18f,975.f);
+            boxes.add(center,glm::vec3(.2f));
+            boxes.add(center+glm::vec3(.5f,0,0),glm::vec3(.22f));
+            boxes.retire(1);
+            gun=items.add(pistol,0,viewer::WeaponItem{0,6,0},center+glm::vec3(0,0,.4f));
+            for (const auto& p:items.poses()) {
+                if (!p.entry.item.hasTag("furniture") || p.entry.item.hasTag("wall_mounted") || p.body.center.y>2) continue;
+                if (!moved) {
+                    moved=p.entry.id;
+                    items.collisionBodies().setPose(p.body.index,{150,p.body.halfExtents.y+.05f,0},p.body.rotation);
+                } else { looted=p.entry.id; items.erase(looted); break; }
+            }
+            for (int i=0;i<100;++i) world.step();
+            for (const auto& p:items.poses())
+                if (p.body.center.y>2.8f && plan.containsInterior(p.body.center)) upstairs[p.entry.id]=p.body.center;
+            require(looted && moved && upstairs.count(gun) && upstairs.size()>2,"Fixture needs upstairs contents");
+            total=items.count();
+            controller.teleport(start); // Save with live contents but a distant return point.
+        } else {
+            require(!floors.resident().count(name) && items.totalCount()==total && !items.rootBody(gun) &&
+                    items.rootBody(moved) && items.rootBody(moved)->pose.center.x>140 &&
+                    !boxes.active(0) && boxes.dormantBuilding(0)==name && !boxes.active(1) && boxes.dormantBuilding(1).empty(),
+                    "Distant contents must remain records, and moved furniture must stay outdoors");
+            require(windows.state(0).broken() && windows.state(2).angle==5500,"Unloaded windows lost their damage or angle");
+            if (session==1) {
+                const auto added=items.add(pistol.renamed("another-gun"),0,viewer::WeaponItem{0,2,0},start+glm::vec3(2,.2f,0));
+                require(added>gun,"A new item reused a dormant ground ID");
+                ++total;
+                for (int i=0;i<100;++i) world.step();
+                require(!items.rootBody(gun) && !floors.resident().count(name),"Physics woke the distant building");
+            } else {
+                controller.teleport(front);
+                world.step();
+                const auto prop=items.prop(gun);
+                const auto* weapon=prop ? items.find(*prop) : nullptr;
+                require(floors.resident().count(name) && items.totalCount()==total && !items.rootBody(looted) &&
+                        weapon && weapon->weapon && weapon->weapon->loaded==6 && boxes.active(0) &&
+                        boxes.pose(0).center.y>3 && !boxes.active(1),"Returning lost, duplicated or refilled interior contents");
+                for (const auto& [id,center]:upstairs)
+                    require(items.rootBody(id) && glm::distance(items.rootBody(id)->pose.center,center)<.05f,
+                            "Upstairs contents fell through their floor after an unloaded save");
+                const auto checkOrder=[&] {
+                    std::uint64_t previous=0;
+                    for (const auto& p:items.poses()) {
+                        if (!floors.resident().at(name).containsInterior(p.body.center)) continue;
+                        require(p.entry.id>previous,"Interior physics bodies must return in original creation order");
+                        previous=p.entry.id;
+                    }
+                    require(previous==gun,"Creation order must include the last item dropped upstairs");
+                };
+                checkOrder();
+                // Remain in range. Eviction's supported-rest tolerance must
+                // not disguise an awake or sliding dining set after a reload.
+                for (int i=0;i<150;++i) world.step();
+                std::map<std::uint64_t,glm::vec3> chairs;
+                for (const auto& p:items.poses()) {
+                    if (p.entry.item.prototype()!="furniture_chair") continue;
+                    require(!items.prop(p.entry.id)->awake(),"Reloaded chair never went to sleep");
+                    chairs.emplace(p.entry.id,p.body.center);
+                }
+                require(!chairs.empty(),"The furniture fixture must exercise the dining chairs");
+                for (int i=0;i<150;++i) world.step();
+                for (const auto& [id,center]:chairs)
+                    require(!items.prop(id)->awake() && glm::distance(items.rootBody(id)->pose.center,center)<.001f,
+                            "A settled chair started sliding after a reload");
+                controller.teleport(start);
+                for (int i=0;i<300 && floors.resident().count(name);++i) world.step();
+                require(!floors.resident().count(name) && !items.rootBody(gun) && !boxes.active(0) &&
+                        !prop->valid() && items.rootBody(moved) && items.totalCount()==total,
+                        "Live eviction must release settled bodies and preserve the outdoor move");
+                controller.teleport(front);
+                world.step();
+                require(items.count()==total && items.rootBody(gun) && items.rootBody(gun)->pose.center.y>3 &&
+                        boxes.active(0) && boxes.pose(0).center.y>3 && !boxes.active(1) && !items.rootBody(looted),
+                        "Returning during the same session lost upstairs objects or regenerated looted furniture");
+                checkOrder();
+                return;
+            }
+        }
+        world.closeSession();
+        const auto checkpoint=decodeCheckpoint(saves.read(run.id).checkpoint);
+        require(checkpoint.ground.size()==total && checkpoint.boxes.size()==2 && !checkpoint.boxes[0].removed &&
+                checkpoint.boxes[0].center.y>3 && checkpoint.boxes[1].removed,"Checkpoint lost boxes or ground records");
+        for (const auto& [id,center]:upstairs)
+            require(std::count_if(checkpoint.ground.begin(),checkpoint.ground.end(),[&](const auto& item) {
+                return item.id==id && item.center==center;
+            })==1,"Dormant items must keep their IDs and exact positions across saves");
+    }
+}
+void savedInteriorDoors(const Options& options,const std::filesystem::path& directory) {
+    CampaignSaves saves(directory);
+    const auto run=saves.create("Interior door damage");
+    saves.complete(run.id,0); // The supply mission leaves the fixture houses unpinned.
+    std::size_t broken=0,stretched=0;
+    for (int session=0;session<3;++session) {
+        Scene scene(options);
+        fixture(scene);
+        World world(scene,{true,"Campaign","",run.id,directory});
+        const auto host=world.join("Leader","host","one",true);
+        const auto revision=world.missionStatus(host).revision;
+        world.missionControl(host,{MissionAction::Ready,revision,true});
+        world.missionControl(host,{MissionAction::Start,revision});
+        require(world.missionStatus(host).running,"Could not start the door save fixture");
+        auto& doors=*scene.doors;
+        if (session==1) {
+            require(!doors.present(broken) && !doors.present(stretched) && doors.restraint(broken).broken &&
+                    doors.restraint(stretched).maxFlexMeters==.035f,
+                    "The first reload must restore damage without loading the house");
+            world.closeSession();
+            continue;
+        }
+
+        if (session==0) doors.setAngle(0,.7f);
+        require(std::abs(doors.angle(0)-.7f)<.001f,"The active exterior door lost its angle");
+        scene.floorplans->update({doors.panel(0).center});
+        const auto& panels=scene.floorplans->resident().at("building_campaign_0").doors;
+        require(panels.size()>=2,"Expected two interior doors in the fixture house");
+        if (session==0) {
+            broken=panels[0].id;
+            stretched=panels[1].id;
+            doors.setAngle(broken,-.6f);
+            doors.setRestraint(broken,{.05f,true});
+            doors.setAngle(stretched,-.4f);
+            doors.setRestraint(stretched,{.035f,false});
+            world.closeSession();
+        } else {
+            require(doors.present(broken) && doors.restraint(broken).broken && doors.angle(broken)==0,
+                    "Saving with the house unloaded repaired a broken door or restored its old swing");
+            require(doors.present(stretched) && !doors.restraint(stretched).broken &&
+                    doors.restraint(stretched).maxFlexMeters==.035f,
+                    "Saving with the house unloaded lost permanent door stretch");
+        }
+    }
 }
 void savedWeaponCooldowns(const Options& options,const std::filesystem::path& directory) {
     CampaignSaves saves(directory);
@@ -1416,6 +1587,10 @@ int main(int argc,char** argv) {
         if (argc==3) options.zombieAssets=TEST_ZOMBIE_MODEL;
         options.trees=options.forests=argc>3; options.birds=false; options.dogCount=0;
         options.zombieCount=campaignConfig().slots;
+        if (argc==3) {
+            savedInteriorDoors(options,std::filesystem::path(argv[2])/"interior-doors");
+            savedInteriorContents(options,std::filesystem::path(argv[2])/"interior-contents");
+        }
         if (argc==3) savedWeaponCooldowns(options,std::filesystem::path(argv[2])/"weapon-cooldowns");
         if (argc==3) campaignCalendar(options,std::filesystem::path(argv[2])/"calendar");
         if (argc==3) resumedStarts(options,std::filesystem::path(argv[2])/"return-positions");
@@ -1573,7 +1748,7 @@ int main(int argc,char** argv) {
             require(!world.missionStatus(a).running && world.missionStatus(b).briefing &&
                     players.at(a).missionReady && !players.at(b).missionReady && saves.read(run.id).completed==1,
                     "Timed recall changed the waiting team or started the next mission");
-            const auto prior=scene.groundItems->count();
+            const auto prior=scene.groundItems->totalCount();
             const auto victoryTime=decodeCheckpoint(saves.read(run.id).checkpoint).elapsedTicks;
             world.step();
             start();
@@ -1582,7 +1757,7 @@ int main(int argc,char** argv) {
             const auto supplySpawn=players.at(a).controller.feet();
             require(scene.vehicles->count()==1 && scene.vehicles->config(0).id=="japanese_kei_truck_1990s","Supply mission did not create kei truck");
             constexpr auto dropsPerRun=9+9+28;
-            require(scene.groundItems->count()==prior+dropsPerRun,"Supply mission needs nine crates, lids and 28 supplies");
+            require(scene.groundItems->totalCount()==prior+dropsPerRun,"Supply mission needs nine crates, lids and 28 supplies");
             viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(),true);
             Snapshot cache;
             cache.groundItems=captureGround(*scene.groundItems,world.missionStatus(a).target);
@@ -1619,11 +1794,11 @@ int main(int argc,char** argv) {
                     glm::distance(players.at(a).controller.feet(),personalPosition)<.01f,
                 "Rejoining a running mission lost the operator's position by the supply crates");
             world.missionControl(a,{static_cast<MissionAction>(3),supply.revision,false});
-            require(scene.groundItems->count()==prior+dropsPerRun,"The retired shortcut collected supplies");
+            require(scene.groundItems->totalCount()==prior+dropsPerRun,"The retired shortcut collected supplies");
             roundtrip(world.snapshot(a));
             const auto previousCache=collectAndUseSupplies(world,a,players.at(a),scene,true);
             const auto cacheSerial=saves.read(run.id).lastItemId;
-            require(scene.groundItems->count()==prior+dropsPerRun-6,"The server did not collect six individual firearms");
+            require(scene.groundItems->totalCount()==prior+dropsPerRun-6,"The server did not collect six individual firearms");
             checkLootedSnapshot(world.snapshot(a),a);
             auto& controller=players.at(a).controller;
             const auto seat=viewer::VehicleAccess{}.movement(*scene.vehicles,{0,0},controller,0).feet;
@@ -1633,7 +1808,7 @@ int main(int argc,char** argv) {
             require(glm::distance(controller.feet(),supplySpawn)<5 && observed(world,a).vehicle==noVehicle &&
                 glm::distance(scene.vehicles->pose(0).chassis.center,seat)<5,
                 "Retry must deploy at the mission start and leave the supply truck in the field");
-            require(scene.vehicles->count()==1 && scene.groundItems->count()==prior+dropsPerRun-6 &&
+            require(scene.vehicles->count()==1 && scene.groundItems->totalCount()==prior+dropsPerRun-6 &&
                 players.at(a).inventory.items().size()==7 && saves.read(run.id).lastItemId==cacheSerial,
                 "Retry duplicated supply equipment");
             retreat();
@@ -1644,7 +1819,7 @@ int main(int argc,char** argv) {
                 players.at(a).vitals.health()<1 && saves.read(run.id).completed==1,
                 "Reset did not roll back to mission start");
             start();
-            require(scene.groundItems->count()==prior+dropsPerRun,"Reset did not restore the looted crate");
+            require(scene.groundItems->totalCount()==prior+dropsPerRun,"Reset did not restore the looted crate");
             const auto supplies=collectAndUseSupplies(world, a, players.at(a), scene);
             require(saves.read(run.id).lastItemId==cacheSerial+dropsPerRun,"Reset did not allocate a fresh cache");
             for (const auto& [prototype,ids]:previousCache) for (const auto& id:ids)
@@ -1745,7 +1920,7 @@ int main(int argc,char** argv) {
                 return entry.prototype=="advanced_bandage" && entry.quantity==6;
             }),"Yard supplies did not carry over to the Basilica");
             const auto garrison=campaignConfig().missions[2].firstActor;
-            require(scene.groundItems->count()==checkpoint.ground.size()+3 && scene.vehicles->count()==1 &&
+            require(scene.groundItems->totalCount()==checkpoint.ground.size()+3 && scene.vehicles->count()==1 &&
                     scene.vehicles->pose(0).chassis.center==checkpoint.vehicles.front().chassis.center &&
                     !scene.zombies.instances.at(garrison).removed && !checkpoint.actors.empty() &&
                     !scene.zombies.instances.at(checkpoint.actors.front().id).removed,
@@ -1763,7 +1938,7 @@ int main(int argc,char** argv) {
             world.missionControl(owner,{MissionAction::Ready,held.revision,true});
             world.missionControl(owner,{MissionAction::Start,held.revision});
             const auto checkpoint=decodeCheckpoint(saves.read(run.id).checkpoint);
-            require(world.missionStatus(owner).running && scene.groundItems->count()==checkpoint.ground.size() &&
+            require(world.missionStatus(owner).running && scene.groundItems->totalCount()==checkpoint.ground.size() &&
                     !scene.zombies.instances.at(campaignConfig().missions[2].firstActor).removed,
                     "A reopened retry reissued gear or regenerated actors");
             // Disconnect partway through a jump so the exact saved position

@@ -306,10 +306,13 @@ void Snapshots::apply(Scene& scene, double now) {
     for (const auto& box : oldProps->boxes) oldBoxes.at(box.id) = &box;
     for (const auto& box : props->boxes) {
         if (box.id > scene.boxes->count()) throw std::runtime_error("Server supplied non-dense box IDs");
-        if (box.id == scene.boxes->count()) scene.boxes->add(box.center, box.halfExtents * 2.0f);
+        if (box.id == scene.boxes->count())
+            scene.boxes->addInactive({box.id,box.center,box.halfExtents,box.rotation});
         if (box.removed) { scene.boxes->retire(box.id); continue; }
+        // The authority can make a dormant interior slot visible again.
+        if (!scene.boxes->active(box.id)) scene.boxes->reactivate(box.id);
         auto center = box.center; auto rotation = box.rotation;
-        if (const auto* before = oldBoxes.at(box.id)) {
+        if (const auto* before = oldBoxes.at(box.id); before && !before->removed) {
             center = glm::mix(before->center, center, propBlend); rotation = glm::slerp(before->rotation, rotation, propBlend);
         }
         scene.boxes->setPose(box.id, center, rotation);

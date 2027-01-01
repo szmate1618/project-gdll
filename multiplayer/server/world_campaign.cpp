@@ -51,6 +51,12 @@ void World::deployOperator(std::uint32_t id,ServerPlayer& player) {
         const auto& position=saved->second;
         if (position.vehicle!=noVehicle && vehicleSeats_.tryAssign(id,position.vehicle,position.seat,
                 position.driving,player.controller,player.camera)) return;
+        if (scene_.floorplans->unloadedInterior(position.feet)) {
+            scene_.floorplans->loadRequired({position.feet});
+            interiors_.activate(*scene_.floorplans,*scene_.groundItems,*scene_.boxes,scene_.initialInventory);
+            scene_.zombies.activateInteriors(*scene_.floorplans);
+            fallen_.activate(scene_.physics,*scene_.floorplans);
+        }
         if (campaign_->restorePosition(player.controller,position.feet,deployed)) return;
     }
 
@@ -171,13 +177,18 @@ void World::withdraw(std::uint32_t id) {
 }
 
 void World::restoreEnvironment() {
-    fallen_.restore(scene_.physics,checkpoint_.fallen);
+    fallen_.restore(scene_.physics,checkpoint_.fallen,*scene_.floorplans);
     interiors_.restoreFurniture(checkpoint_.furnishedBuildings,checkpoint_.furnishedApartments);
     for (const auto& box:checkpoint_.boxes) {
         if (box.id!=scene_.boxes->count()) throw std::runtime_error("Invalid saved box ID");
-        scene_.boxes->add(box.center,box.halfExtents*2.f);
-        scene_.boxes->setPose(box.id,box.center,box.rotation);
-        if (box.removed) scene_.boxes->retire(box.id);
+        const viewer::BoxPose pose{box.id,box.center,box.halfExtents,box.rotation};
+        if (box.removed) scene_.boxes->addInactive(pose);
+        else if (const auto building=scene_.floorplans->unloadedInterior(box.center))
+            scene_.boxes->addInactive(pose,*building);
+        else {
+            scene_.boxes->add(box.center,box.halfExtents*2.f);
+            scene_.boxes->setPose(box.id,box.center,box.rotation);
+        }
     }
     for (const auto& d:checkpoint_.doors) {
         scene_.doors->setRestraint(d.id,{d.maxFlexMeters,d.restraintBroken});
@@ -216,13 +227,14 @@ bool World::saveCampaign(bool advance) {
         checkpoint_.boxes.clear();
         for (std::size_t i=0;i<scene_.boxes->count();++i) {
             const auto pose=scene_.boxes->pose(i);
-            checkpoint_.boxes.push_back({std::uint32_t(i),pose.center,pose.halfExtents,pose.rotation,!scene_.boxes->active(i)});
+            const bool removed=!scene_.boxes->active(i) && scene_.boxes->dormantBuilding(i).empty();
+            checkpoint_.boxes.push_back({std::uint32_t(i),pose.center,pose.halfExtents,pose.rotation,removed});
         }
         checkpoint_.ground=captureAllGround(*scene_.groundItems);
         checkpoint_.vehicles.clear();
         VehicleReplication{}.append(*scene_.vehicles,tick_,checkpoint_.vehicles);
         checkpoint_.doors.clear();
-        for (auto id:scene_.doors->activeDoors()) {
+        for (auto id:scene_.doors->checkpointDoors()) {
             const auto restraint=scene_.doors->restraint(id);
             checkpoint_.doors.push_back({static_cast<std::uint32_t>(id),scene_.doors->angle(id),
                                          restraint.maxFlexMeters,restraint.broken});

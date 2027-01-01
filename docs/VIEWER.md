@@ -2462,8 +2462,13 @@ isolated physics fixtures retain the fallback. Each awake part prepares its
 own swept region before a fixed step, including detached or carried limbs.
 Sleeping parts retain support without repeating terrain extraction.
 
-Corpse parts keep already-generated interior floors resident when players
-leave, without activating new interiors or retaining distant interior rendering.
+When the last player leaves an [interior](FLOORPLANS.md#streaming-and-multiplayer),
+a sleeping zombie corpse unloads with its floor. Moving or held parts,
+external attachments and parts split across the building boundary retain
+their supports. On return the game rebuilds the joints and restores each
+part's position and rotation, including severed limbs. Wounds, blood stains
+and remaining loose contents stay with the same actor. This lasts for the
+live session. Campaign checkpoints continue to omit dead zombies.
 Runtime collision uses stable geometry chunks, so changing an unrelated chunk
 does not replace a sleeping corpse's supporting collider.
 
@@ -2511,10 +2516,11 @@ keeps surviving bodies paired with their weapon/ammunition metadata.
 
 Ordinary crates retain a stable slot and last pose after their physics body and
 constraints are destroyed. Retired slots skip rendering, collision, terrain
-preparation and door activation. Multiplayer protocol 16 carries the removed flag
-so clients and late joins reconstruct the same permanent IDs without live bodies;
-client and server builds must use the same protocol. Disposable contents and
-weapons instead compact their owner's storage. Existing grips become invalid
+preparation and door activation. Since multiplayer protocol 145, the removed
+flag in a snapshot means the box is absent from that snapshot. Clients can
+recreate a hidden slot when its building returns. A campaign checkpoint sets
+the flag only for permanent removals. Ground items retain stable IDs when
+their owner's live body storage is compacted. Existing grips become invalid
 when their body is destroyed and release their hand anchors on the next update.
 
 There is a small maintenance contract: **changes made outside normal physics
@@ -2542,17 +2548,18 @@ activation, and corpse membership. Subsequent ragdoll changes must respect these
 APIs. After simulation or owning API changes, call `Renderer::updateZombies()` before
 `render()`, as the application already does. The renderer borrows the most recent
 layer for palette data, so that layer must remain alive and unchanged throughout
-rendering. Corpse removal is an API facility; no automatic removal policy is added.
+rendering. Removing a corpse also discards its dormant pose if its building
+has unloaded.
 
-`ZombieLayer` maintains a dense, unordered list of corpse IDs exposed through
+`ZombieLayer` maintains a dense, unordered list of active corpse IDs exposed through
 `ragdollIds()`. Shooting and external palette activation add IDs once; removal
 swap-removes them without moving the actual instances. Door activation around
 corpses and physics synchronization iterate this list, while `ragdollCount()`
-reads its size. Their work scales with the number of corpses, rather than the
-entire zombie population. Sleeping corpses remain listed; synchronization retains
-the existing pose-revision check, so unchanged poses still skip reconstruction.
-The list is updated synchronously and adds no concurrency. Its borrowed view is
-invalidated by corpse creation/removal or an explicit index rebuild.
+reads its size. Sleeping corpses remain listed until they unload. Reentry
+registers the same IDs and publishes fresh pose revisions without replaying
+the original impact or restarting bleeding. Unchanged poses skip reconstruction.
+Creation, removal, streaming and explicit index rebuilds invalidate the
+borrowed view.
 
 ### Zombie vision and pursuit
 
@@ -3358,9 +3365,9 @@ pose or restoring spring. Severing a joint removes its brake along with the
 connection, preserving detached-part launch and spin; joints still connecting
 parts of a detached arm retain their friction.
 Capsule ends are inset to avoid starting below ground, and activation adds no
-automatic angular launch. Each ragdoll uses a 6 m × 6 m × 0.1 m local ground
-box rather than the full terrain mesh. This floor supports only its owning
-ragdoll, including severed parts; neighboring corpses cannot land on it.
+automatic angular launch. Each ragdoll starts with a 6 m × 6 m × 0.1 m
+fallback floor that supports only its own parts, including severed limbs.
+Runtime scene preparation replaces this floor with actual map contacts.
 Collisions between different ragdolls remain enabled. Ground placement and
 existing town/tree collision remain independent from animated rendering.
 
@@ -4223,12 +4230,11 @@ beds. Sink cabinets, pedestal washbasins, bedside cabinets, lamps, CRT televisio
 rugs, laundry baskets and teddy bears add fixtures and belongings. Radiators and
 wall clocks mount only against solid walls and detach when grabbed or collected.
 Furniture follows room walls and keeps stairs and
-door approaches clear. These are texture-free colored Box3D compounds: the
-table/chair leg gaps remain open, and the bed has one mattress with no separate
-sheets. Furniture can be pushed or grabbed using Object handling, and remains
-once placed or moved for the current session. Its supporting floorplan stays
-resident while furniture rests inside. Standalone and multiplayer use the same
-models and placement; see [furniture models](FURNITURE.md).
+door approaches clear. Box3D leaves the gaps between table and chair legs
+open. Patterned rugs have one smooth contact surface. The bed has one mattress
+with no separate sheets. You can push or grab furniture using Object handling.
+Settled furniture unloads with its building and returns in its last position.
+Standalone and multiplayer use the same [models and placement](FURNITURE.md).
 
 The boxes are dynamic Box3D bodies. Walk into a side to push it, or jump onto a
 crate to stand on its top. Boxes can rotate, tumble and stack, and collide with

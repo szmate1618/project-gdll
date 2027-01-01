@@ -5,6 +5,9 @@
 #include "session_settings.hpp"
 #include "inventory_state.hpp"
 #include "house_navigation.hpp"
+#include "player_fall_pose.hpp"
+#include "physics_scene.hpp"
+#include "physics_grab.hpp"
 #include "window_layer.hpp"
 #include "../../tests/window_fixture.hpp"
 #include "../../tests/house_fixture.hpp"
@@ -17,7 +20,7 @@
 namespace {
 void require(bool condition, const char* message) { if (!condition) throw std::runtime_error(message); }
 void resetGeometry(multiplayer::Scene& scene) {
-    for (const auto& pose : scene.groundItems->poses()) scene.groundItems->erase(pose.entry.id);
+    scene.groundItems->clear();
     for (std::size_t i = 0; i < scene.boxes->count(); ++i) scene.boxes->retire(i);
     scene.floorplans.reset(); scene.collision.reset(); scene.doors.reset();
 }
@@ -30,6 +33,87 @@ void house(multiplayer::Scene& scene, const std::string& name = "building_render
     scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model, std::vector<viewer::TrunkCollider>{}, scene.doors.get());
     scene.floorplans = std::make_unique<viewer::FloorplanLayer>(scene.model, *scene.doors, *scene.collision);
     scene.spawnEye = {0, 1.7f, 8};
+}
+void fallenOperator(multiplayer::Scene& scene) {
+    house(scene);
+    viewer::PhysicsScene physics(scene.physics,*scene.collision,scene.model.boundsMin,scene.model.boundsMax);
+    auto& floors=*scene.floorplans;
+    multiplayer::OperatorBodies bodies;
+    multiplayer::OperatorBody saved;
+    const glm::vec3 pelvis{3,4,-4};
+    saved.parts=viewer::playerFallPose(pelvis,90,0,0,0).parts;
+    saved.appearance=std::make_shared<const std::vector<std::uint8_t>>(1,42);
+    bodies.restore(scene.physics,{saved},floors);
+    require(!floors.residentCount() && bodies.nearby(pelvis).empty() && bodies.capture().front().parts==saved.parts,
+            "Restoring a distant fallen operator must preserve the pose without a live rig");
+    const auto appearance=bodies.capture().front().appearanceId;
+    floors.loadRequired({pelvis});
+    bodies.activate(scene.physics,floors);
+    require(floors.residentCount()==1 && bodies.nearby(pelvis).size()==1,
+            "Returning inside a closed building must load its floors and fallen operators");
+    const auto release=[&](const auto& plan) { return bodies.release(plan); };
+    floors.update({}, {}, release);
+    require(floors.residentCount()==1,"A falling operator must keep the supporting floor");
+    for (int i=0;i<600 && floors.residentCount();++i) {
+        scene.physics->step(multiplayer::tickSeconds,[&](float) { bodies.prepare(physics); });
+        floors.update({}, {}, release);
+    }
+    const auto cold=bodies.capture();
+    require(!floors.residentCount() && bodies.nearby(pelvis).empty() && cold.size()==1 &&
+            viewer::playerSkeleton(cold.front().parts).bones[0][3].y>3,"A settled operator must unload upstairs");
+    floors.loadRequired({pelvis});
+    bodies.activate(scene.physics,floors);
+    const auto live=bodies.nearby(pelvis);
+    require(live.size()==1 && live.front().appearanceId==appearance && live.front().appearance==saved.appearance &&
+            viewer::playerSkeleton(live.front().parts).bones[0][3].y>3,"Reactivation changed a fallen operator's identity or floor");
+}
+void fallenZombie(const multiplayer::Options& options) {
+    multiplayer::Scene scene(options);
+    house(scene);
+    auto& floors=*scene.floorplans;
+    auto& zombies=scene.zombies;
+    const glm::vec3 upstairs{3,3.2f,-4};
+    floors.loadRequired({upstairs});
+    auto& model=zombies.assets.emplace_back();
+    model.skeleton.resize(1);
+    model.frameCount=2; model.duration=1;
+    model.boneFrames={glm::mat4(1),glm::mat4(1)};
+    auto& actor=zombies.instances.emplace_back();
+    actor.restRoot=actor.restTransform=actor.transform=glm::translate(glm::mat4(1),upstairs);
+    zombies.rebuildSpatialIndex();
+    multiplayer::World world(scene);
+    require(zombies.knockDown(0,{},0),"Could not activate upstairs zombie");
+    actor.bodyStains=7;
+    world.step();
+    require(floors.residentCount()==1 && actor.physicsRagdoll,"A falling zombie lost its supporting floor");
+    for (int i=0;i<600 && !actor.ragdollSleeping;++i) world.step();
+    require(actor.ragdollSleeping && !actor.removed,"Upstairs zombie did not settle");
+    const auto root=actor.transform;
+    const auto pose=actor.ragdollBones;
+    multiplayer::Replication peer;
+    multiplayer::Snapshot base; base.tick=1200;
+    test_replication::readySnapshot(peer,scene,upstairs,base);
+    const auto first=peer.nextPose(scene);
+    require(first && first->sleeping,"Sleeping corpse was missing from nearby replication");
+    peer.sent(*first); peer.acknowledge({first->id,first->version});
+    world.step();
+    require(!floors.residentCount() && actor.removed && actor.ragdoll && !actor.physicsRagdoll &&
+            actor.ragdollBones.empty() && zombies.ragdollCount()==0,"Settled corpse kept the building loaded");
+    base.tick+=60;
+    require(peer.snapshot(scene,upstairs,base).zombies.empty() && !peer.nextPose(scene),
+            "An unloaded corpse remained in multiplayer interest");
+    scene.doors->setAngle(1,.6f);
+    world.join();
+    world.step();
+    require(floors.residentCount()==1 && !actor.removed && actor.ragdoll && actor.physicsRagdoll &&
+            actor.bodyStains==7 && zombies.ragdollCount()==1 && actor.ragdollBones==pose &&
+            glm::distance(glm::vec3(actor.transform[3]),glm::vec3(root[3]))<.001f,
+            "Reloading the house changed or resurrected its sleeping corpse");
+    base.tick+=60;
+    test_replication::readySnapshot(peer,scene,upstairs,base);
+    const auto again=peer.nextPose(scene);
+    require(again && again->id==first->id && again->version>first->version,
+            "Returning peer missed the reactivated corpse pose");
 }
 void deferredContents(multiplayer::Scene& server, multiplayer::Scene& client) {
     for (auto* scene:{&server,&client}) {
@@ -63,7 +147,7 @@ void deferredContents(multiplayer::Scene& server, multiplayer::Scene& client) {
     // Drop an unrelated crate outside while the furniture is settling inside.
     viewer::BoxSpawnMotion motion;
     motion.velocity={0,-3,0};
-    server.boxes->add({-2,.6f,11},glm::vec3(.25f),motion);
+    const auto outdoors=server.boxes->add({-2,.6f,11},glm::vec3(.25f),motion);
     for (int i=0;i<20;++i) world.step();
     require(server.groundItems->count()==count,"Two observers must not duplicate the contents");
     for (auto id:{first,second}) {
@@ -75,8 +159,43 @@ void deferredContents(multiplayer::Scene& server, multiplayer::Scene& client) {
         }
         require(audible,"Real impacts must still reach both listeners during placement");
     }
-    world.leave(first);
+    auto& items=*server.groundItems;
+    const auto id=items.poses().front().entry.id;
+    const auto original=*items.prop(id);
     world.leave(second);
+    for (int i=0;i<120;++i) world.step();
+    require(items.count()==count && server.floorplans->residentCount()==1,
+            "The other observer still needs the house");
+    items.reserve(id,true);
+    world.leave(first);
+    world.step();
+    require(original.valid() && items.count()==count && server.floorplans->residentCount()==1,
+            "A reserved prop must retain the room and its supports");
+    items.reserve(id,false);
+    {
+        viewer::PhysicsGrab hand(original,{},300,true);
+        hand.setTarget(original.center());
+        for (int i=0;i<60;++i) world.step();
+        require(hand.valid() && original.valid() && server.floorplans->residentCount()==1,
+                "A crafting hold must keep the original body until the hand releases it");
+    }
+    const auto box=server.boxes->add({0,1.8f,4},glm::vec3(.2f));
+    world.step();
+    require(server.boxes->active(box) && server.floorplans->residentCount()==1,"A falling crate lost its supporting floor");
+    for (int i=0;i<300 && server.floorplans->residentCount();++i) world.step();
+    require(!original.valid() && !items.count() && items.totalCount()==count && !server.floorplans->residentCount() &&
+            !server.boxes->active(box) && server.boxes->active(outdoors) && multiplayer::captureGround(items,{0,1,8}).empty(),
+            "Settled indoor bodies must unload together while the outdoor crate stays live");
+    const auto records=multiplayer::captureAllGround(items);
+    require(records.size()==count,"Unloaded contents disappeared from the campaign view");
+    const auto returning=world.join();
+    world.step();
+    require(items.count()==count && items.totalCount()==count && items.rootBody(id) &&
+            server.boxes->active(box) && world.snapshot(returning).groundItems.size()==count,
+            "Returning must recreate the original contents on their supporting floors exactly once");
+    for (const auto& record:records)
+        require(items.rootBody(record.id) && items.rootBody(record.id)->item.id()==record.item,"Furniture identity changed on return");
+    world.leave(returning);
 }
 void irregular(multiplayer::Scene& server, multiplayer::Scene& client) {
     house(server, "building_irregular", true); house(client, "building_irregular", true);
@@ -475,6 +594,8 @@ int main(int argc, char** argv) {
         multiplayer::Options options; options.map = argv[1]; options.zombieCount = 0;
         options.trees = options.forests = options.cars = false;
         multiplayer::Scene server(options), client(options, {}, std::nullopt, multiplayer::SceneRole::Replica);
+        fallenOperator(server);
+        fallenZombie(options);
         deferredContents(server,client);
         house(server); house(client);
         multiplayer::World world(server);
@@ -513,7 +634,7 @@ int main(int argc, char** argv) {
         require(client.doors->restraint(door).broken, "Independent client eviction must retain the server's released restraint");
         world.leave(player); world.step();
         require(server.groundItems->count() > 0 && server.floorplans->residentCount() == 1,
-                "Furniture must retain its authoritative supporting floors after players leave");
+                "Moving furniture must retain its supporting floors after players leave");
         for (const auto& pose : server.groundItems->poses()) server.groundItems->erase(pose.entry.id);
         world.step();
         require(server.floorplans->residentCount() == 0, "The server must evict when no player or furniture needs its floors");

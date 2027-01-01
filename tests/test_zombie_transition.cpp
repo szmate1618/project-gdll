@@ -6,6 +6,12 @@
 #include "physics_world.hpp"
 #include "physics_prop.hpp"
 #include "zombie_cavity_physics.hpp"
+#include "zombie_detached_parts.hpp"
+#include "floorplan_layer.hpp"
+#include "door_layer.hpp"
+#include "house_fixture.hpp"
+#include "physics_scene.hpp"
+#include "simulation_clock.hpp"
 
 #include <box3d/box3d.h>
 
@@ -240,7 +246,7 @@ void releasedAnimationBoundsSurviveIndexRebuilds() {
     require(selected, "Replication interest must still find an actor whose animated extent reaches the player");
 }
 
-void releasedAnimationWoundsFollowHits() {
+viewer::AnimatedModel woundAsset() {
     viewer::AnimatedModel asset;
     asset.frameCount = 2; asset.duration = 1;
     asset.skeleton.resize(2);
@@ -265,6 +271,11 @@ void releasedAnimationWoundsFollowHits() {
     for (int frame = 0; frame < 2; ++frame)
         for (const auto& vertex : primitive.vertices)
             animation.frames.push_back({glm::vec4(vertex.position, 1), {0, 0, 1, 0}});
+    return asset;
+}
+
+void releasedAnimationWoundsFollowHits() {
+    auto asset=woundAsset();
     const auto torso = viewer::prepareZombieWoundRegion(asset, viewer::ZombieWoundRegion::torso);
     const auto head = viewer::prepareZombieWoundRegion(asset, viewer::ZombieWoundRegion::head);
     viewer::releaseZombieAnimationVertices(asset);
@@ -504,6 +515,113 @@ void detachedEscapeRetiresOwnerAbovePlane() {
             "A detached part below the plane must retire its owner even while its torso stays above");
     const auto counters=b3World_GetCounters(simulation->id());
     require(counters.bodyCount==0 && counters.jointCount==0,"Detached escape cleanup must release the complete owner");
+}
+
+struct CorpseRoom {
+    std::shared_ptr<viewer::PhysicsWorld> simulation=std::make_shared<viewer::PhysicsWorld>();
+    viewer::Model model=house_fixture::house();
+    viewer::DoorLayer doors{viewer::prepareDoorPanels(model),simulation};
+    viewer::CollisionWorld collision{model,{},&doors};
+    viewer::FloorplanLayer floors{model,doors,collision};
+    viewer::PhysicsScene scene{simulation,collision,model.boundsMin,model.boundsMax};
+    viewer::ZombieLayer zombies;
+    const glm::vec3 upstairs{3,3.2f,-4};
+    explicit CorpseRoom(viewer::AnimatedModel asset) {
+        floors.loadRequired({upstairs});
+        zombies.attachPhysics(simulation);
+        zombies.assets.push_back(std::move(asset));
+        auto& actor=zombies.instances.emplace_back();
+        actor.restRoot=actor.restTransform=actor.transform=translation(upstairs);
+    }
+    void step() {
+        auto& clock=viewer::SimulationClock::instance();
+        clock.advance(1.f/60);
+        simulation->step(1.f/60,[&](float dt) {
+            zombies.prepareScenePhysics(scene);
+            zombies.prepareWoundPhysics(dt,clock.seconds(),&scene);
+        });
+        zombies.synchronizePhysics();
+    }
+    bool release() {
+        floors.update({},zombies.physicsSupportPositions(),[&](const auto& plan) { return zombies.releaseInterior(plan); });
+        return !floors.residentCount();
+    }
+    void reload() {
+        floors.loadRequired({upstairs});
+        zombies.activateInteriors(floors);
+    }
+};
+
+void streamSeveredCorpse() {
+    CorpseRoom room(humanoid());
+    auto& layer=room.zombies;
+    auto& actor=layer.instances[0];
+    viewer::ZombieJointCollider cut;
+    cut.part=viewer::RagdollPart::lowerArmLeft;
+    cut.bone=elbow; cut.radius=.1f;
+    layer.dismembermentAssets.emplace_back().joints.push_back(cut);
+    require(layer.knockDown(0,{},0) && layer.severJoint(0,0,room.upstairs,{0,-1,0},0,room.collision),
+            "Could not detach the arm in the upstairs fixture");
+    std::vector<viewer::DetachedZombiePart> parts;
+    layer.detachedParts()->queryNear(room.upstairs,4,1,parts);
+    require(parts.size()==1,"The detached arm must be available to carry");
+    const auto arm=parts.front().body;
+    auto grip=layer.detachedParts()->carry(arm,room.upstairs+glm::vec3(-1,.35f,0));
+    require(grip && !room.release() && b3Body_IsValid(arm),"Eviction released a carried arm");
+    grip.reset();
+    for (int i=0;i<600 && !actor.ragdollSleeping;++i) room.step();
+    require(actor.ragdollSleeping,"The severed rig never settled");
+    const auto palette=actor.ragdollBones;
+    const auto root=actor.transform;
+    const auto position=layer.detachedParts()->availablePosition(arm);
+    const auto counts=b3World_GetCounters(room.simulation->id());
+    require(!layer.releaseInterior(room.floors.resident().begin()->second,[]{return false;}) &&
+            actor.physicsRagdoll && b3Body_IsValid(arm),"Another owner's veto must keep the entire rig");
+    require(position && room.release() && !b3Body_IsValid(arm) && !layer.detachedParts()->availablePosition(arm) &&
+            b3World_GetCounters(room.simulation->id()).bodyCount<=counts.bodyCount-int(viewer::ragdollPartCount),
+            "Settled corpse must release every physical part and the detached registration");
+    room.reload();
+    layer.detachedParts()->queryNear(*position,.001f,1,parts);
+    require(parts.size()==1 && parts[0].part==cut.part && actor.severedJoint==0 && actor.ragdollSleeping &&
+            palette.size()==actor.ragdollBones.size(),"Reactivation lost the cut or moved the detached arm");
+    requireMatrixNear(actor.transform,root,"Corpse root moved on reentry");
+    for (std::size_t i=0;i<palette.size();++i)
+        requireMatrixNear(actor.ragdollBones[i],palette[i],"A restored joint changed its skinning pose");
+    layer.applyRagdollImpulse(0,cut.part,{0,1,0});
+    require(!room.release(),"A newly moving arm lost its floor");
+    for (int i=0;i<600 && room.floors.residentCount();++i) { room.step(); room.release(); }
+    require(actor.removed && actor.ragdoll,"A reactivated corpse could not unload twice");
+    layer.removeRagdoll(0);
+    room.reload();
+    require(!actor.ragdoll && actor.removed && !layer.ragdollCount(),"A reset revived a dormant corpse");
+}
+
+void streamWoundedCorpse() {
+    CorpseRoom room(woundAsset());
+    auto& layer=room.zombies;
+    viewer::ZombieHitClaim hit;
+    hit.zombie=0; hit.bone=0; hit.woundRegion=viewer::ZombieWoundRegion::torso;
+    hit.point={-.25f,1,0};
+    require(layer.applyReportedShot(hit,room.upstairs+glm::vec3(0,2,0),{0,-1,0},0,room.collision,
+            viewer::ShotCaliber::high,0,1.f) && layer.ragdollCount()==1 && layer.woundContents().size()==7,
+            "A torso wound must create the cavity, loose pieces and rope");
+    const auto mask=layer.wounds().find(0)->vertexMask;
+    const auto piece=layer.woundContents().front();
+    const auto prop=viewer::raycastPhysicsProp(room.simulation,piece.center+glm::vec3(0,0,.2f),{0,0,-1},.4f);
+    require(prop && layer.erasePropItem(prop->prop),"Could not loot a loose piece before eviction");
+    std::vector<viewer::ZombieContentPose> saved;
+    for (int i=0;i<900 && room.floors.residentCount();++i) {
+        room.step();
+        saved=layer.woundContents();
+        room.release();
+    }
+    require(!room.floors.residentCount() && saved.size()==6 && layer.woundContents().empty(),
+            "Wounded corpse and loose contents did not unload");
+    room.reload();
+    const auto restored=layer.woundContents();
+    require(layer.wounds().find(0) && layer.wounds().find(0)->vertexMask==mask && restored==saved &&
+            restored.back().rope(),"Reentry changed a wound, regenerated loot or moved the rope");
+    require(room.release(),"Recreating settled contents woke the whole building");
 }
 
 void escapedCavityContents() {
@@ -769,6 +887,8 @@ int main() {
         layerOwnsPoseInvalidation();
         escapedRagdollsReleaseTheirOwners();
         detachedEscapeRetiresOwnerAbovePlane();
+        streamSeveredCorpse();
+        streamWoundedCorpse();
         escapedCavityContents(); cleanupConfigurationChecksExistingCorpses();
         renderChangesFollowBehavior();
         corpseMembership();

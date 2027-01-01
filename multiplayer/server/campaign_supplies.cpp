@@ -110,7 +110,7 @@ void CampaignSession::prepareSupplies(bool resume) {
     const auto supplies=supplyItems();
     for (const auto& supply:supplies)
         supplies_.push_back({"campaign_supply_"+std::to_string(supplies_.size()),supply.name,sites.at(supply.rack).stop});
-    // A held mission already restored every ground item through applyGround.
+    // A held mission already restored every ground item, including dormant contents.
     if (resume) return;
 
     auto& items=*scene_.groundItems;

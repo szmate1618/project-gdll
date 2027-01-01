@@ -328,6 +328,12 @@ void rugFloorClearance() {
         return pose.entry.item.prototype()==viewer::furnitureItem(viewer::FurnitureKind::Rug).prototype();
     });
     require(rug!=poses.end(),"A large residential room must receive a floor rug");
+    const auto& colliders=fixture.items.collisionBodies().colliders(rug->body.index);
+    require(rug->entry.item.inventory().model.parts.size()>1 && colliders.size()==1 &&
+            colliders.front().shape==viewer::PropColliderShape::Box && colliders.front().center==glm::vec3(0) &&
+            colliders.front().halfExtents==rug->body.halfExtents &&
+            colliders.front().materialId==viewer::propMaterialId("fiber"),
+            "The woven pattern must share a single smooth, full-size fiber collider");
     const auto floor=fixture.collision.staticGroundAt(rug->body.center.x,rug->body.center.z,-.1f,.1f);
     require(floor && rug->body.center.y-rug->body.halfExtents.y-floor->height < .01f,
         "A rug must start directly on the static floor rather than on an object or elevated furniture surface");

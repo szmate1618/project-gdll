@@ -7,14 +7,28 @@
 namespace viewer {
 class PhysicsWorld;
 class PhysicsScene;
+struct HouseFloorplan;
 // Owns hollow kinematic cavities and their loose grabbable contents.
 // Geometry is rebuilt on damage; normal movement changes only the rigid frame.
 class ZombieCavityPhysics {
 public:
     explicit ZombieCavityPhysics(std::shared_ptr<PhysicsWorld> world);
     ~ZombieCavityPhysics();
+    struct Saved {
+        struct Piece {
+            std::uint32_t key;
+            glm::vec3 center;
+            glm::quat rotation;
+        };
+        ZombieWoundRegion region;
+        std::vector<Piece> objects, rope;
+    };
+    // Include detached contents in the owner's eviction decision, even if
+    // the body itself is outside. Preserve empty regions after looting.
+    bool canUnload(std::size_t id, const HouseFloorplan& plan, bool ownerInside) const;
+    std::vector<Saved> capture(std::size_t id) const;
     void wound(std::size_t id, const AnimatedModel& asset, const ZombieWoundGeometry& geometry,
-               const ZombieWound& wound, const glm::mat4& frame, glm::vec3 velocity);
+               const ZombieWound& wound, const glm::mat4& frame, glm::vec3 velocity, const Saved* saved = nullptr);
     void move(std::size_t id, ZombieWoundRegion region, const glm::mat4& frame, float seconds);
     bool has(std::size_t id, ZombieWoundRegion region) const;
     void prepare(PhysicsScene* scene);

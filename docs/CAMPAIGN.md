@@ -161,6 +161,20 @@ on the clock of a fresh session, which starts at zero. Resetting a mission
 applies that same delay to the current clock. A saved deadline more than one
 shot interval ahead is stale, so the weapon is ready immediately.
 
+Checkpoints preserve broken and stretched door restraints even when the
+building is unloaded. Interior doors return closed when the building reloads.
+
+Furniture, dropped items, boxes and fallen operators in unloaded buildings
+stay in the checkpoint without running physics. Their bodies return after
+the building's floors load. Saving again before visiting preserves the
+original positions and IDs. A box removed from play stays removed, and
+looted rooms stay looted. Resuming inside a building loads its floors and
+contents before placing the returning operator.
+
+Settled zombie corpses can unload and return with the building during live
+play. Checkpoints omit dead zombies, so reopening a campaign leaves those
+enemies dead and removes their corpses.
+
 Broken windows keep their hinge angles and impact details. When you reopen
 a campaign or reset a mission, glass fragments are already settled on nearby
 surfaces. Fresh breaks still animate for players in the live session.

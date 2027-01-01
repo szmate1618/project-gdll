@@ -42,6 +42,8 @@ public:
     std::size_t activeCount() const;
     // Stable panel IDs; borrowed view invalidated by further activation.
     const std::vector<std::size_t>& activeDoors() const;
+    // Active doors plus inactive doors with permanent damage, including unloaded interiors.
+    std::vector<std::size_t> checkpointDoors() const;
     const DoorPanel& panel(std::size_t door) const; // Immutable closed geometry; stable door index.
     // Reserve stable IDs without geometry/bodies. Runtime panels use draw == SIZE_MAX
     // and are rendered by their owning streamed layer, rather than scene poses().

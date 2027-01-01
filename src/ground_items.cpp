@@ -30,6 +30,8 @@ std::vector<PropCollider> modelColliders(const Item& item,int quantity,bool nail
         const float radius=glm::length((bounds.maximum-bounds.minimum)*.5f);
         return {{PropColliderShape::Sphere,{},glm::vec3(radius),0}};
     }
+    if (!item.custom() && item.prototype()=="furniture_rug")
+        return {{PropColliderShape::Box,{},(bounds.maximum-bounds.minimum)*.5f,propMaterialId("fiber")}};
     std::vector<PropCollider> parts;
     const auto masses=itemPartMasses(model);
     for (std::size_t index=0;index<model.parts.size();++index) {
@@ -122,6 +124,12 @@ glm::vec3 GroundItems::boxSize(const Item& item, std::optional<WeaponItem> weapo
 }
 std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<WeaponItem> weapon,
     glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
+    const auto id = nextId_++;
+    spawn(id,item,quantity,weapon,center,velocity,rotation,angularVelocity);
+    return id;
+}
+void GroundItems::spawn(std::uint64_t id, const Item& item, int quantity, std::optional<WeaponItem> weapon,
+    glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
     BoxSpawnMotion motion;
     motion.velocity = velocity;
     motion.rotation = rotation;
@@ -149,7 +157,6 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
     }
     const bool modeled=!item.inventory().model.parts.empty() && !item.hasTag("canopy");
     const auto index = modeled ? bodies_.addCompound(center,modelColliders(item,quantity),motion) : bodies_.add(center,size,motion);
-    const auto id = nextId_++;
     try {
         if (item.hasTag("canopy")) canopies_.emplace(id,std::make_unique<Canopy>(bodies_.prop(index),replica_));
         entries_.push_back({id,item,quantity,weapon});
@@ -160,7 +167,13 @@ std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<Wea
         if (entries_.size()>index) entries_.pop_back();
         mounts_.erase(id); liquidOpenings_.erase(id); canopies_.erase(id); bodies_.remove(index); throw;
     }
-    return id;
+}
+void GroundItems::spawnSaved(const GroundItemPose& pose) {
+    const auto& entry = pose.entry;
+    auto center = pose.body.center;
+    if (!pose.panels.empty()) center -= pose.body.rotation*Canopy::panelOffset(Canopy::rootPanel);
+    spawn(entry.id,entry.item,entry.quantity,entry.weapon,center,{},pose.body.rotation,{});
+    if (!pose.panels.empty()) canopies_.at(entry.id)->synchronize(pose.panels);
 }
 std::uint64_t GroundItems::addDropped(const Item& item, int quantity, std::optional<WeaponItem> weapon,
     glm::vec3 center, const CollisionWorld& collision, const VehicleSeatRef* seat) {
@@ -504,12 +517,14 @@ void GroundItems::prepare(PhysicsScene& scene, DoorLayer* doors) {
     for (auto& [id,canopy] : canopies_) { (void)id; canopy->prepare(scene); }
     if (doors) for (std::size_t i=0; i<entries_.size(); ++i) doors->activateNear(bodies_.pose(i).center,8);
 }
+GroundItemPose GroundItems::pose(std::size_t index) const {
+    const auto canopy=canopies_.find(entries_[index].id);
+    return {entries_[index],bodies_.pose(index),canopy==canopies_.end() ? std::vector<BoxPose>{} : canopy->second->poses()};
+}
 std::vector<GroundItemPose> GroundItems::poses() const {
     std::vector<GroundItemPose> result;
-    for (std::size_t i=0; i<entries_.size(); ++i) {
-        const auto canopy=canopies_.find(entries_[i].id);
-        result.push_back({entries_[i],bodies_.pose(i),canopy==canopies_.end() ? std::vector<BoxPose>{} : canopy->second->poses()});
-    }
+    result.reserve(entries_.size());
+    for (std::size_t i=0; i<entries_.size(); ++i) result.push_back(pose(i));
     return result;
 }
 void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {

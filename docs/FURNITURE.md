@@ -40,11 +40,14 @@ storey-aware placement, walking clearance and persistence.
 `src/household_furniture.cpp` defines storage/appliances and
 `src/household_clutter.cpp` defines the smaller household models.
 `src/home_fixtures.cpp` adds sinks, bedside cabinets and wall fixtures;
-`src/home_decor.cpp` adds lamps, televisions, rugs, baskets and toys. Each visible component
-is a colored box, also used directly as a Box3D primitive in the body's compound
-collider. No textures or downloaded models are required. Coordinates are local
-Y-up metres, with the floor at Y=0 and the front toward +Z. Components have
-explicit masses; gaps beneath and between components remain open to collision.
+`src/home_decor.cpp` adds lamps, televisions, rugs, baskets and toys. The
+colored boxes normally double as Box3D primitives in the body's compound
+collider. A patterned rug has one smooth fiber box covering its full 14 mm
+thickness. The raised stripes and diamond remain visible without introducing
+contact edges under chair feet. No textures or downloaded models are required.
+Coordinates are local Y-up metres, with the floor at Y=0 and the front toward
++Z. Components have explicit masses. Gaps beneath and between components
+remain open to collision.
 
 The viewer and multiplayer server check for nearby players separately from
 [floorplan streaming](FLOORPLANS.md#streaming-and-multiplayer). For a house,
@@ -69,8 +72,12 @@ The [initial settling contacts](AUDIO.md#physical-impact-sounds) of newly placed
 items and crates are quiet. Compiled furniture uses `makeFurnitureItem` to
 bind a prototype to its `storage/furniture/<prototype>.acoustics.toml` profile
 for subsequent drops. TOML items keep their sound profiles beside their
-inventory definitions. Body positions retain streamed supporting floors while needed.
-Mission retries reset this population after clearing the previous ground items.
+inventory definitions. When the last player leaves, [interior streaming](FLOORPLANS.md)
+keeps the floors until the contents can safely unload together. Returning
+restores the saved poses, including stacked objects and wall mounts. The game
+creates bodies in increasing ground item ID order so a checkpoint or a change
+in storage slots cannot reverse the contact order of the dining set. A
+campaign checkpoint also remembers which rooms have issued their contents.
 Heavy pieces can be dragged with the existing force limit; furniture exceeding
 the lift limit cannot be transferred directly into a backpack.
 
@@ -92,8 +99,9 @@ their player positions into this same activation path; clients receive the
 authoritative physical objects.
 
 Circulation and structural geometry remain resident at building granularity.
-Unvisited flats create no physical furniture bodies; existing moved furniture
-continues to retain its supporting floors through the ground-item mechanism.
+Unvisited flats create no physical furniture bodies. On building eviction,
+visited flats keep their furnishing markers and their settled contents become
+records. Furniture moved to a different building follows its current location.
 
 Radiators and wall clocks require solid static wall geometry across their full
 back rectangles. `src/interior_wall_mount.cpp` rejects open room boundaries,

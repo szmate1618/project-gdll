@@ -138,6 +138,7 @@ void World::prepareMission() {
             campaign_->prepare(campaignRun_->completed,retry ? checkpoint_.deployedCount : players_.size(),
                                inherit ? &checkpoint_ : nullptr,keep);
             if (inherit && !keep) restoreEnvironment();
+            if (keep) fallen_.activate(scene_.physics,*scene_.floorplans);
             interiors_.setHouseClearance(campaign_->spawnClearance());
         }
         liveWorld_=true;
@@ -162,7 +163,7 @@ void World::prepareScenario() {
             const auto reserve=scene_.interiorZombies->reserveCount();
             scene_.interiorZombies=std::make_unique<viewer::InteriorZombies>(zombies.instances.size()-reserve,reserve);
         }
-        for (const auto& pose:scene_.groundItems->poses()) scene_.groundItems->erase(pose.entry.id);
+        scene_.groundItems->clear();
         for (const auto& pose:startingItems_)
             scene_.groundItems->add(pose.entry.item,pose.entry.quantity,pose.entry.weapon,pose.body.center,{},pose.body.rotation);
         for (std::size_t car=0;car<startingVehicles_.size();++car)

@@ -57,8 +57,9 @@ Each building has a bounded budget of 96 physical objects across all its
 storeys. Deterministic identity and the session seed choose the initial layout.
 `InteriorObjects` records the attempt even if a cramped room fits nothing.
 Moving or collecting contents and unloading/reentering a building cannot refill
-it. Ground-item support positions retain required streamed floors. Mission
-retry clears the previous items and resets the furnishing state.
+it. [Interior streaming](FLOORPLANS.md) keeps the floors while objects
+move or remain in use. Settled inventory unloads with the building and
+returns at its saved positions. A fresh scenario resets the furnishing state.
 
 In multiplayer, the server alone creates contents. Clients generate the same room topology and
 stable reserved interior-door IDs, then receive item identities,

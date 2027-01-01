@@ -23,14 +23,9 @@ void ZombieLayer::startLivingPose(std::size_t id) {
         // Give the stagger a new revision so late swing poses cannot replace it.
         physics_->world.releasePose(instance.ragdollHandle);
     } else {
-        const auto feet = glm::vec3(instance.restRoot[3]);
-        const float yaw = std::atan2(instance.restRoot[2].x, instance.restRoot[0].x);
-        RagdollPose reference, initial;
-        const auto handle = makeZombieRagdollPoses(instance, asset, reference, initial) ?
-            physics_->world.create(feet, yaw, {}, reference, initial) : physics_->world.create(feet, yaw, {});
+        physics_->createRig(instance, asset, {});
         try { physics_->livingRigs.try_emplace(id); }
-        catch (...) { physics_->world.destroy(handle); throw; }
-        instance.ragdollHandle = handle;
+        catch (...) { physics_->world.destroy(instance.ragdollHandle); throw; }
     }
     instance.activeRagdoll = instance.physicsRagdoll = true;
     instance.ragdollSleeping = false;

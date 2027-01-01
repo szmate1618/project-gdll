@@ -9,6 +9,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
@@ -216,6 +217,13 @@ void runtimeDoorLifetime() {
     doors.setRestraint(id, {.04f, false});
     doors.setAngle(id, .4f);
     const auto next = doors.reserveRuntimeDoors(100000);
+    const auto checkDamage = [&] {
+        auto saved = doors.checkpointDoors();
+        std::sort(saved.begin(), saved.end());
+        require(saved == std::vector<std::size_t>{first, id},
+                "Checkpoint must include each damaged door once and skip untouched slots");
+    };
+    checkDamage();
     require(next == id + 1 && doors.present(id) && doors.activeCount() == 1 &&
             doors.poses().empty() && doors.restraint(first).broken,
             "Growing the reservation must preserve active doors and distant damage");
@@ -223,14 +231,17 @@ void runtimeDoorLifetime() {
     doors.evictRuntimeDoor(id);
     doors.evictRuntimeDoor(id);
     world->step(1.f / 60);
+    checkDamage();
     require(!doors.present(id) && doors.activeCount() == 0 && doors.angle(id) == 0 &&
             doors.colliders({48,0,-2}, {52,2,2}).empty() && doors.restraint(id).maxFlexMeters == .04f,
             "Eviction must release the panel and physics while retaining damage");
     doors.installRuntimeDoor(id, panel);
+    checkDamage(); // Installed again, but still without a physics body.
     require(doors.restraint(id).maxFlexMeters == .04f && !doors.restraint(id).broken,
             "Reinstalling a door must restore its own damage");
     doors.setAngle(id, .3f);
     doors.reset();
+    require(doors.checkpointDoors().empty(), "Reset doors must leave no checkpoint records");
     require(doors.activeCount() == 0 && doors.present(id) && !doors.present(first) &&
             doors.restraint(id).maxFlexMeters == .025f && !doors.restraint(first).broken &&
             doors.restraint(first).maxFlexMeters == .025f && doors.count() == next + 100000,

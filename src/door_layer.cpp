@@ -282,6 +282,16 @@ std::vector<NoiseEvent> DoorLayer::takeNoises() {
 std::size_t DoorLayer::count() const { return impl_->exterior.size() + impl_->runtime.size(); }
 std::size_t DoorLayer::activeCount() const { return impl_->active.size(); }
 const std::vector<std::size_t>& DoorLayer::activeDoors() const { return impl_->active; }
+std::vector<std::size_t> DoorLayer::checkpointDoors() const {
+    auto ids = impl_->active;
+    for (std::size_t id = 0; id < count(); ++id) {
+        const auto state = restraint(id);
+        if (!state.broken && state.maxFlexMeters <= impl_->config.maxClosedFlexMeters) continue;
+        const auto* entry = impl_->find(id);
+        if (!entry || B3_IS_NULL(entry->body)) ids.push_back(id);
+    }
+    return ids;
+}
 const DoorPanel& DoorLayer::panel(std::size_t door) const { return impl_->geometry(door).panel; }
 
 std::size_t DoorLayer::reserveRuntimeDoors(std::size_t additional) {

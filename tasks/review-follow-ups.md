@@ -166,3 +166,16 @@ Numbers are stable identifiers for review follow-ups.
   blocked passage. Compare solo and group entry times with and without a
   barricade. Measure CPU cost in dense pursuit using the existing
   [neighbor search](../src/zombie_crowd_steering.cpp).
+
+- [ ] **19. Preserve zombie corpses across campaign saves.**
+  Save both active corpses and those in unloaded buildings. Extend the
+  [live streaming records](../src/zombie_scene_physics.cpp) with the actor
+  and pose data needed to rebuild each rig after a restart. Preserve wounds,
+  blood stains, severed limbs and remaining loose contents. Restore outdoor
+  bodies immediately and indoor bodies once their floors load.
+
+  Version and validate the [checkpoint format](../multiplayer/campaign_checkpoint.hpp).
+  Check that a heavily populated save fits the 15 MiB budget. Test saving
+  mid-fall and saving twice with an upstairs corpse unloaded. On return,
+  verify the body stays upstairs, the enemy stays dead and looted parts
+  stay gone.

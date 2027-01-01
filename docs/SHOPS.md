@@ -60,8 +60,9 @@ grabbing, dragging, inventory and multiplayer behavior, including lift limits.
 `InteriorObjects` furnishes a resident shop once per session when a player
 enters or comes within 3 m of the building. Moving or
 collecting merchandise does not refill the store, including after geometry
-eviction and reentry. Ground items retain their supporting floors; mission
-resets permit fresh population after the previous contents are cleared.
+eviction and reentry. [Interior streaming](FLOORPLANS.md) retains the
+supporting floors until the stock can unload together. A fresh scenario
+can populate the shop again after clearing the previous contents.
 
 ## Checks and previews
 
