@@ -308,14 +308,14 @@ void server(const char* map) {
     Scene scene(options); World world(scene);
     const auto first = world.join(), second = world.join();
     Command command; command.sequence = 1; command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 0, 240};
-    for (const auto& [item, definition] : world.players().at(first).inventory.items()) {
-        (void)definition;
-        command.inventoryActions.push_back({viewer::InventoryDragActionKind::PickUp,item,""});
-    }
+    const auto& inventory = world.players().at(first).inventory;
+    const auto grenade = test::startingItems(scene.initialInventory, inventory).at("he_grenade");
+    const auto original = inventory.placements().at(grenade);
+    command.inventoryActions.push_back({viewer::InventoryDragActionKind::PickUp, grenade, ""});
     for (int retry = 0; retry < 3; ++retry) world.submit(first, Commands{{command}});
     for (int i = 0; i < 10; ++i) world.step();
     const auto proposal = world.snapshot(second).sleepPlan;
-    require(world.players().at(first).inventory.held().has_value(), "Sleep fixture did not start a reversible inventory drag");
+    require(inventory.held() && inventory.held()->item == grenade, "Sleep fixture did not start a reversible inventory drag");
     require(proposal.proposer == first && proposal.minutes == 240 && proposal.revision == 1, "Suggestion missing from other player's snapshot");
     command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Guard, proposal.revision, 30};
     command.inventoryActions.clear();
@@ -323,7 +323,10 @@ void server(const char* map) {
     for (int i = 0; i < 10; ++i) world.step();
     require(world.snapshot(first).sleepPlan.ready(), "Remote guard response did not reach proposer");
     require(world.snapshot(first).sleepPlan.sleeping && world.simulationRate() == 30, "Guarded sleep must permit acceleration");
-    require(!world.players().at(first).inventory.held(), "Sleep left an unfinished inventory transaction attached to the player");
+    require(!inventory.held(), "Sleep left an unfinished inventory transaction attached to the player");
+    const auto& restored = inventory.placements().at(grenade);
+    require(restored.storage == original.storage && restored.x == original.x && restored.y == original.y &&
+            restored.rotation == original.rotation, "Sleep failed to restore the dragged grenade to its original cell");
     auto& sleeper = const_cast<ServerPlayer&>(world.players().at(first));
     auto& guard = const_cast<ServerPlayer&>(world.players().at(second));
     sleeper.vitals.healthState().addInjury({viewer::InjuryBodyPart::Head, viewer::InjuryType::Bruise, .2f});

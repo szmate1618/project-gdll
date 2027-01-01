@@ -402,7 +402,7 @@ struct Hud::Impl {
                         const bool consumed = hotbar.process(event, width, height, presentation,
                             screen == HudScreen::Inventory && inventoryInteraction->dragging());
                         if (!consumed && screen == HudScreen::Inventory)
-                            inventoryInteraction->process({event}, width, height, presentation, state.seconds, state.feet, state.forward, false);
+                            inventoryInteraction->process(state, {event}, width, height, presentation, false);
                         auto shortcuts = hotbar.takeActions();
                         menuInventoryActions.insert(menuInventoryActions.end(), shortcuts.begin(), shortcuts.end());
                         if (screen == HudScreen::Inventory) {
@@ -411,7 +411,7 @@ struct Hud::Impl {
                         }
                     }
                     if (screen == HudScreen::Inventory)
-                        inventoryInteraction->process({}, width, height, presentation, state.seconds, state.feet, state.forward);
+                        inventoryInteraction->process(state, {}, width, height, presentation);
                 }
                 else if (screen == HudScreen::Map) mapView->process(events, width, height, presentation, state);
                 itemPreviews->bind(*screens.at(static_cast<std::size_t>(screen) - 1));

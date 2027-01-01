@@ -364,6 +364,14 @@ void firearmPose(Wire& w, viewer::FirearmPose& pose) {
         if (glm::length(pose.slope) > .1f) throw std::runtime_error("Invalid sight offset");
     } else pose.slope = {};
 }
+void inventoryCell(Wire& w, viewer::InventoryDragAction& action) {
+    w.text(action.storage, 192);
+    if (!w.reading && (action.x < 0 || action.x > 15 || action.y < 0 || action.y > 15))
+        throw std::runtime_error("Invalid inventory cell");
+    auto x = static_cast<std::uint8_t>(action.x), y = static_cast<std::uint8_t>(action.y);
+    w.integer(x); w.integer(y); action.x = x; action.y = y;
+    if (x > 15 || y > 15) throw std::runtime_error("Invalid inventory cell");
+}
 void command(Wire& w, Command& c) {
     w.integer(c.sequence); w.number(c.movement.forward); w.number(c.movement.right);
     w.number(c.movement.yawDegrees); w.number(c.pitch);
@@ -438,25 +446,34 @@ void command(Wire& w, Command& c) {
         case viewer::InventoryDragActionKind::SetGripBegin:
         case viewer::InventoryDragActionKind::HandRelease: break;
         case viewer::InventoryDragActionKind::Rotate: {
+            w.integer(action.item);
+            if (!action.item) throw std::runtime_error("Missing rotated item");
             auto turns = static_cast<std::uint8_t>((action.turns % 4 + 4) % 4);
             w.integer(turns);
             if (turns > 3) throw std::runtime_error("Invalid inventory rotation");
             action.turns = turns;
             break;
         }
-        case viewer::InventoryDragActionKind::TakeGround:
+        case viewer::InventoryDragActionKind::TakeGround: {
             w.integer(action.ground);
-            { auto rotation = static_cast<std::uint8_t>(action.turns); w.integer(rotation);
-              if (rotation > 3) throw std::runtime_error("Invalid ground rotation");
-              action.turns = rotation; }
-            [[fallthrough]];
+            auto rotation = static_cast<std::uint8_t>(action.turns); w.integer(rotation);
+            if (rotation > 3) throw std::runtime_error("Invalid ground rotation");
+            action.turns = rotation;
+            inventoryCell(w, action);
+            break;
+        }
         case viewer::InventoryDragActionKind::Drop: {
-            w.text(action.storage, 192);
-            if (!w.reading && (action.x < 0 || action.x > 15 || action.y < 0 || action.y > 15))
-                throw std::runtime_error("Invalid inventory cell");
-            auto x = static_cast<std::uint8_t>(action.x), y = static_cast<std::uint8_t>(action.y);
-            w.integer(x); w.integer(y); action.x = x; action.y = y;
-            if (x > 15 || y > 15) throw std::runtime_error("Invalid inventory cell");
+            using Drop = viewer::InventoryDrop;
+            w.integer(action.item);
+            auto& expected = action.expectedDrop;
+            auto result = static_cast<std::uint8_t>(expected.result);
+            w.integer(result); w.integer(expected.displaced);
+            expected.result = static_cast<Drop>(result);
+            if (!action.item || expected.displaced == action.item ||
+                (expected.result != Drop::Free && expected.result != Drop::Swap && expected.result != Drop::Merge) ||
+                (expected.result == Drop::Free) != (expected.displaced == 0))
+                throw std::runtime_error("Invalid inventory drop");
+            inventoryCell(w, action);
             break;
         }
         case viewer::InventoryDragActionKind::DropGround:

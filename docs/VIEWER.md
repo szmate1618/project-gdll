@@ -393,7 +393,8 @@ to drop it physically. Weapons use their actual models. Ammo stacks use small
 olive boxes. Dropping commits the placement chain
 and removes the item from usable equipment/ammo. Click a ground item, then a
 free, compatible inventory footprint, to acquire it. Ground transfers are
-immediate; moves between carried compartments retain their access timers.
+immediate once any reload or weapon switch finishes. You can still move items
+between carried compartments during either action. Their access timers apply.
 Right-click or leaving the screen before placing a ground item leaves it in the
 world. Multiplayer checks reach and ownership on the server; another player's
 pickup can invalidate an item shown locally. Grabbable scenery props are separate

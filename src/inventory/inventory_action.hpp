@@ -1,6 +1,6 @@
 #pragma once
 
-#include "item_id.hpp"
+#include "inventory_drag.hpp"
 #include <string>
 #include <cstdint>
 #include <glm/vec2.hpp>
@@ -8,7 +8,7 @@
 
 namespace viewer {
 // User inventory and shortcut operations replayed on the authoritative server.
-// Timed completions and displaced items follow from these operations.
+// Timed completions and automatic pickups follow from these operations.
 enum class InventoryDragActionKind { PickUp, Rotate, Drop, Cancel, DropGround, TakeGround, HandPickUp, HandStore, HandRelease, TreatInjury,
     PickUpBackpack, EquipGround, DiscardEquipped, HandGrabWorld, HandEndDrag, SetGripBegin, AssignShortcut, SwapShortcuts };
 struct InventoryDragAction {
@@ -21,5 +21,12 @@ struct InventoryDragAction {
     // Local HUD input in window fractions. Multiplayer sends the resulting command ray.
     std::optional<glm::vec2> releasePointer{};
     std::string skill{}; // AssignShortcut only, mutually exclusive with item.
+    InventoryDropCheck expectedDrop{}; // Drop only. The server must see the same destination.
+
+    static InventoryDragAction drop(ItemId item, const std::string& storage, int x, int y, InventoryDropCheck expected) {
+        InventoryDragAction action{InventoryDragActionKind::Drop, item, storage, x, y};
+        action.expectedDrop = expected;
+        return action;
+    }
 };
 } // namespace viewer

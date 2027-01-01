@@ -1,4 +1,5 @@
 #include "inventory_interaction.hpp"
+#include "hud.hpp"
 #include "inventory_view.hpp"
 #include "action_hotbar.hpp"
 #include "item_previews.hpp"
@@ -109,8 +110,8 @@ void InventoryInteraction::setGround(GroundItems& ground, Weapons& weapons, cons
     ground_ = &ground; weapons_ = &weapons; collision_ = &collision;
     groundSignature_.clear();
 }
-void InventoryInteraction::refreshGround() {
-    nearby_ = ground_ ? ground_->nearby(feet_) : std::vector<GroundItem>{};
+void InventoryInteraction::refreshGround(glm::vec3 feet) {
+    nearby_ = ground_ ? ground_->nearby(feet) : std::vector<GroundItem>{};
     std::string signature = "ground";
     for (const auto& item : nearby_) signature += "/" + std::to_string(item.id) + ":" + std::to_string(item.quantity);
     if (signature != groundSignature_) {
@@ -132,6 +133,15 @@ void InventoryInteraction::details() {
     }
     const auto found = std::find_if(nearby_.begin(), nearby_.end(), [&](const auto& entry) { return entry.id == hovered.ground; });
     populateInventoryDetails(document_, inventory_, hovered.item, found == nearby_.end() ? nullptr : &*found, weapons_);
+}
+const char* InventoryInteraction::groundBlockReason(const HudState& state, const Hit& hovered) const {
+    // Clicking the ground again just cancels a ground selection.
+    const bool transfer = groundHeld_ ? hovered.storage != "ground" : hovered.storage == "ground";
+    if (!transfer || hovered.storage.empty()) return nullptr;
+    // Multiplayer replicates weapon timers separately from the inventory's magazines.
+    if (state.reloadRemaining > 0) return "Wait for the reload to finish";
+    if (state.weaponSwitchRemaining > 0) return "Wait for the weapon switch to finish";
+    return nullptr;
 }
 bool InventoryInteraction::canTake(const Hit& hovered) const {
     if (!groundHeld_ || hovered.storage.empty() || hovered.storage == "ground") return false;
@@ -162,20 +172,21 @@ void InventoryInteraction::rotate(int turns) {
     actions_.push_back({InventoryDragActionKind::Rotate, held.item, "", 0, 0, turns});
     details();
 }
-void InventoryInteraction::ghost() {
+void InventoryInteraction::ghost(const HudState& state) {
     progress_->SetProperty("display", "none");
     const auto hint = [&](const char* text) {
         auto* help = document_.GetElementById("inventory-help");
         if (help->GetInnerRML() != text) help->SetInnerRML(text);
     };
+    const auto hovered = hit();
+    const auto* blocked = groundBlockReason(state, hovered);
     if (!drag_.held() && !groundHeld_) {
         ghost_->SetProperty("display", "none");
-        hint("Click to move · Scroll to rotate · Right-click to cancel");
+        hint(blocked && hovered.ground ? blocked : "Click to move · Scroll to rotate · Right-click to cancel");
         return;
     }
     const auto held = groundHeld_ ? HeldInventoryItem{groundHeld_->item.id(), groundRotation_} : *drag_.held();
     const bool placeholder = !groundHeld_ && inventory_.placeholders().count(held.item);
-    const auto hovered = hit();
     InventoryDropCheck check;
     float left = x_ - anchorX_ * cellWidth_, top = y_ - anchorY_ * cellHeight_;
     if (drag_.pending() && destinationGrid_) {
@@ -193,7 +204,8 @@ void InventoryInteraction::ghost() {
         cellWidth_ = hovered.cellWidth; cellHeight_ = hovered.cellHeight;
         left = hovered.left + (hovered.x - anchorX_) * cellWidth_;
         top = hovered.top + (hovered.y - anchorY_) * cellHeight_;
-        if (groundHeld_) check.result = canTake(hovered) || hovered.storage == "ground" ? InventoryDrop::Free : InventoryDrop::Rejected;
+        if (blocked) check.result = InventoryDrop::Rejected;
+        else if (groundHeld_) check.result = canTake(hovered) || hovered.storage == "ground" ? InventoryDrop::Free : InventoryDrop::Rejected;
         else if (hovered.storage == "ground") check.result = ground_ && drag_.canRelease() ? InventoryDrop::Free : InventoryDrop::Rejected;
         else check = drag_.preview(hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_);
     }
@@ -204,6 +216,7 @@ void InventoryInteraction::ghost() {
     else if (placeholder) hint("Consumed · Place in storage or right-click to cancel");
     else if (hovered.shortcut >= 0 && check.result == InventoryDrop::Free) hint("Assign to shortcut");
     else if (hovered.storage.empty()) hint("Choose a destination · Right-click to cancel");
+    else if (blocked) hint(blocked);
     else if (check.result == InventoryDrop::Rejected) hint("Cannot place here · Scroll to rotate");
     else if (check.result == InventoryDrop::Swap) hint("Click to swap items");
     else if (check.result == InventoryDrop::Merge) hint("Click to merge stacks");
@@ -268,11 +281,10 @@ void InventoryInteraction::cancel() {
     ghost_->SetProperty("display", "none");
     progress_->SetProperty("display", "none");
 }
-void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, int width, int height,
-    const PresentationViewport& presentation, double seconds, glm::vec3 feet, glm::vec3 forward, bool advanceTime) {
-    feet_ = feet; forward_ = forward;
-    const double elapsed = advanceTime ? elapsedSinceUpdate(seconds) : 0;
-    refreshGround();
+void InventoryInteraction::process(const HudState& state, const std::vector<HudPointerEvent>& events, int width, int height,
+    const PresentationViewport& presentation, bool advanceTime) {
+    const double elapsed = advanceTime ? elapsedSinceUpdate(state.seconds) : 0;
+    refreshGround(state.feet);
     if (displayedItemCount_ != inventory_.items().size()) refresh();
     refreshInventoryQuantities(document_, inventory_, weapons_);
     bool advancePending = bool(drag_.pending());
@@ -310,29 +322,30 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
             if (drag_.pending()) break;
             const auto hovered = hit();
             if (hovered.shortcut >= 0) { assignShortcut(hovered.shortcut); break; }
+            if (groundBlockReason(state, hovered)) break;
             if (groundHeld_) {
                 if (hovered.storage == "ground") groundHeld_.reset();
                 else if (canTake(hovered) && ground_->take(groundHeld_->id, inventory_, *weapons_,
-                    {hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_, groundRotation_}, feet_)) {
+                    {hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_, groundRotation_}, state.feet)) {
                     actions_.push_back({InventoryDragActionKind::TakeGround, 0, hovered.storage,
                         hovered.x - anchorX_, hovered.y - anchorY_, groundRotation_ / 90, groundHeld_->id});
                     groundHeld_.reset();
-                    refresh(); refreshGround();
+                    refresh(); refreshGround(state.feet);
                 }
             } else if (drag_.held()) {
                 const auto item = drag_.held()->item;
                 if (hovered.storage == "ground") {
-                    if (ground_ && ground_->drop(inventory_, drag_, *weapons_, feet_, forward_, *collision_)) {
+                    if (ground_ && ground_->drop(inventory_, drag_, *weapons_, state.feet, state.forward, *collision_)) {
                         actions_.push_back({InventoryDragActionKind::DropGround, item, "", 0, 0, 0});
-                        refresh(); refreshGround();
+                        refresh(); refreshGround(state.feet);
                     }
                 } else {
                     const auto check = drag_.drop(hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_);
                     if (check.result != InventoryDrop::Rejected) {
-                        actions_.push_back({InventoryDragActionKind::Drop, item, hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_});
+                        actions_.push_back(InventoryDragAction::drop(item, hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_, check));
                         if (drag_.pending()) {
                             destinationGrid_ = hovered.grid;
-                            if (std::isfinite(seconds)) lastSeconds_ = seconds;
+                            if (std::isfinite(state.seconds)) lastSeconds_ = state.seconds;
                         }
                         else if (drag_.held()) anchorX_ = anchorY_ = 0;
                         wheel_ = 0;
@@ -371,6 +384,6 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
         refresh();
     }
     details();
-    ghost();
+    ghost(state);
 }
 } // namespace viewer

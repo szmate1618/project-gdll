@@ -8,13 +8,14 @@
 
 namespace Rml { class Element; class ElementDocument; }
 namespace viewer {
+struct HudState;
 struct PresentationViewport;
 // RmlUi adapter for click-to-move storage and ground transfers. Borrows the document and player inventory. Input is consumed on the rendering thread.
 class InventoryInteraction {
 public:
     InventoryInteraction(Rml::ElementDocument& document, PlayerInventory& inventory);
-    void process(const std::vector<HudPointerEvent>& events, int width, int height,
-        const PresentationViewport& presentation, double seconds, glm::vec3 feet = {}, glm::vec3 forward = {0,0,-1}, bool advanceTime = true);
+    void process(const HudState& state, const std::vector<HudPointerEvent>& events, int width, int height,
+        const PresentationViewport& presentation, bool advanceTime = true);
     void setGround(GroundItems& ground, Weapons& weapons, const CollisionWorld& collision);
     void close();
     void advanceHidden(double seconds);
@@ -35,11 +36,12 @@ private:
     Hit hit() const;
     double elapsedSinceUpdate(double seconds);
     void refresh();
-    void ghost();
+    void ghost(const HudState& state);
     void rotate(int turns);
     bool assignShortcut(int slot);
     void details();
-    void refreshGround();
+    void refreshGround(glm::vec3 feet);
+    const char* groundBlockReason(const HudState& state, const Hit& hovered) const;
     bool canTake(const Hit& hit) const;
     GroundItems* ground_ = nullptr;
     Weapons* weapons_ = nullptr;
@@ -50,7 +52,6 @@ private:
     std::string groundSignature_;
     std::string ghostMarkup_;
     int groundRotation_ = 0;
-    glm::vec3 feet_{0}, forward_{0,0,-1};
     Rml::ElementDocument& document_;
     PlayerInventory& inventory_;
     InventoryDrag drag_;

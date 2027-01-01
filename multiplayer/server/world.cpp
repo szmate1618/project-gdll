@@ -83,13 +83,13 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
     if (player.interaction.takeNailDriven())
         player.handInventory.finishCraftingPlacement(player.interaction,*scene.groundItems,player.weapons);
     const auto camera = viewer::interactionCamera(player.camera,command.interactionDirection);
+    auto& drag = player.inventoryDrag;
     while (!player.pendingInventoryActions.empty()) {
         const auto& action = player.pendingInventoryActions.front();
+        const bool holdingItem = drag.held() && drag.held()->item == action.item;
         // Network jitter can deliver the next locally completed move before
         // its server timer finishes. Preserve action order across that timer.
-        if (player.inventoryDrag.pending() &&
-            (action.kind != viewer::InventoryDragActionKind::Cancel ||
-             action.item != player.inventoryDrag.held()->item)) break;
+        if (drag.pending() && (action.kind != viewer::InventoryDragActionKind::Cancel || !holdingItem)) break;
         if (player.handInventory.active() && action.kind != viewer::InventoryDragActionKind::HandStore &&
             action.kind != viewer::InventoryDragActionKind::HandRelease &&
             action.kind != viewer::InventoryDragActionKind::HandGrabWorld &&
@@ -136,7 +136,7 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
                 scene.groundItems->discard(player.weapons, player.inventory, player.camera, *scene.collision, player.velocity);
             break;
         case viewer::InventoryDragActionKind::TreatInjury:
-            if (!player.inventoryDrag.held() &&
+            if (!drag.held() &&
                 viewer::applyMedicalItem(player.vitals.healthState(), player.inventory, action.item, action.injury))
                 player.controller.setMovementHealth(player.vitals.healthState());
             break;
@@ -172,17 +172,31 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
         case viewer::InventoryDragActionKind::HandRelease:
             player.handInventory.release(player.interaction, *scene.groundItems, player.weapons);
             break;
-        case viewer::InventoryDragActionKind::PickUp: player.inventoryDrag.pickUp(action.item); break;
-        case viewer::InventoryDragActionKind::Rotate: player.inventoryDrag.rotate(action.turns); break;
-        case viewer::InventoryDragActionKind::Drop: player.inventoryDrag.drop(action.storage, action.x, action.y); break;
-        case viewer::InventoryDragActionKind::Cancel: player.inventoryDrag.cancel(); break;
+        case viewer::InventoryDragActionKind::PickUp:
+            if (!drag.pickUp(action.item)) drag.cancel();
+            break;
+        case viewer::InventoryDragActionKind::Rotate:
+            if (holdingItem) drag.rotate(action.turns);
+            else drag.cancel();
+            break;
+        case viewer::InventoryDragActionKind::Drop: {
+            // A rejected earlier transfer can turn a predicted free cell into
+            // a swap. Roll back the unfinished chain so the owner can resync.
+            const auto actual = drag.preview(action.storage, action.x, action.y);
+            if (!holdingItem || actual.result == viewer::InventoryDrop::Rejected ||
+                actual.result != action.expectedDrop.result || actual.displaced != action.expectedDrop.displaced)
+                drag.cancel();
+            else drag.drop(action.storage, action.x, action.y);
+            break;
+        }
+        case viewer::InventoryDragActionKind::Cancel: drag.cancel(); break;
         case viewer::InventoryDragActionKind::DropGround:
-            if (player.inventoryDrag.held() && player.inventoryDrag.held()->item == action.item && !player.weaponSwitch.pending())
-                scene.groundItems->drop(player.inventory, player.inventoryDrag, player.weapons,
+            if (holdingItem && !player.weaponSwitch.pending())
+                scene.groundItems->drop(player.inventory, drag, player.weapons,
                     player.controller.feet(), player.camera.direction(), *scene.collision,seats.cabinSeat(id));
             // A rejected world transfer must restore the held item, otherwise
             // a predicted client completion can leave the server stuck in hand.
-            if (player.inventoryDrag.held()) player.inventoryDrag.cancel();
+            if (drag.held()) drag.cancel();
             break;
         case viewer::InventoryDragActionKind::TakeGround:
             if (!onFoot && campaign && campaign->requiresOnFootPickup(action.ground)) break;

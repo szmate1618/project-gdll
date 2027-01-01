@@ -981,6 +981,11 @@ int main(int argc, char** argv) {
             const auto front = corner(spare), top = corner(source);
             // Rotate around the top-left grabbed cell to keep that cell under the pointer.
             click(front); hud.mouseWheel(-1); click(top);
+            const auto swap = hud.takeInventoryActions();
+            require(swap.size() == 3 && swap[1].kind == viewer::InventoryDragActionKind::Rotate && swap[1].item == spare &&
+                    swap[2].kind == viewer::InventoryDragActionKind::Drop && swap[2].item == spare &&
+                    swap[2].expectedDrop.result == viewer::InventoryDrop::Swap && swap[2].expectedDrop.displaced == source,
+                    "The drag must identify both items before the timed swap completes");
             require(inventory.held() && inventory.held()->item == spare && inventory.consumeGrenade(source),
                     "Could not consume the swap target");
             hud.pointerMove(.75f, .6f); page.seconds += .2; draw();
@@ -1898,6 +1903,22 @@ int main(int argc, char** argv) {
                     inventoryPage->GetElementById("inventory-quantity")->GetInnerRML() == expected;
             };
             require(grenadeCountIs("1"), "A loaded grenade must show one in its cell and details");
+            // A multiplayer snapshot can report a reload while the inventory's
+            // magazine replica has no local reload running.
+            state.reloadRemaining = 1;
+            click(grenade.x, grenade.y);
+            const auto blocked = click(940, 400);
+            require(!weapons.reloading() && inventory.held() && inventory.held()->item == loadoutId("he_grenade") &&
+                    ground.count() == 0 && inventoryPage->GetElementById("inventory-help")->GetInnerRML() == "Wait for the reload to finish",
+                    "A known reload must block the predicted ground drop and explain why");
+            if (argc > 1) capture((std::string(argv[1]) + "-ground-busy.ppm").c_str(), blocked, 1280, 720);
+            click(grenade.x, grenade.y);
+            const auto returned = hud.takeInventoryActions();
+            require(!inventory.held() && returned.size() == 2 && returned[0].kind == viewer::InventoryDragActionKind::PickUp &&
+                    returned[1].kind == viewer::InventoryDragActionKind::Drop && returned[1].item == loadoutId("he_grenade") &&
+                    returned[1].expectedDrop.result == viewer::InventoryDrop::Free && !returned[1].expectedDrop.displaced,
+                    "Reloading must still allow returning the grenade to storage without sending a ground drop");
+            state.reloadRemaining = 0;
             weapons.synchronizeOwnership(inventory, 4, 1, loadoutId("he_grenade"));
             viewer::WeaponReload reload;
             weapons.trigger(true);
@@ -1934,7 +1955,14 @@ int main(int argc, char** argv) {
             if (argc>1) capture((std::string(argv[1])+"-ground.ppm").c_str(), dropped,1280,720);
             click(914,385); hud.pointerButton(1,true); draw();
             require(ground.count()==1 && !inventory.owns(loadoutId("pistol")), "Cancelling a ground pickup must leave the world item intact");
-            click(914,385); click(pistol.x,pistol.y);
+            click(914,385);
+            state.weaponSwitchRemaining = 1;
+            click(pistol.x,pistol.y);
+            require(ground.count() == 1 && !inventory.owns(loadoutId("pistol")) &&
+                    inventoryPage->GetElementById("inventory-help")->GetInnerRML() == "Wait for the weapon switch to finish",
+                    "A weapon switch after selecting a ground item must block acquisition");
+            state.weaponSwitchRemaining = 0;
+            click(pistol.x,pistol.y);
             require(ground.count()==0 && inventory.owns(loadoutId("pistol")) && weapons.state(0).loaded==12,
                 "A second click must transfer a ground weapon into the selected inventory cells");
             const auto actions = hud.takeInventoryActions();

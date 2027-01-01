@@ -413,16 +413,22 @@ and cooldown through switches, ground transfers and owner snapshots. Spare
 rounds are shared by ammo type. Picking up another player's weapon preserves
 its ID even when the recipient carries the same model.
 
-Multiplayer replays sequenced inventory
-pickup, rotation, placement and cancellation through the server's `InventoryDrag`.
+Multiplayer replays sequenced pickups, rotations, placements and cancellations
+through the server's `InventoryDrag`. The HUD uses the latest reload and weapon
+switch timers to block ground transfers while allowing storage moves.
+Rotations and drops identify the held item. A storage drop also carries the
+client's expected result (free, swap or merge) and the other item's ID, or zero
+for an empty destination. After any earlier placement timer finishes, the
+server checks these against the current hand and `InventoryDrag::preview()`.
+A mismatch or failed pickup cancels the unfinished chain. This prevents a
+rejected ground drop from turning a later placement into an unintended swap.
+
 Snapshots update quantities during moves. While a move is open, the owner's
 snapshots report a count of zero for each consumed reserve ID. The client
 retains a counted stack at zero and shows an empty frame for an individual
 reserve. Frames stay out of complete inventory records and campaign saves.
 Complete ownership and ground corrections wait until queued operations are
-acknowledged and both placement transactions are idle. The protocol version changes
-with this dynamic ownership format.
-New actions wait behind an earlier server placement timer. Placements and stack
+acknowledged and both placement transactions are idle. Placements and stack
 changes last for the session and do not rewrite TOML.
 
 The configuration formats and tag restrictions remain documented in

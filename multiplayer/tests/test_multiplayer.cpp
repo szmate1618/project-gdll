@@ -211,11 +211,12 @@ void protocol() {
     Command inventoryCommand; inventoryCommand.sequence = 1; inventoryCommand.objectHandling = true; inventoryCommand.throwHeld = true;
     inventoryCommand.preserveEquippedSlot = true;
     inventoryCommand.gripScroll = -2.5f;
+    constexpr viewer::ItemId moving = (1ull << 40) + 1, target = (1ull << 48) + 1;
     inventoryCommand.inventoryActions = {
-        {viewer::InventoryDragActionKind::PickUp, loadoutId("pistol_rounds_1"), "", 0, 0, 0},
-        {viewer::InventoryDragActionKind::Rotate, 0, "", 0, 0, -1},
-        {viewer::InventoryDragActionKind::Drop, 0, "body/chest_pouch/pouch", 1, 0, 0},
-        {viewer::InventoryDragActionKind::Cancel, loadoutId("pistol_rounds_1"), "", 0, 0, 0},
+        {viewer::InventoryDragActionKind::PickUp, moving, ""},
+        {viewer::InventoryDragActionKind::Rotate, moving, "", 0, 0, -1},
+        viewer::InventoryDragAction::drop(moving, "body/chest_pouch/pouch", 1, 0, {viewer::InventoryDrop::Swap, target}),
+        {viewer::InventoryDragActionKind::Cancel, moving, ""},
         {viewer::InventoryDragActionKind::PickUpBackpack, 0, ""},
         {viewer::InventoryDragActionKind::EquipGround, 0, ""},
         {viewer::InventoryDragActionKind::DiscardEquipped, 0, ""}};
@@ -225,14 +226,28 @@ void protocol() {
             inventoryCommands.commands[0].preserveEquippedSlot &&
             inventoryCommands.commands[0].gripScroll == -2.5f &&
             inventoryCommands.commands[0].inventoryActions.size() == 7 &&
-            inventoryCommands.commands[0].inventoryActions[0].item == loadoutId("pistol_rounds_1") &&
+            inventoryCommands.commands[0].inventoryActions[0].item == moving &&
+            inventoryCommands.commands[0].inventoryActions[1].item == moving &&
             inventoryCommands.commands[0].inventoryActions[1].turns == 3 &&
+            inventoryCommands.commands[0].inventoryActions[2].item == moving &&
+            inventoryCommands.commands[0].inventoryActions[2].expectedDrop.result == viewer::InventoryDrop::Swap &&
+            inventoryCommands.commands[0].inventoryActions[2].expectedDrop.displaced == target &&
             inventoryCommands.commands[0].inventoryActions[2].x == 1 &&
-            inventoryCommands.commands[0].inventoryActions[3].item == loadoutId("pistol_rounds_1") &&
+            inventoryCommands.commands[0].inventoryActions[3].item == moving &&
             inventoryCommands.commands[0].inventoryActions[4].kind == viewer::InventoryDragActionKind::PickUpBackpack &&
             inventoryCommands.commands[0].inventoryActions[5].kind == viewer::InventoryDragActionKind::EquipGround &&
             inventoryCommands.commands[0].inventoryActions[6].kind == viewer::InventoryDragActionKind::DiscardEquipped,
             "Command lost inventory action order or values");
+    const auto rejectDrag = [&](viewer::InventoryDragAction action) {
+        Command invalid; invalid.sequence = 1; invalid.inventoryActions = {action};
+        rejects([&] { encode(Commands{{invalid}}); }, "Invalid inventory drag encoded");
+    };
+    using Drop = viewer::InventoryDrop;
+    rejectDrag({viewer::InventoryDragActionKind::Rotate, 0, "", 0, 0, 1});
+    rejectDrag(viewer::InventoryDragAction::drop(0, "pouch", 0, 0, {Drop::Free}));
+    for (viewer::InventoryDropCheck invalid : {viewer::InventoryDropCheck{}, {Drop::Free, target},
+            {Drop::Swap, 0}, {Drop::Merge, moving}})
+        rejectDrag(viewer::InventoryDragAction::drop(moving, "pouch", 0, 0, invalid));
     auto invalidReload = s; invalidReload.players[0].reloadRemaining = 5;
     rejects([&] { encode(invalidReload); }, "Reload progress beyond duration accepted");
     {
@@ -2261,6 +2276,118 @@ void serverReloadDuringMove(const std::filesystem::path& asset) {
                 "Cancellation or disconnection left a stale placement or reversed the reload");
     }
 }
+void serverInventoryDragIntent(const std::filesystem::path& asset) {
+    using namespace multiplayer;
+    using Action = viewer::InventoryDragAction;
+    using Kind = viewer::InventoryDragActionKind;
+    using Drop = viewer::InventoryDrop;
+    Options options; options.map = asset; options.trees = options.forests = options.birds = false;
+    options.zombieCount = options.dogCount = 0;
+    Scene scene(options); clearExampleLiquids(scene); scene.model = ground();
+    scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model);
+    scene.spawnEye = {0, 1.7f, 0};
+    World world(scene); const auto id = world.join();
+    const auto& player = world.players().at(id);
+    for (int i = 0; i < 5; ++i) world.step();
+    std::uint64_t sequence = 0;
+    const auto send = [&](Command command) {
+        command.sequence = ++sequence;
+        command.preserveEquippedSlot = true;
+        reportFire(command);
+        const auto bytes = encode(Commands{{command}});
+        world.submit(id, std::get<Commands>(decode(bytes.data(), bytes.size())));
+        world.step();
+        require(player.resolved == sequence, "Inventory input was not processed");
+    };
+    const auto replay = [&](std::vector<Action> actions) {
+        Command command; command.inventoryActions = std::move(actions);
+        send(command);
+    };
+    const auto ids = test::startingItems(scene.initialInventory, player.inventory);
+    const auto a = ids.at("he_grenade"), b = ids.at("he_grenade_2"), c = ids.at("he_grenade_3");
+    const auto original = player.inventory.placements();
+    const auto inCell = [&](const viewer::PlayerInventory& inventory, viewer::ItemId item, viewer::ItemId originalItem) {
+        const auto& cell = original.at(originalItem);
+        const auto& placement = inventory.placements().at(item);
+        return placement.storage == cell.storage && placement.x == cell.x && placement.y == cell.y &&
+            placement.rotation == cell.rotation;
+    };
+    const auto restored = [&] {
+        const auto state = world.snapshot(id).players.front();
+        return !state.inventoryDragging && state.inventoryState && state.resolved == sequence &&
+            inCell(player.inventory, a, a) && inCell(player.inventory, b, b) && inCell(player.inventory, c, c);
+    };
+
+    // The client has not seen the reload or the rejected drop. Predict two
+    // more moves using the apparently vacant cells before applying a correction.
+    auto inventory = player.inventory;
+    auto weapons = player.weapons;
+    viewer::InventoryDrag local(inventory);
+    viewer::GroundItems groundReplica(std::make_shared<viewer::PhysicsWorld>(), true);
+    Command fire; fire.left = true; send(fire);
+    Command reload; reload.reload = true; send(reload);
+    require(player.weaponReload.pending() && local.pickUp(a) && groundReplica.drop(inventory, local, weapons,
+        player.controller.feet(), player.camera.direction(), *scene.collision), "Could not predict the grenade drop during reload");
+    replay({{Kind::PickUp, a, ""}, {Kind::DropGround, a, ""}});
+    require(restored() && scene.groundItems->count() == 0 && !inventory.owns(a) && groundReplica.count() == 1,
+        "The server must reject the predicted ground drop");
+    const auto predictMove = [&](viewer::ItemId item, viewer::ItemId destination) {
+        const auto& cell = original.at(destination);
+        require(local.pickUp(item), "Could not pick up the next grenade");
+        const auto check = local.drop(cell.storage, cell.x, cell.y);
+        require(check.result == Drop::Free, "Predicted grenade cell should be empty");
+        replay({{Kind::PickUp, item, ""}, Action::drop(item, cell.storage, cell.x, cell.y, check)});
+        for (int i = 0; i < 300 && local.pending(); ++i) { local.advance(tickSeconds); world.step(); }
+        require(!local.held() && inCell(inventory, item, destination), "Predicted move did not complete");
+    };
+    predictMove(b, a);
+    require(restored(), "A predicted free drop must not start a swap or strand the earlier grenade in hand");
+    predictMove(c, b);
+    require(restored(), "A second stale move changed the authoritative placements");
+    const auto bytes = encode(world.snapshot(id));
+    const auto correction = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
+    const auto& owner = correction.players.front();
+    require(owner.inventoryState && applyInventory(inventory, scene.initialInventory, *owner.inventoryState),
+        "Missing complete inventory after rejected moves");
+    applyGround(groundReplica, scene.initialInventory, correction.groundItems);
+    applyCarriedWeapons(weapons, inventory, owner);
+    require(groundReplica.count() == 0 && inCell(inventory, a, a) && inCell(inventory, b, b) && inCell(inventory, c, c),
+        "The correction must restore all three copies and remove the predicted ground item");
+
+    const auto& first = original.at(a);
+    const auto& second = original.at(b);
+    const Action pick{Kind::PickUp, b, ""};
+    const auto swap = Action::drop(b, first.storage, first.x, first.y, {Drop::Swap, a});
+    replay({pick, {Kind::Rotate, b, "", 0, 0, 1}});
+    require(player.inventory.held() && player.inventory.held()->item == b &&
+            player.inventory.held()->rotation == (second.rotation + 90) % 360, "A matching rotation must reach the held item");
+    replay({{Kind::Cancel, b, ""}});
+    require(restored(), "Cancelling a rotation must restore the original orientation");
+    replay({pick, {Kind::Rotate, c, "", 0, 0, 1}});
+    require(restored(), "A rotation for a different item must cancel the drag");
+    replay({pick, {Kind::PickUp, c, ""}});
+    require(restored(), "A failed pickup must not leave the previous item in hand");
+    replay({pick, Action::drop(c, first.storage, first.x, first.y, {Drop::Swap, a})});
+    require(restored(), "A drop must name the actual held item");
+    replay({pick, Action::drop(b, first.storage, first.x, first.y, {Drop::Swap, c})});
+    require(restored(), "A swap must name the actual displaced item");
+    replay({pick, Action::drop(b, first.storage, first.x, first.y, {Drop::Merge, a})});
+    require(restored(), "A predicted merge must not become a swap");
+
+    // A follow-up can arrive before the first timer expires. Check the
+    // displaced item at execution, and undo the whole chain on a mismatch.
+    const auto finishSwap = [&](viewer::ItemId displaced) {
+        replay({pick, swap, Action::drop(displaced, second.storage, second.x, second.y, {Drop::Free})});
+        require(player.inventoryDrag.pending() && player.pendingInventoryActions.size() == 1,
+            "The follow-up drop must wait for the swap");
+        for (int i = 0; i < 300 && player.inventoryDrag.pending(); ++i) world.step();
+    };
+    finishSwap(c);
+    require(restored(), "A stale continuation must restore the whole swap");
+    finishSwap(a);
+    require(!player.inventory.held() && inCell(player.inventory, a, b) && inCell(player.inventory, b, a) &&
+            inCell(player.inventory, c, c), "An intentional swap must still commit both items");
+}
 void serverInventoryAmmo(const std::filesystem::path& asset) {
     using namespace multiplayer;
     using Action = viewer::InventoryDragActionKind;
@@ -2279,19 +2406,21 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     const auto submit = [&](Command command) {
         command.sequence = ++sequence;
         reportFire(command);
-        world.submit(id, Commands{{command}}); world.submit(id, Commands{{command}});
+        const auto bytes = encode(Commands{{command}});
+        const auto received = std::get<Commands>(decode(bytes.data(), bytes.size()));
+        world.submit(id, received); world.submit(id, received);
         world.step();
     };
     // Leave one vest cell free and make the reserve pistol stack slower to access.
     Command reserve;
     reserve.inventoryActions = {{Action::PickUp, secondStack, "", 0, 0, 0},
-        {Action::Drop, 0, "backpack/tactical_backpack/main", 3, 8, 0}};
+        viewer::InventoryDragAction::drop(secondStack, "backpack/tactical_backpack/main", 3, 8, {viewer::InventoryDrop::Free})};
     submit(reserve);
     for (int i = 0; i < 600 && player.inventoryDrag.pending(); ++i) world.step();
     require(!player.inventory.held(), "Reserve stack setup must complete");
     Command move;
     move.inventoryActions = {{Action::PickUp, firstStack, "", 0, 0, 0},
-        {Action::Drop, 0, "body/tactical_vest/upper_left", 0, 1, 0}};
+        viewer::InventoryDragAction::drop(firstStack, "body/tactical_vest/upper_left", 0, 1, {viewer::InventoryDrop::Free})};
     submit(move);
     require(player.inventoryDrag.pending() && world.snapshot(id).players[0].inventoryDragging,
             "A network inventory move must start authoritative storage access");
@@ -2308,7 +2437,7 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
             "Reload must consume the fastest matching stack after the network move");
     Command merge;
     merge.inventoryActions = {{Action::PickUp, secondStack, "", 0, 0, 0},
-        {Action::Drop, 0, "body/tactical_vest/upper_left", 0, 1, 0}};
+        viewer::InventoryDragAction::drop(secondStack, "body/tactical_vest/upper_left", 0, 1, {viewer::InventoryDrop::Merge, firstStack})};
     submit(merge);
     for (int i = 0; i < 600 && player.inventoryDrag.pending(); ++i) world.step();
     require(player.inventory.quantity(firstStack) == 60 && player.inventory.quantity(secondStack) == 59 &&
@@ -2324,11 +2453,10 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     submit(fire);
     Command outward;
     outward.inventoryActions = {{Action::PickUp, firstStack, "", 0, 0, 0},
-        {Action::Drop, 0, "backpack/tactical_backpack/main", 2, 9, 0}};
+        viewer::InventoryDragAction::drop(firstStack, "backpack/tactical_backpack/main", 2, 9, {viewer::InventoryDrop::Free})};
     submit(outward);
     require(bool(player.inventoryDrag.pending()), "Jitter fixture must have a pending first move");
     // The client completed its first timer before this delayed server did.
-    move.inventoryActions[0].item = firstStack;
     move.reload = true;
     submit(move);
     require(player.pendingInventoryActions.size() == 2, "Next move must wait behind the authoritative timer");
@@ -2341,7 +2469,7 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     auto& overloaded = const_cast<ServerPlayer&>(player);
     overloaded.inventoryDrag.pickUp(firstStack);
     require(bool(player.inventory.held()), "Overflow fixture failed to reserve the stack");
-    overloaded.pendingInventoryActions.resize(1024, {Action::Rotate, 0, ""});
+    overloaded.pendingInventoryActions.resize(1024, {Action::Rotate, firstStack, ""});
     Command overflow;
     overflow.inventoryActions = {{Action::DropGround, firstStack, ""}};
     const auto previous = player.resolved;
@@ -2796,6 +2924,7 @@ int main(int argc, char** argv) {
             vaultPrediction(argv[1], crossing);
         remotePostureInterpolation(argv[1]); bindingPreviewMatchesDisplayedProps(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
         serverReloadDuringMove(argv[1]);
+        serverInventoryDragIntent(argv[1]);
         serverDrowning(argv[1]);
         serverEditableHotbar(argv[1]);
         otherPlayersPistol(argv[1], PistolPickup::Store);

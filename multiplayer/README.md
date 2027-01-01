@@ -996,7 +996,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 147. Rebuild both client and server together.
+The current wire protocol is version 148. Rebuild both client and server together.
 A box hidden while its interior is unloaded can reappear in its original slot.
 Older clients treated every hidden slot as permanently removed.
 Campaign snapshots carry elapsed campaign ticks alongside the session tick.
@@ -1086,9 +1086,10 @@ counter for damage pulses on hits and hard landings. Blood loss never restarts
 the pulse. Clients present health without resolving attacks. Movement owns
 stamina and strain. Weariness remains reserved.
 Ammo quantities, reload progress and inventory placements are authoritative.
-Sequenced inventory move operations run through the server's storage rules and
-timers. Clients reconcile completed moves after acknowledgement, so moving an
-ammo stack changes its reload access time. Empty stacks remain in storage.
+The server checks the held item and intended destination as each queued move
+runs. If a drop would swap or merge different items than the player selected,
+the server cancels the unfinished move and sends the corrected layout.
+Moving an ammo stack changes its reload access time. Empty stacks remain in storage.
 Zombie setup carries persistent head and torso wound masks. Snapshots update
 the [cavity contents](#cavity-contents). Clients render these without running
 their own cavity physics.
@@ -1139,9 +1140,11 @@ the contacted surface.
 
 The lower right ground grid lists equippable items within two metres and
 scrolls to the top each time Inventory opens.
-Placing an item there drops it physically; clicking a ground item and then free
-compatible inventory cells acquires it. The server validates reach and ownership,
-and weapon magazines and ammo quantities survive transfers.
+Placing an item there drops it physically. Click a ground item and then free
+compatible inventory cells to acquire it. While reloading or switching weapons,
+you can rearrange stored items, but ground transfers must wait.
+The server validates reach and ownership. Weapon magazines and ammo quantities
+survive transfers.
 See the shared [HUD layouts](../docs/VIEWER.md#hud).
 
 Client controls: WASD, mouse look, Shift run, Space jump, Ctrl crouch, C prone,
