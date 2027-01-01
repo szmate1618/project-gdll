@@ -25,10 +25,10 @@ int main() {
         // A nearly full interest set must leave most packet space for actors.
         for (std::size_t house = 0; house < houses; ++house) for (const auto kind : kinds) {
             const auto& definition = viewer::furnitureItem(kind);
-            require(catalog.definition(definition.id()) && !catalog.owns(definition.id()),
+            require(catalog.definition(definition.prototype()) && catalog.findByTag("furniture").empty(),
                 "Furniture must resolve without granting it in the starting inventory");
             const auto bounds = viewer::itemModelBounds(definition.inventory().model);
-            auto item = definition.renamed(definition.id() + "_" + std::to_string(house));
+            auto item = definition;
             if (house == 0 && (kind == viewer::FurnitureKind::WallClock || kind == viewer::FurnitureKind::Radiator))
                 item = item.withTag("wall_mounted");
             authority.add(item, 0, {}, glm::vec3(house*2.f, 0, 0) +

@@ -5,7 +5,7 @@
 namespace viewer {
 InventoryDrag::InventoryDrag(PlayerInventory& inventory) : inventory_(inventory) {}
 InventoryDrag::~InventoryDrag() { cancel(); }
-bool InventoryDrag::pickUp(const std::string& item) {
+bool InventoryDrag::pickUp(ItemId item) {
     if (inventory_.held_) return false;
     const auto found = inventory_.contents_.placements.find(item);
     if (found == inventory_.contents_.placements.end()) return false;
@@ -32,7 +32,7 @@ InventoryDropCheck InventoryDrag::preview(const std::string& storage, int x, int
     InventoryDropCheck check{InventoryDrop::Free, {}};
     for (const auto& other : found->second.items) {
         if (!inventoryRectanglesOverlap(rectangle, other)) continue;
-        if (!check.displaced.empty()) return {}; // More than one occupied item.
+        if (check.displaced) return {}; // More than one occupied item.
         check = {InventoryDrop::Swap, other.item};
     }
     if (check.result == InventoryDrop::Swap) {

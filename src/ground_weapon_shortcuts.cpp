@@ -19,14 +19,14 @@ bool GroundItems::shortcutReach(std::size_t index, const Camera& camera, const C
         collision.lineOfSight(camera.position(), point);
 }
 std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot, const PlayerInventory& inventory,
-    const Camera& camera, const CollisionWorld& collision, const std::string& item) const {
+    const Camera& camera, const CollisionWorld& collision, ItemId item) const {
     if ((slot >= weaponIds.size() && slot != craftedSlot && !spraySlot(slot)) || inventory.held()) return {};
-    std::string id = item;
-    if (slot < weaponIds.size() && id.empty()) {
+    ItemId id = item;
+    if (slot < weaponIds.size() && !id) {
         // A slot-only request can retrieve a single bound copy unambiguously.
         for (const auto& [key, bound] : inventory.shortcutItems()) {
             if (!inventory.shortcutGround(key) || nativeWeaponSlot(bound) != slot) continue;
-            if (!id.empty()) return {};
+            if (id) return {};
             id = key;
         }
     }
@@ -54,7 +54,7 @@ bool GroundItems::takeShortcutWeapon(std::uint64_t id, PlayerInventory& inventor
     return take(id, inventory, weapons, destination, bodies_.pose(std::size_t(found - entries_.begin())).center);
 }
 bool WeaponSwitch::begin(Weapons& weapons, PlayerInventory& inventory, GroundItems& ground, const Camera& camera,
-    const CollisionWorld& collision, std::size_t target, double seconds, const std::string& item) {
+    const CollisionWorld& collision, std::size_t target, double seconds, ItemId item) {
     if (begin(weapons, inventory, target, seconds, item)) return true;
     if (pending_ || inventory.held() || weapons.reloading() || !std::isfinite(seconds)) return false;
     const auto pickup = ground.shortcutWeapon(target, inventory, camera, collision, item);

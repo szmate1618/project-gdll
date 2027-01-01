@@ -235,7 +235,7 @@ void itemDamagePolicy() {
     viewer::Camera camera; camera.setPosition({0, 1.5f, 0}); camera.setOrientation(-90, 0);
     for (const auto configured : {std::optional<float>(.137f), std::optional<float>(0), std::optional<float>{}}) {
         auto inventory = native.inventory(); inventory.meleeDamage = configured;
-        const viewer::Item item(native.id(), inventory, native.gameplay(), native.tags());
+        const viewer::Item item(native.prototype(), inventory, native.gameplay(), native.tags());
         auto zombies = sword_fixture::population();
         viewer::SwordMelee sword; viewer::SwordCombat combat;
         sword.trigger(true); sword.drag({-40, 0}); sword.update(1);
@@ -262,7 +262,7 @@ void itemDamagePolicy() {
         }
     }
     auto inventory = native.inventory(); inventory.meleeDamage = .137f;
-    const viewer::Item item(native.id(), inventory, native.gameplay(), native.tags());
+    const viewer::Item item(native.prototype(), inventory, native.gameplay(), native.tags());
     auto dogs = dogTargets(); viewer::SwordMelee sword; viewer::SwordCombat combat;
     sword.trigger(true); sword.drag({-40, 0}); sword.update(1);
     combat.update(sword, camera, 1.4, 1.4, world, nullptr, &dogs, &item);

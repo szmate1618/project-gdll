@@ -69,12 +69,12 @@ struct Fixture {
 };
 
 void validate(const Fixture& fixture, const viewer::HouseFloorplan& floorplan, const glm::mat4& node) {
-    std::set<std::string> ids;
+    std::set<viewer::ItemId> ids;
     const auto inverse = glm::inverse(node);
     viewer::CollisionWorld staticWorld(fixture.model,{},&fixture.doors);
     for (const auto& pose : fixture.items.poses()) {
         require(ids.insert(pose.entry.item.id()).second,"Furniture instances must have distinct inventory identities");
-        require(pose.entry.item.id() != pose.entry.item.prototype(),"Furniture must retain a native prototype under its instance identity");
+        require(pose.entry.item.id() && !pose.entry.item.prototype().empty(),"Furniture must retain a native prototype under its instance identity");
         const viewer::CollisionBox box{pose.body.center,pose.body.halfExtents,pose.body.rotation};
         const float skin = pose.entry.item.prototype() == viewer::furnitureItem(viewer::FurnitureKind::Rug).prototype() ? .001f : .01f;
         require(staticWorld.contacts(box,skin).empty(),"Furniture must clear rendered walls and doors when spawned");

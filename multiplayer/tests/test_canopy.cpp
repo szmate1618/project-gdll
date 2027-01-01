@@ -1,3 +1,4 @@
+#include "../../tests/loadout_ids.hpp"
 #include "inventory_state.hpp"
 #include "canopy.hpp"
 #include "inventory/inventory_config.hpp"
@@ -10,8 +11,8 @@ int main() {
         const auto catalog=viewer::loadPlayerInventory(MP_ROOT);
         auto world=std::make_shared<viewer::PhysicsWorld>();
         viewer::GroundItems source(world);
-        source.add(*catalog.find("canopy"),0,{}, {0,2,0});
-        source.add(*catalog.find("support_stake"),0,{}, {0,1,2});
+        source.add(*catalog.find(loadoutId("canopy")),0,{}, {0,2,0});
+        source.add(*catalog.find(loadoutId("support_stake")),0,{}, {0,1,2});
         const auto original=source.poses();
         multiplayer::Snapshot snapshot; snapshot.tick=1;
         snapshot.groundItems=multiplayer::captureGround(source,{0,0,0});
@@ -27,7 +28,7 @@ int main() {
                     "Replica changed an authoritative canopy panel");
         const auto inventory=multiplayer::captureInventory(catalog);
         auto copy=catalog;
-        require(multiplayer::applyInventory(copy,catalog,inventory) && copy.owns("canopy") && copy.owns("support_stake"),
+        require(multiplayer::applyInventory(copy,catalog,inventory) && copy.owns(loadoutId("canopy")) && copy.owns(loadoutId("support_stake")),
                 "General shelter equipment must survive inventory replication");
         auto invalid=snapshot; invalid.groundItems[0].panels.pop_back();
         bool rejected=false;

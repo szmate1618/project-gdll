@@ -30,7 +30,7 @@ void nativeBoxModels() {
     const std::array<viewer::Item,5> items{{kitchenSink(),washbasin(),bedsideCabinet(),radiator(),wallClock()}};
     std::set<std::string> ids;
     for (const auto& item : items) {
-        require(ids.insert(item.id()).second && !item.custom() && item.hasTag("furniture") &&
+        require(ids.insert(item.prototype()).second && !item.custom() && item.hasTag("furniture") &&
                 !item.hasTag("wall_mounted"),
             "Fixture definitions must be native physical props without an implicit mount");
         const auto& config = item.inventory().model;

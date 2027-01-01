@@ -28,6 +28,6 @@ InventoryAccessRange inventoryAccessRange(const StorageGrid& grid, int itemHeigh
 // outside the proposed footprint. Empty gaps do not stop the scan.
 // Fixed-access compartments return zero scores and their configured base time.
 InventoryAccess inventoryAccess(const InventoryContainer& container, const InventoryItemRectangle& rectangle,
-                                const std::string& excludedItem = {});
+                                ItemId excludedItem = {});
 
 } // namespace viewer

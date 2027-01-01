@@ -198,7 +198,7 @@ void sleepSupplies(const char* map) {
     Scene scene(options); scene.dayNight = {12, 120};
     World world(scene);
     const auto sleeper = world.join(), optedOut = world.join(), guard = world.join();
-    std::map<std::uint32_t, std::string> vestStacks;
+    std::map<std::uint32_t, viewer::ItemId> vestStacks;
     for (auto id : {sleeper, optedOut, guard}) {
         auto& player = const_cast<ServerPlayer&>(world.players().at(id));
         auto& inventory = player.inventory;

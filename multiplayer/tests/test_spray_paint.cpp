@@ -73,7 +73,7 @@ void gameplay(const char* map) {
     Options options; options.map=map; options.trees=options.forests=false; options.zombieCount=0;
     Scene scene(options);
     const auto& catalog=scene.initialInventory;
-    const auto can=*catalog.definition("spray_beige");
+    const auto can=scene.groundItems->instances().create(*catalog.definition("spray_beige"));
     const auto poses=scene.groundItems->poses();
     Camera start;
     start.setPosition(scene.spawnEye);
@@ -81,7 +81,7 @@ void gameplay(const char* map) {
         const auto found=std::find_if(poses.begin(),poses.end(),[&](const auto& pose) {
             return pose.entry.item.prototype()==color.id && pose.entry.item.liquidFillLitres()==.4f;
         });
-        if (can.id()==color.id) {
+        if (can.prototype()==color.id) {
             check(found==poses.end(),"Campaign paint leaked into free play");
             continue;
         }
@@ -137,7 +137,7 @@ void gameplay(const char* map) {
     Command pickup;
     pickup.sequence=1; pickup.preserveEquippedSlot=true;
     pickup.movement.yawDegrees=-90; pickup.pitch=-56.31f;
-    pickup.inventoryActions={{InventoryDragActionKind::EquipGround,"",""}};
+    pickup.inventoryActions={{InventoryDragActionKind::EquipGround,0,""}};
     world.submit(painter,Commands{{pickup}});
     for (int i=0;i<6;++i) world.step();
     check(player.weapons.slot()==slot && player.inventory.owns(canId),"H failed to equip a ground can");

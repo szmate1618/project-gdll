@@ -9,10 +9,10 @@ namespace viewer {
 enum class InventoryDrop { Rejected, Free, Swap, Merge };
 struct InventoryDropCheck {
     InventoryDrop result = InventoryDrop::Rejected;
-    std::string displaced;
+    ItemId displaced = 0;
 };
 struct PendingInventoryPlacement {
-    std::string item;
+    ItemId item = 0;
     ItemPlacement destination;
     InventoryDropCheck result;
     double durationSeconds = 0, elapsedSeconds = 0;
@@ -29,7 +29,7 @@ public:
     const std::optional<HeldInventoryItem>& held() const { return inventory_.held(); }
     const InventoryLayout& layout() const { return inventory_.layout(); }
     const auto& pending() const { return pending_; }
-    bool pickUp(const std::string& item);
+    bool pickUp(ItemId item);
     void rotate(int quarterTurns);
     InventoryDropCheck preview(const std::string& storage, int x, int y) const;
     InventoryDropCheck drop(const std::string& storage, int x, int y);
@@ -44,7 +44,7 @@ public:
 private:
     void completePlacement();
     PlayerInventory& inventory_;
-    std::optional<std::map<std::string, ItemPlacement>> originalPlacements_;
+    std::optional<std::map<ItemId, ItemPlacement>> originalPlacements_;
     std::optional<PendingInventoryPlacement> pending_;
     InventoryAccess sourceAccess_;
     ItemPlacement sourcePlacement_; // Position and orientation of the current pickup.

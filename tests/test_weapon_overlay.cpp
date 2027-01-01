@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
         if (swordHeld.first == contact.first || contact != stopped)
             throw std::runtime_error("The Arming Sword and hand must hold their contact pose until recovery");
         const auto blade = viewer::loadItem(items,"hunting_knife");
-        const auto knife = blade.withCrafting(blade.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})}).renamed("hunting_knife_2");
+        const auto knife = blade.withCrafting(blade.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})}).withId(101);
         const auto guard = viewer::swordMotion({},viewer::MeleeGuard::Knife);
         const auto knifePose = viewer::animatedWeaponPose(viewer::swordRestPose(),guard);
         const auto knifeGrip = viewer::weaponHands(viewer::craftedSlot,knifePose,0,&knife);

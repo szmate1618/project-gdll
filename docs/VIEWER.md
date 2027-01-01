@@ -259,8 +259,8 @@ and hold right mouse while moving to rotate it around that contact point.
 Closing Crafting, selecting another item/tool, or pressing G/H finishes the edit.
 The joined prop parts become one equippable item with their materials, primitive
 orientations, and local grip preserved. Its complete definition is saved under
-`userdata/crafted_items/` beside the executable. Returning the tool to a drawer
-or cancelling the interaction discards the preview.
+`userdata/crafted_items/<world-id>/<item-id>.toml` beside the executable.
+Returning the tool to a drawer or cancelling the interaction discards the preview.
 
 Press **G** on the finished item to acquire and equip it, including when the
 backpack is full. Close Crafting to use **left click + drag** to swing or

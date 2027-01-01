@@ -33,8 +33,8 @@ void nativeBoxModels() {
     std::set<std::string> ids;
     for (const auto& item : items) {
         const auto& model = item.inventory().model;
-        require(!item.custom() && item.prototype()==item.id() && item.hasTag("furniture") &&
-                ids.insert(item.id()).second && !item.inventory().stackable,
+        require(!item.custom() && !item.id() && item.hasTag("furniture") &&
+                ids.insert(item.prototype()).second && !item.inventory().stackable,
             "Home decorations must remain distinct native item prototypes");
         require(model.mesh.empty() && !model.parts.empty() && model.parts.size()<=64,
             "Home decorations must render their physical primitives directly");

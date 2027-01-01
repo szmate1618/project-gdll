@@ -62,6 +62,37 @@ struct Fixture {
     }
 };
 
+void worldScopedCrafts() {
+    Fixture first, second;
+    const auto directory=first.directory/"run-a";
+    const auto craft=[](Fixture& fixture,const std::filesystem::path& destination,float height) {
+        auto& editor=fixture.items.grips(&fixture.boxes);
+        fixture.items.instances().resumeWorld(destination,40);
+        fixture.broom();
+        const auto camera=cameraAt({0,height,.8f},{0,height,0});
+        const auto id=editor.begin(camera);
+        editor.move(id,camera);
+        editor.finish(id);
+        const auto item=fixture.items.poses().front().entry.item;
+        require(item.crafted() && item.id()==42,"The broom and craft must share one world counter");
+        return item.grips().front().position;
+    };
+    const auto a=craft(first,directory,1);
+    const auto b=craft(second,first.directory/"run-b",1.1f);
+    const auto savedA=viewer::loadCraftedItem(directory/"42.toml");
+    const auto savedB=viewer::loadCraftedItem(first.directory/"run-b/42.toml");
+    require(savedA.id()==42 && savedB.id()==42 && glm::distance(a,b)>.05f &&
+            glm::distance(savedA.grips().front().position,a)<1e-5f && glm::distance(savedB.grips().front().position,b)<1e-5f,
+        "An equal item number in a different world overwrote the first craft");
+
+    viewer::ItemInstances reopened;
+    reopened.resumeWorld(directory,40);
+    require(reopened.create(savedA).id()==43,"An older checkpoint reused a craft saved just before an interruption");
+    viewer::ItemInstances newer;
+    newer.resumeWorld(directory,70);
+    require(newer.create(savedA).id()==71,"The crafted directory rewound a newer checkpoint");
+}
+
 void palmAttachmentRotationAndRelease() {
     Fixture fixture;
     const auto prop=fixture.broom(); const auto body=bodyOf(fixture.world,prop);
@@ -110,7 +141,7 @@ void savedBroomSwingFollowsHand() {
     fixture.grips.release(id);
     fixture.grips.finish(id);
     const auto saved=fixture.items.poses().front();
-    const auto loaded=viewer::loadCraftedItem(fixture.directory/(saved.entry.item.id()+".toml"));
+    const auto loaded=viewer::loadCraftedItem(fixture.directory/(std::to_string(saved.entry.item.id())+".toml"));
     require(sameRotation(saved.body.rotation*loaded.grips().front().rotation,handRotation),
         "Saving and loading must retain the authored hand orientation");
     const auto& parts=loaded.inventory().model.parts;
@@ -219,11 +250,11 @@ void finishedAssemblyPreservesEveryPart() {
     const auto q=glm::angleAxis(.35f,glm::normalize(glm::vec3(1,2,3)));
     const glm::vec3 origin{0,1,0};
     const auto broomDefinition=viewer::loadItem(root/"storage/items","broom"); auto tags=broomDefinition.tags(); tags.push_back("wood");
-    const auto woodenRoot=viewer::Item(broomDefinition.id(),broomDefinition.inventory(),{},tags);
+    const auto woodenRoot=viewer::Item(broomDefinition.prototype(),broomDefinition.inventory(),{},tags);
     const auto broom=*fixture.items.prop(fixture.items.add(woodenRoot,0,{},origin,{},q)); const auto broomBody=bodyOf(fixture.world,broom);
     auto tape=viewer::loadItem(root/"storage/items","duct_tape");
     auto tapeConfig=tape.inventory(); tapeConfig.model.parts[0].rotation=glm::angleAxis(.4f,glm::vec3(0,0,1));
-    tape=viewer::Item(tape.id(),tapeConfig,{},tape.tags());
+    tape=viewer::Item(tape.prototype(),tapeConfig,{},tape.tags());
     const auto tapeProp=*fixture.items.prop(fixture.items.add(tape,2500,{},origin+q*glm::vec3(.35f,.1f,0),{},q*glm::angleAxis(.55f,glm::vec3(0,1,0))));
     const auto partQ=glm::angleAxis(.65f,glm::vec3(0,0,1));
     const std::vector<viewer::PropCollider> colliders{
@@ -267,7 +298,7 @@ void finishedAssemblyPreservesEveryPart() {
         }
         require(found,"A joined component's position, rotated primitive, dimensions, or material changed while saving");
     }
-    const auto reloaded=viewer::loadCraftedItem(fixture.directory/(item.id()+".toml"));
+    const auto reloaded=viewer::loadCraftedItem(fixture.directory/(std::to_string(item.id())+".toml"));
     require(reloaded.inventory().model.parts.size()==expected.size() && reloaded.grips()[0].position==item.grips()[0].position,
         "Reloading the saved assembly must retain its complete geometry and local grip");
     for (std::size_t index=0;index<item.inventory().model.parts.size();++index)
@@ -296,7 +327,7 @@ void savedBladeOnBroom() {
     fixture.grips.release(id);
     fixture.grips.finish(id);
     const auto saved=fixture.items.poses().front();
-    const auto loaded=viewer::loadCraftedItem(fixture.directory/(saved.entry.item.id()+".toml"));
+    const auto loaded=viewer::loadCraftedItem(fixture.directory/(std::to_string(saved.entry.item.id())+".toml"));
     std::size_t cuttingParts=0;
     for (const auto& part:loaded.inventory().model.parts) {
         if (part.bladeEdges.empty()) {
@@ -375,7 +406,7 @@ void ragBindingPreservesItsSoakedPartInSavedAssembly() {
     };
     require(saved.crafted() && std::count_if(saved.inventory().model.parts.begin(),saved.inventory().model.parts.end(),tagged)==1,
         "The saved crafted item must contain exactly one individually tagged soaked rag part");
-    const auto reloaded=viewer::loadCraftedItem(fixture.directory/(saved.id()+".toml"));
+    const auto reloaded=viewer::loadCraftedItem(fixture.directory/(std::to_string(saved.id())+".toml"));
     require(std::count_if(reloaded.inventory().model.parts.begin(),reloaded.inventory().model.parts.end(),tagged)==1,
         "Saving and reloading the crafted grip must preserve the soaked binding part");
     fixture.step();
@@ -397,7 +428,7 @@ void mixedVisualAssemblyPreservesBothSources() {
     }
     viewer::ItemInventoryConfig config; config.name="Colored shard"; config.type="equipment";
     config.width=config.height=1; config.acoustics="crate";
-    const auto sourceItem=viewer::Item("world_mesh",config,{}, {"wood","crafting"}).withModel(sourceModel).renamed("imported_shard");
+    const auto sourceItem=viewer::Item("world_mesh",config,{}, {"wood","crafting"}).withModel(sourceModel).withId(101);
     const glm::vec3 origin{0,1.2f,0}; const auto q=glm::angleAxis(.47f,glm::normalize(glm::vec3(1,2,-1)));
     const auto sourceId=fixture.items.add(sourceItem,0,{},origin,{},q); const auto source=*fixture.items.prop(sourceId);
     const auto sourcePose=fixture.items.poses().front();
@@ -458,7 +489,7 @@ void mixedVisualAssemblyPreservesBothSources() {
             sameRotation(saved.body.rotation*item.grips()[0].rotation,preview.rotation),
         "Recentering mixed visuals must preserve the authored palm frame");
     requirePrimitiveColliders(bodyOf(fixture.world,*fixture.items.prop(saved.entry.id)),model);
-    const auto reloaded=viewer::loadCraftedItem(fixture.directory/(item.id()+".toml"));
+    const auto reloaded=viewer::loadCraftedItem(fixture.directory/(std::to_string(item.id())+".toml"));
     require(reloaded.custom() && reloaded.crafted() && reloaded.prototype()==item.prototype() && reloaded.grips().size()==1 &&
             reloaded.inventory().width==item.inventory().width && reloaded.inventory().height==item.inventory().height &&
             reloaded.inventory().model.parts.size()==2 && reloaded.inventory().model.mesh.size()==48 &&
@@ -519,6 +550,7 @@ void unsupportedJoinedOwnerDoesNotDuplicate() {
 
 int main() {
     try {
+        worldScopedCrafts();
         palmAttachmentRotationAndRelease(); forearmFollowsSurfaceNormal(); finishedAssemblyPreservesEveryPart(); mixedVisualAssemblyPreservesBothSources();
         savedBroomSwingFollowsHand(); savedBladeOnBroom();
         onlyCompletedBindingsJoinSavedParts();

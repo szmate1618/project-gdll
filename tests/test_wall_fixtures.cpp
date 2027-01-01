@@ -64,10 +64,10 @@ void pickupAndDrop() {
         std::filesystem::path(VIEWER_ITEM_ROOT)/"inventory.toml",true);
     auto world = std::make_shared<viewer::PhysicsWorld>();
     viewer::GroundItems items(world);
-    const auto item = viewer::furnitureItem(viewer::FurnitureKind::WallClock).renamed("mounted_clock").withTag("wall_mounted");
+    const auto item = items.instances().create(viewer::furnitureItem(viewer::FurnitureKind::WallClock).withTag("wall_mounted"));
     const auto crafted = item.withCrafting(item.inventory().model, {{{0,0,0},{1,0,0,0}}});
     require(!crafted.hasTag("wall_mounted"),"Saved crafted definitions must not retain a wall attachment");
-    const auto id = items.add(item,0,{}, {0,1.8f,0});
+    const auto id = items.place(item,0,{}, {0,1.8f,0});
     const auto backpack = viewer::backpackStorageReference(catalog.storage().backpack->id);
     require(!items.take(id,inventory,weapons,{backpack,15,15,0},{0,1.8f,0}),
         "An invalid storage destination must reject the pickup");
@@ -75,7 +75,7 @@ void pickupAndDrop() {
     require(items.find(*items.prop(id))->item.hasTag("wall_mounted") && std::abs(items.prop(id)->center().y-1.8f)<.004f,
         "A rejected inventory transfer must leave the wall attachment intact");
     require(items.take(id,inventory,weapons,{backpack,0,0,0},{0,1.8f,0}) &&
-            !inventory.find(item.id())->hasTag("wall_mounted"),
+            inventory.owns(item.id()) && !inventory.find(item.id())->hasTag("wall_mounted"),
         "Successful pickup must store a detached item");
     require(b3World_GetCounters(world->id()).bodyCount==0 && b3World_GetCounters(world->id()).jointCount==0,
         "Pickup must release all mounted world resources");

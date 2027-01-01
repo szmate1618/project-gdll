@@ -1,4 +1,5 @@
 #include "weapons.hpp"
+#include "inventory/loadout_keys.hpp"
 #include "player_kick.hpp"
 #include "throw_charge.hpp"
 #include "crafted_swing.hpp"
@@ -28,7 +29,7 @@ bool isMolotov(const WeaponConfig& config) {
 }
 
 // Pouring can invalidate a loaded round. Only reloading can create one.
-void unloadDrainedBottle(const PlayerInventory& inventory, const std::string& id, int& loaded) {
+void unloadDrainedBottle(const PlayerInventory& inventory, ItemId id, int& loaded) {
     if (!loaded) return;
     const auto* bottle = inventory.find(id);
     if (!bottle || bottle->liquidFillLitres() <= 0) loaded = 0;
@@ -95,6 +96,7 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
     weapons_[craftedSlot].config.id = "crafted";
     weapons_[craftedSlot].config.name = "Crafted item";
     const auto table = toml::parse_file(inventory.u8string());
+    const auto keys = loadoutKeys(table);
     const auto* guns = table["weapons"].as_table();
     const auto* ammo = table["ammo"].as_table();
     if (!guns || !ammo) throw std::runtime_error(inventory.string() + ": expected [weapons] and [ammo] tables");
@@ -128,7 +130,7 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
         weapon.reserve = initialAmmo[weapon.config.ammoType];
         weapon.owned = guns->contains(ids[i]);
         if (weapon.owned) {
-            weapon.itemId = ids[i];
+            weapon.itemId = keys.at(ids[i]);
             weapon.loaded = count(*guns, ids[i], inventory);
         }
         if (weapon.loaded > weapon.config.magazineCapacity)
@@ -149,15 +151,15 @@ void Weapons::retainOnly(std::size_t slot, std::optional<std::size_t> alternate)
     cancelTrigger();
     for (std::size_t i=0;i<weapons_.size();++i) if (i!=slot && i!=alternate) {
         weapons_[i].owned=false; weapons_[i].loaded=weapons_[i].reserve=0;
-        weapons_[i].itemId.clear();
+        weapons_[i].itemId = 0;
     }
     spares_.clear();
     slot_=slot;
 }
-bool Weapons::equip(std::size_t slot, const std::string& itemId) {
+bool Weapons::equip(std::size_t slot, ItemId itemId) {
     if (reloading_ || slot >= weapons_.size() || !weapons_[slot].owned) return false;
     auto& weapon = weapons_[slot];
-    if (!itemId.empty() && itemId != weapon.itemId) {
+    if (itemId && itemId != weapon.itemId) {
         const auto spare = spares_.find(itemId);
         if (spare == spares_.end() || spare->second.slot != slot) return false;
         spares_.emplace(weapon.itemId, WeaponItem{slot, weapon.loaded, weapon.readyAt});
@@ -171,15 +173,15 @@ bool Weapons::equip(std::size_t slot, const std::string& itemId) {
     return true;
 }
 bool Weapons::equipSpray(const Item& can) {
-    if (reloading_ || can.sprayColor()==noSprayColor) return false;
     const auto slot=firstSpraySlot+can.sprayColor();
+    if (reloading_ || !can.id() || !spraySlot(slot)) return false;
     auto& state=weapons_[slot];
     state.itemId=can.id();
     state.owned=true;
     return equip(slot);
 }
 bool Weapons::equipCrafted(const Item& item) {
-    if (reloading_ || item.grips().empty() || item.inventory().model.parts.empty()) return false;
+    if (reloading_ || !item.id() || item.grips().empty() || item.inventory().model.parts.empty()) return false;
     synchronizeCrafted(&item);
     return equip(craftedSlot);
 }
@@ -197,7 +199,7 @@ float Weapons::swingMovementScale(const SwordPose& pose) const {
     return swingMovementScales_[slot_ - swordSlot];
 }
 void Weapons::synchronizeCrafted(const Item* item) {
-    if (!item || item->grips().empty() || item->inventory().model.parts.empty()) { clearCrafted(); return; }
+    if (!item || !item->id() || item->grips().empty() || item->inventory().model.parts.empty()) { clearCrafted(); return; }
     craftedItem_ = *item;
     const auto swing = craftedSwingProperties(*item);
     baseCraftedSwingRate_ = swing.playbackRate;
@@ -219,7 +221,7 @@ void Weapons::clearCrafted() {
     craftedItem_.reset();
     swingMovementScales_[2] = 1;
     weapons_[craftedSlot].owned = false;
-    weapons_[craftedSlot].itemId.clear();
+    weapons_[craftedSlot].itemId = 0;
     crafted_.cancel();
     if (slot_ == craftedSlot) {
         slot_ = weapons_[handlingSlot].owned ? handlingSlot : punchSlot;
@@ -342,18 +344,18 @@ WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool(f
     return WeaponFireResult::fired;
 }
 void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
-    const std::string& equippedItem, const std::map<std::string, WeaponItem>& magazines) {
+    ItemId equippedItem, const std::map<ItemId, WeaponItem>& magazines) {
     spares_.clear();
     for (std::size_t i = 0; i < weaponIds.size(); ++i) {
         weapons_[i].owned = false;
-        weapons_[i].itemId.clear();
+        weapons_[i].itemId = 0;
     }
     for (const auto& [id, item] : inventory.items()) {
         const auto slot = nativeWeaponSlot(item);
         if (!slot) continue;
         const auto found = magazines.find(id);
         const auto magazine = found == magazines.end() ? WeaponItem{*slot, weapons_[*slot].loaded, 0} : found->second;
-        if (!storeWeapon(item, magazine)) throw std::invalid_argument("Invalid inventory weapon " + id);
+        if (!storeWeapon(item, magazine)) throw std::invalid_argument("Invalid inventory weapon " + std::to_string(id));
     }
     if (spraySlot(equipped)) {
         const auto* can=inventory.find(equippedItem);
@@ -371,7 +373,7 @@ void Weapons::syncAmmo(const PlayerInventory& inventory) {
         auto& state=weapons_[slot];
         if (!state.owned || inventory.owns(state.itemId)) continue;
         state.owned=false;
-        state.itemId.clear();
+        state.itemId = 0;
         if (slot_==slot) {
             slot_=weapons_[handlingSlot].owned ? handlingSlot : punchSlot;
             cancelTrigger();
@@ -415,7 +417,7 @@ std::optional<WeaponItem> Weapons::discard(std::size_t slot) {
         return item;
     }
     weapon.owned = false;
-    weapon.itemId.clear();
+    weapon.itemId = 0;
     weapon.loaded = 0;
     cancelTrigger();
     for (std::size_t offset=1; slot_ == slot && offset<weapons_.size(); ++offset) {
@@ -424,7 +426,7 @@ std::optional<WeaponItem> Weapons::discard(std::size_t slot) {
     }
     return item;
 }
-std::optional<WeaponItem> Weapons::carriedWeapon(const std::string& id) const {
+std::optional<WeaponItem> Weapons::carriedWeapon(ItemId id) const {
     for (std::size_t slot = 0; slot < weaponIds.size(); ++slot) {
         const auto& weapon = weapons_[slot];
         if (weapon.owned && weapon.itemId == id) return WeaponItem{slot, weapon.loaded, weapon.readyAt};
@@ -433,7 +435,7 @@ std::optional<WeaponItem> Weapons::carriedWeapon(const std::string& id) const {
     if (spare == spares_.end()) return {};
     return spare->second;
 }
-std::optional<WeaponItem> Weapons::discardItem(const std::string& id) {
+std::optional<WeaponItem> Weapons::discardItem(ItemId id) {
     if (reloading_) return {};
     const auto item = carriedWeapon(id);
     if (!item) return {};
@@ -442,7 +444,7 @@ std::optional<WeaponItem> Weapons::discardItem(const std::string& id) {
 }
 bool Weapons::storeWeapon(const Item& item, WeaponItem magazine) {
     const auto slot = nativeWeaponSlot(item);
-    if (reloading_ || !slot || *slot != magazine.slot || carriedWeapon(item.id()) ||
+    if (reloading_ || !item.id() || !slot || *slot != magazine.slot || carriedWeapon(item.id()) ||
         magazine.loaded < 0 || magazine.loaded > weapons_[*slot].config.magazineCapacity ||
         !std::isfinite(magazine.readyAt) || magazine.readyAt < 0) return false;
     auto& weapon = weapons_[*slot];

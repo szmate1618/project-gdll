@@ -1,7 +1,7 @@
 #pragma once
 
 #include "player_injury.hpp"
-#include <string>
+#include "inventory/item_id.hpp"
 #include <vector>
 
 namespace viewer {
@@ -12,7 +12,7 @@ class PlayerInventory;
 constexpr float sleepPainLimit = .5f;
 enum class SleepBlock { None, Pain, MissingPainkillers, PersistentPain, InventoryBusy };
 struct SleepTreatment {
-    std::string item;
+    ItemId item{};
     std::uint64_t injury;
     Treatment treatment;
 };

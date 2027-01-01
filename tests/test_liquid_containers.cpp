@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "ground_items.hpp"
 #include "collision_world.hpp"
 #include "inventory/inventory_config.hpp"
@@ -201,7 +202,7 @@ void storedFillRoundTrip() {
 void handReturnKeepsPouredFill() {
     const auto storage=viewer::loadStorageLoadout(root/"storage");
     viewer::PlayerInventory inventory(storage,viewer::InventoryContents{});
-    const auto can=viewer::loadItem(root/"storage/items","gasoline_can");
+    const auto can=viewer::loadItem(root/"storage/items","gasoline_can").withId(1);
     const viewer::ItemPlacement placement{viewer::backpackStorageReference(storage.backpack->id),0,0,0};
     require(inventory.insert(can,0,placement),"Could not store the hand fixture can");
     viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
@@ -224,9 +225,9 @@ void drainedMolotovPickup() {
     Fixture fixture;
     auto inventory=viewer::loadPlayerInventory(root);
     viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
-    const auto placement=inventory.placements().at("molotov");
+    const auto placement=inventory.placements().at(loadoutId("molotov"));
     viewer::InventoryDrag drag(inventory);
-    require(weapons.equip(5) && drag.pickUp("molotov") &&
+    require(weapons.equip(5) && drag.pickUp(loadoutId("molotov")) &&
             fixture.ground.drop(inventory,drag,weapons,{},{0,0,-1},fixture.collision),
         "Could not drop the loaded Molotov");
     const auto id=fixture.ground.poses().at(0).entry.id;
@@ -241,8 +242,8 @@ void drainedMolotovPickup() {
     const auto* drained=fixture.ground.find(prop);
     require(drained->item.liquidFillLitres()==0 && drained->weapon->loaded==0,
         "Pouring the last parcel must unload the ground bottle");
-    require(fixture.ground.take(id,inventory,weapons,placement,{}) && weapons.equip(5,"molotov") &&
-            inventory.find("molotov")->liquidFillLitres()==0 && weapons.equipped().loaded==0,
+    require(fixture.ground.take(id,inventory,weapons,placement,{}) && weapons.equip(5,loadoutId("molotov")) &&
+            inventory.find(loadoutId("molotov"))->liquidFillLitres()==0 && weapons.equipped().loaded==0,
         "Picking up and re-equipping an empty Molotov must keep it unloaded");
     bool launched=false;
     weapons.trigger(true);
@@ -259,13 +260,13 @@ void drainedMolotovHandReturn() {
     viewer::PlayerInteraction interaction;
     viewer::Camera camera;
     camera.setPosition({0,1.65f,0});
-    require(weapons.equip(viewer::handlingSlot) && hand.begin("molotov"),"Could not retrieve the Molotov");
+    require(weapons.equip(viewer::handlingSlot) && hand.begin(loadoutId("molotov")),"Could not retrieve the Molotov");
     hand.update(100,camera,interaction,boxes,fixture.ground,weapons,fixture.collision);
     require(interaction.grabbing() && fixture.ground.setLiquidFill(fixture.ground.poses().at(0).entry.id,0) &&
             hand.store(interaction,fixture.ground,weapons) && weapons.equip(5),
         "Could not return and equip a bottle drained in hand");
     weapons.trigger(true);
-    require(inventory.find("molotov")->liquidFillLitres()==0 && weapons.equipped().loaded==0 && !weapons.fire(1),
+    require(inventory.find(loadoutId("molotov"))->liquidFillLitres()==0 && weapons.equipped().loaded==0 && !weapons.fire(1),
         "Returning a reserved bottle directly to storage must clear its carried round");
 }
 } // namespace

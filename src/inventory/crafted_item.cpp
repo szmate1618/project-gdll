@@ -47,10 +47,12 @@ toml::array array(glm::quat value) { return toml::array{double(value.w),double(v
 CraftedItemData read(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path)>2*1024*1024) throw std::runtime_error("Crafted item file is too large");
     const auto table=toml::parse_file(path.u8string());
-    if (table["schema_version"].value_exact<std::int64_t>()!=5)
-        throw std::runtime_error("Unsupported crafted item schema; expected 5");
+    if (table["schema_version"].value_exact<std::int64_t>()!=6)
+        throw std::runtime_error("Unsupported crafted item schema; expected 6");
     CraftedItemData data;
-    data.id=text(table,"id"); data.prototype=text(table,"prototype"); data.name=text(table,"name"); data.acoustics=text(table,"acoustics");
+    data.id=parseItemId(text(table,"id"));
+    if (!data.id) throw std::runtime_error("Invalid crafted item ID");
+    data.prototype=text(table,"prototype"); data.name=text(table,"name"); data.acoustics=text(table,"acoustics");
     data.width=table["width"].value_or(0); data.height=table["height"].value_or(0);
     if (table.contains("damage")) {
         const auto damage=table["damage"].value<double>();
@@ -128,7 +130,7 @@ CraftedItemData captureCraftedItem(const Item& item) {
     return data;
 }
 Item restoreCraftedItem(const CraftedItemData& data) {
-    if (!identifier(data.id,128) || !identifier(data.prototype,128) || data.name.empty() || data.name.size()>128 ||
+    if (!data.id || !identifier(data.prototype,128) || data.name.empty() || data.name.size()>128 ||
         data.name.find('\0')!=std::string::npos || (!data.acoustics.empty() && !identifier(data.acoustics,64)) || data.tags.size()>32)
         throw std::invalid_argument("Invalid crafted item metadata");
     std::set<std::string> unique;
@@ -139,7 +141,7 @@ Item restoreCraftedItem(const CraftedItemData& data) {
     inventory.acoustics=data.acoustics;
     inventory.meleeDamage=data.meleeDamage;
     auto item=Item(data.prototype,std::move(inventory),WeaponConfig{},data.tags);
-    return (data.grips.empty() ? item.withModel(data.model) : item.withCrafting(data.model,data.grips)).renamed(data.id);
+    return (data.grips.empty() ? item.withModel(data.model) : item.withCrafting(data.model,data.grips)).withId(data.id);
 }
 void saveCraftedItem(const std::filesystem::path& path,const Item& item) {
     const auto data=captureCraftedItem(item);
@@ -166,7 +168,8 @@ void saveCraftedItem(const std::filesystem::path& path,const Item& item) {
     for (const auto& vertex:data.model.mesh)
         mesh.push_back(toml::table{{"position",array(vertex.position)},{"normal",array(vertex.normal)},{"color",array(vertex.color)}});
     for (const auto& grip:data.grips) grips.push_back(toml::table{{"position",array(grip.position)},{"rotation",array(grip.rotation)}});
-    toml::table table{{"schema_version",5},{"id",data.id},{"prototype",data.prototype},{"name",data.name},{"acoustics",data.acoustics},
+    // TOML integers are signed. Decimal text preserves the entire uint64_t range.
+    toml::table table{{"schema_version",6},{"id",std::to_string(data.id)},{"prototype",data.prototype},{"name",data.name},{"acoustics",data.acoustics},
         {"width",data.width},{"height",data.height},{"tags",std::move(tags)},
         {"model",toml::table{{"mass_kg",double(data.model.massKg)},{"parts",std::move(parts)},{"mesh",std::move(mesh)}}},{"grips",std::move(grips)}};
     if (data.meleeDamage) table.insert("damage",double(*data.meleeDamage));

@@ -73,9 +73,9 @@ int main(int argc,char** argv) {
         Options options; options.map=directory/"nonexistent.glb"; configureArenaSession(options);
         options.zombieAssets=TEST_ZOMBIE_MODEL;
         Scene authority(options); geometryChecks(authority.model,*authority.collision);
-        require(authority.initialInventory.items().size()==1 && authority.initialInventory.owns("reference_axe") &&
-            authority.initialInventory.hotbar()[0]=="reference_axe" && authority.initialWeapons.slot()==viewer::craftedSlot &&
-            authority.initialWeapons.craftedItem()->id()=="reference_axe" &&
+        require(authority.initialInventory.items().size()==1 && authority.initialInventory.items().begin()->second.prototype()=="reference_axe" &&
+            authority.initialInventory.hotbar()[0]==authority.initialInventory.items().begin()->first && authority.initialWeapons.slot()==viewer::craftedSlot &&
+            authority.initialWeapons.craftedItem()->id()==authority.initialInventory.items().begin()->first &&
             std::abs(authority.initialWeapons.craftedItem()->inventory().model.massKg-2.8f)<.001f,
             "Arena loadout does not equip the gripped 2.8 kg reference axe");
         for (std::size_t slot=0;slot<viewer::equipmentSlotCount;++slot)

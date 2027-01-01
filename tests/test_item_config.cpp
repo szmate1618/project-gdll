@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/item_mass.hpp"
@@ -58,63 +59,63 @@ void starterInventory() {
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
     require(inventory.owned.size() == 42 && inventory.quantities.size() == 21,
         "Starting ownership must include weapons, consumables, shelter items and crafting supplies");
-    require(inventory.quantities.at("bandages") == 4 && inventory.quantities.at("advanced_bandages") == 2 &&
-            inventory.quantities.at("painkillers") == 3 && inventory.quantities.at("splints") == 2,
+    require(inventory.quantities.at(loadoutId("bandages")) == 4 && inventory.quantities.at(loadoutId("advanced_bandages")) == 2 &&
+            inventory.quantities.at(loadoutId("painkillers")) == 3 && inventory.quantities.at(loadoutId("splints")) == 2,
             "The starter inventory must include four stocked medical stacks");
-    require(inventory.owned.at("reference_axe").inventory().name == "Reference Axe" &&
-        inventory.owned.at("reference_axe").hasTag("crafting"),
+    require(inventory.owned.at(loadoutId("reference_axe")).inventory().name == "Reference Axe" &&
+        inventory.owned.at(loadoutId("reference_axe")).hasTag("crafting"),
         "The reference axe must be available in the starter crafting inventory");
     const auto weapons = std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons";
     const auto axe = viewer::loadItem(weapons, "axe");
     const auto sword = viewer::loadItem(weapons, "sword");
-    require(axe.hasTag("legacy") && !axe.hasTag("legendary") && !inventory.owned.at("reference_axe").hasTag("legacy"),
+    require(axe.hasTag("legacy") && !axe.hasTag("legendary") && !inventory.owned.at(loadoutId("reference_axe")).hasTag("legacy"),
         "Only the native axe should carry the legacy tag");
     require(sword.hasTag("legendary") && !sword.hasTag("legacy") &&
             sword.inventory().name == "Laser Sword" && sword.gameplay().name == "Laser Sword",
             "The Laser Sword must have a consistent name and remain legendary");
-    const auto& arming = inventory.owned.at("arming_sword");
+    const auto& arming = inventory.owned.at(loadoutId("arming_sword"));
     require(arming.hasTag("sword") && arming.hasTag("crafting") && !arming.hasTag("legacy") &&
         !arming.hasTag("legendary") && !arming.inventory().meleeDamage && arming.grips().size() == 1,
         "The Arming Sword must start gripped and use impact damage");
     for (std::size_t slot = 0; slot < expected.size(); ++slot) {
-        if (slot < 5) require(inventory.hotbar[slot + 2] == expected[slot], "Weapon hotbar order must match slots 2–6");
-        const auto& item = inventory.owned.at(expected[slot]);
+        if (slot < 5) require(inventory.hotbar[slot + 2] == loadoutId(expected[slot]), "Weapon hotbar order must match slots 2–6");
+        const auto& item = inventory.owned.at(loadoutId(expected[slot]));
         require(item.gameplay().id == expected[slot] && item.inventory().type == "weapon", "Item gameplay reference was lost");
         require(item.inventory().width > 0 && item.inventory().height > 0 && !item.tags().empty(), "Item footprint/tags missing");
         const std::string category = slot == 0 ? "handgun" : slot >= 4 ? "grenade" : "long_gun";
         require(std::find(item.tags().begin(), item.tags().end(), category) != item.tags().end(),
             "Weapon category must come from its comma-separated tags file");
     }
-    require(inventory.hotbar[1] == "skill:punch" && inventory.skills.at("punch") == "Punch", "Punch shortcut must reference the registered skill");
-    require(inventory.hotbar[0] == "skill:object_handling" && inventory.skills.at("object_handling") == "Object handling",
+    require(inventory.hotbar[1] == viewer::Shortcut::forSkill("punch") && inventory.skills.at("punch") == "Punch", "Punch shortcut must reference the registered skill");
+    require(inventory.hotbar[0] == viewer::Shortcut::forSkill("object_handling") && inventory.skills.at("object_handling") == "Object handling",
             "Slot 0 must contain the Object handling skill");
-    require(inventory.hotbar[7] == "skill:kick" && inventory.skills.at("kick") == "Kick" && inventory.owned.count("molotov"),
+    require(inventory.hotbar[7] == viewer::Shortcut::forSkill("kick") && inventory.skills.at("kick") == "Kick" && inventory.owned.count(loadoutId("molotov")),
         "Kick must replace the Molotov shortcut while keeping the bottle in storage");
-    require(inventory.hotbar[8] == "stake" && inventory.owned.at("stake").hasTag("throwable"), "Slot 8 must select the owned throwable stake");
-    require(inventory.hotbar[9] == "skill:axe", "Slot 9 must create the axe melee weapon");
-    const auto& pistol = inventory.owned.at("pistol");
+    require(inventory.hotbar[8] == loadoutId("stake") && inventory.owned.at(loadoutId("stake")).hasTag("throwable"), "Slot 8 must select the owned throwable stake");
+    require(inventory.hotbar[9] == viewer::Shortcut::forSkill("axe"), "Slot 9 must create the axe melee weapon");
+    const auto& pistol = inventory.owned.at(loadoutId("pistol"));
     require(pistol.inventory().width == 2 && pistol.inventory().height == 1, "Pistol must have a 2x1 cell footprint");
-    const auto& sniper = inventory.owned.at("sniper");
+    const auto& sniper = inventory.owned.at(loadoutId("sniper"));
     require(sniper.inventory().width == 5 && sniper.inventory().height == 2, "Sniper footprint must come from its item descriptor");
     Fixture fixture;
     fixture.inventory("[weapons]\npistol=0\n[hotbar]\n9='pistol'\n");
     const auto partial = viewer::loadInventoryContents(fixture.root);
-    require(partial.owned.size() == 1 && partial.hotbar[9] == "pistol" && partial.hotbar[0].empty(),
+    require(partial.owned.size() == 1 && partial.hotbar[9] == viewer::loadoutItemIds(fixture.root).at("pistol") && partial.hotbar[0].empty(),
         "Ownership must follow the inventory, including an owned empty firearm, and allow sparse shortcuts");
     fixture.replace("storage/weapons/pistol.inventory.toml", "width = 2", "width = 3");
-    require(viewer::loadInventoryContents(fixture.root).owned.at("pistol").inventory().width == 3,
+    require(viewer::loadInventoryContents(fixture.root).owned.at(viewer::loadoutItemIds(fixture.root).at("pistol")).inventory().width == 3,
         "Editing the item descriptor must change its grid footprint independently of gameplay");
     fixture.replace("storage/weapons/pistol.gameplay.toml", "magazine_capacity = 12", "magazine_capacity = 7");
-    const auto configured = viewer::loadInventoryContents(fixture.root).owned.at("pistol");
+    const auto configured = viewer::loadInventoryContents(fixture.root).owned.at(viewer::loadoutItemIds(fixture.root).at("pistol"));
     require(configured.inventory().width == 3 && configured.gameplay().magazineCapacity == 7,
         "One loaded item must retain both independently configured components");
     fixture.replace("storage/weapons/pistol.inventory.toml", R"(["handgun", "ranged"])", "['handgun', 'ranged', 'utility']");
-    require(viewer::loadInventoryContents(fixture.root).owned.at("pistol").tags() ==
+    require(viewer::loadInventoryContents(fixture.root).owned.at(viewer::loadoutItemIds(fixture.root).at("pistol")).tags() ==
         std::vector<std::string>{"handgun", "ranged", "utility"}, "Tag parsing must preserve descriptor order");
     fixture.replace("storage/items/arming_sword.inventory.toml", "grip_part = \"handle\"", "grip_part = \"guard\"");
     fixture.inventory("[weapons]\n[equipment.spare]\nitem='arming_sword'\n");
-    const auto spare = viewer::loadInventoryContents(fixture.root).owned.at("spare");
-    require(spare.id() == "spare" && spare.prototype() == "arming_sword" &&
+    const auto spare = viewer::loadInventoryContents(fixture.root).owned.at(viewer::loadoutItemIds(fixture.root).at("spare"));
+    require(spare.id() == viewer::loadoutItemIds(fixture.root).at("spare") && spare.prototype() == "arming_sword" &&
         spare.grips().at(0).position == glm::vec3(0, .09f, 0),
         "A renamed instance must retain the grip at the selected part's center");
     fixture.inventory("[weapons]\n");
@@ -125,8 +126,8 @@ void ammoDefinitionsAndStacks() {
         Fixture fixture;
         fixture.inventory("[weapons]\n[equipment.roof]\nitem='canopy'\n");
         const auto contents=viewer::loadInventoryContents(fixture.root);
-        const auto& item=contents.owned.at("roof");
-        require(item.inventory().type=="equipment" && item.id()=="roof" && item.prototype()=="canopy" && item.gameplay().id.empty() &&
+        const auto& item=contents.owned.at(viewer::loadoutItemIds(fixture.root).at("roof"));
+        require(item.inventory().type=="equipment" && item.id()==viewer::loadoutItemIds(fixture.root).at("roof") && item.prototype()=="canopy" && item.gameplay().id.empty() &&
                 item.inventory().acoustics=="canopy" && !item.inventory().stackable,
                 "Equipment aliases must retain starting-instance identity and their shared physical definition");
         fixture.inventory("[weapons]\n[equipment.'bad/id']\nitem='canopy'\n");
@@ -136,12 +137,12 @@ void ammoDefinitionsAndStacks() {
     fixture.inventory("[weapons]\n[ammo.first]\nitem='pistol_rounds'\nquantity=60\n"
         "[ammo.empty]\nitem='pistol_rounds'\nquantity=0\n");
     const auto inventory = viewer::loadInventoryContents(fixture.root);
-    const auto& stack = inventory.owned.at("first");
-    require(stack.id() == "first" && stack.prototype() == "pistol_rounds" && stack.gameplay().id.empty() && stack.inventory().type == "ammo" &&
+    const auto& stack = inventory.owned.at(viewer::loadoutItemIds(fixture.root).at("first"));
+    require(stack.id() == viewer::loadoutItemIds(fixture.root).at("first") && stack.prototype() == "pistol_rounds" && stack.gameplay().id.empty() && stack.inventory().type == "ammo" &&
         stack.inventory().ammoType == "pistol_rounds" && stack.inventory().stackable && stack.inventory().maxStack == 60,
         "Ammo stack must retain its unique ID, ammo type and stack limit without weapon gameplay");
-    require(inventory.owned.at("empty").id() == "empty" && inventory.quantities.at("empty") == 0 &&
-        inventory.quantities.at("first") == 60, "Independent stacks of one ammo item must preserve configured quantities, including zero");
+    require(inventory.owned.at(viewer::loadoutItemIds(fixture.root).at("empty")).id() == viewer::loadoutItemIds(fixture.root).at("empty") && inventory.quantities.at(viewer::loadoutItemIds(fixture.root).at("empty")) == 0 &&
+        inventory.quantities.at(viewer::loadoutItemIds(fixture.root).at("first")) == 60, "Independent stacks of one ammo item must preserve configured quantities, including zero");
     for (const auto* quantity : {"-1", "61", "1.5", "'3'"}) {
         fixture.inventory((std::string("[weapons]\n[ammo.rounds]\nitem='pistol_rounds'\nquantity=") + quantity).c_str());
         fixture.rejects("inventory.toml", "quantity");
@@ -195,7 +196,7 @@ void liquidContainers() {
             can.inventory().liquidContainer && can.inventory().liquidContainer->capacityLitres==20.5f &&
             can.liquidFillLitres()==20 && std::abs(viewer::itemMassKg(can,0)-16)<1e-5f,
         "The gasoline can must have a 20.5 litre cavity and mass from its dry shell and current fuel");
-    const auto poured=can.withLiquidFill(3.25f).renamed("poured_can");
+    const auto poured=can.withLiquidFill(3.25f).withId(102);
     require(poured.liquidFillLitres()==3.25f && can.liquidFillLitres()==20 &&
             std::abs(viewer::itemMassKg(poured,0)-3.605f)<1e-5f,
         "Fill must belong to each container instance and survive renaming");
@@ -206,7 +207,7 @@ void liquidContainers() {
     }
     Fixture fixture;
     fixture.inventory("[weapons]\n[equipment.can]\nitem='gasoline_can'\nfill_litres=12.5\n");
-    require(viewer::loadInventoryContents(fixture.root).owned.at("can").liquidFillLitres()==12.5f,
+    require(viewer::loadInventoryContents(fixture.root).owned.at(viewer::loadoutItemIds(fixture.root).at("can")).liquidFillLitres()==12.5f,
         "Initial inventory must support per-instance liquid fill in litres");
     fixture.inventory("[weapons]\n[equipment.can]\nitem='gasoline_can'\nfill_litres=20.6\n");
     fixture.rejects("inventory.toml","fill_litres");
@@ -232,9 +233,9 @@ void craftingDefinitionsAndQuantities() {
     define("['crafting','bind']");
     fixture.inventory("[weapons]\n[equipment.tape]\nitem='test_tape'\nquantity=1.275\n");
     auto contents = viewer::loadInventoryContents(fixture.root);
-    const auto& tape = contents.owned.at("tape");
+    const auto& tape = contents.owned.at(viewer::loadoutItemIds(fixture.root).at("tape"));
     require(tape.inventory().stackable && tape.inventory().maxStack == 50000 &&
-            tape.inventory().quantityUnit == "m" && contents.quantities.at("tape") == 1275 &&
+            tape.inventory().quantityUnit == "m" && contents.quantities.at(viewer::loadoutItemIds(fixture.root).at("tape")) == 1275 &&
             tape.inventory().acoustics == "test_tape" && tape.tags() == std::vector<std::string>{"crafting","bind"},
         "Inline equipment descriptors must retain tags, definition identity and fractional metres as integer millimetres");
     require(viewer::formatItemQuantity(tape.inventory(),1275) == "1.275 m" &&
@@ -247,7 +248,7 @@ void craftingDefinitionsAndQuantities() {
         fixture.rejects("inventory.toml", "quantity");
     }
     fixture.inventory("[weapons]\n[equipment.tape]\nitem='test_tape'\nquantity=0\n");
-    require(viewer::loadInventoryContents(fixture.root).quantities.at("tape") == 0,
+    require(viewer::loadInventoryContents(fixture.root).quantities.at(viewer::loadoutItemIds(fixture.root).at("tape")) == 0,
         "Empty metre stacks must retain their configured identity");
     for (const auto* tags : {"[]", "'crafting'", "['crafting','crafting']", "['crafting',4]", "['']", "['wrong tag']"}) {
         define(tags);
@@ -266,7 +267,7 @@ void craftingDefinitionsAndQuantities() {
     fixture.rejects("inventory.toml", "integer");
     fixture.inventory("[weapons]\n[equipment.tape]\nitem='test_tape'\nquantity=12\n");
     contents = viewer::loadInventoryContents(fixture.root);
-    require(contents.quantities.at("tape") == 12 && viewer::formatItemQuantity(contents.owned.at("tape").inventory(),12) == "12",
+    require(contents.quantities.at(viewer::loadoutItemIds(fixture.root).at("tape")) == 12 && viewer::formatItemQuantity(contents.owned.at(viewer::loadoutItemIds(fixture.root).at("tape")).inventory(),12) == "12",
         "Counted equipment stacks must retain the existing integer quantity contract");
 }
 void meleeDamageOverrides() {
@@ -299,7 +300,7 @@ void invalidInventory() {
     Fixture fixture;
     for (const auto* angle : {"0", "90", "180", "270"}) {
         fixture.inventory((std::string("[weapons]\npistol=1\n[placements.pistol]\nstorage='body/hip_holster/holster'\nx=0\ny=0\nrotation=") + angle).c_str());
-        require(viewer::loadInventoryContents(fixture.root).placements.at("pistol").rotation == std::stoi(angle), "Configured rotation was not parsed");
+        require(viewer::loadInventoryContents(fixture.root).placements.at(viewer::loadoutItemIds(fixture.root).at("pistol")).rotation == std::stoi(angle), "Configured rotation was not parsed");
     }
     for (const auto* angle : {"-90", "45", "360", "90.5", "'90'"}) {
         fixture.inventory((std::string("[weapons]\npistol=1\n[placements.pistol]\nstorage='body/hip_holster/holster'\nx=0\ny=0\nrotation=") + angle).c_str());
@@ -393,8 +394,8 @@ void ragAndSoakingMetadata() {
             soaked.inventory().type==rag.inventory().type && soaked.prototype()==rag.prototype() && !soaked.custom() &&
             std::find(soaked.inventory().model.parts[0].tags.begin(),soaked.inventory().model.parts[0].tags.end(),"soaked_gasoline")!=soaked.inventory().model.parts[0].tags.end(),
         "Runtime soaking metadata must preserve native identity without modifying the shared dry definition");
-    require(soaked.renamed("wet_rag").tagState().partTags==soaked.tagState().partTags &&
-            !viewer::itemStacksCompatible(rag,soaked) && viewer::itemStacksCompatible(soaked,soaked.renamed("other_wet_rag")),
+    require(soaked.withId(103).tagState().partTags==soaked.tagState().partTags &&
+            !viewer::itemStacksCompatible(rag,soaked) && viewer::itemStacksCompatible(soaked,soaked.withId(101)),
         "Soaking must survive transfers and keep dry/wet materials in separate stacks");
     const auto bottle=viewer::loadItem(root/"storage/items","bottle").withLiquidFill(.2f).withTag("marked");
     require(bottle.inventory().liquidContainer->liquidId=="water" && bottle.liquidFillLitres()==.2f,

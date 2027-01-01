@@ -4,7 +4,7 @@
 #include <limits>
 
 namespace viewer {
-bool canMergePickup(const PlayerInventory& inventory, const Item& item, int quantity, const std::string& targetId) {
+bool canMergePickup(const PlayerInventory& inventory, const Item& item, int quantity, ItemId targetId) {
     const auto* target = inventory.find(targetId);
     return target && itemStacksCompatible(item, *target) &&
         quantity <= target->inventory().maxStack - inventory.quantity(targetId);

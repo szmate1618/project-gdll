@@ -34,7 +34,8 @@ void swingMovementLoad() {
     viewer::ItemModelPart cube;
     cube.name = "load"; cube.material = "steel"; cube.size = {1, 1, 1};
     model.parts.push_back(cube); // A unit cube has I = mass / 6 around its centre.
-    const auto partial = prototype.withCrafting(model, {{}});
+    require(!weapons.equipCrafted(prototype.withCrafting(model, {{}})), "An unissued definition was equippable");
+    const auto partial = prototype.withCrafting(model, {{}}).withId(1);
     require(weapons.equipCrafted(partial) && weapons.swingMovementScale(1.) == 1,
             "Carrying a crafted object without swinging must not limit movement");
     weapons.trigger(false); weapons.trigger(true); weapons.craftedMelee().drag({40, 0});
@@ -46,7 +47,7 @@ void swingMovementLoad() {
     require(weapons.swingMovementScale(3. + (viewer::swordDurationSeconds + .01) / rate) == 1,
             "Crafted movement load must finish at the scaled recovery endpoint");
     model.massKg *= 4;
-    weapons.synchronizeCrafted(prototype.withCrafting(model, {{}}));
+    weapons.synchronizeCrafted(partial.withCrafting(model, {{}}));
     require(weapons.swingMovementScale(viewer::SwordPose{{1, 0}, .2f}) == 0,
             "Changing the equipped geometry must refresh the movement load for predicted poses");
     weapons.cancelTrigger();

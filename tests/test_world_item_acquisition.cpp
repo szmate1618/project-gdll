@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "ground_items.hpp"
 #include "hand_inventory.hpp"
 #include "collision_world.hpp"
@@ -18,8 +19,8 @@ viewer::PlayerInventory starter(const viewer::PlayerInventory& catalog,int width
     storage.equipment.resize(1);
     storage.backpack->slots.clear();
     viewer::InventoryContents contents; contents.skills=catalog.skills();
-    contents.owned.emplace("pistol",*catalog.find("pistol"));
-    contents.placements.emplace("pistol",catalog.placements().at("pistol"));
+    contents.owned.emplace(loadoutId("pistol"),*catalog.find(loadoutId("pistol")));
+    contents.placements.emplace(loadoutId("pistol"),catalog.placements().at(loadoutId("pistol")));
     return viewer::PlayerInventory(std::move(storage),std::move(contents));
 }
 struct Fixture {
@@ -45,7 +46,7 @@ struct Fixture {
     void fill() {
         viewer::ItemInventoryConfig config; config.name="Backpack filler"; config.type="equipment";
         config.width=inventory.storage().backpack->grid.width; config.height=inventory.storage().backpack->grid.height;
-        require(inventory.insert(viewer::Item("filler",config,{},{}),0,
+        require(inventory.insert(ground.instances().create(viewer::Item("filler",config,{},{})),0,
             {viewer::backpackStorageReference(inventory.storage().backpack->id),0,0,0}),"Could not fill the test backpack");
     }
 };
@@ -82,17 +83,17 @@ void freehandStorageAndOrdinaryEquipment() {
     require(fixture.interaction.grip(fixture.camera,fixture.boxes,source),"Could not grip the ordinary world crate");
     require(fixture.hand.store(fixture.interaction,fixture.ground,fixture.weapons) && !fixture.interaction.grabbing() &&
             !source.valid() && fixture.imported().custom(),"Returning a freehand crate to the drawer must acquire it as an item");
-    const auto broom=*fixture.catalog.find("broom");
+    const auto broom=*fixture.catalog.find(loadoutId("broom"));
     fixture.ground.place(broom,0,{},fixture.camera.position()+fixture.camera.direction());
     const auto selected=fixture.weapons.slot();
-    require(fixture.ground.equip(fixture.weapons,fixture.inventory,fixture.camera,fixture.collision,{}) && fixture.inventory.owns("broom") &&
-            !fixture.inventory.find("broom")->custom() && fixture.inventory.find("broom")->inventory().height==6 && fixture.weapons.slot()==selected,
+    require(fixture.ground.equip(fixture.weapons,fixture.inventory,fixture.camera,fixture.collision,{}) && fixture.inventory.owns(loadoutId("broom")) &&
+            !fixture.inventory.find(loadoutId("broom"))->custom() && fixture.inventory.find(loadoutId("broom"))->inventory().height==6 && fixture.weapons.slot()==selected,
         "H on ordinary authored equipment must store it using its authored footprint");
-    require(fixture.hand.begin("broom"),"Could not retrieve ordinary equipment for the held H shortcut");
+    require(fixture.hand.begin(loadoutId("broom")),"Could not retrieve ordinary equipment for the held H shortcut");
     fixture.hand.update(fixture.hand.duration(),fixture.camera,fixture.interaction,fixture.boxes,fixture.ground,fixture.weapons,fixture.collision);
     require(fixture.hand.active() && fixture.interaction.grabbing(),"Ordinary equipment retrieval must create a reserved physical hand item");
     require(fixture.hand.equip(fixture.interaction,fixture.ground,fixture.weapons,fixture.camera,fixture.collision,{}) &&
-            !fixture.hand.active() && !fixture.interaction.grabbing() && fixture.inventory.owns("broom") && fixture.ground.count()==0,
+            !fixture.hand.active() && !fixture.interaction.grabbing() && fixture.inventory.owns(loadoutId("broom")) && fixture.ground.count()==0,
         "H on a retrieved ordinary item must return it to inventory without duplicating it or requiring a combat slot");
 }
 

@@ -13,7 +13,7 @@ const Item& defaultAxe() {
 const ChopGeometry& chopGeometry(const Item& item) {
     // Older loadouts can supply just a damage override and omit the model.
     const auto& config = item.inventory().model.parts.empty() ? defaultAxe().inventory() : item.inventory();
-    if (!config.chop) throw std::runtime_error("Missing model.chop for " + item.id());
+    if (!config.chop) throw std::runtime_error("Missing model.chop for " + item.prototype());
     return *config.chop;
 }
 

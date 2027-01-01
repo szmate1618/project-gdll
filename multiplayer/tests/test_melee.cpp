@@ -504,7 +504,7 @@ void knifeThrusts(const Options& options) {
     auto& player=const_cast<ServerPlayer&>(world.players().at(id));
     const auto knife=viewer::loadItem(resourceRoot()/"storage/items","hunting_knife");
     require(player.weapons.equipCrafted(knife.withCrafting(knife.inventory().model,
-            {viewer::modelYMeleeGrip({0,-.06f,0})}).renamed("hunting_knife_2")),"Cannot equip knife");
+            {viewer::modelYMeleeGrip({0,-.06f,0})}).withId(101)),"Cannot equip knife");
     auto command=fists(1);
     command.slot=viewer::craftedSlot;
     command.right=true;
@@ -545,7 +545,7 @@ void thrustAuthority(const Options& options) {
         if (slot==viewer::craftedSlot) {
             const auto* reference=player.inventory.definition("reference_axe");
             require(reference && player.weapons.equipCrafted(reference->withCrafting(
-                reference->inventory().model,{viewer::modelYMeleeGrip()}).renamed("thrust_fixture")),
+                reference->inventory().model,{viewer::modelYMeleeGrip()}).withId(102)),
                 "Thrust fixture must equip a gripped crafted item");
         } else require(player.weapons.equip(slot),"Thrust fixture must equip the native melee skill");
         auto command=fists(1); command.slot=static_cast<std::uint8_t>(slot); command.right=true;
@@ -614,7 +614,7 @@ void equipPhysicalAxe(ServerPlayer& player) {
     const auto* reference = player.inventory.definition("reference_axe");
     // Keep this gripped fixture distinct from the ungripped inventory prototype.
     require(reference && player.weapons.equipCrafted(
-                reference->withCrafting(reference->inventory().model, {viewer::modelYMeleeGrip()}).renamed("velocity_fixture_axe")),
+                reference->withCrafting(reference->inventory().model, {viewer::modelYMeleeGrip()}).withId(103)),
             "Velocity fixture must equip the physical reference axe");
 }
 void currentVelocityForCraftedContact(const Options& options) {
@@ -710,7 +710,7 @@ void authoritativeSwingMovement(const Options& options) {
         model.massKg = 6 * viewer::swingStopInertiaKgM2 * fraction;
         viewer::ItemModelPart cube; cube.name = "load"; cube.material = "steel"; cube.size = {1, 1, 1};
         model.parts.push_back(cube);
-        const auto item = viewer::Item("swing_movement_fixture", definition, {}, {}).withCrafting(model, {{}});
+        const auto item = viewer::Item("swing_movement_fixture", definition, {}, {}).withCrafting(model, {{}}).withId(104);
         player.vitals.attributes().setUpperBodyMuscleMass(2.f);
         require(player.weapons.equipCrafted(item), "The server fixture must equip the physical swing load");
         auto command = fists(1, true);

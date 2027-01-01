@@ -292,14 +292,14 @@ void panelInteractions(const Options& o) {
     const auto pull=[&](glm::vec3 point,Part part) {
         c.left=true;
         c.interactionDirection=glm::normalize(point-player.camera.position());
-        c.inventoryActions.push_back({viewer::InventoryDragActionKind::HandGrabWorld,"",""});
+        c.inventoryActions.push_back({viewer::InventoryDragActionKind::HandGrabWorld,0,""});
         send();
         const auto held=player.interaction.grabbedPanel();
         require(held && held->second==part,"Server missed freehand vehicle grab");
         c.drag.y=-74;
         for (int i=0;i<15;++i) send();
         c.left=false;
-        c.inventoryActions.push_back({viewer::InventoryDragActionKind::HandRelease,"",""});
+        c.inventoryActions.push_back({viewer::InventoryDragActionKind::HandRelease,0,""});
         send();
         require(!player.interaction.grabbing() && cars.panels(0).travel[viewer::partIndex(part)]>100,
                 "Hand release lost parked panel position");

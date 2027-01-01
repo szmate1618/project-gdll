@@ -18,7 +18,7 @@ inline std::optional<Treatment> medicalTreatment(const Item& item) {
 // Instant, like the original bandage action. Check ownership and the live
 // wound together so repeat requests and interrupted moves consume nothing.
 inline bool applyMedicalItem(PlayerHealth& health, PlayerInventory& inventory,
-                             const std::string& itemId, std::uint64_t injury) {
+                             ItemId itemId, std::uint64_t injury) {
     const auto* item = inventory.find(itemId);
     if (!item || inventory.held() || inventory.quantity(itemId) <= 0) return false;
     const auto treatment = medicalTreatment(*item);

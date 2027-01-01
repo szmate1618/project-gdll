@@ -12,40 +12,39 @@ PlayerInventory::PlayerInventory(StorageLoadout storage, InventoryContents conte
         const auto count = contents_.quantities.find(id);
         if ((item.inventory().stackable || item.inventory().type=="ammo") && (count == contents_.quantities.end() || count->second < 0 ||
             count->second > item.inventory().maxStack))
-            throw std::invalid_argument("Missing or invalid stack quantity for " + id);
+            throw std::invalid_argument("Missing or invalid stack quantity for " + std::to_string(id));
     }
     for (const auto& [id, count] : contents_.quantities) {
         (void)count;
         if (!owns(id) || (!find(id)->inventory().stackable && find(id)->inventory().type!="ammo"))
-            throw std::invalid_argument("Quantity references non-stack item " + id);
+            throw std::invalid_argument("Quantity references non-stack item " + std::to_string(id));
     }
-    for (const auto& id : hotbar())
-        if (!id.empty() && !shortcutItem(id) && !(id.compare(0, 6, "skill:") == 0 && contents_.skills.count(id.substr(6))))
-            throw std::invalid_argument("Inventory shortcut references unowned item or unknown skill " + id);
+    for (const auto& shortcut : hotbar())
+        if (!validShortcut(shortcut)) throw std::invalid_argument("Invalid inventory shortcut");
     for (const auto& [id, item] : contents_.shortcutItems)
-        if (id != item.id() || owns(id) || std::find(hotbar().begin(), hotbar().end(), id) == hotbar().end())
-            throw std::invalid_argument("Invalid remembered shortcut item " + id);
+        if (!id || id != item.id() || owns(id) || std::find(hotbar().begin(), hotbar().end(), id) == hotbar().end())
+            throw std::invalid_argument("Invalid remembered shortcut item " + std::to_string(id));
     for (const auto& [id, ground] : contents_.shortcutGround)
-        if (!ground || !contents_.shortcutItems.count(id)) throw std::invalid_argument("Invalid shortcut ground identity " + id);
+        if (!ground || !contents_.shortcutItems.count(id)) throw std::invalid_argument("Invalid shortcut ground identity " + std::to_string(id));
     validateVacancies();
 }
-std::uint64_t PlayerInventory::shortcutGround(const std::string& id) const {
+std::uint64_t PlayerInventory::shortcutGround(ItemId id) const {
     const auto found = contents_.shortcutGround.find(id);
     return found == contents_.shortcutGround.end() ? 0 : found->second;
 }
-void PlayerInventory::rememberGroundShortcut(const std::string& id, std::uint64_t ground) {
+void PlayerInventory::rememberGroundShortcut(ItemId id, std::uint64_t ground) {
     if (ground && contents_.shortcutItems.count(id)) contents_.shortcutGround.insert_or_assign(id, ground);
 }
-const Item* PlayerInventory::shortcutItem(const std::string& id) const {
+const Item* PlayerInventory::shortcutItem(ItemId id) const {
     if (const auto* item = find(id)) return item;
     const auto found = contents_.shortcutItems.find(id);
     return found == contents_.shortcutItems.end() ? nullptr : &found->second;
 }
 void PlayerInventory::assignPickupShortcut(const Item& item) {
-    if (held_ || (item.inventory().type != "weapon" && !item.crafted() && item.sprayColor() == noSprayColor)) return;
+    if (!item.id() || held_ || (item.inventory().type != "weapon" && !item.crafted() && item.sprayColor() == noSprayColor)) return;
     auto& slots = contents_.hotbar;
     auto slot = std::find(slots.begin(), slots.end(), item.id());
-    if (slot == slots.end()) slot = std::find(slots.begin(), slots.end(), "");
+    if (slot == slots.end()) slot = std::find(slots.begin(), slots.end(), Shortcut{});
     if (slot == slots.end()) return;
     if (!owns(item.id())) {
         if (!item.crafted()) return;
@@ -54,10 +53,12 @@ void PlayerInventory::assignPickupShortcut(const Item& item) {
     }
     *slot = item.id();
 }
-bool PlayerInventory::assignShortcut(int slot, const std::string& reference) {
-    if (held_ || slot < 0 || slot >= 10) return false;
-    if (!reference.empty() && !shortcutItem(reference) &&
-        !(reference.compare(0, 6, "skill:") == 0 && contents_.skills.count(reference.substr(6)))) return false;
+bool PlayerInventory::validShortcut(const Shortcut& reference) const {
+    if (!reference.skill.empty()) return !reference.item && contents_.skills.count(reference.skill);
+    return !reference.item || shortcutItem(reference.item);
+}
+bool PlayerInventory::assignShortcut(int slot, const Shortcut& reference) {
+    if (held_ || slot < 0 || slot >= 10 || !validShortcut(reference)) return false;
     contents_.hotbar[slot] = reference;
     for (auto it = contents_.shortcutItems.begin(); it != contents_.shortcutItems.end();) {
         if (std::find(hotbar().begin(), hotbar().end(), it->first) == hotbar().end()) {
@@ -74,41 +75,39 @@ bool PlayerInventory::swapShortcuts(int source, int destination) {
     return true;
 }
 void PlayerInventory::rebuild() {
-    layout_ = buildInventoryLayout(storage_, contents_, held_ ? held_->item : "");
+    layout_ = buildInventoryLayout(storage_, contents_, held_ ? held_->item : 0);
     // Swaps are reversible until the last drop. A cancelled chain must keep its reservations.
     if (!held_) forgetOccupiedSlots();
 }
-bool PlayerInventory::owns(const std::string& id) const { return find(id) != nullptr; }
-const Item* PlayerInventory::find(const std::string& id) const {
+bool PlayerInventory::owns(ItemId id) const { return find(id) != nullptr; }
+const Item* PlayerInventory::find(ItemId id) const {
     const auto found = contents_.owned.find(id);
     return found == contents_.owned.end() ? nullptr : &found->second;
 }
 const Item* PlayerInventory::definition(const std::string& prototype) const {
-    if (const auto* item=find(prototype)) return item;
     if (!contents_.definitions) return nullptr;
     const auto found=contents_.definitions->find(prototype);
     return found==contents_.definitions->end() ? nullptr : &found->second;
 }
-int PlayerInventory::quantity(const std::string& id) const {
+int PlayerInventory::quantity(ItemId id) const {
     const auto found = contents_.quantities.find(id);
     return found == contents_.quantities.end() ? 0 : found->second;
 }
-bool PlayerInventory::consume(const std::string& id, int amount) {
+bool PlayerInventory::consume(ItemId id, int amount) {
     const auto found = contents_.quantities.find(id);
     if (amount < 0 || found == contents_.quantities.end() || amount > found->second) return false;
     found->second -= amount;
     if (amount>0 && found->second==0 && !find(id)->inventory().stackable) {
         const auto placement = contents_.placements.find(id);
         if (placement != contents_.placements.end()) rememberUse(*find(id), placement->second);
-        const auto consumed = id; // The caller may have passed the item's own ID.
         contents_.quantities.erase(found);
-        contents_.owned.erase(consumed); contents_.placements.erase(consumed);
-        for (auto& shortcut:contents_.hotbar) if (shortcut==consumed) shortcut.clear();
+        contents_.owned.erase(id); contents_.placements.erase(id);
+        for (auto& shortcut:contents_.hotbar) if (shortcut==id) shortcut = {};
         rebuild();
     }
     return true;
 }
-bool PlayerInventory::setLiquidFill(const std::string& id, float litres) {
+bool PlayerInventory::setLiquidFill(ItemId id, float litres) {
     const auto found=contents_.owned.find(id);
     if (found==contents_.owned.end()) return false;
     try { found->second=found->second.withLiquidFill(litres); }
@@ -122,7 +121,7 @@ bool PlayerInventory::setItemTags(const Item& source) {
     catch (const std::invalid_argument&) { return false; }
     return true;
 }
-bool PlayerInventory::setQuantity(const std::string& id, int amount) {
+bool PlayerInventory::setQuantity(ItemId id, int amount) {
     const auto* item = find(id);
     if (!item || (!item->inventory().stackable && item->inventory().type!="ammo") || amount < 0 || amount > item->inventory().maxStack) return false;
     contents_.quantities.at(id) = amount;
@@ -144,7 +143,7 @@ float PlayerInventory::carriedMassKg() const {
     for (const auto& [id, item] : items()) total += itemMassKg(item, quantity(id));
     return static_cast<float>(total);
 }
-bool PlayerInventory::synchronizePlacements(const std::map<std::string, ItemPlacement>& placements) {
+bool PlayerInventory::synchronizePlacements(const std::map<ItemId, ItemPlacement>& placements) {
     if (held_ || placements.size() != items().size()) return false;
     auto candidate = contents_;
     candidate.placements = placements;
@@ -166,7 +165,7 @@ bool PlayerInventory::synchronizeContents(InventoryContents contents) {
     } catch (const std::exception&) { return false; }
 }
 bool PlayerInventory::insert(const Item& item, int quantity, const ItemPlacement& placement) {
-    if (held_ || owns(item.id())) return false;
+    if (held_ || !item.id() || owns(item.id())) return false;
     auto candidate = contents_;
     candidate.owned.emplace(item.id(), item);
     candidate.placements.emplace(item.id(), placement);
@@ -192,7 +191,7 @@ bool PlayerInventory::hasTag(std::string_view tag) const {
 bool PlayerInventory::hasType(std::string_view type) const {
     return std::any_of(items().begin(), items().end(), [&](const auto& entry) { return entry.second.inventory().type == type; });
 }
-std::optional<InventoryLocation> PlayerInventory::locationOf(const std::string& id) const {
+std::optional<InventoryLocation> PlayerInventory::locationOf(ItemId id) const {
     if (!owns(id)) return {};
     if (held_ && held_->item == id) return InventoryLocation{InventoryLocationKind::Hand, {}};
     return InventoryLocation{InventoryLocationKind::Storage, contents_.placements.at(id)};

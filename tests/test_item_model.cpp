@@ -175,7 +175,7 @@ int main() {
             }
             const auto model=viewer::buildItemModel(config);
             closedGeometry(model,config);
-            require(viewer::itemModelGeometryKey(config)==viewer::itemModelGeometryKey(item.renamed("transferred").inventory().model),
+            require(viewer::itemModelGeometryKey(config)==viewer::itemModelGeometryKey(item.withId(101).inventory().model),
                 "Renaming a transferred item must retain its model batch");
             auto recolored=config; recolored.parts[0].color.x+=.01f;
             require(viewer::itemModelGeometryKey(config)!=viewer::itemModelGeometryKey(recolored),"Different material colors must not share a GPU model");

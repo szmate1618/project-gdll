@@ -13,7 +13,7 @@ void populateInventory(Rml::ElementDocument& document, const PlayerInventory& in
 void describeBodySlot(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& reference);
 // Updates quantities in place so gameplay consumption keeps selection/drag DOM valid.
 void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInventory& inventory, const Weapons* weapons = nullptr);
-void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, const std::string& selected,
+void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, ItemId selected,
                               const GroundItem* ground, const Weapons* weapons, int groundRotation = 0);
 InventoryContainer populateGroundInventory(Rml::ElementDocument& document, const std::vector<GroundItem>& items);
 }

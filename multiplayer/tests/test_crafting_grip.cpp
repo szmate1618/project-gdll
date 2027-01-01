@@ -1,3 +1,4 @@
+#include "../../tests/loadout_ids.hpp"
 #include "server/world.hpp"
 #include "inventory_state.hpp"
 #include "inventory/crafted_item.hpp"
@@ -64,8 +65,8 @@ Command craft(std::vector<viewer::InventoryDragAction> actions={},bool left=fals
 }
 void separateReleaseRays() {
     std::vector<viewer::InventoryDragAction> actions{
-        {Action::SetGripBegin,"",""},{Action::HandEndDrag,"",""},
-        {Action::HandGrabWorld,"",""},{Action::HandEndDrag,"",""}};
+        {Action::SetGripBegin,0,""},{Action::HandEndDrag,0,""},
+        {Action::HandGrabWorld,0,""},{Action::HandEndDrag,0,""}};
     const glm::vec2 first(.4f,.5f), second(.6f,.5f);
     actions[1].releasePointer=first;
     actions[3].releasePointer=second;
@@ -96,10 +97,10 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
         const auto decoded=std::get<Commands>(decode(bytes.data(),bytes.size()));
         world.submit(id,decoded); world.submit(id,decoded); world.step();
     };
-    const auto& broom=*scene.initialInventory.find("broom");
+    const auto& broom=*scene.initialInventory.find(loadoutId("broom"));
     const auto original=scene.groundItems->add(broom,0,{},cursor);
     scene.physics->parkCraftingProp(bodyOf(scene.physics,*scene.groundItems->prop(original)));
-    send(craft({{Action::SetGripBegin,"",""}},true));
+    send(craft({{Action::SetGripBegin,0,""}},true));
     require(player.interaction.settingGrip() && !player.handInventory.active() && scene.groundItems->gripPreviews().size()==1,
             "Set grip must start from its permanent crafting action without retrieving an inventory item");
     const auto initial=scene.groundItems->gripPreviews().front();
@@ -113,7 +114,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     const auto rotated=scene.groundItems->gripPreviews().front();
     require(glm::distance(moved.position,rotated.position)<.001f && std::abs(glm::dot(moved.rotation,rotated.rotation))<.99f,
             "Right dragging Set grip must rotate the hand around its fixed palm contact");
-    send(craft({{Action::HandEndDrag,"",""}},false,true));
+    send(craft({{Action::HandEndDrag,0,""}},false,true));
     send(craft());
     const auto parked=scene.groundItems->gripPreviews().front();
     cursor.y+=.2f;
@@ -136,7 +137,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     require(glm::distance(savedPose.body.center+savedPose.body.rotation*saved.grips()[0].position,parked.position)<.001f &&
             std::abs(glm::dot(savedPose.body.rotation*saved.grips()[0].rotation,parked.rotation))>.99999f,
             "The saved model-local grip must reproduce the exact authored world contact and rotation");
-    const auto path=directory/(saved.id()+".toml");
+    const auto path=directory/(std::to_string(saved.id())+".toml");
     const auto loaded=viewer::loadCraftedItem(path);
     require(loaded.id()==saved.id() && loaded.grips().size()==1 &&
             glm::distance(loaded.grips()[0].position,saved.grips()[0].position)<1e-6f,
@@ -147,7 +148,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     });
     require(replicated!=groundSnapshot.groundItems.end() && replicated->crafted && replicated->crafted->id==saved.id(),
             "A completed ground assembly must replicate as a self-contained custom definition");
-    Command pickup; pickup.inventoryActions={{Action::AssignShortcut,"","",9},{Action::PickUpBackpack,"",""}};
+    Command pickup; pickup.inventoryActions={{Action::AssignShortcut,0,"",9},{Action::PickUpBackpack,0,""}};
     pickup.preserveEquippedSlot=true;
     send(pickup);
     require(player.weapons.slot()==viewer::craftedSlot && player.weapons.craftedItem() &&
@@ -175,7 +176,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             inventory.hotbar()[9]==saved.id() && inventory.shortcutItem(saved.id()) && inventory.shortcutItem(saved.id())->crafted(),
             "The acquired grip's automatic shortcut must survive snapshot restoration");
     Command draw;
-    draw.switchItem=inventory.hotbar()[9];
+    draw.switchItem=inventory.hotbar()[9].item;
     send(draw,viewer::craftedSlot);
     for (int tick=0;tick<60 && player.weapons.slot()!=viewer::craftedSlot;++tick) send({},viewer::craftedSlot);
     require(player.weapons.slot()==viewer::craftedSlot && wire(world.snapshot(id)).players.front().equippedCrafted->grips.size()==1,
@@ -192,7 +193,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     require(player.handInventory.active() && player.handInventory.remaining()==0 &&
             player.interaction.heldProp() && scene.groundItems->count()==2,
             "Leaving a Crafting drawer must create its physical equippable preview immediately");
-    send(craft({{Action::HandStore,"",""}}));
+    send(craft({{Action::HandStore,0,""}}));
     require(!player.handInventory.active() && !player.inventory.held() &&
             player.inventory.placements().at(pistol).storage==pistolPlacement.storage &&
             scene.groundItems->count()==1,
@@ -205,11 +206,11 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     send(retrieve);
     require(player.handInventory.active() && player.handInventory.remaining()>0 && scene.groundItems->count()==1,
             "Ordinary object handling must still wait for authoritative inventory access");
-    send(craft({{Action::SetGripBegin,"",""}},true));
+    send(craft({{Action::SetGripBegin,0,""}},true));
     require(player.interaction.settingGrip() && !player.handInventory.active() && !player.inventory.held() &&
             player.inventory.placements().at(pistol).storage==pistolPlacement.storage && scene.groundItems->count()==1,
             "Starting Set grip must cancel an unfinished retrieval and restore its reserved source");
-    send(craft({{Action::HandEndDrag,"",""}}));
+    send(craft({{Action::HandEndDrag,0,""}}));
     send();
     require(scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.item.crafted(),
             "A tool started during retrieval must still finish the actual edited object");
@@ -220,12 +221,12 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             "The cancelled retrieval timer must not create a ghost prop or replace the saved assembly later");
     require(std::filesystem::exists(directory/(secondCustom+".toml")),"The second authored grip was not durably saved");
     const auto beforeReturn=craftedGround(*scene.groundItems);
-    send(craft({{Action::SetGripBegin,"",""}},true));
-    send(craft({{Action::HandEndDrag,"",""}}));
+    send(craft({{Action::SetGripBegin,0,""}},true));
+    send(craft({{Action::HandEndDrag,0,""}}));
     require(player.interaction.settingGrip(),"Could not park the hand ghost for a drawer return");
     cursor.y+=.15f;
-    send(craft({{Action::HandGrabWorld,"",""}},true));
-    send(craft({{Action::HandStore,"",""}}));
+    send(craft({{Action::HandGrabWorld,0,""}},true));
+    send(craft({{Action::HandStore,0,""}}));
     require(!player.interaction.settingGrip() && scene.groundItems->gripPreviews().empty() &&
             scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.id==beforeReturn.entry.id &&
             craftedGround(*scene.groundItems).entry.item.grips()[0].position==beforeReturn.entry.item.grips()[0].position,
@@ -234,14 +235,14 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     cursor=beforeReturn.body.center;
     const auto neighbor=scene.groundItems->add(broom,0,{},cursor+glm::vec3(.45f,0,0));
     scene.physics->parkCraftingProp(bodyOf(scene.physics,*scene.groundItems->prop(neighbor)));
-    send(craft({{Action::SetGripBegin,"",""}}));
+    send(craft({{Action::SetGripBegin,0,""}}));
     cursor.x+=.45f;
-    send(craft({{Action::HandEndDrag,"",""}}));
+    send(craft({{Action::HandEndDrag,0,""}}));
     send();
     require(scene.groundItems->prop(beforeReturn.entry.id) && !scene.groundItems->prop(neighbor),
             "The release command's ray must select the final target even without a separate movement tick");
     cursor=beforeReturn.body.center;
-    send(craft({{Action::SetGripBegin,"",""},{Action::HandEndDrag,"",""}}));
+    send(craft({{Action::SetGripBegin,0,""},{Action::HandEndDrag,0,""}}));
     send();
     require(!scene.groundItems->prop(beforeReturn.entry.id) && scene.groundItems->count()==2,
             "Starting and releasing Set grip in one command must still save the pointed-at object");
@@ -282,7 +283,7 @@ void authoritativeDragControls(const std::filesystem::path& map) {
     }
     require(glm::distance(player.controller.feet(),feet)>.1f && player.interaction.heldBox()==0,
         "Crafting movement must move the player while preserving the world drag");
-    send(craft({{Action::HandEndDrag,"",""}}));
+    send(craft({{Action::HandEndDrag,0,""}}));
     const auto parked=scene.boxes->pose(0);
     cursor=parked.center;
     send(craft({},false,true,{80,0}));

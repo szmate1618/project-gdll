@@ -31,7 +31,7 @@ struct GroundItem {
     Item item;
     int quantity;
     std::optional<WeaponItem> weapon;
-    std::string sourceStack{}; // Local return target for a split crafting supply.
+    ItemId sourceStack{}; // Local return target for a split crafting supply.
 };
 struct GroundItemPose {
     GroundItem entry;
@@ -95,7 +95,7 @@ public:
         std::optional<PhysicsProp> held={},bool reserved=false);
     // Bound native weapon or gripped item. Normal interaction reach/visibility, no aim requirement.
     std::optional<GroundWeaponShortcut> shortcutWeapon(std::size_t slot, const PlayerInventory& inventory,
-        const Camera& camera, const CollisionWorld& collision, const std::string& item = {}) const;
+        const Camera& camera, const CollisionWorld& collision, ItemId item = {}) const;
     bool takeShortcutWeapon(std::uint64_t id, PlayerInventory& inventory, Weapons& weapons,
         const ItemPlacement& destination, const Camera& camera, const CollisionWorld& collision);
     void removeBelow(float cutoffY);

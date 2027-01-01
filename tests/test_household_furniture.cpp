@@ -30,7 +30,7 @@ void validNativeModels() {
         makeWashingMachine(),makeToilet(),makeShelvingUnit()}};
     std::set<std::string> ids;
     for (const auto& item : items) {
-        require(ids.insert(item.id()).second && !item.custom() && item.prototype()==item.id() && item.hasTag("furniture"),
+        require(ids.insert(item.prototype()).second && !item.custom() && !item.id() && item.hasTag("furniture"),
             "Domestic furniture must have distinct native prototypes");
         const auto& config = item.inventory().model;
         require(config.mesh.empty() && !config.parts.empty() && config.parts.size()<=64,

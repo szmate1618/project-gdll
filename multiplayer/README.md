@@ -996,7 +996,7 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 146. Rebuild both client and server together.
+The current wire protocol is version 147. Rebuild both client and server together.
 A box hidden while its interior is unloaded can reappear in its original slot.
 Older clients treated every hidden slot as permanently removed.
 Campaign snapshots carry elapsed campaign ticks alongside the session tick.
@@ -1043,7 +1043,7 @@ and replays it only while unacknowledged. No cost is sent over the network.
 Player snapshots include confirmed melee-contact counters and the travel
 direction of the latest damaging zombie/dog hit for local camera feedback.
 Custom item records include per-component masses, tags, cutting edges, thrust
-points and optional melee damage. Custom TOML saves require schema 5.
+points and optional melee damage. Custom TOML saves require schema 6.
 Runtime [family-house floorplans](../docs/FLOORPLANS.md) are generated separately
 by each peer. Geometry is neither saved nor replicated; stable generated door
 IDs use the existing authoritative door-angle snapshots.
@@ -1239,7 +1239,7 @@ group starts resting. On natural completion it checks remaining injuries for
 splints and at most one additional dose. Guards joining sleep later get their
 own check at that point.
 
-Live snapshots and campaign checkpoint version 8 preserve the strength and
+Live snapshots and campaign checkpoint version 9 preserve the strength and
 remaining duration of each active dose independently.
 
 Once everyone agrees, sleepers see a black screen with the remaining time

@@ -96,7 +96,7 @@ void craftedSwingSpeed() {
     viewer::ItemModelConfig model; model.massKg=30;
     viewer::ItemModelPart part; part.name="head"; part.material="wood";
     part.center={0,1,0}; part.size={.2f,.4f,.2f}; model.parts.push_back(part);
-    const auto item=viewer::Item("heavy_tool",inventory,{}, {"wood"}).withCrafting(model,{{}});
+    const auto item=viewer::Item("heavy_tool",inventory,{}, {"wood"}).withCrafting(model,{{}}).withId(1);
     const float rate=viewer::craftedSwingProperties(item).playbackRate;
     require(rate<.5f,"The remote speed fixture must describe a slow heavy tool");
     PlayerState player; player.id=2; player.slot=static_cast<std::uint8_t>(viewer::craftedSlot);

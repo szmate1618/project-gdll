@@ -4,9 +4,9 @@
 #include <RmlUi/Core.h>
 
 namespace viewer {
-std::string itemPreviewMarkup(const std::string& item, int rotation, bool ground) {
+std::string itemPreviewMarkup(ItemId item, int rotation, bool ground) {
     return "<div class='item-preview-frame'><img class='item-preview' data-preview-rotation='"+std::to_string(rotation)+"' data-preview-"+
-        std::string(ground ? "ground" : "item")+"='"+Rml::StringUtilities::EncodeRml(item)+"' /></div>";
+        std::string(ground ? "ground" : "item")+"='"+std::to_string(item)+"' /></div>";
 }
 ItemPreviewsUi::ItemPreviewsUi(std::filesystem::path weapons, std::filesystem::path prepared, std::filesystem::path cache)
     : cache_(std::move(weapons),std::move(prepared),std::move(cache)) {}
@@ -16,7 +16,7 @@ void ItemPreviewsUi::discover(const PlayerInventory& inventory, const std::vecto
     for (const auto& [id,item] : inventory.items()) items_.emplace(id,cache_.request(item));
     for (const auto& [id,item] : inventory.shortcutItems())
         if (item.crafted() && !inventory.shortcutGround(id)) items_.emplace(id,cache_.request(item));
-    for (const auto& entry : ground) ground_.emplace(std::to_string(entry.id),cache_.request(entry.item));
+    for (const auto& entry : ground) ground_.emplace(entry.id,cache_.request(entry.item));
     std::set<std::string> active;
     for (const auto& [id,key] : items_) { (void)id; active.insert(key); }
     for (const auto& [id,key] : ground_) { (void)id; active.insert(key); }
@@ -33,7 +33,7 @@ void ItemPreviewsUi::bind(Rml::ElementDocument& document) {
         const auto item = image->GetAttribute<Rml::String>("data-preview-item", "");
         const auto ground = image->GetAttribute<Rml::String>("data-preview-ground", "");
         const auto& keys = ground.empty() ? items_ : ground_;
-        const auto found = keys.find(ground.empty() ? item : ground);
+        const auto found = keys.find(parseItemId(ground.empty() ? item : ground));
         const auto source = found == keys.end() || !cache_.image(found->second) ? "" : "item-preview://"+found->second;
         if (image->GetAttribute<Rml::String>("src", "") != source) {
             if (source.empty()) image->RemoveAttribute("src");

@@ -24,7 +24,8 @@ public:
     void refreshLayout(); // Refresh a synchronized idle inventory without cancelling input.
 private:
     struct Hit {
-        std::string storage, item;
+        std::string storage;
+        ItemId item = 0;
         std::uint64_t ground = 0;
         int shortcut = -1;
         int x = 0, y = 0;

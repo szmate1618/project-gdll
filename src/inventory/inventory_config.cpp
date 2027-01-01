@@ -1,5 +1,6 @@
 #include "inventory_config.hpp"
 #include "item_config.hpp"
+#include "loadout_keys.hpp"
 #include "furniture.hpp"
 #include "skills/skills_config.hpp"
 #include <toml++/toml.hpp>
@@ -39,19 +40,23 @@ int stackQuantity(const toml::table& table, const Item& item, const Path& file, 
 }
 } // namespace
 
+std::map<std::string, ItemId> loadoutItemIds(const Path& root) {
+    return loadoutKeys(read(root / "inventory.toml"));
+}
 InventoryContents loadInventoryContents(const Path& root) {
     const auto file = root / "inventory.toml";
     const auto table = read(file);
     const auto* weapons = table["weapons"].as_table();
     if (!weapons) invalid(file, "expected [weapons] ownership table");
     InventoryContents result;
+    const auto keys = loadoutKeys(table);
     auto definitions=std::make_shared<std::map<std::string,Item>>();
     // Load file-backed furniture from this inventory's root with the other
     // items below. Only compiled definitions come from the furniture catalog.
     for (const auto kind : furnitureKinds) {
         if (kind == FurnitureKind::WoodenPallet || kind == FurnitureKind::ShippingCrate) continue;
         const auto& item = furnitureItem(kind);
-        definitions->emplace(item.id(), item);
+        definitions->emplace(item.prototype(), item);
     }
     const auto itemDirectory=root/"storage/items";
     if (std::filesystem::is_directory(itemDirectory))
@@ -72,7 +77,8 @@ InventoryContents loadInventoryContents(const Path& root) {
         if (!node.is_integer() || !count || *count < 0) invalid(file, "invalid loaded round count for " + id);
         const auto item = loadItem(root / "storage/weapons", id);
         definitions->emplace(id, item);
-        result.owned.emplace(id, item);
+        const auto keyId = keys.at(id);
+        result.owned.emplace(keyId, item.withId(keyId));
     }
     if (table.contains("equipment")) {
         const auto* equipment=table["equipment"].as_table();
@@ -87,17 +93,18 @@ InventoryContents loadInventoryContents(const Path& root) {
             if (id.empty() || !std::all_of(id.begin(),id.end(),[](char c) {
                 return (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_';
             })) invalid(file,"invalid equipment ID "+id);
-            auto instance = item.renamed(id);
+            const auto keyId = keys.at(id);
+            auto instance = item.withId(keyId);
             if (entry->contains("fill_litres")) {
                 const auto fill=(*entry)["fill_litres"].value<double>();
                 if (!fill) invalid(file,"equipment."+id+".fill_litres must be a number");
                 try { instance=instance.withLiquidFill(static_cast<float>(*fill)); }
                 catch (const std::invalid_argument&) { invalid(file,"equipment."+id+".fill_litres exceeds its liquid capacity"); }
             }
-            if (!result.owned.emplace(id,std::move(instance)).second)
+            if (!result.owned.emplace(keyId,std::move(instance)).second)
                 invalid(file,"duplicate owned item ID "+id);
             if (item.inventory().stackable)
-                result.quantities.emplace(id, stackQuantity(*entry, item, file, "equipment." + id));
+                result.quantities.emplace(keyId, stackQuantity(*entry, item, file, "equipment." + id));
             else if (entry->contains("quantity")) invalid(file, "equipment." + id + ".quantity requires a stackable item");
         }
     }
@@ -116,16 +123,17 @@ InventoryContents loadInventoryContents(const Path& root) {
             if (definition.inventory().type != category) invalid(file, std::string(category) + "." + id + " must reference a " + category + " item");
             const int quantity = stackQuantity(*stack, definition, file, std::string(category) + "." + id);
             definitions->emplace(definitionId, definition);
-            auto instance = definition.renamed(id);
+            const auto keyId = keys.at(id);
+            auto instance = definition.withId(keyId);
             if (stack->contains("fill_litres")) {
                 const auto fill=(*stack)["fill_litres"].value<double>();
                 if (!fill) invalid(file,std::string(category)+"."+id+".fill_litres must be a number");
                 try { instance=instance.withLiquidFill(static_cast<float>(*fill)); }
                 catch (const std::invalid_argument&) { invalid(file,std::string(category)+"."+id+".fill_litres exceeds its liquid capacity"); }
             }
-            if (!result.owned.emplace(id,std::move(instance)).second)
+            if (!result.owned.emplace(keyId,std::move(instance)).second)
                 invalid(file, "duplicate owned item ID " + id);
-            result.quantities.emplace(id, quantity);
+            result.quantities.emplace(keyId, quantity);
         }
     }
     if (table.contains("placements")) {
@@ -134,7 +142,7 @@ InventoryContents loadInventoryContents(const Path& root) {
         for (const auto& [key, node] : *placements) {
             const std::string id(key.str());
             const auto* placement = node.as_table();
-            if (!placement || result.owned.find(id) == result.owned.end())
+            if (!placement || !keys.count(id))
                 invalid(file, "placements." + id + " must describe an owned item");
             ItemPlacement entry;
             entry.storage = label(*placement, "storage", file);
@@ -156,7 +164,7 @@ InventoryContents loadInventoryContents(const Path& root) {
                     invalid(file, "placements." + id + ".rotation must be 0, 90, 180 or 270");
                 entry.rotation = static_cast<int>(rotation);
             }
-            result.placements.emplace(id, std::move(entry));
+            result.placements.emplace(keys.at(id), std::move(entry));
         }
     }
     if (table.contains("hotbar")) {
@@ -166,16 +174,18 @@ InventoryContents loadInventoryContents(const Path& root) {
         for (const auto& [key, node] : *hotbar) {
             const auto slot = key.str();
             if (slot.size() != 1 || slot[0] < '0' || slot[0] > '9') invalid(file, "hotbar slots must be 0–9");
+            auto& shortcut = result.hotbar[static_cast<std::size_t>(slot[0] - '0')];
             const auto id = node.value<std::string>();
             if (id && id->compare(0, 6, "skill:") == 0) {
                 if (!loadedSkills) {
                     for (const auto& skill : loadMeleeSkills(root)) result.skills.emplace(skill.id, skill.name);
                     loadedSkills = true;
                 }
-                if (!result.skills.count(id->substr(6))) invalid(file, "hotbar slot " + std::string(slot) + " references an unknown skill");
-            } else if (!id || result.owned.find(*id) == result.owned.end())
-                invalid(file, "hotbar slot " + std::string(slot) + " must reference an owned item ID or skill:<ID>");
-            result.hotbar[static_cast<std::size_t>(slot[0] - '0')] = *id;
+                shortcut = Shortcut::forSkill(id->substr(6));
+                if (!result.skills.count(shortcut.skill)) invalid(file, "hotbar slot " + std::string(slot) + " references an unknown skill");
+            } else if (id && keys.count(*id)) {
+                shortcut = keys.at(*id);
+            } else invalid(file, "hotbar slot " + std::string(slot) + " must reference an owned item ID or skill:<ID>");
         }
     }
     result.definitions = std::move(definitions);

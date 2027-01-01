@@ -144,8 +144,8 @@ completion. A new run has no played time until launched. The server uses
 stable library and character IDs to keep operator records separate across
 players and runs. Clients never receive save paths.
 
-Only checkpoint version 8 is supported. Earlier runs lack the campaign clock
-and are skipped with their files left intact. A saved world must match the current
+Only checkpoint version 9 is supported. It stores numeric item IDs. Earlier
+runs are skipped with their files left intact. A saved world must match the current
 scene fingerprint, including protocol, map, resources and campaign definition.
 Start a new run after changing these inputs. Checkpoints retain operator health
 and equipment, living enemies, fallen operators, issued kits, all 28 pickup
@@ -181,8 +181,10 @@ surfaces. Fresh breaks still animate for players in the live session.
 
 The run header records the highest saved item serial in `last_item_id`.
 All new items share that sequence, including kits, supplies, furniture and
-crafted items. Each new server session also contributes a random world
-identifier to every [new item ID](INVENTORY.md#item-identity-and-replication).
+crafted items. The run ID separates the crafting directories of different
+worlds. On reopening a run, the host also checks the item numbers in
+`userdata/crafted_items/<run-id>/`. The next [item ID](INVENTORY.md#item-identity-and-replication)
+exceeds both the saved counter and any craft published since the last checkpoint.
 Each item keeps its prototype, so several hunting knives can share a model
 and still have separate shortcuts. Picking up, dropping or restoring an item
 preserves its ID. Resetting the mission restores the original items and leaves

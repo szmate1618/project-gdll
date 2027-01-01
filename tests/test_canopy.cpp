@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "canopy_fixture.hpp"
 #include "physics_grab.hpp"
 #include "object_interaction.hpp"
@@ -93,7 +94,7 @@ void shelterAndHandling() {
     auto inventory=viewer::loadPlayerInventory(fixture.root);
     viewer::Weapons weapons(fixture.root/"storage/weapons",fixture.root/"inventory.toml",true);
     viewer::InventoryDrag discard(inventory);
-    require(discard.pickUp("canopy") && discard.release(),"Could not free the stored canopy slot");
+    require(discard.pickUp(loadoutId("canopy")) && discard.release(),"Could not free the stored canopy slot");
     const auto target=fixture.canopy().panels.front().center;
     camera.setPosition(target+glm::vec3(0,.7f,0)); camera.setOrientation(-90,-89);
     require(fixture.items.pickUp(weapons,inventory,camera,fixture.collision),"G pickup must retrieve an articulated canopy through any panel");

@@ -238,8 +238,8 @@ viewer::PlayerInventory campaignInventory(const std::filesystem::path& root) {
     for (const auto* id:{"bandage","advanced_bandage","painkiller","splint"})
         definitions->emplace(id,viewer::loadItem(root/"storage/medical",id));
     contents.definitions=std::move(definitions); contents.skills=initial.skills();
-    contents.hotbar[0]="skill:punch";
-    contents.hotbar[7]="skill:kick";
+    contents.hotbar[0]=viewer::Shortcut::forSkill("punch");
+    contents.hotbar[7]=viewer::Shortcut::forSkill("kick");
     return {initial.storage(),std::move(contents)};
 }
 viewer::Weapons campaignWeapons(const std::filesystem::path& root) {

@@ -5,6 +5,7 @@
 
 namespace {
 std::filesystem::path fixture;
+std::map<std::string, viewer::ItemId> fixtureIds;
 multiplayer::PlayerState authoritative;
 std::optional<multiplayer::VehicleState> car;
 std::vector<std::vector<unsigned char>> frames;
@@ -80,9 +81,9 @@ void selectionAcknowledgements(GLFWwindow* window) {
     require(in.selectionReady() && attack().left, "An acknowledged kick still suppressed fresh presses");
 
     state.slot = 0;
-    state.equippedItem = "pistol";
+    state.equippedItem = fixtureIds.at("pistol");
     in.reconcileSelection(state);
-    require(select(GLFW_KEY_3).switchItem == "submachine_gun", "SMG selection lost its inventory identity");
+    require(select(GLFW_KEY_3).switchItem == fixtureIds.at("submachine_gun"), "SMG selection lost its inventory identity");
     ++state.resolved;
     state.weaponSwitchRemaining = .25f;
     in.reconcileSelection(state);
@@ -91,11 +92,12 @@ void selectionAcknowledgements(GLFWwindow* window) {
     state.weaponSwitchRemaining = 0;
     in.reconcileSelection(state);
     require(in.selectionReady() && attack().left, "An interrupted draw disabled further input");
-    in.actions[8] = {"Pistol", false, 0, "pistol_2"};
+    constexpr viewer::ItemId spareId = 2;
+    in.actions[8] = {"Pistol", false, 0, spareId};
     const auto spare = select(GLFW_KEY_8);
-    require(spare.slot == 0 && spare.switchItem == "pistol_2" && !attack().left,
+    require(spare.slot == 0 && spare.switchItem == spareId && !attack().left,
             "A same-type switch must target its specific copy and suppress fire while unacknowledged");
-    state.equippedItem = "pistol_2";
+    state.equippedItem = spareId;
     ++state.resolved;
     in.reconcileSelection(state);
     require(in.selectionReady() && attack().left, "Drawing a spare pistol never released the selector");
@@ -1186,7 +1188,7 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
     }
     // These scripted changes can arrive before the next prediction tick.
     // Let the real selector reconcile them, including the carried instance.
-    authoritative.equippedItem = authoritative.slot < viewer::weaponIds.size() ? viewer::weaponIds[authoritative.slot] : "";
+    authoritative.equippedItem = authoritative.slot < viewer::weaponIds.size() ? fixtureIds.at(viewer::weaponIds[authoritative.slot]) : 0;
     if (!holdFireAcknowledgement) authoritative.resolved = latestCommand;
     Snapshot snapshot; snapshot.tick = static_cast<std::uint64_t>(frame++);
     snapshot.players.push_back(authoritative);
@@ -1241,6 +1243,7 @@ int main(int argc, char** argv) {
             "[placements.shotgun]\nstorage='backpack/tactical_backpack/main'\nx=3\ny=0\n"
             "[placements.sniper]\nstorage='backpack/tactical_backpack/main'\nx=0\ny=2\n"
             "[placements.stake]\nstorage='backpack/tactical_backpack/main'\nx=7\ny=0\n";
+        fixtureIds = viewer::loadoutItemIds(fixture);
         multiplayer::Options options; options.map = argv[1]; options.dayNight.dayLengthSeconds = 0;
         options.trees = options.forests = false; options.zombieCount = 0;
         multiplayer::Scene scene(options);

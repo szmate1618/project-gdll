@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "stake_projectiles.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
@@ -63,7 +64,7 @@ void retrieval(bool equip) {
     auto duplicateInventory = inventory;
     auto duplicateWeapons = weapons;
     viewer::InventoryDrag drag(inventory);
-    require(drag.pickUp("stake"),"Starter stake must fit in inventory");
+    require(drag.pickUp(loadoutId("stake")),"Starter stake must fit in inventory");
     require(items.drop(inventory,drag,weapons,{0,.05f,0},{0,0,-1},collision),"Stake must be a transferable equippable item");
     const auto id = items.poses()[0].entry.id;
     const auto prop = *items.prop(id);
@@ -76,9 +77,9 @@ void retrieval(bool equip) {
             "A rejected duplicate pickup must leave the stake embedded");
     const bool ok = equip ? items.equip(weapons,inventory,camera,collision,{}) : items.pickUp(weapons,inventory,camera,collision);
     require(ok,"G/H retrieval must acquire an embedded stake");
-    require(inventory.owns("stake") && weapons.state(viewer::stakeSlot).owned,"Retrieval must restore stake ownership");
+    require(inventory.owns(loadoutId("stake")) && weapons.state(viewer::stakeSlot).owned,"Retrieval must restore stake ownership");
     if (equip) require(weapons.slot() == viewer::stakeSlot,"H must equip the retrieved stake");
-    else require(weapons.slot() == 0 && inventory.placements().at("stake").storage == "backpack/tactical_backpack/main",
+    else require(weapons.slot() == 0 && inventory.placements().at(loadoutId("stake")).storage == "backpack/tactical_backpack/main",
                  "G must store the stake in backpack and preserve selected equipment");
     world->step(1.f/60);
     require(!flight.embedded(id),"Retrieving a stake must remove its attachment");

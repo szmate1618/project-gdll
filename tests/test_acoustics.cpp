@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "acoustics.hpp"
 #include "physics_impacts.hpp"
 #include "physics_grab.hpp"
@@ -86,7 +87,7 @@ void groundItemDrops(const std::filesystem::path& storage) {
         }
         // Weapon IDs must match their gameplay definitions. Stacks and
         // furnishings retain their acoustic ID across inventory renames.
-        const auto id=items.add(item.inventory().type=="weapon" ? item : item.renamed("ground_17"),
+        const auto id=items.add(item.inventory().type=="weapon" ? item : item.withId(102),
                                 1,{}, {0,.65f+halfHeight,0});
         if (fillLitres)
             require(items.setLiquidFill(id,*fillLitres),"Changing the fill must rebuild the bottle colliders");
@@ -100,7 +101,7 @@ void groundItemDrops(const std::filesystem::path& storage) {
             items.erase(id);
             return sound;
         }
-        throw std::runtime_error("Silent ground item drop: "+item.id());
+        throw std::runtime_error("Silent ground item drop: "+item.prototype());
     };
     const auto bottle=viewer::loadItem(storage/"items","bottle");
     const auto empty=drop(bottle), filled=drop(bottle,.5f);
@@ -146,11 +147,11 @@ void groundItemDrops(const std::filesystem::path& storage) {
             "The mug should be smaller and more resonant than a flat plate");
     for (const auto kind:viewer::furnitureKinds) {
         const auto& item=viewer::furnitureItem(kind);
-        const auto directory=std::filesystem::is_regular_file(storage/"items"/(item.id()+".inventory.toml"))
+        const auto directory=std::filesystem::is_regular_file(storage/"items"/(item.prototype()+".inventory.toml"))
             ? "items" : "furniture";
-        if (item.inventory().acoustics!=item.id() ||
-            !std::filesystem::is_regular_file(storage/directory/(item.id()+".acoustics.toml")))
-            throw std::runtime_error("Missing furniture acoustics: "+item.id());
+        if (item.inventory().acoustics!=item.prototype() ||
+            !std::filesystem::is_regular_file(storage/directory/(item.prototype()+".acoustics.toml")))
+            throw std::runtime_error("Missing furniture acoustics: "+item.prototype());
     }
 }
 void canopyDrops(const std::filesystem::path& storage) {
@@ -321,9 +322,9 @@ int main() {
                             "An equippable definition is missing its acoustic sidecar");
             }
         const auto inventory=viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
-        require(inventory.owned.at("pistol_rounds_1").inventory().acoustics=="pistol_rounds",
+        require(inventory.owned.at(loadoutId("pistol_rounds_1")).inventory().acoustics=="pistol_rounds",
                 "An ammo instance must retain its definition's acoustic ID");
-        const auto renamed=inventory.owned.at("pistol_rounds_1").renamed("ground_123");
+        const auto renamed=inventory.owned.at(loadoutId("pistol_rounds_1")).withId(101);
         require(renamed.inventory().acoustics=="pistol_rounds","Transferred stacks lost their acoustic ID");
         viewer::AcousticConfig c;
         const auto low=viewer::makeImpactSound(c,1,1,1,false,{});

@@ -30,7 +30,7 @@ void populateActionHotbar(Rml::ElementDocument& document, const PlayerInventory&
             (slot == 9 ? " last" : "") + "' data-shortcut='" + std::to_string(slot) + "'><span class='action-number'>" + std::to_string(slot) + "</span>";
         if (action.name.empty()) contents += "<div class='assignment-name'>Unassigned</div>";
         else {
-            const auto& id = inventory.hotbar()[slot];
+            const auto id = action.item;
             const bool owned = inventory.owns(id);
             const bool preview = action.equipment ? usesEquipmentPreview(action, inventory) : owned;
             const auto icon = action.equipment && !preview ? equipmentIconClass(*action.equipment) : "";

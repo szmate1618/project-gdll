@@ -9,7 +9,7 @@ static std::optional<WeaponReloadPlan> planReload(const WeaponState& weapon, con
                                                  bool backpackOnly) {
     const int missing = weapon.config.magazineCapacity - weapon.loaded;
     if (!weapon.owned || missing <= 0) return std::nullopt;
-    struct Source { std::string id; int quantity; double access; };
+    struct Source { ItemId id{}; int quantity; double access; };
     std::optional<Source> best;
     for (const auto& [id, item] : inventory.items()) {
         if (item.inventory().type != "ammo" || item.inventory().ammoType != weapon.config.ammoType) continue;
@@ -53,7 +53,7 @@ void WeaponReload::cancel(Weapons& weapons) {
     pending_.reset();
 }
 
-static int loadRounds(WeaponState& weapon, PlayerInventory& inventory, const std::string& id, int requested) {
+static int loadRounds(WeaponState& weapon, PlayerInventory& inventory, ItemId id, int requested) {
     const auto* source = inventory.find(id);
     if (!source || source->inventory().type != "ammo" || source->inventory().ammoType != weapon.config.ammoType) return 0;
     std::optional<float> liquidFill;

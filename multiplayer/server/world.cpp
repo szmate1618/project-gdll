@@ -101,7 +101,7 @@ void applyInventoryActions(ServerPlayer& player, Scene& scene, const Command& co
         }
         switch (action.kind) {
         case viewer::InventoryDragActionKind::AssignShortcut:
-            player.inventory.assignShortcut(action.x, action.item);
+            player.inventory.assignShortcut(action.x, action.skill.empty() ? viewer::Shortcut(action.item) : viewer::Shortcut::forSkill(action.skill));
             break;
         case viewer::InventoryDragActionKind::SwapShortcuts:
             player.inventory.swapShortcuts(action.x, action.y);
@@ -512,7 +512,7 @@ void World::step(Clock::time_point wallTime) {
         for (int input = 0; input < inputs; ++input) {
             auto command = player.held;
             command.firearmShot.reset(); // A held/synthesized input cannot repeat an old hit report.
-            command.switchItem.clear();
+            command.switchItem = 0;
             command.preserveEquippedSlot = true; // Only a new command can request a draw.
             bool consumed = false;
             command.movement.toggleProne = false; command.reload = false; command.drag = {}; command.gripScroll = 0;
@@ -744,7 +744,7 @@ void World::step(Clock::time_point wallTime) {
                 command.slot = static_cast<std::uint8_t>(player.weapons.slot());
             }
             const auto& shortcuts = player.inventory.hotbar();
-            const bool bound = command.switchItem.empty() ||
+            const bool bound = !command.switchItem ||
                 std::find(shortcuts.begin(), shortcuts.end(), command.switchItem) != shortcuts.end();
             const bool switchedWeapon = !command.preserveEquippedSlot && bound &&
                 player.weaponSwitch.begin(player.weapons, player.inventory, *scene_.groundItems, player.camera,

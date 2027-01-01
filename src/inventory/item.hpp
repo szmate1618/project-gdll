@@ -1,5 +1,6 @@
 #pragma once
 
+#include "item_id.hpp"
 #include "weapon_config.hpp"
 #include "item_model.hpp"
 #include "spray_can.hpp"
@@ -56,7 +57,7 @@ void validateItemTags(const std::vector<std::string>& tags);
 class Item {
 public:
     Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay, std::vector<std::string> tags);
-    const std::string& id() const { return id_; }
+    ItemId id() const { return id_; }
     const ItemInventoryConfig& inventory() const { return inventory_; }
     const WeaponConfig& gameplay() const { return gameplay_; }
     const std::vector<std::string>& tags() const { return tags_; }
@@ -69,7 +70,7 @@ public:
     // Starting definition or source-object provenance. Custom transfers also
     // carry their complete model and optional grips independently of catalog lookup.
     const std::string& prototype() const { return prototype_; }
-    Item renamed(const std::string& id) const;
+    Item withId(ItemId id) const;
     Item withFootprint(int width,int height) const;
     // A sealed aerosol shares fill transfers but has no open cavity or pour sensor.
     std::uint8_t sprayColor() const { return custom_ ? noSprayColor : sprayColorIndex(prototype_); }
@@ -84,7 +85,7 @@ public:
     const std::vector<ItemGrip>& grips() const { return grips_; }
     bool crafted() const { return !grips_.empty(); }
 private:
-    std::string id_;
+    ItemId id_ = 0;
     std::string prototype_;
     ItemInventoryConfig inventory_;
     WeaponConfig gameplay_;

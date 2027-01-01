@@ -128,7 +128,7 @@ void activationOrder() {
     const auto expected=first.items.poses();
     auto actual=second.items.poses();
     require(expected.size()==actual.size() && !expected.empty(),"Opposite activation orders must furnish the same two flats");
-    std::set<std::string> ids;
+    std::set<viewer::ItemId> firstIds, secondIds;
     for (const auto& pose : expected) {
         const auto found=std::find_if(actual.begin(),actual.end(),[&](const auto& candidate) {
             return pose.entry.item.prototype()==candidate.entry.item.prototype() &&
@@ -136,8 +136,8 @@ void activationOrder() {
                 std::abs(glm::dot(pose.body.rotation,candidate.body.rotation))>.99999f;
         });
         require(found!=actual.end(),"Per-flat seeds must preserve furniture types and poses independently of activation order");
-        require(ids.insert(pose.entry.item.id()).second && ids.insert(found->entry.item.id()).second,
-                "Distinct physical furniture must have unique IDs even across worlds with the same seed");
+        require(firstIds.insert(pose.entry.item.id()).second && secondIds.insert(found->entry.item.id()).second,
+                "Distinct physical furniture must have unique IDs within each world");
         actual.erase(found);
     }
 }

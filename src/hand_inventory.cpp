@@ -15,7 +15,7 @@ void HandInventory::syncLiquidFill(const GroundItems& ground) {
             inventory_.setLiquidFill(item_,entry->item.liquidFillLitres());
     }
 }
-bool HandInventory::begin(const std::string& item, bool crafting) {
+bool HandInventory::begin(ItemId item, bool crafting) {
     if (active() || inventory_.held()) return false;
     const auto placement = inventory_.placements().find(item);
     if (placement == inventory_.placements().end()) return false;
@@ -41,7 +41,7 @@ void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground,
         if (groundId_ && ground.prop(*groundId_)) ground.reserve(*groundId_, false);
         else inventory_.setQuantity(item_, inventory_.quantity(item_) + 1);
         singleNail_ = finishWhenRetrieved_ = false;
-        item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
+        item_ = 0; groundId_.reset(); remaining_ = duration_ = 0;
         return;
     }
     if (groundId_) {
@@ -55,7 +55,7 @@ void HandInventory::release(PlayerInteraction& interaction, GroundItems& ground,
             inventory_.rememberGroundShortcut(item, *groundId_);
         } else drag_.cancel();
     } else drag_.cancel();
-    item_.clear(); groundId_.reset(); remaining_ = duration_ = 0; finishWhenRetrieved_ = false;
+    item_ = 0; groundId_.reset(); remaining_ = duration_ = 0; finishWhenRetrieved_ = false;
     weapons.syncAmmo(inventory_);
 }
 void HandInventory::update(double dt, const Camera& camera, PlayerInteraction& interaction,
@@ -104,7 +104,7 @@ bool HandInventory::finishCraftingPlacement(PlayerInteraction& interaction, Grou
         drag_.release();
         inventory_.rememberGroundShortcut(item_, *groundId_);
     }
-    item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
+    item_ = 0; groundId_.reset(); remaining_ = duration_ = 0;
     singleNail_ = finishWhenRetrieved_ = false;
     weapons.syncAmmo(inventory_);
     return true;
@@ -121,7 +121,7 @@ bool HandInventory::returnReservedItem(PlayerInteraction& interaction, GroundIte
         weapons.syncAmmo(inventory_);
     }
     singleNail_ = finishWhenRetrieved_ = false;
-    item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
+    item_ = 0; groundId_.reset(); remaining_ = duration_ = 0;
     return true;
 }
 void HandInventory::interrupt(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons) {
@@ -173,7 +173,7 @@ bool HandInventory::pickUp(PlayerInteraction& interaction, GroundItems& ground, 
             if (!singleNail_) drag_.release();
             inventory_=std::move(candidateInventory); weapons=std::move(candidateWeapons);
             interaction.cancel();
-            item_.clear(); groundId_.reset(); remaining_=duration_=0;
+            item_ = 0; groundId_.reset(); remaining_=duration_=0;
             singleNail_=finishWhenRetrieved_=false;
             return true;
         }
@@ -199,7 +199,7 @@ bool HandInventory::pickUp(PlayerInteraction& interaction, GroundItems& ground, 
         inventory_ = std::move(candidateInventory);
         weapons = std::move(candidateWeapons);
         interaction.cancel();
-        item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
+        item_ = 0; groundId_.reset(); remaining_ = duration_ = 0;
         return true;
     }
     if (interaction.grabbing()) {
@@ -243,7 +243,7 @@ bool HandInventory::equip(PlayerInteraction& interaction, GroundItems& ground, W
     inventory_ = std::move(candidateInventory);
     weapons = std::move(candidateWeapons);
     interaction.cancel();
-    item_.clear(); groundId_.reset(); remaining_ = duration_ = 0;
+    item_ = 0; groundId_.reset(); remaining_ = duration_ = 0;
     return true;
 }
 } // namespace viewer

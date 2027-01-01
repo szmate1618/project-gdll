@@ -178,7 +178,7 @@ void craftedItem(Wire& w,std::optional<viewer::CraftedItemData>& data) {
     if (!present) { if (w.reading) data.reset(); return; }
     if (w.reading) data.emplace();
     auto& item=*data;
-    w.text(item.id,128); w.text(item.prototype,128); w.text(item.name,128); w.text(item.acoustics,64);
+    w.integer(item.id); w.text(item.prototype,128); w.text(item.name,128); w.text(item.acoustics,64);
     auto width=static_cast<std::uint8_t>(item.width), height=static_cast<std::uint8_t>(item.height);
     if (!w.reading && (item.width<1 || item.width>16 || item.height<1 || item.height>16))
         throw std::runtime_error("Invalid crafted item footprint");
@@ -385,8 +385,8 @@ void command(Wire& w, Command& c) {
     } else c.interactionDirection.reset();
     w.flag(c.preserveEquippedSlot); w.flag(c.reload); w.integer(c.slot);
     if (c.slot < 3) firearmPose(w, c.firearm);
-    w.text(c.switchItem, 128);
-    if (!c.switchItem.empty() && (c.preserveEquippedSlot ||
+    w.integer(c.switchItem);
+    if (c.switchItem && (c.preserveEquippedSlot ||
         (c.slot >= viewer::weaponIds.size() && c.slot != viewer::craftedSlot && !viewer::spraySlot(c.slot))))
         throw std::runtime_error("Invalid item switch request");
     if (c.interactionDirection && !c.crafting && !c.objectHandling && c.slot != viewer::handlingSlot)
@@ -411,7 +411,9 @@ void command(Wire& w, Command& c) {
         switch (action.kind) {
         case viewer::InventoryDragActionKind::AssignShortcut:
         case viewer::InventoryDragActionKind::SwapShortcuts: {
-            w.text(action.item, 128);
+            w.integer(action.item);
+            w.text(action.skill, 128);
+            if (action.item && !action.skill.empty()) throw std::runtime_error("Ambiguous shortcut");
             if (action.x < 0 || action.x >= 10 || action.y < 0 || action.y >= 10)
                 throw std::runtime_error("Invalid hotbar slot");
             auto source = static_cast<std::uint8_t>(action.x), destination = static_cast<std::uint8_t>(action.y);
@@ -421,12 +423,12 @@ void command(Wire& w, Command& c) {
             break;
         }
         case viewer::InventoryDragActionKind::TreatInjury:
-            w.text(action.item, 128); w.integer(action.injury);
+            w.integer(action.item); w.integer(action.injury);
             // Zero targets the player. The authority verifies the actual item type.
-            if (action.item.empty()) throw std::runtime_error("Invalid treatment request");
+            if (!action.item) throw std::runtime_error("Invalid treatment request");
             break;
         case viewer::InventoryDragActionKind::HandPickUp:
-        case viewer::InventoryDragActionKind::PickUp: w.text(action.item, 128); break;
+        case viewer::InventoryDragActionKind::PickUp: w.integer(action.item); break;
         case viewer::InventoryDragActionKind::HandStore:
         case viewer::InventoryDragActionKind::PickUpBackpack:
         case viewer::InventoryDragActionKind::EquipGround:
@@ -458,7 +460,7 @@ void command(Wire& w, Command& c) {
             break;
         }
         case viewer::InventoryDragActionKind::DropGround:
-        case viewer::InventoryDragActionKind::Cancel: w.text(action.item, 128); break;
+        case viewer::InventoryDragActionKind::Cancel: w.integer(action.item); break;
         }
     });
     auto signal = static_cast<std::uint8_t>(c.signal); w.integer(signal);
@@ -1049,7 +1051,9 @@ void playerGrip(Wire& w, PlayerState& player) {
 
 void inventoryRecords(Wire& w, InventoryState& inventory) {
     w.list(inventory.items, 1024, [&](InventoryEntryState& entry) {
-        w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.quantity);
+        w.integer(entry.id);
+        if (!entry.id) throw std::runtime_error("Invalid inventory instance ID");
+        w.text(entry.prototype, 128); w.integer(entry.quantity);
         inventoryPlacement(w, entry.placement);
         craftedItem(w,entry.crafted);
         liquidFill(w,entry.liquidFillLitres);
@@ -1073,9 +1077,15 @@ void inventoryRecords(Wire& w, InventoryState& inventory) {
         if (entry.crafted && (entry.crafted->id!=entry.id || entry.crafted->prototype!=entry.prototype || entry.quantity!=0))
             throw std::runtime_error("Custom inventory definition disagrees with its instance");
     });
-    for (auto& shortcut : inventory.hotbar) w.text(shortcut, 128);
+    for (auto& shortcut : inventory.hotbar) {
+        w.integer(shortcut.item);
+        w.text(shortcut.skill, 128);
+        if (shortcut.item && !shortcut.skill.empty()) throw std::runtime_error("Ambiguous shortcut");
+    }
     w.list(inventory.shortcutItems, 10, [&](InventoryShortcutState& entry) {
-        w.text(entry.id, 128); w.text(entry.prototype, 128); w.integer(entry.ground); craftedItem(w, entry.crafted);
+        w.integer(entry.id);
+        if (!entry.id) throw std::runtime_error("Invalid inventory instance ID");
+        w.text(entry.prototype, 128); w.integer(entry.ground); craftedItem(w, entry.crafted);
         if (entry.crafted && (entry.crafted->id != entry.id || entry.crafted->prototype != entry.prototype))
             throw std::runtime_error("Shortcut definition disagrees with its instance");
     });
@@ -1093,7 +1103,7 @@ void inventoryRecords(Wire& w, InventoryState& inventory) {
 }
 void groundItemsRecords(Wire& w, std::vector<GroundItemState>& values, std::size_t maximum) {
     w.list(values, maximum, [&](GroundItemState& entry) {
-        w.integer(entry.id); w.text(entry.item, 128); w.text(entry.prototype, 128);
+        w.integer(entry.id); w.integer(entry.item); w.text(entry.prototype, 128);
         w.integer(entry.quantity); w.integer(entry.loaded); w.number(entry.readyAt); w.integer(entry.slot);
         w.vector(entry.center); w.vector(entry.halfExtents);
         w.number(entry.rotation.w); w.number(entry.rotation.x); w.number(entry.rotation.y); w.number(entry.rotation.z);
@@ -1108,7 +1118,7 @@ void groundItemsRecords(Wire& w, std::vector<GroundItemState>& values, std::size
         if (entry.crafted && (entry.crafted->id!=entry.item || entry.crafted->prototype!=entry.prototype || entry.quantity!=0 || entry.slot!=255 || !entry.panels.empty()))
             throw std::runtime_error("Custom ground definition disagrees with its instance");
         if (!entry.panels.empty() && entry.panels.size()!=36) throw std::runtime_error("Invalid canopy panel count");
-        if (!entry.id || (entry.slot != 255 && entry.slot >= viewer::weaponIds.size()) || entry.readyAt < 0 ||
+        if (!entry.id || !entry.item || (entry.slot != 255 && entry.slot >= viewer::weaponIds.size()) || entry.readyAt < 0 ||
             std::abs(glm::length(entry.rotation) - 1) > .001f ||
             // Authored parts such as nails are thinner than one centimetre.
             glm::any(glm::lessThanEqual(entry.halfExtents, glm::vec3(0))) ||
@@ -1263,7 +1273,7 @@ void payload(Wire& w, Snapshot& s) {
         movement(w, p.movement);
         w.number(p.yaw); w.number(p.pitch); w.integer(p.slot); w.integer(p.loaded); w.integer(p.reserve); w.integer(p.shots);
         if (p.slot < 3) firearmPose(w, p.firearm);
-        w.text(p.equippedItem, 128);
+        w.integer(p.equippedItem);
         if (viewer::spraySlot(p.slot)) w.flag(p.spraying);
         else if (p.spraying) throw std::runtime_error("Nozzle active without a spray can");
         w.flag(p.weaponCoolingDown); w.flag(p.flashlight);
@@ -1408,7 +1418,7 @@ void payload(Wire& w, Snapshot& s) {
         w.list(p.ammoQuantities, 1024, [&](std::uint32_t& count) { w.integer(count); });
         if (w.reading) p.ammoItemIds.resize(p.ammoQuantities.size());
         if (p.ammoItemIds.size() != p.ammoQuantities.size()) throw std::runtime_error("Invalid ammo quantity IDs");
-        for (auto& item : p.ammoItemIds) w.text(item,128);
+        for (auto& item : p.ammoItemIds) w.integer(item);
         w.flag(p.handInventoryActive); w.flag(p.holdingProp); w.number(p.handAccessRemaining);
         playerGrip(w, p);
         craftedItem(w,p.equippedCrafted);

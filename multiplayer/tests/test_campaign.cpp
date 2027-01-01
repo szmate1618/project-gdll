@@ -271,7 +271,7 @@ void savedInteriorContents(const Options& options,const std::filesystem::path& d
         const auto start=controller.feet();
         auto front=scene.doors->panel(0).center+scene.doors->panel(0).outward*1.6f;
         front.y=.04f;
-        const auto pistol=scene.initialInventory.definition("pistol")->renamed("test-gun");
+        const auto& pistol=*scene.initialInventory.definition("pistol");
         if (!session) {
             windows.apply({0,0,3200,127,162,true,166});
             windows.setAngle(2,55);
@@ -303,7 +303,7 @@ void savedInteriorContents(const Options& options,const std::filesystem::path& d
                     "Distant contents must remain records, and moved furniture must stay outdoors");
             require(windows.state(0).broken() && windows.state(2).angle==5500,"Unloaded windows lost their damage or angle");
             if (session==1) {
-                const auto added=items.add(pistol.renamed("another-gun"),0,viewer::WeaponItem{0,2,0},start+glm::vec3(2,.2f,0));
+                const auto added=items.add(pistol,0,viewer::WeaponItem{0,2,0},start+glm::vec3(2,.2f,0));
                 require(added>gun,"A new item reused a dormant ground ID");
                 ++total;
                 for (int i=0;i<100;++i) world.step();
@@ -418,7 +418,7 @@ void savedWeaponCooldowns(const Options& options,const std::filesystem::path& di
     saves.complete(run.id,0);
     saves.complete(run.id,1);
     auto& clock=viewer::SimulationClock::instance();
-    std::string smg;
+    viewer::ItemId smg = 0, spareId = 0, droppedId = 0;
     for (bool reopening:{false,true}) {
         Scene scene(options);
         fixture(scene);
@@ -440,18 +440,21 @@ void savedWeaponCooldowns(const Options& options,const std::filesystem::path& di
                         "Could not pick up the Basilica SMG and ammunition");
             }
             clock.advance(1810);
-            require(!smg.empty() && weapons.equip(1,smg),"Missing SMG before saving");
+            require(smg && weapons.equip(1,smg),"Missing SMG before saving");
             weapons.trigger(true);
             require(weapons.fire(clock.seconds()) && player.weaponReload.begin(weapons,player.inventory,clock.seconds()),
                     "Could not fire and start reloading the SMG");
             clock.advance(50);
             require(player.weaponReload.update(weapons,player.inventory,clock.seconds())==1,
                     "Could not refill the SMG before saving");
-            const auto spare=player.inventory.find(smg)->renamed("spare");
+            const auto spare=scene.groundItems->instances().create(*player.inventory.find(smg));
+            spareId=spare.id();
             const auto place=viewer::pickupPlacement(player.inventory,spare,0);
             require(place && player.inventory.insert(spare,0,*place) &&
                     weapons.storeWeapon(spare,{1,7,clock.seconds()+.05}),"Could not stow a cooling spare");
-            scene.groundItems->place(scene.initialInventory.definition("pistol")->renamed("dropped"),0,
+            const auto dropped=scene.groundItems->instances().create(*scene.initialInventory.definition("pistol"));
+            droppedId=dropped.id();
+            scene.groundItems->place(dropped,0,
                 viewer::WeaponItem{0,6,clock.seconds()+.25},player.controller.feet()+glm::vec3(0,.3f,1));
             world.closeSession();
 
@@ -472,16 +475,16 @@ void savedWeaponCooldowns(const Options& options,const std::filesystem::path& di
         weapons.trigger(true);
         require(weapons.fire(clock.seconds()) && weapons.equipped().loaded==29,
                 "A cooled SMG could not fire immediately after restarting the campaign");
-        require(weapons.equip(1,"spare") && weapons.equipped().loaded==7,"The spare SMG lost its magazine");
+        require(weapons.equip(1,spareId) && weapons.equipped().loaded==7,"The spare SMG lost its magazine");
         weapons.trigger(true);
         clock.advance(.04);
         require(!weapons.fire(clock.seconds()),"Restarting let a cooling spare fire early");
         clock.advance(.02);
         require(weapons.fire(clock.seconds()),"The spare SMG stayed locked after its cooldown");
         const auto drops=scene.groundItems->poses();
-        require(std::any_of(drops.begin(),drops.end(),[](const auto& pose) {
+        require(std::any_of(drops.begin(),drops.end(),[&](const auto& pose) {
             const auto& entry=pose.entry;
-            return entry.item.id()=="dropped" && entry.weapon && entry.weapon->loaded==6 && entry.weapon->readyAt==.25;
+            return entry.item.id()==droppedId && entry.weapon && entry.weapon->loaded==6 && entry.weapon->readyAt==.25;
         }),"The dropped pistol lost its remaining cooldown");
         world.missionControl(id,{MissionAction::Retreat,world.missionStatus(id).revision});
         clock.advance(60);
@@ -490,7 +493,7 @@ void savedWeaponCooldowns(const Options& options,const std::filesystem::path& di
                 "Reset did not restore the original magazine");
         weapons.trigger(true);
         require(weapons.fire(clock.seconds()),"A stale firing deadline blocked a saved SMG after reset");
-        require(std::abs(weapons.carriedWeapon("spare").value().readyAt-clock.seconds()-.05)<1e-9,
+        require(std::abs(weapons.carriedWeapon(spareId).value().readyAt-clock.seconds()-.05)<1e-9,
                 "Reset did not restore the spare's cooldown on the current clock");
     }
 }
@@ -683,7 +686,7 @@ void furnishedStarts(const Options& options,const std::filesystem::path& directo
     require(scene.groundItems->count()==gear,"Missing axes, spray cans or neighboring firearms");
     for (int tick=0;tick<12;++tick) world.step();
     require(scene.groundItems->count()>gear,"Starting houses were never furnished");
-    std::set<std::string> issued;
+    std::set<viewer::ItemId> issued;
     std::set<std::string> pistols,shotguns;
     const auto reserved=world.missionStatus(host).buildings;
     require(reserved.size()==3*maxPlayers,"Expected a start and two distinct gun houses per slot");
@@ -810,7 +813,7 @@ void resumedStarts(const Options& options,const std::filesystem::path& directory
     CampaignSaves saves(directory);
     const auto run=saves.create("Return positions");
     glm::vec3 original;
-    std::string knife;
+    viewer::ItemId knife = 0;
     for (bool reopening:{false,true}) {
         Scene scene(options);
         fixture(scene);
@@ -828,7 +831,7 @@ void resumedStarts(const Options& options,const std::filesystem::path& directory
         const auto& players=world.players();
         if (!reopening) {
             original=players.at(leader).controller.feet();
-            knife=players.at(leader).inventory.hotbar()[1];
+            knife=players.at(leader).inventory.hotbar()[1].item;
             world.closeSession();
             continue;
         }
@@ -857,11 +860,11 @@ void resumedStarts(const Options& options,const std::filesystem::path& directory
         // Empty hands are not proof that the operator never received a knife.
         auto& newcomer=const_cast<ServerPlayer&>(players.at(first));
         newcomer.controller.teleport({10,.04f,0});
-        const auto dropped=newcomer.inventory.hotbar()[1];
+        const auto dropped=newcomer.inventory.hotbar()[1].item;
         Command discard;
         discard.sequence=newcomer.resolved+1;
         discard.preserveEquippedSlot=true;
-        discard.inventoryActions={{viewer::InventoryDragActionKind::DiscardEquipped,"",""}};
+        discard.inventoryActions={{viewer::InventoryDragActionKind::DiscardEquipped,0,""}};
         world.submit(first,Commands{{discard},0,{},world.snapshot(first).missionAttempt});
         for (int tick=0;tick<6 && newcomer.resolved<discard.sequence;++tick) world.step();
         require(newcomer.resolved==discard.sequence && !newcomer.inventory.owns(dropped),
@@ -941,13 +944,13 @@ glm::vec3 besideCrate(const Scene& scene,glm::vec3 center) {
     throw std::runtime_error("Supply crate approach is blocked");
 }
 
-using SupplyCopies=std::map<std::string,std::vector<std::string>>;
+using SupplyCopies=std::map<std::string,std::vector<viewer::ItemId>>;
 SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer& player, const Scene& scene,
                                     bool firearmsOnly=false) {
     using Kind = viewer::InventoryDragActionKind;
     auto inventory = player.inventory;
     auto weapons = player.weapons;
-    const auto starter=inventory.hotbar()[1];
+    const auto starter=inventory.hotbar()[1].item;
     require(inventory.items().size()==1 && viewer::isKnife(inventory.find(starter)),
             "The escape knife did not carry over to the supply run");
     SupplyCopies copies;
@@ -986,8 +989,8 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
                 for (int y = 0; y < container.grid.height; ++y)
                     for (int x = 0; x < container.grid.width; ++x)
                         if (candidate.insert(entry.item, entry.quantity, {reference, x, y, 0}))
-                            return {Kind::TakeGround, "", reference, x, y, 0, entry.id};
-            throw std::runtime_error("No space for " + entry.item.id());
+                            return {Kind::TakeGround, 0, reference, x, y, 0, entry.id};
+            throw std::runtime_error("No space for " + std::to_string(entry.item.id()));
         };
         Command pickup;
         pickup.slot = viewer::punchSlot;
@@ -995,7 +998,7 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
         pickup.inventoryActions.push_back(placement());
         send(pickup);
         if (!inventory.owns(entry.item.id()) || scene.groundItems->prop(entry.id))
-            throw std::runtime_error("Could not collect " + entry.item.id());
+            throw std::runtime_error("Could not collect " + std::to_string(entry.item.id()));
         const auto& type = entry.item.prototype();
         copies[type].push_back(entry.item.id());
         const bool weapon = type == "pistol" || type == "submachine_gun" || type == "he_grenade" || type == "hunting_knife";
@@ -1015,7 +1018,7 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
     for (const auto& item : {pistols[0],smgs[0],knives[0],pistols[1],smgs[1],knives[1]})
         shortcuts.inventoryActions.push_back({Kind::AssignShortcut, item, "", number++});
     // Keep the remaining pistols unbound for the rejected draw below.
-    for (int key : {8, 9}) shortcuts.inventoryActions.push_back({Kind::AssignShortcut, "", "", key});
+    for (int key : {8, 9}) shortcuts.inventoryActions.push_back({Kind::AssignShortcut, 0, "", key});
     const auto initial = send(shortcuts);
     require(initial.slot == viewer::punchSlot && inventory.items().size() == 17 && inventory.owns(starter) &&
             inventory.findByType("weapon").size() == 7 && inventory.findByTag("crafted").size() == 3 &&
@@ -1024,7 +1027,7 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
             "One survivor must retain the entire supply cache without auto-equipping a gun");
 
     auto invalid = initial.inventoryState.value();
-    invalid.hotbar[1].clear();
+    invalid.hotbar[1] = {};
     for (auto& entry : invalid.items) if (entry.id == pistols[1]) {
         entry.weapon.value().loaded = 13;
         require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == pistols[0],
@@ -1033,7 +1036,7 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
         require(!applyInventory(inventory, scene.initialInventory, invalid) && inventory.hotbar()[1] == pistols[0],
                 "A pistol accepted a magazine from a different weapon type");
     }
-    for (const auto& invalidItem : {pistols[2],smgs[0],std::string("missing")}) {
+    for (const auto& invalidItem : {pistols[2],smgs[0],viewer::ItemId(99999)}) {
         Command request;
         request.slot = 0;
         request.switchItem = invalidItem;
@@ -1053,8 +1056,8 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
         const auto previous = weapons.equipped().itemId;
         const auto pending = send(draw);
         if (pending.weaponSwitchRemaining <= 0 || pending.equippedItem != previous)
-            throw std::runtime_error("Draw of " + draw.switchItem + " from " + previous +
-                " reported " + pending.equippedItem + " with " + std::to_string(pending.weaponSwitchRemaining) + " s left");
+            throw std::runtime_error("Draw of " + std::to_string(draw.switchItem) + " from " + std::to_string(previous) +
+                " reported " + std::to_string(pending.equippedItem) + " with " + std::to_string(pending.weaponSwitchRemaining) + " s left");
         viewer::SimulationClock::instance().advance(pending.weaponSwitchRemaining);
         Command follow;
         follow.preserveEquippedSlot = true;
@@ -1091,7 +1094,7 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
     Command drop;
     drop.slot = viewer::craftedSlot;
     drop.preserveEquippedSlot = true;
-    drop.inventoryActions.push_back({Kind::DiscardEquipped, "", ""});
+    drop.inventoryActions.push_back({Kind::DiscardEquipped, 0, ""});
     const auto unarmed = send(drop);
     require(unarmed.slot == viewer::punchSlot && unarmed.melee.enabled && !inventory.owns(knives[0]) &&
             inventory.owns(knives[1]) && inventory.owns(starter) && inventory.shortcutGround(knives[0]),
@@ -1143,7 +1146,7 @@ void takeKnife(Scene& scene,ServerPlayer& player,std::uint64_t groundId,glm::vec
 }
 
 void recoverDriver(const Options& options,const std::filesystem::path& directory,bool actualMap,
-                   const std::string& run,const std::string& knife) {
+                   const std::string& run,viewer::ItemId knife) {
     Scene scene(options);
     if (!actualMap) fixture(scene);
     World world(scene,{true,"Campaign","",run,directory});
@@ -1239,7 +1242,7 @@ void seatedReload(const Options& options,const std::filesystem::path& directory,
         exit();
         require(world.savedAndExiting(),"The host could not exit after saving successfully");
     }
-    std::string knife;
+    viewer::ItemId knife = 0;
     {
         Scene scene(options);
         if (!actualMap) fixture(scene);
@@ -1255,7 +1258,7 @@ void seatedReload(const Options& options,const std::filesystem::path& directory,
             takeKnife(scene,driver,drop.entry.id,drop.body.center);
             break;
         }
-        require(!knife.empty() && driver.inventory.owns(knife),"Missing knife for the driver death fixture");
+        require(knife && driver.inventory.owns(knife),"Missing knife for the driver death fixture");
         Command drop;
         drop.sequence=driver.resolved+1;
         drop.movement.yawDegrees=driver.camera.yawDegrees();
@@ -1638,15 +1641,15 @@ int main(int argc,char** argv) {
                         state.inventoryState && state.inventoryState->items.size()==1 &&
                         state.inventoryState->hotbar[1]==state.equippedItem && !state.weaponSwitchRemaining,
                         "The first gameplay snapshot must have the knife drawn and bound to 1");
-                require(player.inventory.hotbar()[0]=="skill:punch" && player.weapons.state(viewer::punchSlot).owned &&
-                        player.inventory.hotbar()[7]=="skill:kick" && player.weapons.state(viewer::kickSlot).owned,
+                require(player.inventory.hotbar()[0]==viewer::Shortcut::forSkill("punch") && player.weapons.state(viewer::punchSlot).owned &&
+                        player.inventory.hotbar()[7]==viewer::Shortcut::forSkill("kick") && player.weapons.state(viewer::kickSlot).owned,
                         "A campaign player must still be able to punch and kick");
             }
             const auto houseA=scene.floorplans->footprints().find(world.players().at(a).controller.feet());
             const auto houseB=scene.floorplans->footprints().find(world.players().at(b).controller.feet());
             require(houseA && houseB && houseA!=houseB,"Players did not spawn in separate houses");
             const auto retreatFeet=world.players().at(b).controller.feet();
-            const auto originalKnife=world.players().at(b).inventory.hotbar()[1];
+            const auto originalKnife=world.players().at(b).inventory.hotbar()[1].item;
             world.missionControl(b,{MissionAction::Retreat,world.missionStatus(b).revision});
             const auto late=world.join("Late survivor","another-library","two");
             world.missionControl(late,{MissionAction::Ready,world.missionStatus(late).revision,true});
@@ -1687,7 +1690,7 @@ int main(int argc,char** argv) {
                     "A full retreat must discard all return positions");
             };
             const auto priorGear=scene.groundItems->count();
-            const auto starter=players.at(a).inventory.hotbar()[1];
+            const auto starter=players.at(a).inventory.hotbar()[1].item;
             // Visiting the houses after deployment also issued furniture.
             const auto initialSerial=scene.groundItems->instances().lastSerial();
             players.at(a).vitals.applyDamage(.12f,viewer::InjuryBodyPart::LeftForearm);

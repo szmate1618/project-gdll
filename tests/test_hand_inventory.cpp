@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "hand_inventory.hpp"
 #include "inventory/inventory_config.hpp"
 #include "weapon_reload.hpp"
@@ -29,10 +30,10 @@ int main() {
             auto gear = weapons;
             gear.retainOnly(viewer::handlingSlot);
             viewer::HandInventory hands(supplies);
-            const auto& model = inventory.find("hunting_knife")->inventory().model;
-            const auto stone = viewer::Item("world_prop_1", inventory.find("hunting_knife")->inventory(), {},
-                {"stone", "throwable", "replenishable"}).withModel(model).withFootprint(1,1);
-            const auto spare = viewer::Item("world_prop_2", stone.inventory(), {}, stone.tags()).withModel(model);
+            const auto& model = inventory.find(loadoutId("hunting_knife"))->inventory().model;
+            const auto stone = ground.instances().create(viewer::Item("world_prop_1", inventory.find(loadoutId("hunting_knife"))->inventory(), {},
+                {"stone", "throwable", "replenishable"}).withModel(model).withFootprint(1,1));
+            const auto spare = ground.instances().create(viewer::Item("world_prop_2", stone.inventory(), {}, stone.tags()).withModel(model));
             const auto vest = "body/tactical_vest/upper_left";
             require(supplies.insert(stone,0,{vest,0,0}) && supplies.insert(spare,0,{"backpack/tactical_backpack/main",0,0}) &&
                     hands.begin(stone.id()), "Could not retrieve a ready stone");
@@ -49,59 +50,59 @@ int main() {
             ground.erase(ground.poses().front().entry.id);
         }
         {
-            const auto quantity=inventory.quantity("pistol_rounds_1");
-            require(inventory.setQuantity("pistol_rounds_1",0) && !hand.begin("pistol_rounds_1") && !hand.active(),
+            const auto quantity=inventory.quantity(loadoutId("pistol_rounds_1"));
+            require(inventory.setQuantity(loadoutId("pistol_rounds_1"),0) && !hand.begin(loadoutId("pistol_rounds_1")) && !hand.active(),
                 "An empty stack must not start a physical retrieval");
-            require(inventory.setQuantity("pistol_rounds_1",quantity),"Could not restore the ammo stack fixture");
+            require(inventory.setQuantity(loadoutId("pistol_rounds_1"),quantity),"Could not restore the ammo stack fixture");
         }
-        const auto original = inventory.placements().at("pistol");
+        const auto original = inventory.placements().at(loadoutId("pistol"));
         const auto update = [&](double seconds) { hand.update(seconds, camera, interaction, boxes, ground, weapons, collision); };
         {
             viewer::InventoryDrag page(inventory);
-            require(page.pickUp("pistol") && !hand.active(), "A full-page drag must not become a physical hand transaction");
+            require(page.pickUp(loadoutId("pistol")) && !hand.active(), "A full-page drag must not become a physical hand transaction");
             hand.release(interaction, ground, weapons);
             require(page.held().has_value(), "Releasing an inactive physical hand must not cancel the full-page transaction");
             page.cancel();
         }
-        require(hand.begin("pistol"), "Could not start retrieval");
+        require(hand.begin(loadoutId("pistol")), "Could not start retrieval");
         const auto expected = viewer::inventoryAccess(inventory.layout().at(original.storage),
-            viewer::inventoryRectangle(*inventory.find("pistol"), original)).seconds;
+            viewer::inventoryRectangle(*inventory.find(loadoutId("pistol")), original)).seconds;
         require(hand.duration() == expected && expected > 0, "Retrieval must use the item's calculated source access");
         update(expected * .5);
         require(ground.count() == 0 && !interaction.grabbing(), "Retrieval created a physical grip before access completed");
         hand.release(interaction, ground, weapons);
-        require(!hand.active() && inventory.placements().at("pistol").storage == original.storage && ground.count() == 0,
+        require(!hand.active() && inventory.placements().at(loadoutId("pistol")).storage == original.storage && ground.count() == 0,
             "Releasing an unfinished retrieval must restore inventory without dropping an item");
-        require(hand.begin("pistol"), "Could not restart retrieval"); update(expected);
+        require(hand.begin(loadoutId("pistol")), "Could not restart retrieval"); update(expected);
         require(interaction.heldProp() && ground.count() == 1 && hand.active(), "Completed retrieval must create an ordinary physical grip");
         const auto heldId = ground.poses()[0].entry.id;
         auto otherInventory = viewer::loadPlayerInventory(root);
-        viewer::InventoryDrag otherDrag(otherInventory); require(otherDrag.pickUp("pistol"), "Could not create foreign fixture");
+        viewer::InventoryDrag otherDrag(otherInventory); require(otherDrag.pickUp(loadoutId("pistol")), "Could not create foreign fixture");
         require(otherDrag.release(), "Could not release foreign fixture");
         auto otherWeapons = weapons; otherWeapons.discard(0);
         require(!ground.take(heldId, otherInventory, otherWeapons, original, {0,0,0}), "A reserved physical preview was acquired by another player");
         interaction.update(camera, .1f, doors, boxes, collision, .1); update(.1);
         require(hand.store(interaction, ground, weapons), "Could not return a continuously held item");
-        const auto restored = inventory.placements().at("pistol");
+        const auto restored = inventory.placements().at(loadoutId("pistol"));
         require(restored.storage == original.storage && restored.x == original.x && restored.y == original.y &&
             restored.rotation == original.rotation && ground.count() == 0 && weapons.state(0).loaded == 12,
             "Continuously held items must return to their exact original location with their magazine intact");
-        require(hand.begin("pistol"), "Could not retrieve removed-body fixture"); update(expected);
+        require(hand.begin(loadoutId("pistol")), "Could not retrieve removed-body fixture"); update(expected);
         ground.erase(ground.poses()[0].entry.id); update(0);
-        require(!hand.active() && inventory.owns("pistol") && weapons.state(0).owned,
+        require(!hand.active() && inventory.owns(loadoutId("pistol")) && weapons.state(0).owned,
             "A removed preview body must restore inventory and weapon ownership");
-        require(hand.begin("pistol"), "Could not retrieve for drop"); update(expected);
+        require(hand.begin(loadoutId("pistol")), "Could not retrieve for drop"); update(expected);
         hand.release(interaction, ground, weapons);
-        require(!inventory.owns("pistol") && !weapons.state(0).owned && ground.count() == 1,
+        require(!inventory.owns(loadoutId("pistol")) && !weapons.state(0).owned && ground.count() == 1,
             "Mouse release must transfer inventory and weapon ownership to the ground exactly once");
         const auto droppedId = ground.poses()[0].entry.id;
         require(interaction.grip(camera, boxes, *ground.prop(droppedId)), "Could not regrab dropped item");
         require(hand.store(interaction, ground, weapons), "Could not store regrabbed item");
-        require(inventory.placements().at("pistol").storage == "body/hip_holster/holster" &&
+        require(inventory.placements().at(loadoutId("pistol")).storage == "body/hip_holster/holster" &&
             weapons.state(0).owned && weapons.state(0).loaded == 12 && ground.count() == 0,
             "A regrabbed pistol must use the fastest available slot and preserve its magazine");
 
-        const auto raisedId = ground.add(*inventory.find("pistol_rounds_1"), 7, {}, {1.4f,2.5f,-.7f});
+        const auto raisedId = ground.add(*inventory.find(loadoutId("pistol_rounds_1")), 7, {}, {1.4f,2.5f,-.7f});
         require(interaction.grip(camera, boxes, *ground.prop(raisedId)), "Could not grip lifted-item fixture");
         require(hand.store(interaction, ground, weapons) && ground.count() == 0 && inventory.ammoCount("pistol_rounds") == 127,
             "A held item lifted beyond ground-query reach must still fit into storage");
@@ -110,13 +111,13 @@ int main() {
         auto storage = viewer::loadStorageLoadout(root / "storage"); storage.backpack->grid = {1,1,0};
         storage.backpack->slots.clear();
         storage.equipment.resize(1);
-        auto fullItem = inventory.find("pistol_rounds_1")->renamed("full");
+        auto fullItem = inventory.find(loadoutId("pistol_rounds_1"))->withId(103);
         viewer::InventoryContents fullContents;
-        fullContents.owned.emplace("full", fullItem); fullContents.quantities.emplace("full", fullItem.inventory().maxStack);
-        fullContents.placements.emplace("full", viewer::ItemPlacement{"backpack/tactical_backpack/main",0,0,0});
+        fullContents.owned.emplace(103, fullItem); fullContents.quantities.emplace(103, fullItem.inventory().maxStack);
+        fullContents.placements.emplace(103, viewer::ItemPlacement{"backpack/tactical_backpack/main",0,0,0});
         viewer::PlayerInventory full(storage, fullContents);
         viewer::HandInventory fullHand(full);
-        const auto extraId = ground.add(*inventory.find("pistol_rounds_1"), 7, {}, {0,1,0});
+        const auto extraId = ground.add(*inventory.find(loadoutId("pistol_rounds_1")), 7, {}, {0,1,0});
         require(interaction.grip(camera, boxes, *ground.prop(extraId)), "Could not grab full-backpack fixture");
         require(!fullHand.store(interaction, ground, weapons) && !interaction.grabbing() && ground.count() == 1 &&
             full.items().size() == 1, "A full backpack must release the physical item without changing ownership");
@@ -131,34 +132,34 @@ int main() {
         require(hand.rejectedStores() == 0, "Successful returns must not report a rejection");
         {
             auto reservedContents = fullContents;
-            reservedContents.owned.emplace("pistol", *inventory.find("pistol"));
-            reservedContents.placements.emplace("pistol", original);
+            reservedContents.owned.emplace(loadoutId("pistol"), *inventory.find(loadoutId("pistol")));
+            reservedContents.placements.emplace(loadoutId("pistol"), original);
             viewer::PlayerInventory reservedInventory(storage, reservedContents);
             viewer::HandInventory reservedHand(reservedInventory);
             auto reservedWeapons = weapons;
             reservedWeapons.synchronizeOwnership(reservedInventory, 0, 7);
             viewer::GroundItems reservedGround(physics);
             viewer::PlayerInteraction reservedInteraction;
-            require(reservedHand.begin("pistol"), "Could not retrieve a reserved full-backpack fixture");
+            require(reservedHand.begin(loadoutId("pistol")), "Could not retrieve a reserved full-backpack fixture");
             reservedHand.update(reservedHand.duration(), camera, reservedInteraction, boxes, reservedGround, reservedWeapons, collision);
             viewer::WeaponReload reload;
             require(reload.begin(reservedWeapons, reservedInventory, 0), "Could not start the conflicting reload");
             require(!reservedHand.pickUp(reservedInteraction, reservedGround, reservedWeapons, camera, collision) &&
-                reservedHand.active() && reservedInteraction.grabbing() && reservedInventory.owns("pistol") &&
+                reservedHand.active() && reservedInteraction.grabbing() && reservedInventory.owns(loadoutId("pistol")) &&
                 reservedInventory.held() && reservedWeapons.state(0).loaded == 7 && reservedGround.count() == 1,
                 "A reload must preserve a reserved preview transaction and its magazine");
             reload.cancel(reservedWeapons);
             require(reservedHand.store(reservedInteraction, reservedGround, reservedWeapons) &&
-                reservedInventory.placements().at("pistol").storage == original.storage && reservedGround.count() == 0,
+                reservedInventory.placements().at(loadoutId("pistol")).storage == original.storage && reservedGround.count() == 0,
                 "A rejected pickup must retain the original-location return privilege");
         }
-        require(hand.begin("pistol"), "Could not start lost-grip fixture"); update(hand.duration());
+        require(hand.begin(loadoutId("pistol")), "Could not start lost-grip fixture"); update(hand.duration());
         const auto lostId = *ground.idOf(*interaction.heldProp());
         interaction.cancel();
         require(!ground.take(lostId, otherInventory, otherWeapons, original, {0,0,0}),
             "A lost grip must stay reserved until its owning transaction observes the drop");
         update(0);
-        require(!hand.active() && !inventory.owns("pistol") && !weapons.state(0).owned,
+        require(!hand.active() && !inventory.owns(loadoutId("pistol")) && !weapons.state(0).owned,
             "A lost grip must end the original-location return privilege and commit ownership");
         {
             auto swapInventory = viewer::loadPlayerInventory(root);
@@ -167,25 +168,25 @@ int main() {
             viewer::PlayerInteraction swapInteraction;
             viewer::HandInventory swapHand(swapInventory);
             swapWeapons.equip(1);
-            require(swapHand.begin("pistol"), "Could not retrieve a pistol for G pickup");
+            require(swapHand.begin(loadoutId("pistol")), "Could not retrieve a pistol for G pickup");
             swapHand.update(swapHand.duration(), camera, swapInteraction, boxes, swapGround, swapWeapons, collision);
             require(swapHand.pickUp(swapInteraction, swapGround, swapWeapons, camera, collision) &&
-                swapInventory.placements().at("pistol").storage == "body/hip_holster/holster" &&
+                swapInventory.placements().at(loadoutId("pistol")).storage == "body/hip_holster/holster" &&
                 swapWeapons.slot() == 1 && swapWeapons.state(0).loaded == 12 && !swapHand.active() && swapGround.count() == 0,
                 "G must move a reserved preview into the fastest slot without equipping it");
-            require(swapHand.begin("pistol"), "Could not retrieve an equip-swap fixture");
+            require(swapHand.begin(loadoutId("pistol")), "Could not retrieve an equip-swap fixture");
             swapHand.update(swapHand.duration(), camera, swapInteraction, boxes, swapGround, swapWeapons, collision);
             require(swapHand.equip(swapInteraction, swapGround, swapWeapons, camera, collision, {}),
                 "A reserved physical inventory preview must support equip-and-drop");
-            require(!swapHand.active() && !swapInteraction.grabbing() && swapInventory.owns("pistol") &&
-                !swapInventory.owns("submachine_gun") && swapWeapons.slot() == 0 && swapWeapons.state(0).loaded == 12 &&
+            require(!swapHand.active() && !swapInteraction.grabbing() && swapInventory.owns(loadoutId("pistol")) &&
+                !swapInventory.owns(loadoutId("submachine_gun")) && swapWeapons.slot() == 0 && swapWeapons.state(0).loaded == 12 &&
                 swapGround.count() == 1 && swapGround.poses()[0].entry.weapon->slot == 1 &&
                 swapGround.poses()[0].entry.weapon->loaded == 30,
                 "Equip-and-drop must commit the preview once and preserve both magazines");
-            require(swapHand.begin("pistol"), "Could not retrieve a same-weapon equip fixture");
+            require(swapHand.begin(loadoutId("pistol")), "Could not retrieve a same-weapon equip fixture");
             swapHand.update(swapHand.duration(), camera, swapInteraction, boxes, swapGround, swapWeapons, collision);
             require(swapHand.equip(swapInteraction, swapGround, swapWeapons, camera, collision, {}) &&
-                swapGround.count() == 1 && swapWeapons.slot() == 0 && swapInventory.owns("pistol"),
+                swapGround.count() == 1 && swapWeapons.slot() == 0 && swapInventory.owns(loadoutId("pistol")),
                 "Equipping the selected reserved weapon must not drop an unrelated automatic fallback weapon");
         }
         {
@@ -196,7 +197,7 @@ int main() {
             viewer::HandInventory craftHand(craftInventory);
             viewer::Camera craftCamera; craftCamera.setPosition({10,2,0});
             craftInteraction.setCraftingMode(true, &craftGround);
-            for (const auto* id : {"pistol", "duct_tape"}) {
+            for (const auto id : {loadoutId("pistol"), loadoutId("duct_tape")}) {
                 const auto source = craftInventory.placements().at(id);
                 const int originalQuantity = craftInventory.quantity(id);
                 require(craftHand.begin(id, true) && craftHand.remaining() == 0 && craftHand.duration() == 0,
@@ -216,33 +217,33 @@ int main() {
                         craftInventory.quantity(id) == originalQuantity && craftWeapons.state(0).loaded == 12,
                         "Returning an immediate preview must restore its inventory placement, quantity and magazine");
             }
-            const int quantity = craftInventory.quantity("nails");
-            require(craftHand.begin("nails", true) && craftInventory.quantity("nails") == quantity-1 &&
-                    craftInventory.placements().count("nails"),
+            const int quantity = craftInventory.quantity(loadoutId("nails"));
+            require(craftHand.begin(loadoutId("nails"), true) && craftInventory.quantity(loadoutId("nails")) == quantity-1 &&
+                    craftInventory.placements().count(loadoutId("nails")),
                     "Crafting must retrieve one nail while leaving its stack in inventory");
             require(craftHand.remaining() == 0, "A single nail must also be available immediately");
             craftHand.finishCraftingPlacement(craftInteraction,craftGround,craftWeapons);
             craftHand.update(0,craftCamera,craftInteraction,boxes,craftGround,craftWeapons,collision);
             require(!craftHand.active() && craftInteraction.grabbing() && craftGround.count() == 1 &&
-                    craftGround.poses()[0].entry.quantity == 1 && craftGround.poses()[0].entry.item.id() != "nails",
+                    craftGround.poses()[0].entry.quantity == 1 && craftGround.poses()[0].entry.item.id() != loadoutId("nails"),
                     "A same-frame drag release must immediately park exactly one nail");
             const auto parked = craftInteraction.heldProp()->center();
             for (int frame=0;frame<60;++frame) physics->step(1.f/60);
             require(glm::distance(craftInteraction.heldProp()->center(),parked) < .001f,
                     "Inventory crafting items must remain suspended after placement release");
             require(craftHand.store(craftInteraction,craftGround,craftWeapons) &&
-                    craftInventory.quantity("nails") == quantity && craftGround.count() == 0,
+                    craftInventory.quantity(loadoutId("nails")) == quantity && craftGround.count() == 0,
                     "Returning a placed nail must merge just one nail back into its stack");
-            require(craftHand.begin("nails",true), "Could not begin cancelled nail retrieval");
+            require(craftHand.begin(loadoutId("nails"),true), "Could not begin cancelled nail retrieval");
             craftHand.release(craftInteraction,craftGround,craftWeapons);
-            require(craftInventory.quantity("nails") == quantity,
+            require(craftInventory.quantity(loadoutId("nails")) == quantity,
                     "Cancelling before the first preview update must refund the reserved nail");
-            require(craftHand.begin("nails",true), "Could not begin reserved nail return");
+            require(craftHand.begin(loadoutId("nails"),true), "Could not begin reserved nail return");
             craftHand.update(craftHand.duration(),craftCamera,craftInteraction,boxes,craftGround,craftWeapons,collision);
             require(craftHand.store(craftInteraction,craftGround,craftWeapons) &&
-                    craftInventory.quantity("nails") == quantity && craftGround.count() == 0,
+                    craftInventory.quantity(loadoutId("nails")) == quantity && craftGround.count() == 0,
                     "Returning an active single-nail preview must restore exactly one nail");
-            const auto broom = craftGround.place(*craftInventory.find("broom"),0,{},parked);
+            const auto broom = craftGround.place(*craftInventory.find(loadoutId("broom")),0,{},parked);
             require(craftInteraction.grip(craftCamera,boxes,*craftGround.prop(broom)), "Could not grip broom for rejected craft store");
             require(!fullHand.store(craftInteraction,craftGround,craftWeapons) && craftInteraction.grabbing(),
                     "A rejected crafting store must retain the suspended grip");
@@ -257,9 +258,9 @@ int main() {
             viewer::PlayerInteraction customInteraction;
             viewer::HandInventory customHand(customInventory);
             auto starting=viewer::loadPlayerInventory(root);
-            const auto model=starting.find("broom")->inventory().model;
+            const auto model=starting.find(loadoutId("broom"))->inventory().model;
             const viewer::ItemGrip grip{{.025f,.3f,-.015f},glm::angleAxis(.5f,glm::vec3(0,1,0))};
-            const auto custom=starting.find("broom")->withCrafting(model,{grip}).renamed("crafted_world_pickup");
+            const auto custom=starting.find(loadoutId("broom"))->withCrafting(model,{grip}).withId(102);
             const auto id=customGround.place(custom,0,{},camera.position()+camera.direction()*.7f);
             require(customInteraction.grip(camera,boxes,*customGround.prop(id)),"Could not grip a world custom item");
             require(customHand.pickUp(customInteraction,customGround,customWeapons,camera,collision) &&
@@ -269,8 +270,8 @@ int main() {
                     "G must equip a gripped custom item despite a full backpack");
             viewer::WeaponSwitch draw;
             require(customWeapons.equip(viewer::handlingSlot) &&
-                    !draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,"another_tool") &&
-                    draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,customInventory.hotbar()[0]) &&
+                    !draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,9999) &&
+                    draw.begin(customWeapons,customInventory,viewer::craftedSlot,0,customInventory.hotbar()[0].item) &&
                     draw.update(customWeapons,customInventory,10) && customWeapons.equipped().itemId==custom.id(),
                     "The shortcut must reselect only the exact gripped item retained outside storage");
             require(customGround.discard(customWeapons,customInventory,camera,collision,{}) &&
@@ -292,8 +293,8 @@ int main() {
         }
         {
             auto starting=viewer::loadPlayerInventory(root);
-            const auto custom=starting.find("pistol")->withCrafting(starting.find("broom")->inventory().model,
-                {{{.02f,.3f,0},glm::quat(1,0,0,0)}}).renamed("crafted_reserved_preview");
+            const auto custom=starting.find(loadoutId("pistol"))->withCrafting(starting.find(loadoutId("broom"))->inventory().model,
+                {{{.02f,.3f,0},glm::quat(1,0,0,0)}}).withId(101);
             auto contents=fullContents;
             contents.owned.emplace(custom.id(),custom); contents.placements.emplace(custom.id(),original);
             viewer::PlayerInventory customInventory(storage,contents);

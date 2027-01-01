@@ -1,3 +1,4 @@
+#include "../../tests/loadout_ids.hpp"
 #include "inventory_state.hpp"
 #include "campaign_checkpoint.hpp"
 #include "inventory/crafted_item.hpp"
@@ -27,11 +28,11 @@ void carriedWeaponSnapshots(const viewer::PlayerInventory& catalog, const std::f
     viewer::InventoryContents empty;
     viewer::PlayerInventory owner(catalog.storage(), empty);
     const auto pack = viewer::backpackStorageReference(catalog.storage().backpack->id);
-    const auto pistol = *catalog.find("pistol");
-    const auto spare = pistol.renamed("pistol_2");
+    const auto pistol = *catalog.find(loadoutId("pistol"));
+    const auto spare = pistol.withId(104);
     viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
     require(owner.insert(pistol, 0, {pack, 0, 0, 0}) && owner.insert(spare, 0, {pack, 0, 3, 0}) &&
-            owner.insert(*catalog.find("pistol_rounds_1"), 7, {pack, 0, 6, 0}) &&
+            owner.insert(*catalog.find(loadoutId("pistol_rounds_1")), 7, {pack, 0, 6, 0}) &&
             owner.assignShortcut(2, pistol.id()) && owner.assignShortcut(7, spare.id()) &&
             weapons.storeWeapon(spare, {0, 3, 42}) && weapons.equip(0, spare.id()), "Two-pistol fixture");
     multiplayer::PlayerState player;
@@ -51,7 +52,7 @@ void carriedWeaponSnapshots(const viewer::PlayerInventory& catalog, const std::f
     multiplayer::applyCarriedWeapons(replica, inventory, valid);
     const auto intact = [&] {
         return replica.equipped().itemId == spare.id() && replica.equipped().loaded == 3 &&
-               replica.equipped().readyAt == 42 && replica.carriedWeapon("pistol").value().loaded == 12;
+               replica.equipped().readyAt == 42 && replica.carriedWeapon(loadoutId("pistol")).value().loaded == 12;
     };
     require(intact(), "Round trip swapped the selected and stowed magazines");
     const auto reject = [&](auto change, const char* message) {
@@ -60,8 +61,8 @@ void carriedWeaponSnapshots(const viewer::PlayerInventory& catalog, const std::f
         rejects([&] { multiplayer::applyCarriedWeapons(replica, inventory, state); }, message);
         require(intact(), "Rejected weapon snapshot partially replaced the current loadout");
     };
-    reject([](auto& state, auto&) { state.equippedItem = "missing"; }, "Unknown equipped instance accepted");
-    reject([](auto& state, auto&) { state.equippedItem = "pistol"; }, "Wrong equipped copy accepted");
+    reject([](auto& state, auto&) { state.equippedItem = 99999; }, "Unknown equipped instance accepted");
+    reject([](auto& state, auto&) { state.equippedItem = loadoutId("pistol"); }, "Wrong equipped copy accepted");
     reject([](auto& state, auto&) { state.slot = 1; }, "Pistol equipped in the SMG slot");
     reject([](auto& state, auto&) { state.slot = viewer::punchSlot; }, "Pistol selected while unarmed");
     reject([](auto& state, auto&) { ++state.loaded; }, "Equipped round count disagrees with magazine");
@@ -79,7 +80,7 @@ void ungrippedTransfers(const viewer::PlayerInventory& catalog,const std::filesy
     viewer::ItemModelConfig model; model.massKg=2;
     model.parts.push_back({"body",viewer::ItemModelShape::Box,"wood",{0,0,0},{.2f,.3f,.4f},{.4f,.2f,.1f},{.2f,.4f}});
     model.mesh={{{-.1f,-.15f,.2f},{0,0,1},{.2f,.3f,.4f}},{{.1f,-.15f,.2f},{0,0,1},{.4f,.5f,.6f}},{{0,.15f,.2f},{0,0,1},{.6f,.7f,.8f}}};
-    const auto item=viewer::Item("generated_wood_box",config,{}, {"wood","crafting"}).withModel(model).renamed("lifted_crate_1");
+    const auto item=viewer::Item("generated_wood_box",config,{}, {"wood","crafting"}).withModel(model).withId(103);
     viewer::InventoryContents empty; empty.skills=catalog.skills();
     viewer::PlayerInventory owner(catalog.storage(),empty), replica(catalog.storage(),empty);
     const auto reference=viewer::backpackStorageReference(catalog.storage().backpack->id);
@@ -147,7 +148,7 @@ void fullBottleBackpack(const viewer::PlayerInventory& catalog) {
     viewer::PlayerInventory backpack(catalog.storage(),empty);
     const auto reference=viewer::backpackStorageReference(catalog.storage().backpack->id);
     for (int y=0;y<10;++y) for (int x=0;x<8;++x)
-        require(backpack.insert(bottle.renamed("bottle_"+std::to_string(y*8+x)),0,{reference,x,y,0}),
+        require(backpack.insert(bottle.withId(100 + y * 8 + x),0,{reference,x,y,0}),
             "Eighty one-cell world bottles must fit the authored 8x10 backpack");
     multiplayer::Snapshot snapshot; multiplayer::PlayerState player; player.id=1;
     player.slot=static_cast<std::uint8_t>(viewer::handlingSlot); player.inventoryState=multiplayer::captureInventory(backpack);
@@ -187,9 +188,9 @@ void fullBottleBackpack(const viewer::PlayerInventory& catalog) {
 }
 void soakingTransfers(const viewer::PlayerInventory& catalog) {
     auto owner=catalog;
-    const auto wet=owner.find("bandages")->withTag("soaked_alcohol").withPartTag(0,"soaked_alcohol");
+    const auto wet=owner.find(loadoutId("bandages"))->withTag("soaked_alcohol").withPartTag(0,"soaked_alcohol");
     require(owner.setItemTags(wet),"Could not apply native cloth soaking state");
-    const auto torch=wet.withCrafting(wet.inventory().model,{{{0,0,0},{1,0,0,0}}}).renamed("soaked_torch");
+    const auto torch=wet.withCrafting(wet.inventory().model,{{{0,0,0},{1,0,0,0}}}).withId(105);
     multiplayer::Snapshot snapshot; multiplayer::PlayerState player; player.id=1;
     player.inventoryState=multiplayer::captureInventory(owner);
     player.slot=static_cast<std::uint8_t>(viewer::craftedSlot); player.equippedCrafted=viewer::captureCraftedItem(torch);
@@ -201,9 +202,9 @@ void soakingTransfers(const viewer::PlayerInventory& catalog) {
     const auto decoded=roundTrip(snapshot);
     auto replica=catalog;
     require(multiplayer::applyInventory(replica,catalog,*decoded.players[0].inventoryState) &&
-            replica.find("bandages")->hasTag("soaked_alcohol") && !replica.find("bandages")->custom() &&
-            replica.find("bandages")->inventory().type=="medical" &&
-            replica.find("bandages")->inventory().model.parts[0].tags==wet.inventory().model.parts[0].tags,
+            replica.find(loadoutId("bandages"))->hasTag("soaked_alcohol") && !replica.find(loadoutId("bandages"))->custom() &&
+            replica.find(loadoutId("bandages"))->inventory().type=="medical" &&
+            replica.find(loadoutId("bandages"))->inventory().model.parts[0].tags==wet.inventory().model.parts[0].tags,
         "Native inventory soaking state must survive the wire without flattening the item definition");
     viewer::GroundItems replicaGround(std::make_shared<viewer::PhysicsWorld>(),true);
     multiplayer::applyGround(replicaGround,catalog,decoded.groundItems);
@@ -212,7 +213,7 @@ void soakingTransfers(const viewer::PlayerInventory& catalog) {
             decoded.liquidDrops[0].liquidId=="alcohol",
         "Ground, equipped custom and droplet records must retain component tags and liquid identity");
     auto invalid=*decoded.players[0].inventoryState;
-    for (auto& entry:invalid.items) if (entry.id=="bandages") entry.tagState->partTags.clear();
+    for (auto& entry:invalid.items) if (entry.id==loadoutId("bandages")) entry.tagState->partTags.clear();
     require(!multiplayer::applyInventory(replica,catalog,invalid),"Native tag state with the wrong component count was accepted");
     auto malformed=decoded;
     malformed.players[0].equippedCrafted->model.parts[0].tags={"rag","rag"};
@@ -220,7 +221,7 @@ void soakingTransfers(const viewer::PlayerInventory& catalog) {
 }
 void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
     viewer::PlayerInventory owner(catalog.storage(),{}), replica(catalog.storage(),{});
-    const auto& bottle = *catalog.find("molotovs_1");
+    const auto& bottle = *catalog.find(loadoutId("molotovs_1"));
     const auto vest = "body/tactical_vest/lower_right";
     require(owner.insert(bottle,1,{vest,0,0}) && owner.consume(bottle.id(),1),
             "Could not deplete a ready bottle for replication");
@@ -254,8 +255,8 @@ void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
     require(restored.painkillerDoses().size() == 1 && std::abs(restored.painRelief() - .04625f) < 1e-6f,
             "The later dose must continue independently after loading");
     require(multiplayer::applyInventory(replica,catalog,saved.operators.at("operator").inventory) &&
-            replica.vacantSlots().size()==1 && !replica.allowsPickup(vest,{"",0,1,1,1},*catalog.find("pistol_rounds_1")) &&
-            replica.allowsPickup(vest,{"",0,0,1,2},bottle),
+            replica.vacantSlots().size()==1 && !replica.allowsPickup(vest,{0,0,1,1,1},*catalog.find(loadoutId("pistol_rounds_1"))) &&
+            replica.allowsPickup(vest,{0,0,0,1,2},bottle),
             "Saved affinity must protect both cells and accept the matching supply");
 }
 void painkillerCheckpoint() {
@@ -287,8 +288,10 @@ void handOnlyShortcut(const viewer::PlayerInventory& catalog, const viewer::Item
 }
 void liquidTransfers(const viewer::PlayerInventory& catalog) {
     const auto* definition=catalog.definition("gasoline_can");
-    require(definition && !catalog.owns("gasoline_can"),"A world container must resolve independently of starting ownership");
-    const auto can=definition->withLiquidFill(7.35f).renamed("gas_can_1");
+    require(definition && std::none_of(catalog.items().begin(),catalog.items().end(),[](const auto& entry) {
+        return entry.second.prototype()=="gasoline_can";
+    }),"A world container must resolve independently of starting ownership");
+    const auto can=definition->withLiquidFill(7.35f).withId(102);
     viewer::InventoryContents empty; empty.skills=catalog.skills(); empty.definitions=catalog.definitions();
     viewer::PlayerInventory owner(catalog.storage(),empty),replica(catalog.storage(),empty);
     const auto storage=viewer::backpackStorageReference(catalog.storage().backpack->id);
@@ -330,15 +333,15 @@ int main() {
         soakingTransfers(catalog);
         ungrippedTransfers(catalog,root);
         fullBottleBackpack(catalog);
-        const auto& base=*catalog.find("broom");
+        const auto& base=*catalog.find(loadoutId("broom"));
         auto model=base.inventory().model;
         model.parts[0].rotation=glm::angleAxis(.35f,glm::vec3(0,0,1));
         model.parts[1].tags={"blade"};
         model.parts[1].bladeEdges.push_back({glm::vec3(.11f,-.0225f,0),glm::vec3(.11f,.0225f,0)});
         model.parts[1].thrustPoint=glm::vec3(0,.0225f,0);
         auto definition=base.inventory(); definition.meleeDamage=.35f;
-        const auto custom=viewer::Item(base.id(),definition,base.gameplay(),base.tags()).withCrafting(model,
-            {{{0,.45f,.015f},glm::angleAxis(.7f,glm::vec3(0,1,0))}}).renamed("crafted_broom_1");
+        const auto custom=viewer::Item(base.prototype(),definition,base.gameplay(),base.tags()).withCrafting(model,
+            {{{0,.45f,.015f},glm::angleAxis(.7f,glm::vec3(0,1,0))}}).withId(101);
         handOnlyShortcut(catalog,custom);
         viewer::InventoryContents empty; empty.skills=catalog.skills();
         viewer::PlayerInventory owner(catalog.storage(),empty), replicaInventory(catalog.storage(),empty);
@@ -432,7 +435,7 @@ int main() {
             "A ground item snapshot must retain the authored grip, component masses, damage and actual model");
 
         // Generated world props have no starting catalog entry.
-        auto generated=viewer::captureCraftedItem(custom); generated.id="crafted_crate_1"; generated.prototype="world_crate";
+        auto generated=viewer::captureCraftedItem(custom); generated.id=103; generated.prototype="world_crate";
         auto generatedInventory=*decoded.players[0].inventoryState;
         generatedInventory.items[0].id=generated.id; generatedInventory.items[0].prototype=generated.prototype;
         generatedInventory.items[0].crafted=generated;
@@ -454,10 +457,10 @@ int main() {
         rejects([&] { multiplayer::encode(invalid); },"Wire accepted a nonrigid ghost grip");
         invalid=snapshot; invalid.gripPreviews.resize(33);
         rejects([&] { multiplayer::encode(invalid); },"Wire exceeded the shared 32-editor preview limit");
-        auto mismatched=*decoded.players[0].inventoryState; mismatched.items[0].crafted->id="different";
+        auto mismatched=*decoded.players[0].inventoryState; mismatched.items[0].crafted->id=104;
         require(!multiplayer::applyInventory(replicaInventory,catalog,mismatched),"Inventory accepted a custom descriptor for another instance");
         multiplayer::Commands command; multiplayer::Command begin; begin.sequence=1; begin.crafting=true;
-        begin.inventoryActions.push_back({viewer::InventoryDragActionKind::SetGripBegin,"",""}); command.commands.push_back(begin);
+        begin.inventoryActions.push_back({viewer::InventoryDragActionKind::SetGripBegin,0,""}); command.commands.push_back(begin);
         const auto bytes=multiplayer::encode(command);
         require(std::get<multiplayer::Commands>(multiplayer::decode(bytes.data(),bytes.size())).commands[0].inventoryActions[0].kind==
                 viewer::InventoryDragActionKind::SetGripBegin,"Wire discarded the inventory-independent Set grip action");

@@ -501,7 +501,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     session.prepare(0,8);
     std::vector<glm::vec2> starts;
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
-        std::set<std::string> before;
+        std::set<viewer::ItemId> before;
         for (const auto& pose:scene.groundItems->poses()) before.insert(pose.entry.item.id());
         const auto start=session.spawn(slot,true).feet;
         int pistols=0,shotguns=0;

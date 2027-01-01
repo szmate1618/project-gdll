@@ -455,5 +455,5 @@ mapped limb geometry retain their torso/head proxy behavior. Severing a joint
 bypasses ordinary health damage.
 
 Component masses, tags, cutting lines, thrust points and damage overrides
-survive assembly, regripping, saving and multiplayer transfer. Only schema 5 is supported.
+survive assembly, regripping, saving and multiplayer transfer. Only schema 6 is supported.
 It records sharp contact geometry on each part. Parts without authored lines or points stay blunt.

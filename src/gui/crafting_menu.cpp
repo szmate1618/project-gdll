@@ -53,7 +53,7 @@ void CraftingMenu::populate() {
     for (const auto& [id, item] : inventory_.items()) {
         const bool crafting = item.hasTag("crafting"), bind = item.hasTag("bind");
         if (!crafting && !bind) continue;
-        markup << "<div class=\"crafting-item\" data-item=\"" << encode(id) << "\">" << itemPreviewMarkup(id)
+        markup << "<div class=\"crafting-item\" data-item=\"" << id << "\">" << itemPreviewMarkup(id)
                << "<div class=\"crafting-item-name\">" << encode(item.inventory().name) << "</div>";
         if (item.inventory().stackable)
             markup << "<div class=\"crafting-quantity\">" << formatItemQuantity(item.inventory(), inventory_.quantity(id)) << "</div>";
@@ -81,7 +81,7 @@ std::vector<HudPointerEvent> CraftingMenu::process(const HudState& state,const s
         const bool inMenu = contains("crafting-drawer") || contains("crafting-header-surface") || contains("crafting-footer") ||
             (inside && (pointer_.x<edge || pointer_.x>=dimensions.x-edge));
         if (event.action == HudPointerAction::Cancel) {
-            if (retrieving_ || gripTool_) actions_.push_back({InventoryDragActionKind::HandRelease,"",""});
+            if (retrieving_ || gripTool_) actions_.push_back({InventoryDragActionKind::HandRelease,0,""});
             const bool owned=retrieving_ || gripTool_;
             retrieving_=gripTool_=false;
             pressed_.clear(); pendingItem_.clear(); claimed_ = false;
@@ -91,10 +91,10 @@ std::vector<HudPointerEvent> CraftingMenu::process(const HudState& state,const s
             inside && !contains("crafting-drawer")) {
             const auto item=std::exchange(pendingItem_,{});
             if (item=="tool:set_grip") {
-                actions_.push_back({InventoryDragActionKind::SetGripBegin,"",""});
+                actions_.push_back({InventoryDragActionKind::SetGripBegin,0,""});
                 gripTool_=true;
             } else {
-                actions_.push_back({InventoryDragActionKind::HandPickUp,item,""});
+                actions_.push_back({InventoryDragActionKind::HandPickUp,parseItemId(item),""});
                 retrieving_=true;
             }
         }
@@ -119,12 +119,12 @@ std::vector<HudPointerEvent> CraftingMenu::process(const HudState& state,const s
             const bool store=contains("crafting-drawer") || contains("equipment-drawer");
             if (std::exchange(gripTool_,false)) {
                 actions_.push_back({store ?
-                    InventoryDragActionKind::HandRelease : InventoryDragActionKind::HandEndDrag,"",""});
+                    InventoryDragActionKind::HandRelease : InventoryDragActionKind::HandEndDrag,0,""});
                 continue;
             }
             if (std::exchange(retrieving_,false)) {
                 actions_.push_back({store ?
-                    InventoryDragActionKind::HandStore : InventoryDragActionKind::HandEndDrag,"",""});
+                    InventoryDragActionKind::HandStore : InventoryDragActionKind::HandEndDrag,0,""});
                 continue;
             }
             if (!pressed.empty() && pressed == control()) {

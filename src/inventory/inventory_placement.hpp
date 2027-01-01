@@ -1,5 +1,6 @@
 #pragma once
 
+#include "item_id.hpp"
 #include "storage_config.hpp"
 #include <map>
 #include <string>
@@ -10,7 +11,7 @@ struct InventoryContents;
 class Item;
 struct ItemPlacement;
 struct InventoryItemRectangle {
-    std::string item;
+    ItemId item = 0;
     int x = 0, y = 0, width = 0, height = 0; // Grid cells, top left origin.
 };
 struct InventoryContainer {
@@ -31,5 +32,5 @@ std::string backpackStorageReference(const std::string& backpack, const std::str
 // non-overlapping placement per owned item. No GPU state or item interaction.
 // A held item temporarily has no placement. All other ownership invariants hold.
 InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const InventoryContents& inventory,
-                                     const std::string& heldItem = {});
+                                     ItemId heldItem = {});
 } // namespace viewer

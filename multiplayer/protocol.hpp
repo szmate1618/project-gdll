@@ -64,7 +64,7 @@ constexpr std::size_t maxVehicles = viewer::maxVehicleInstances;
 constexpr std::uint32_t noVehicle = UINT32_MAX;
 constexpr std::uint8_t noVehicleSeat = UINT8_MAX;
 constexpr std::size_t maxMessageBytes = 256 * 1024;
-constexpr std::uint32_t protocolVersion = 146; // Starting items use instance IDs and shared catalog prototypes.
+constexpr std::uint32_t protocolVersion = 147; // World-local uint64_t item IDs and separate skill bindings.
 constexpr std::size_t maxWoundContents = 512;
 constexpr std::size_t maxTrackedContents = 2*maxWoundContents; // Also keep unconfirmed removals.
 constexpr std::size_t maxPaintUpdates = 192;
@@ -173,7 +173,7 @@ struct Command {
     std::uint64_t removeMapMark = 0; // One-shot shared deletion; zero means none.
     std::optional<viewer::SleepAction> sleepAction{};
     bool guard = false;
-    std::string switchItem{}; // One confirmed item shortcut. Skills only need the slot.
+    viewer::ItemId switchItem = 0; // One confirmed item shortcut. Skills only need the slot.
     viewer::FirearmPose firearm{};
 };
 struct ReplicationView {
@@ -188,7 +188,8 @@ struct Commands {
     std::uint32_t missionAttempt = 0; // Echo the latest snapshot, including zero before deployment.
 };
 struct InventoryEntryState {
-    std::string id, prototype;
+    viewer::ItemId id = 0;
+    std::string prototype;
     std::uint32_t quantity = 0;
     viewer::ItemPlacement placement;
     std::optional<viewer::CraftedItemData> crafted{};
@@ -197,13 +198,14 @@ struct InventoryEntryState {
     std::optional<viewer::WeaponItem> weapon{};
 };
 struct InventoryShortcutState {
-    std::string id, prototype;
+    viewer::ItemId id = 0;
+    std::string prototype;
     std::optional<viewer::CraftedItemData> crafted{};
     std::uint64_t ground = 0;
 };
 struct InventoryState {
     std::vector<InventoryEntryState> items;
-    std::array<std::string, 10> hotbar;
+    std::array<viewer::Shortcut, 10> hotbar{};
     std::vector<InventoryShortcutState> shortcutItems; // Metadata only, never carried ownership.
     std::vector<viewer::ReadyAccessSlot> vacantSlots{};
 };
@@ -239,7 +241,7 @@ struct PlayerState {
     bool inventoryDragging = false;
     std::vector<viewer::ItemPlacement> inventoryPlacements{}; // All item IDs in the same map order, when idle.
     std::optional<InventoryState> inventoryState{}; // Observer only, when no transaction is active.
-    std::vector<std::string> ammoItemIds{};
+    std::vector<viewer::ItemId> ammoItemIds{};
     bool driving = false;
     std::optional<viewer::VehicleClimb> vehicleClimb{};
     std::optional<viewer::VehicleStrike> vehicleStrike{};
@@ -262,7 +264,7 @@ struct PlayerState {
     PunchSamples punchSamples{};
     viewer::KickPose kick{};
     bool spraying = false;
-    std::string equippedItem{}; // Observer's exact native weapon or gripped item.
+    viewer::ItemId equippedItem = 0; // Observer's exact native weapon or gripped item.
     viewer::FirearmPose firearm{};
     std::shared_ptr<const viewer::PhysicalPlayerPose> physical{};
 };

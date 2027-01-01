@@ -7,7 +7,7 @@ namespace {
 // Reserve doses only in this small working list. A preview never needs to
 // copy the player's equipment, models, or storage layout.
 struct Supplies {
-    struct Stack { std::string id; Treatment type; int remaining; };
+    struct Stack { ItemId id{}; Treatment type; int remaining; };
     std::vector<Stack> stacks;
 
     explicit Supplies(const PlayerInventory& inventory) {

@@ -308,8 +308,9 @@ swap chain; placing into free space completes it. Moves last for the session onl
 Optional placement `rotation` is 0, 90, 180 or 270 degrees, clockwise.
 The interface arranges compartments only. Items keep their assigned cells.
 Item details follow the selected item.
-The shared hotbar reads owned item IDs and `skill:<ID>` shortcuts from root
-`inventory.toml`; skills are registered in `skills.toml`. Gameplay previews
+The shared hotbar reads loadout keys and `skill:<ID>` shortcuts from root
+`inventory.toml`. Each player gets fresh [numeric item IDs](../docs/INVENTORY.md#item-identity-and-replication)
+when the world issues the loadout. Skills are registered in `skills.toml`. Gameplay previews
 these slots and confirms a timed weapon switch with left click. Unknown extra catalog fields are ignored, so tags from an older
 storage descriptor have no effect.
 

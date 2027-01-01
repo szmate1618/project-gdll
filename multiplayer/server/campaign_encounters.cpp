@@ -1,4 +1,5 @@
 #include "campaign_session.hpp"
+#include "application_paths.hpp"
 #include "compressed_map.hpp"
 #include "zombie_navigation.hpp"
 #include "zombie_scenario.hpp"
@@ -11,7 +12,7 @@ glm::vec2 xz(glm::vec3 p) { return {p.x,p.z}; }
 }
 CampaignSession::CampaignSession(Scene& scene,const CampaignRun& run)
     : scene_(scene), config_(campaignConfig()), run_(run.id) {
-    scene_.groundItems->instances().resumeAfter(run.lastItemId);
+    scene_.groundItems->instances().resumeWorld(viewer::userDataDirectory() / "crafted_items" / run.id, run.lastItemId);
     if (scene.zombies.instances.size()!=config_.slots)
         throw std::runtime_error("Campaign population does not match the scenario");
     if (!scene.zombies.navigation()) {

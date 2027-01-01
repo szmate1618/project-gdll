@@ -19,7 +19,8 @@ struct GroundPanelState {
 };
 struct GroundItemState {
     std::uint64_t id = 0;
-    std::string item, prototype;
+    ItemId item = 0;
+    std::string prototype;
     std::uint32_t quantity = 0, loaded = 0;
     float readyAt = 0;
     std::uint8_t slot = 255; // 255 has no combat weapon state (ammo/equipment).
@@ -33,6 +34,6 @@ struct GroundItemState {
 
 GroundItemState captureGroundItem(const GroundItemPose& pose);
 GroundItemPose restoreGroundItem(const PlayerInventory& catalog, const GroundItemState& state);
-Item restoreItemDefinition(const PlayerInventory& catalog, const std::string& id, const std::string& prototype,
+Item restoreItemDefinition(const PlayerInventory& catalog, ItemId id, const std::string& prototype,
                            const std::optional<CraftedItemData>& crafted);
 } // namespace viewer

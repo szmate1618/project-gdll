@@ -10,7 +10,6 @@
 #include "nail_placement.hpp"
 #include "binding_placement.hpp"
 #include "grip_placement.hpp"
-#include "application_paths.hpp"
 #include "object_interaction.hpp"
 #include "physics_mount.hpp"
 #include "vehicle_access.hpp"
@@ -132,6 +131,7 @@ std::uint64_t GroundItems::place(const Item& item, int quantity, std::optional<W
 }
 void GroundItems::spawn(std::uint64_t id, const Item& item, int quantity, std::optional<WeaponItem> weapon,
     glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
+    if (!item.id()) throw std::invalid_argument("Ground items require an instance ID");
     BoxSpawnMotion motion;
     motion.velocity = velocity;
     motion.rotation = rotation;
@@ -336,8 +336,7 @@ BindingPlacement& GroundItems::bindings() {
     return *bindings_;
 }
 GripPlacement& GroundItems::grips(BoxLayer* boxes,const std::filesystem::path& directory) {
-    if (!grips_) grips_=std::make_unique<GripPlacement>(*this,bodies_.physicsWorld(),
-        directory.empty() ? userDataDirectory()/"crafted_items" : directory);
+    if (!grips_) grips_=std::make_unique<GripPlacement>(*this,bodies_.physicsWorld(),directory);
     grips_->setBoxes(boxes); return *grips_;
 }
 const std::vector<GripPreviewPose>& GroundItems::gripPreviews() const {

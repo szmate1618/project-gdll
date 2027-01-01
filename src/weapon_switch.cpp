@@ -4,15 +4,15 @@
 #include <cmath>
 
 namespace viewer {
-namespace {
-std::optional<WeaponSwitchTiming> switchTiming(const PlayerInventory& inventory,
-    const WeaponConfig& oldWeapon, const WeaponConfig& newWeapon, const std::string& oldId, const std::string& newId) {
-    if (oldId == newId) return WeaponSwitchTiming{};
+std::optional<WeaponSwitchTiming> weaponSwitchTiming(const PlayerInventory& inventory,
+    const WeaponState& from, const WeaponState& to, ItemId target) {
+    const auto oldId = from.itemId;
+    const auto newId = target ? target : to.itemId;
+    if (oldId == newId && from.config.id == to.config.id) return WeaponSwitchTiming{};
     struct Access { const StorageGrid* grid = nullptr; InventoryAccessScores scores; };
-    const auto access = [&](const std::string& id, const std::string& partner) -> std::optional<Access> {
+    const auto access = [&](ItemId id, ItemId partner) -> std::optional<Access> {
+        if (!inventory.owns(id)) return Access{}; // Skills and items held outside storage.
         const auto location = inventory.locationOf(id);
-        if (!location && (id == "punch" || id == "kick" || id == "object_handling" ||
-            id == "sword" || id == "axe" || id == "crafted")) return Access{};
         if (!location || !location->placement) return {};
         const auto& container = inventory.layout().at(location->placement->storage);
         const auto rectangle = inventoryRectangle(*inventory.find(id), *location->placement);
@@ -20,24 +20,19 @@ std::optional<WeaponSwitchTiming> switchTiming(const PlayerInventory& inventory,
     };
     auto oldAccess = access(oldId, newId), newAccess = access(newId, oldId);
     if (!oldAccess || !newAccess) return {};
-    return WeaponSwitchTiming{oldWeapon.drawTimeSeconds,
+    return WeaponSwitchTiming{from.config.drawTimeSeconds,
         inventoryTransferSeconds(oldAccess->grid, oldAccess->scores, newAccess->grid, newAccess->scores),
-        newWeapon.drawTimeSeconds};
-}
-} // namespace
-std::optional<WeaponSwitchTiming> weaponSwitchTiming(const PlayerInventory& inventory,
-    const WeaponConfig& oldWeapon, const WeaponConfig& newWeapon) {
-    return switchTiming(inventory, oldWeapon, newWeapon, oldWeapon.id, newWeapon.id);
+        to.config.drawTimeSeconds};
 }
 bool WeaponSwitch::begin(Weapons& weapons, const PlayerInventory& inventory, std::size_t target, double seconds,
-    const std::string& item) {
+    ItemId item) {
     if (pending_ || inventory.held() || weapons.reloading() || target >= equipmentSlotCount || !std::isfinite(seconds))
         return false;
     const auto& from = weapons.equipped();
     const auto& to = weapons.state(target);
-    const auto& id = item.empty() ? to.itemId : item;
+    const auto id = item ? item : to.itemId;
     if (target == weapons.slot() && id == from.itemId) return false;
-    const bool storedGrip = target == craftedSlot && !item.empty() && inventory.owns(id);
+    const bool storedGrip = target == craftedSlot && item && inventory.owns(id);
     if (spraySlot(target)) {
         const auto* can=inventory.find(id);
         if (!can || firstSpraySlot+can->sprayColor()!=target) return false;
@@ -53,9 +48,7 @@ bool WeaponSwitch::begin(Weapons& weapons, const PlayerInventory& inventory, std
 
     // Both access scores use the actual reserved footprints, even between
     // two copies with the same gameplay definition.
-    const auto& oldId = inventory.owns(from.itemId) ? from.itemId : from.config.id;
-    const auto& newId = inventory.owns(id) ? id : to.config.id;
-    const auto timing = switchTiming(inventory, from.config, to.config, oldId, newId);
+    const auto timing = weaponSwitchTiming(inventory, from, to, id);
     if (!timing || !std::isfinite(seconds + timing->total())) return false;
     pending_ = Pending{weapons.slot(), target, seconds + timing->total(), *timing, from.itemId, id, storedGrip};
     weapons.cancelTrigger();

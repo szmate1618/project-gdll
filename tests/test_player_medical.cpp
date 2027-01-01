@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "player_medical.hpp"
 #include "player_vitals.hpp"
 #include "sleep_treatment.hpp"
@@ -13,9 +14,9 @@ void require(bool condition, const char* message) {
 void sleepCare() {
     using namespace viewer;
     auto inventory = loadPlayerInventory(VIEWER_ITEM_ROOT);
-    inventory.setQuantity("bandages", 1);
-    inventory.setQuantity("advanced_bandages", 1);
-    inventory.setQuantity("splints", 1);
+    inventory.setQuantity(loadoutId("bandages"), 1);
+    inventory.setQuantity(loadoutId("advanced_bandages"), 1);
+    inventory.setQuantity(loadoutId("splints"), 1);
     PlayerHealth patient;
     const auto oldCut = patient.addInjury({InjuryBodyPart::LeftHand, InjuryType::Cut, .04, .2, .15, {true}});
     const auto bite = patient.addInjury({InjuryBodyPart::LeftFoot, InjuryType::Puncture, .08, .9, .3, {true}});
@@ -23,13 +24,13 @@ void sleepCare() {
     const auto ankle = patient.addInjury({InjuryBodyPart::RightAnkle, InjuryType::Sprain, .06, .4, .8});
     require(planSleepTreatment(patient, inventory, false).blocked == SleepBlock::Pain,
             "Pain above the limit must block untreated sleep");
-    inventory.setQuantity("painkillers", 1);
+    inventory.setQuantity(loadoutId("painkillers"), 1);
     const auto blocked = planSleepTreatment(patient, inventory, true);
     beginSleepTreatment(patient, inventory, blocked);
     require(blocked.blocked == SleepBlock::MissingPainkillers && blocked.missingPainkillers == 1 &&
-            blocked.before.empty() && inventory.quantity("bandages") == 1 && inventory.quantity("painkillers") == 1 &&
+            blocked.before.empty() && inventory.quantity(loadoutId("bandages")) == 1 && inventory.quantity(loadoutId("painkillers")) == 1 &&
             patient.injuries()[1].modifiers().bleeding && !patient.painRelief(), "An impossible sleep must spend nothing");
-    inventory.setQuantity("painkillers", 3);
+    inventory.setQuantity(loadoutId("painkillers"), 3);
     const auto plan = planSleepTreatment(patient, inventory, true, 30);
     require(plan.blocked == SleepBlock::None && plan.before.size() == 4 &&
             plan.before[0].injury == bite && plan.before[0].treatment == Treatment::Bandage &&
@@ -39,17 +40,17 @@ void sleepCare() {
             "Prioritize fastest bleed, oldest tie, standard dressings and just enough relief to sleep");
     require(plan.estimatedAfter.size() == 2 && plan.estimatedAfter.front().injury == ankle &&
             plan.estimatedAfter.back().treatment == Treatment::Painkiller &&
-            inventory.quantity("painkillers") == 3 && !patient.painRelief(),
+            inventory.quantity(loadoutId("painkillers")) == 3 && !patient.painRelief(),
             "Forecast a splint and one more dose on waking without spending anything");
     beginSleepTreatment(patient, inventory, plan);
-    require(inventory.quantity("painkillers") == 1 && inventory.quantity("splints") == 1 &&
+    require(inventory.quantity(loadoutId("painkillers")) == 1 && inventory.quantity(loadoutId("splints")) == 1 &&
             patient.injuries()[2].modifiers().bleeding && !patient.injuries()[1].modifiers().bleeding &&
             planSleepTreatment(patient, inventory, false).blocked == SleepBlock::None,
             "The two doses must cover both painful injuries and leave the last cut bleeding");
     patient.advance(25, {}, true);
     finishSleepTreatment(patient, inventory);
-    require(inventory.quantity("painkillers") == 0 && patient.painkillerDoses().size() == 3 &&
-            inventory.quantity("splints") == 0 && patient.injuries()[3].modifiers().splinted,
+    require(inventory.quantity(loadoutId("painkillers")) == 0 && patient.painkillerDoses().size() == 3 &&
+            inventory.quantity(loadoutId("splints")) == 0 && patient.injuries()[3].modifiers().splinted,
             "An additional wake-up dose should stack with the remaining relief");
 
     auto supplies = loadPlayerInventory(VIEWER_ITEM_ROOT);
@@ -64,12 +65,12 @@ void sleepCare() {
     auto napSupplies = supplies;
     shortNap.advance(25, {}, true);
     finishSleepTreatment(shortNap, napSupplies);
-    require(shortNap.painRelief() == .2f && napSupplies.quantity("painkillers") == 2 &&
-            napSupplies.quantity("splints") == 1 && shortNap.injuries().front().modifiers().splinted,
+    require(shortNap.painRelief() == .2f && napSupplies.quantity(loadoutId("painkillers")) == 2 &&
+            napSupplies.quantity(loadoutId("splints")) == 1 && shortNap.injuries().front().modifiers().splinted,
             "A short sleep should defer a nonessential dose and splint until waking");
     mild.advance(450, {}, true);
     finishSleepTreatment(mild, supplies);
-    require(mild.injuries().empty() && supplies.quantity("painkillers") == 3 && supplies.quantity("splints") == 2,
+    require(mild.injuries().empty() && supplies.quantity(loadoutId("painkillers")) == 3 && supplies.quantity(loadoutId("splints")) == 2,
             "A healed injury cannot consume medication on waking");
 
     PlayerHealth strong;
@@ -92,7 +93,7 @@ int main() {
         using namespace viewer;
         sleepCare();
         auto inventory = loadPlayerInventory(VIEWER_ITEM_ROOT);
-        require(inventory.quantity("bandages") == 4 && inventory.find("bandages")->inventory().type == "medical",
+        require(inventory.quantity(loadoutId("bandages")) == 4 && inventory.find(loadoutId("bandages"))->inventory().type == "medical",
                 "The starter inventory must carry four medical bandages");
         PlayerVitals player;
         player.applyDamage(.1f, InjuryBodyPart::LeftForearm);
@@ -100,54 +101,54 @@ int main() {
         auto& medical = player.healthState();
         const auto first = medical.injuries()[0].id(), second = medical.injuries()[1].id();
         const float health = player.health();
-        require(!applyMedicalItem(medical, inventory, "pistol", first) && !applyMedicalItem(medical, inventory, "bandages", 999),
+        require(!applyMedicalItem(medical, inventory, loadoutId("pistol"), first) && !applyMedicalItem(medical, inventory, loadoutId("bandages"), 999),
                 "Wrong items and stale wounds cannot consume supplies");
         InventoryDrag drag(inventory);
-        require(drag.pickUp("bandages"), "Bandage stack must be movable");
-        require(!applyMedicalItem(medical, inventory, "bandages", first), "An unfinished storage transaction must block treatment");
+        require(drag.pickUp(loadoutId("bandages")), "Bandage stack must be movable");
+        require(!applyMedicalItem(medical, inventory, loadoutId("bandages"), first), "An unfinished storage transaction must block treatment");
         drag.cancel();
-        require(applyMedicalItem(medical, inventory, "bandages", first) && inventory.quantity("bandages") == 3 && player.bleeding(),
+        require(applyMedicalItem(medical, inventory, loadoutId("bandages"), first) && inventory.quantity(loadoutId("bandages")) == 3 && player.bleeding(),
                 "Treatment must consume one dressing and stop only the selected wound");
-        require(player.health() == health && !applyMedicalItem(medical, inventory, "bandages", first) && inventory.quantity("bandages") == 3,
+        require(player.health() == health && !applyMedicalItem(medical, inventory, loadoutId("bandages"), first) && inventory.quantity(loadoutId("bandages")) == 3,
                 "Repeat requests must neither heal damage nor consume another dressing");
-        require(applyMedicalItem(medical, inventory, "bandages", second) && !player.bleeding(), "Treating every wound stops blood loss");
-        inventory.setQuantity("bandages", 0); player.applyDamage(.1f, InjuryBodyPart::LeftHand);
-        require(!applyMedicalItem(medical, inventory, "bandages", medical.injuries().back().id()) && player.bleeding(),
+        require(applyMedicalItem(medical, inventory, loadoutId("bandages"), second) && !player.bleeding(), "Treating every wound stops blood loss");
+        inventory.setQuantity(loadoutId("bandages"), 0); player.applyDamage(.1f, InjuryBodyPart::LeftHand);
+        require(!applyMedicalItem(medical, inventory, loadoutId("bandages"), medical.injuries().back().id()) && player.bleeding(),
                 "Empty supplies must leave the wound bleeding");
         const auto hand = medical.injuries().back().id();
         const float untreated = player.health();
-        require(!applyMedicalItem(medical, inventory, "painkillers", hand) &&
-                applyMedicalItem(medical, inventory, "painkillers", 0) &&
+        require(!applyMedicalItem(medical, inventory, loadoutId("painkillers"), hand) &&
+                applyMedicalItem(medical, inventory, loadoutId("painkillers"), 0) &&
                 std::abs(medical.feltPain(medical.injuries().back()) - .1f) < 1e-6f &&
-                applyMedicalItem(medical, inventory, "painkillers", 0) &&
+                applyMedicalItem(medical, inventory, loadoutId("painkillers"), 0) &&
                 medical.feltPain(medical.injuries().back()) == 0 && medical.injuries().back().weakness() == .15f &&
-                inventory.quantity("painkillers") == 1,
+                inventory.quantity(loadoutId("painkillers")) == 1,
                 "Two player-wide doses should stack without changing weakness");
-        require(applyMedicalItem(medical, inventory, "splints", hand) && medical.injuries().back().weakness() == .075f &&
+        require(applyMedicalItem(medical, inventory, loadoutId("splints"), hand) && medical.injuries().back().weakness() == .075f &&
                 medical.injuries().back().pain() == .3f && player.bleeding() &&
-                !applyMedicalItem(medical, inventory, "splints", hand) && inventory.quantity("splints") == 1,
+                !applyMedicalItem(medical, inventory, loadoutId("splints"), hand) && inventory.quantity(loadoutId("splints")) == 1,
                 "A splint must halve only limb weakness and leave bleeding alone");
-        require(applyMedicalItem(medical, inventory, "advanced_bandages", hand) && player.health() == untreated &&
-                !player.bleeding() && !applyMedicalItem(medical, inventory, "advanced_bandages", first) &&
-                !applyMedicalItem(medical, inventory, "advanced_bandages", hand) && inventory.quantity("advanced_bandages") == 1,
+        require(applyMedicalItem(medical, inventory, loadoutId("advanced_bandages"), hand) && player.health() == untreated &&
+                !player.bleeding() && !applyMedicalItem(medical, inventory, loadoutId("advanced_bandages"), first) &&
+                !applyMedicalItem(medical, inventory, loadoutId("advanced_bandages"), hand) && inventory.quantity(loadoutId("advanced_bandages")) == 1,
                 "Advanced dressings stop bleeding without instantly healing or stacking with other dressings");
         medical.advance(800, {}, false);
         require(std::abs(medical.feltPain(medical.injuries().back()) - .15f) < 1e-6f &&
                 std::abs(medical.injuries().back().weakness() - .0375f) < 1e-6f,
                 "Treated scores must continue healing proportionally");
         medical.advance(1600, {}, false);
-        require(medical.injuries().empty() && !applyMedicalItem(medical, inventory, "splints", second) &&
-                inventory.quantity("splints") == 1, "A healed wound must reject stale treatments");
+        require(medical.injuries().empty() && !applyMedicalItem(medical, inventory, loadoutId("splints"), second) &&
+                inventory.quantity(loadoutId("splints")) == 1, "A healed wound must reject stale treatments");
         const auto head = medical.addInjury({InjuryBodyPart::Head, InjuryType::Cut, .1f, .2f, .2f});
         const auto blood = medical.addInjury({InjuryBodyPart::None, InjuryType::BloodLoss, .1f, .2f, .2f});
-        require(!applyMedicalItem(medical, inventory, "splints", head) &&
-                !applyMedicalItem(medical, inventory, "painkillers", blood), "Respect location and systemic restrictions");
+        require(!applyMedicalItem(medical, inventory, loadoutId("splints"), head) &&
+                !applyMedicalItem(medical, inventory, loadoutId("painkillers"), blood), "Respect location and systemic restrictions");
         const auto arm = medical.addInjury({InjuryBodyPart::LeftShoulder, InjuryType::Sprain, .1f, 0, .4f});
-        require(applyMedicalItem(medical, inventory, "splints", arm) && inventory.quantity("splints") == 0 &&
-                medical.injuries().back().weakness() == .1f && !applyMedicalItem(medical, inventory, "painkillers", arm),
+        require(applyMedicalItem(medical, inventory, loadoutId("splints"), arm) && inventory.quantity(loadoutId("splints")) == 0 &&
+                medical.injuries().back().weakness() == .1f && !applyMedicalItem(medical, inventory, loadoutId("painkillers"), arm),
                 "A splint should remove three quarters of sprain weakness and zero pain must reject painkillers");
         medical.addInjury({InjuryBodyPart::UpperTorso, InjuryType::Cut, 1.f});
-        require(!applyMedicalItem(medical, inventory, "painkillers", 0) && inventory.quantity("painkillers") == 1,
+        require(!applyMedicalItem(medical, inventory, loadoutId("painkillers"), 0) && inventory.quantity(loadoutId("painkillers")) == 1,
                 "Treatment cannot revive a dead player");
         std::cout << "Medical inventory and treatment tests passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

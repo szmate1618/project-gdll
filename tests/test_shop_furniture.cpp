@@ -44,7 +44,7 @@ void nativeContracts() {
     const std::array<viewer::Item,7> items{{shelf(),gondola(),checkoutCounter(),cashRegister(),refrigerator(),stockCarton(),productPacket()}};
     std::set<std::string> ids;
     for (const auto& item:items) {
-        require(ids.insert(item.id()).second && !item.custom() && !item.crafted() && item.prototype()==item.id() && item.hasTag("furniture"),
+        require(ids.insert(item.prototype()).second && !item.custom() && !item.crafted() && !item.id() && item.hasTag("furniture"),
             "Shop items must have distinct native furniture prototypes");
         const auto& model=item.inventory().model;
         require(!model.parts.empty() && model.parts.size()<=64 && model.mesh.empty(),

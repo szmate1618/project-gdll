@@ -27,9 +27,9 @@ void exactBoxModels() {
         const auto& item = viewer::furnitureItem(kind);
         const auto& inventory = item.inventory();
         const auto& config = inventory.model;
-        require(ids.insert(item.id()).second && item.id().rfind("furniture_",0)==0,
+        require(ids.insert(item.prototype()).second && item.prototype().rfind("furniture_",0)==0,
             "Furniture definitions need distinct catalog IDs");
-        require(!item.custom() && item.prototype()==item.id() && !item.crafted(),
+        require(!item.custom() && !item.id() && !item.crafted(),
             "Furniture must use native catalog replication without custom model payloads");
         require(inventory.type=="equipment" && !inventory.stackable && inventory.maxStack==1 &&
                 inventory.width>0 && inventory.height>0 && !inventory.name.empty(),
@@ -69,8 +69,8 @@ void exactBoxModels() {
                     "A rendered furniture corner differs from its physical box");
             }
         }
-        const auto transferred = item.renamed("transferred_furniture");
-        require(!transferred.custom() && transferred.prototype()==item.id() &&
+        const auto transferred = item.withId(101);
+        require(!transferred.custom() && transferred.prototype()==item.prototype() &&
                 viewer::itemModelGeometryKey(transferred.inventory().model)==viewer::itemModelGeometryKey(config),
             "Renamed furniture instances must preserve their catalog model");
     }

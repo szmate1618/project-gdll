@@ -14,7 +14,7 @@ std::string backpackStorageReference(const std::string& backpack, const std::str
 
 InventoryItemRectangle inventoryRectangle(const Item& item, const ItemPlacement& placement) {
     if (placement.rotation < 0 || placement.rotation > 270 || placement.rotation % 90 != 0)
-        throw std::runtime_error("Invalid inventory rotation for " + item.id());
+        throw std::runtime_error("Invalid inventory rotation for " + std::to_string(item.id()));
     const bool rotated = placement.rotation % 180 != 0;
     return {item.id(), placement.x, placement.y, rotated ? item.inventory().height : item.inventory().width, rotated ? item.inventory().width : item.inventory().height};
 }
@@ -32,8 +32,8 @@ bool inventoryRectanglesOverlap(const InventoryItemRectangle& a, const Inventory
     return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
-InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const InventoryContents& inventory, const std::string& heldItem) {
-    if (!heldItem.empty() && (inventory.owned.find(heldItem) == inventory.owned.end() || inventory.placements.count(heldItem)))
+InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const InventoryContents& inventory, ItemId heldItem) {
+    if (heldItem && (inventory.owned.find(heldItem) == inventory.owned.end() || inventory.placements.count(heldItem)))
         throw std::runtime_error("Held inventory item must be owned and have no placement");
     InventoryLayout result;
     const auto add = [&](const std::string& reference, const StorageGrid& grid) {
@@ -50,11 +50,11 @@ InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const Invent
             add(backpackStorageReference(backpack.id, slot.id), slot.grid);
     }
     for (const auto& [id, item] : inventory.owned) {
-        if (id == heldItem) continue;
         const auto invalid = [&](const std::string& reason) {
-            throw std::runtime_error("inventory.toml: placements." + id + " " + reason);
+            throw std::runtime_error("inventory.toml: placements." + std::to_string(id) + " " + reason);
         };
-        if (id != item.id()) invalid("does not match its item definition ID");
+        if (!id || id != item.id()) invalid("does not match a valid item instance ID");
+        if (id == heldItem) continue;
         const auto placement = inventory.placements.find(id);
         if (placement == inventory.placements.end()) invalid("is required for every owned item");
         const auto& entry = placement->second;
@@ -67,14 +67,14 @@ InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const Invent
             invalid("extends outside " + entry.storage);
         for (const auto& placed : container.items)
             if (inventoryRectanglesOverlap(rectangle, placed))
-                invalid("overlaps " + placed.item + " in " + entry.storage);
+                invalid("overlaps " + std::to_string(placed.item) + " in " + entry.storage);
         container.items.push_back(rectangle);
     }
     // Also reject stale placements when callers construct a snapshot directly.
     for (const auto& [id, placement] : inventory.placements) {
         (void)placement;
         if (inventory.owned.find(id) == inventory.owned.end())
-            throw std::runtime_error("inventory.toml: placements." + id + " is not owned");
+            throw std::runtime_error("inventory.toml: placements." + std::to_string(id) + " is not owned");
     }
     return result;
 }

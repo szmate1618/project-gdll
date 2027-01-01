@@ -26,7 +26,7 @@ void catalog() {
         const auto key = viewer::itemPreviewKey(model,item.inventory().width,item.inventory().height);
         viewer::ImageData image;
         if (!viewer::readItemPreview(root/"storage/previews"/(key+".png"),image))
-            throw std::runtime_error("Missing or stale prepared preview for "+item.id());
+            throw std::runtime_error("Missing or stale prepared preview for "+item.prototype());
         std::size_t visible = 0, transparent = 0;
         for (std::size_t i = 3; i < image.rgba.size(); i += 4) { visible += image.rgba[i]>0; transparent += image.rgba[i]==0; }
         require(visible > 20 && transparent > image.rgba.size()/16,"A prepared preview must contain recognizable geometry and transparent padding");
@@ -43,7 +43,7 @@ void runtimeCache() {
     viewer::ItemPreviewCache cache(VIEWER_WEAPON_ASSETS,scratch.path/"prepared",scratch.path/"cache");
     const auto key = cache.request(box);
     require(key.size() == 64 && !cache.image(key) && cache.pending()==1,"The first generated appearance must enqueue one raster");
-    require(cache.request(box.renamed("crate_2")) == key && cache.pending()==1,"Identical generated items must share one image");
+    require(cache.request(box.withId(101)) == key && cache.pending()==1,"Identical generated items must share one image");
     require(cache.advance() && cache.image(key) && !cache.advance(),"Queued rendering must complete once and remain cached");
     const auto image = *cache.image(key);
     require(image.height > image.width && image.rgba[3]==0,"Portrait storage must retain aspect and transparent padding");

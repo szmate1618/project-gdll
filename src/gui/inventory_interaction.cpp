@@ -49,7 +49,7 @@ InventoryInteraction::Hit InventoryInteraction::hit() const {
     for (; element && element != &document_; element = element->GetParentNode()) {
         const int shortcut = element->GetAttribute<int>("data-shortcut", -1);
         if (shortcut >= 0) { result.shortcut = shortcut; return result; }
-        if (result.item.empty()) result.item = element->GetAttribute<Rml::String>("data-item", "");
+        if (!result.item) result.item = parseItemId(element->GetAttribute<Rml::String>("data-item", ""));
         if (!result.ground) result.ground = element->GetAttribute<unsigned long long>("data-ground", 0);
         const auto reference = element->GetAttribute<Rml::String>("data-storage", "");
         if (reference.empty()) continue;
@@ -115,7 +115,7 @@ void InventoryInteraction::details() {
         return;
     }
     if (groundHeld_) {
-        populateInventoryDetails(document_, inventory_, "", &*groundHeld_, weapons_, groundRotation_);
+        populateInventoryDetails(document_, inventory_, 0, &*groundHeld_, weapons_, groundRotation_);
         return;
     }
     const auto found = std::find_if(nearby_.begin(), nearby_.end(), [&](const auto& entry) { return entry.id == hovered.ground; });
@@ -202,7 +202,7 @@ void InventoryInteraction::ghost() {
     for (const auto& property : {std::pair{Rml::PropertyId::Left, left}, {Rml::PropertyId::Top, top},
             {Rml::PropertyId::Width, rectangle.width * cellWidth_}, {Rml::PropertyId::Height, rectangle.height * cellHeight_}})
         ghost_->SetProperty(property.first, Rml::Property(property.second, Rml::Unit::PX));
-    const auto markup = itemPreviewMarkup(groundHeld_ ? std::to_string(groundHeld_->id) : held.item,held.rotation,bool(groundHeld_)) +
+    const auto markup = itemPreviewMarkup(groundHeld_ ? groundHeld_->id : held.item,held.rotation,bool(groundHeld_)) +
         (item.inventory().stackable ? "<span class='storage-item-quantity'>" +
             (item.inventory().quantityUnit == "m" ? std::string("m") :
                 formatItemQuantity(item.inventory(), groundHeld_ ? groundHeld_->quantity : inventory_.quantity(held.item))) + "</span>" : "");
@@ -296,7 +296,7 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
                 if (hovered.storage == "ground") groundHeld_.reset();
                 else if (canTake(hovered) && ground_->take(groundHeld_->id, inventory_, *weapons_,
                     {hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_, groundRotation_}, feet_)) {
-                    actions_.push_back({InventoryDragActionKind::TakeGround, "", hovered.storage,
+                    actions_.push_back({InventoryDragActionKind::TakeGround, 0, hovered.storage,
                         hovered.x - anchorX_, hovered.y - anchorY_, groundRotation_ / 90, groundHeld_->id});
                     groundHeld_.reset();
                     refresh(); refreshGround();
@@ -325,11 +325,11 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
                 const auto found = std::find_if(nearby_.begin(), nearby_.end(), [&](const auto& entry) { return entry.id == hovered.ground; });
                 if (found != nearby_.end() && !ground_->pending(found->id)) {
                     groundHeld_ = *found; groundRotation_ = 0;
-                    const auto rectangle = std::find_if(groundLayout_.items.begin(), groundLayout_.items.end(), [&](const auto& entry) { return entry.item == std::to_string(hovered.ground); });
+                    const auto rectangle = std::find_if(groundLayout_.items.begin(), groundLayout_.items.end(), [&](const auto& entry) { return entry.item == hovered.ground; });
                     anchorX_ = hovered.x - rectangle->x; anchorY_ = hovered.y - rectangle->y;
                     cellWidth_ = hovered.cellWidth; cellHeight_ = hovered.cellHeight; wheel_ = 0;
                 }
-            } else if (!hovered.item.empty()) {
+            } else if (hovered.item) {
                 const auto placement = inventory_.placements().at(hovered.item);
                 anchorX_ = hovered.x - placement.x; anchorY_ = hovered.y - placement.y;
                 cellWidth_ = hovered.cellWidth; cellHeight_ = hovered.cellHeight;

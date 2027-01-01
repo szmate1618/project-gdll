@@ -7,7 +7,7 @@
 namespace viewer {
 class PlayerInventory;
 struct WeaponReloadPlan {
-    std::string source;
+    ItemId source{};
     int rounds = 0;
     double duration = 0;
 };
@@ -27,7 +27,7 @@ public:
 private:
     struct Pending {
         std::size_t slot;
-        std::string source;
+        ItemId source{};
         int rounds;
         double readyAt, duration;
     };

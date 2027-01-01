@@ -36,8 +36,7 @@ std::vector<TorchFlame> itemTorchFlames(const Item& item,const glm::mat4& modelT
             const auto delta=glm::vec3(modelToSpace*glm::vec4(offset,0));
             height=std::max(height,glm::dot(up,delta)); span=std::max(span,glm::length(delta)*2);
         }
-        std::uint32_t seed=2166136261u;
-        for (const auto character:item.id()) { seed^=static_cast<unsigned char>(character); seed*=16777619u; }
+        const auto seed = std::uint32_t(item.id() ^ (item.id() >> 32));
         result.push_back({center+up*(height+.003f),std::clamp(span*1.5f,.16f,.35f),seed+std::uint32_t(index)*1013904223u});
     }
     return result;

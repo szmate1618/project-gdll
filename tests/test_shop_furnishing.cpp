@@ -91,9 +91,9 @@ void placement(Fixture& fixture) {
 
     viewer::CollisionWorld structure(fixture.source,{},&fixture.doors);
     structure.setRuntimeGeometry(fixture.plan().structure);
-    std::set<std::string> ids;
+    std::set<viewer::ItemId> ids;
     for (const auto& pose : fixture.items.poses()) {
-        require(ids.insert(pose.entry.item.id()).second && pose.entry.item.id()!=pose.entry.item.prototype(),
+        require(ids.insert(pose.entry.item.id()).second && pose.entry.item.id() && !pose.entry.item.prototype().empty(),
             "Shop objects need distinct instance identities under stable native prototypes");
         const viewer::CollisionBox bounds{pose.body.center,pose.body.halfExtents,pose.body.rotation};
         require(structure.contacts(bounds,.005f).empty(),"Shop objects must initially clear walls, floors and closed doors");

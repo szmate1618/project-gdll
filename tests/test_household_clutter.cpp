@@ -26,7 +26,7 @@ void nativeBoxModels() {
         viewer::household_clutter::slipper()};
     std::set<std::string> ids;
     for (const auto& item : items) {
-        require(!item.custom() && item.prototype()==item.id() && ids.insert(item.id()).second &&
+        require(!item.custom() && !item.id() && ids.insert(item.prototype()).second &&
                 item.hasTag("furniture") && !item.inventory().stackable,
             "Household objects must be distinct native prototypes with ordinary instance ownership");
         const auto& config = item.inventory().model;

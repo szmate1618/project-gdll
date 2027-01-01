@@ -27,7 +27,7 @@ viewer::Item clothTorch(const std::filesystem::path& root,const std::string& liq
     cloth.name="rag_binding"; cloth.center={0,.55f,0}; cloth.tags.push_back("soaked_"+liquid);
     model.massKg+=rag.inventory().model.massKg;
     model.parts.push_back(cloth);
-    return broom.withCrafting(std::move(model),{{{0,.25f,0},{1,0,0,0}}}).renamed("torch_"+liquid);
+    return broom.withCrafting(std::move(model),{{{0,.25f,0},{1,0,0,0}}});
 }
 void authoritativeTorchPolicy(const std::filesystem::path& asset) {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
@@ -39,7 +39,7 @@ void authoritativeTorchPolicy(const std::filesystem::path& asset) {
     auto& player=const_cast<ServerPlayer&>(world.players().at(holder));
     player.held.flashlight=true;
 
-    const auto gasoline=clothTorch(root,"gasoline");
+    const auto gasoline=scene.groundItems->instances().create(clothTorch(root,"gasoline"));
     require(player.weapons.equipCrafted(gasoline),"Could not equip the fuel-soaked crafted torch");
     const auto lit=wire(world.snapshot(observer));
     const auto& torchState=state(lit,holder);
@@ -51,7 +51,7 @@ void authoritativeTorchPolicy(const std::filesystem::path& asset) {
             remoteFlashlights(lit.players,observer).empty(),
         "Wire transfer must retain soaked component identity and prevent an observer from drawing a torch holder's flashlight");
 
-    const auto water=clothTorch(root,"water");
+    const auto water=scene.groundItems->instances().create(clothTorch(root,"water"));
     require(player.weapons.equipCrafted(water),"Could not equip the water-soaked comparison item");
     const auto wet=wire(world.snapshot(observer));
     const auto& wetState=state(wet,holder);

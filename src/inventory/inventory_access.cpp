@@ -31,7 +31,7 @@ InventoryAccessRange inventoryAccessRange(const StorageGrid& grid, int itemHeigh
             inventoryAccessSeconds(grid, {otherRows, 0})};
 }
 InventoryAccess inventoryAccess(const InventoryContainer& container, const InventoryItemRectangle& rectangle,
-                                const std::string& excludedItem) {
+                                ItemId excludedItem) {
     const auto& grid = container.grid;
     if (!inventoryRectangleFits(grid, rectangle)) throw std::invalid_argument("Access footprint is outside its compartment");
     if (!grid.backpackAccess) return {{}, inventoryAccessSeconds(grid, {})};

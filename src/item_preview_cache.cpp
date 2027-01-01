@@ -64,7 +64,7 @@ Model ItemPreviewModels::model(const Item& item) {
     if (item.inventory().ammoType == "he_grenades") id = "he_grenade";
     if (item.inventory().ammoType == "molotovs") id = "molotov";
     if (item.hasTag("stake")) id = "stake";
-    if (id.empty()) throw std::runtime_error("Item has no preview model: "+item.id());
+    if (id.empty()) throw std::runtime_error("Item has no preview model: "+item.prototype());
     auto found = native_.find(id);
     if (found == native_.end()) found = native_.emplace(id,loadModel(weapons_/(id+".glb"))).first;
     return found->second;

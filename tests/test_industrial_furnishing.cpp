@@ -94,7 +94,7 @@ void placement(Fixture& fixture) {
         require(!found.count(prototype(kind)),"Operational rooms must not inherit household or retail furniture");
     viewer::CollisionWorld structure(fixture.source,{},&fixture.doors);
     structure.setRuntimeGeometry(fixture.plan().structure);
-    std::set<std::string> identities;
+    std::set<viewer::ItemId> identities;
     for (const auto& pose : fixture.items.poses()) {
         require(identities.insert(pose.entry.item.id()).second,"Physical industrial objects need unique stable identities");
         require(structure.contacts({pose.body.center,pose.body.halfExtents,pose.body.rotation},.005f).empty(),

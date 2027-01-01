@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -25,12 +26,15 @@ int main() {
         model.parts[0].tags={"rag","absorbent","soaked_gasoline"};
         const std::vector<viewer::ItemGrip> grips{{{.025f,.35f,-.03f},glm::angleAxis(.7f,glm::vec3(0,1,0))},
             {{0,.7f,.01f},glm::quat(1,0,0,0)}};
-        const auto item=base.withCrafting(model,grips).renamed("crafted_broom_1");
+        const auto item=base.withCrafting(model,grips).withId(std::numeric_limits<viewer::ItemId>::max());
         require(item.custom() && item.crafted() && !item.inventory().stackable && item.prototype()=="broom" && item.grips().size()==2,
             "Crafting must retain provenance and both local grip frames as one nonstackable item");
         require(item.grips()[0].position==grips[0].position && std::abs(glm::dot(item.inventory().model.parts[0].rotation,model.parts[0].rotation))>.999999f,
             "Crafting must retain the exact authored grip and rotated part");
-        require(item.renamed("transferred").grips().size()==2,"Renaming during transfer discarded grip metadata");
+        require(item.withId(104).grips().size()==2,"Assigning an instance ID discarded grip metadata");
+        rejects([&] { item.withId(0); },"Zero must remain reserved for unissued definitions");
+        for (const auto* invalid : {"0", "012", "1a", "-1", "18446744073709551616"})
+            require(!viewer::parseItemId(invalid),"Invalid instance number accepted");
         const auto resized=item.withFootprint(3,4);
         require(resized.inventory().width==3 && resized.inventory().height==4 && item.inventory().width==base.inventory().width &&
                 resized.id()==item.id() && resized.prototype()==item.prototype() && resized.tags()==item.tags() && resized.custom() &&
@@ -38,7 +42,7 @@ int main() {
                 resized.inventory().model.parts[0].center==item.inventory().model.parts[0].center,
             "Changing an immutable footprint must retain the item's model, provenance, tags and grips");
         rejects([&] { item.withFootprint(17,1); },"Footprints exceeding the inventory format limit must be rejected");
-        const auto path=directory/"crafted_broom_1.toml";
+        const auto path=directory/(std::to_string(item.id())+".toml");
         viewer::saveCraftedItem(path,item);
         const auto loaded=viewer::loadCraftedItem(path);
         require(loaded.id()==item.id() && loaded.prototype()==item.prototype() && loaded.grips().size()==2 &&
@@ -57,15 +61,15 @@ int main() {
                 loaded.inventory().model.parts[2].massKg==.40f && !loaded.inventory().meleeDamage,
             "Saving must preserve each component mass without inventing a damage override");
         auto updated=grips; updated[0].position.x=.1f;
-        viewer::saveCraftedItem(path,base.withCrafting(model,updated).renamed(item.id()));
+        viewer::saveCraftedItem(path,base.withCrafting(model,updated).withId(item.id()));
         require(viewer::loadCraftedItem(path).grips()[0].position.x==.1f,"Atomic replacement retained an obsolete grip");
         for (const auto& entry:std::filesystem::directory_iterator(directory))
             require(entry.path()==path,"Saving left a temporary definition behind");
-        require(bytes.find("schema_version = 5")!=std::string::npos,"New custom saves must explicitly declare schema 5");
+        require(bytes.find("schema_version = 6")!=std::string::npos,"New custom saves must explicitly declare schema 6");
         auto legacyModel=model;
         for (auto& part:legacyModel.parts) { part.massKg.reset(); part.tags.clear(); }
         const auto legacyPath=directory/"legacy.toml";
-        viewer::saveCraftedItem(legacyPath,base.withCrafting(legacyModel,grips));
+        viewer::saveCraftedItem(legacyPath,base.withCrafting(legacyModel,grips).withId(106));
         std::ifstream legacyInput(legacyPath,std::ios::binary);
         const std::string legacyBytes{std::istreambuf_iterator<char>(legacyInput),{}};
         legacyInput.close();
@@ -73,16 +77,16 @@ int main() {
         require(inferred.grips().size()==2 && !inferred.inventory().model.parts[0].massKg && !inferred.inventory().meleeDamage &&
                 inferred.inventory().model.parts[0].bladeEdges.empty() && !inferred.inventory().model.parts[0].thrustPoint,
             "Current definitions must support inferred masses and damage without inventing colliders");
-        for (const auto* schema : {"1", "2", "3", "4"}) {
+        for (const auto* schema : {"1", "2", "3", "4", "5"}) {
             auto legacy=legacyBytes;
-            legacy.replace(legacy.find("schema_version = 5"),std::string("schema_version = 5").size(),
+            legacy.replace(legacy.find("schema_version = 6"),std::string("schema_version = 6").size(),
                 std::string("schema_version = ")+schema);
             { std::ofstream output(legacyPath); output<<legacy; }
             rejects([&] { viewer::loadCraftedItem(legacyPath); },"Obsolete crafted item schema accepted");
         }
         for (const float amount : {0.f,.35f}) {
             auto config=base.inventory(); config.meleeDamage=amount;
-            const auto overridden=viewer::Item("override",config,{},base.tags()).withCrafting(model,grips);
+            const auto overridden=viewer::Item("override",config,{},base.tags()).withCrafting(model,grips).withId(107);
             viewer::saveCraftedItem(directory/"override.toml",overridden);
             require(viewer::loadCraftedItem(directory/"override.toml").inventory().meleeDamage==amount &&
                     overridden.withModel(model).inventory().meleeDamage==amount,
@@ -118,15 +122,15 @@ int main() {
         require(!nail.hasTag("nail") && !tape.hasTag("bind") && tape.hasTag("crafting") && tape.hasTag("melee"),
             "A completed custom assembly must not retain special nail or binding tool behavior");
         viewer::ItemInventoryConfig generic; generic.name="Crate assembly"; generic.type="equipment"; generic.width=2; generic.height=2;
-        const auto worldItem=viewer::Item("world_crate",generic,{}, {"wood"}).withCrafting(model,grips).renamed("crafted_crate");
+        const auto worldItem=viewer::Item("world_crate",generic,{}, {"wood"}).withCrafting(model,grips).withId(102);
         viewer::saveCraftedItem(directory/"crate.toml",worldItem);
         require(viewer::loadCraftedItem(directory/"crate.toml").prototype()=="world_crate",
             "A generated world object must reload without a catalog definition");
         model.mesh={{{-.05f,0,.05f},{0,0,1},{.2f,.3f,.4f}},{{.05f,0,.05f},{0,0,1},{.4f,.5f,.6f}},{{0,.1f,.05f},{0,0,1},{.6f,.7f,.8f}}};
-        const auto ungripped=viewer::Item("world_box",generic,{}, {"wood","crafting"}).withModel(model).renamed("imported_box");
+        const auto ungripped=viewer::Item("world_box",generic,{}, {"wood","crafting"}).withModel(model).withId(103);
         require(ungripped.custom() && !ungripped.crafted() && ungripped.grips().empty() && ungripped.inventory().width==2 &&
                 ungripped.inventory().height==2 && ungripped.tags()==std::vector<std::string>{"wood","crafting"} &&
-                ungripped.renamed("transferred_box").custom(),
+                ungripped.withId(105).custom(),
             "An imported model must preserve its footprint and tags without inventing a combat grip");
         const auto ungrippedPath=directory/"ungripped.toml";
         viewer::saveCraftedItem(ungrippedPath,ungripped);

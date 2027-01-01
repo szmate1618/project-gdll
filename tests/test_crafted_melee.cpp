@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "action_selection.hpp"
 #include "crafted_combat.hpp"
 #include "crafted_melee_geometry.hpp"
@@ -28,7 +29,7 @@ viewer::Item prototype(std::optional<float> damage = .2f) {
     viewer::ItemInventoryConfig config;
     config.name="Test crafted tool"; config.type="equipment"; config.width=config.height=1;
     config.meleeDamage=damage;
-    return viewer::Item("custom_tool",config,{}, {"wood","crafting"});
+    return viewer::Item("custom_tool",config,{}, {"wood","crafting"}).withId(1);
 }
 viewer::Item tool(bool tiny=false) {
     viewer::ItemModelConfig model;
@@ -297,9 +298,10 @@ void effortAndRecovery() {
     const auto heavy=item.withCrafting(model,item.grips());
     require(start(heavy,true,{}).first>thrustCost && start(heavy,false,{}).first>swingCost,
             "An extreme load must cost more than a light improvised weapon");
+    viewer::ItemId nextId = item.id() + 1;
     const auto held=[&](const char* id,float y) {
         const auto tool=viewer::loadItem(root/"storage/items",id);
-        return tool.withCrafting(tool.inventory().model,{viewer::modelYMeleeGrip({0,y,0})});
+        return tool.withCrafting(tool.inventory().model,{viewer::modelYMeleeGrip({0,y,0})}).withId(nextId++);
     };
     const auto sword=held("arming_sword",0);
     const auto [lightCost,light]=start(held("hunting_knife",-.06f),false,{});
@@ -366,7 +368,7 @@ void physicalPointDamage() {
 void armingSwordContacts() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     auto inventory=viewer::loadPlayerInventory(root);
-    require(inventory.assignShortcut(9,"arming_sword"),"The starter sword must be assignable to the hotbar");
+    require(inventory.assignShortcut(9,loadoutId("arming_sword")),"The starter sword must be assignable to the hotbar");
     const auto shortcut=viewer::actionShortcuts(inventory)[9];
     require(shortcut.equipment==viewer::craftedSlot,"The Arming Sword must use crafted melee");
     const viewer::CollisionWorld world(viewer::Model{});
@@ -750,7 +752,7 @@ void relativeVelocity() {
     model.parts[0].name="guard";
     model.parts[1].name="handle";
     model.parts[1].tags={"handle","wood"};
-    item=viewer::Item("improvised_club",item.inventory(),{},{"club"}).withCrafting(model,item.grips());
+    item=viewer::Item("improvised_club",item.inventory(),{},{"club"}).withCrafting(model,item.grips()).withId(item.id());
     require(std::abs(damage({},{},2.f)-strong)<1e-6f,
         "Relabeling a head as a handle must leave the same physical impact unchanged");
 }

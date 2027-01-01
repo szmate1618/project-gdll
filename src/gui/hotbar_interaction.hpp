@@ -18,11 +18,11 @@ public:
     void cancel();
     bool pendingActions() const { return !actions_.empty(); }
 private:
-    void assign(int slot, const std::string& reference);
+    void assign(int slot, const Shortcut& reference);
     Rml::ElementDocument& document_;
     PlayerInventory& inventory_;
     std::vector<InventoryDragAction> actions_;
-    std::string selected_, pressed_;
+    Shortcut selected_, pressed_;
     int source_ = -1;
     float x_ = 0, y_ = 0;
 };

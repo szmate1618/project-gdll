@@ -33,7 +33,7 @@ void EquipmentDrawer::populate(bool crafting) {
         if (found == inventory_.placements().end()) continue;
         const auto& placement = found->second;
         const auto encode = [](const std::string& value) { return Rml::StringUtilities::EncodeRml(value); };
-        html << "<div class=\"equipment-row\" item=\"" << encode(id) << "\">" << itemPreviewMarkup(id) << "<div class=\"equipment-name\">"
+        html << "<div class=\"equipment-row\" item=\"" << id << "\">" << itemPreviewMarkup(id) << "<div class=\"equipment-name\">"
              << encode(item.inventory().name);
         if (item.inventory().stackable)
             html << (item.inventory().quantityUnit == "m" ? " · " : " × ")
@@ -61,7 +61,7 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
     if (crafting != crafting_) {
         open_ = crafting;
         pressedToggle_ = nullptr;
-        pendingItem_.clear();
+        pendingItem_ = 0;
         crafting_ = crafting;
     }
     const bool visible = state.objectHandling && hudShowsGameplay(state.screen);
@@ -72,8 +72,8 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
     auto* context = document_.GetContext();
     for (const auto& event : events) {
         if (event.action == HudPointerAction::Cancel) {
-            if (pressed_ || state.handInventoryActive) actions_.push_back({InventoryDragActionKind::HandRelease, "", ""});
-            pressed_ = false; pressedToggle_ = nullptr; pendingItem_.clear();
+            if (pressed_ || state.handInventoryActive) actions_.push_back({InventoryDragActionKind::HandRelease, 0, ""});
+            pressed_ = false; pressedToggle_ = nullptr; pendingItem_ = 0;
             if (!crafting) open_ = false;
             pointer_ = {-1,-1};
         }
@@ -83,7 +83,7 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
             context->ProcessMouseMove(int(pointer_.x), int(pointer_.y), 0);
             if (!crafting) open_ = contains(*drawer_);
             drawer_->SetClass("expanded", open_);
-            if (crafting && !pendingItem_.empty() && !contains(*drawer_)) {
+            if (crafting && pendingItem_ && !contains(*drawer_)) {
                 const auto dimensions=context->GetDimensions();
                 if (pointer_.x>=0 && pointer_.y>=0 && pointer_.x<dimensions.x && pointer_.y<dimensions.y) {
                     actions_.push_back({InventoryDragActionKind::HandPickUp,std::exchange(pendingItem_,{}),""});
@@ -109,7 +109,7 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
                 auto* row = list_->GetChild(index);
                 if (!row->HasAttribute("item") || !contains(*row)) continue;
                 if (!state.handInventoryActive && state.weaponSwitchRemaining <= 0 && state.reloadRemaining <= 0) {
-                    const auto item=row->GetAttribute<Rml::String>("item", "");
+                    const auto item=parseItemId(row->GetAttribute<Rml::String>("item", ""));
                     if (crafting) pendingItem_=item;
                     else {
                         actions_.push_back({InventoryDragActionKind::HandPickUp,item,""});
@@ -119,7 +119,7 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
                 break;
             }
             if (crafting) {
-                if (!pressed_ && pendingItem_.empty()) pressedToggle_=drawer_; // Consume inactive rows/scrollbar chrome.
+                if (!pressed_ && !pendingItem_) pressedToggle_=drawer_; // Consume inactive rows/scrollbar chrome.
                 continue;
             }
         }
@@ -130,17 +130,17 @@ void EquipmentDrawer::process(const HudState& state, const std::vector<HudPointe
             }
             const auto dimensions=context->GetDimensions();
             if (pointer_.x>=0 && pointer_.y>=0 && pointer_.x<dimensions.x && pointer_.y<dimensions.y)
-                actions_.push_back({InventoryDragActionKind::HandGrabWorld,"",""});
+                actions_.push_back({InventoryDragActionKind::HandGrabWorld,0,""});
             continue;
         }
         if (event.action == HudPointerAction::Release) {
-            if (!pendingItem_.empty()) { pendingItem_.clear(); continue; }
+            if (pendingItem_) { pendingItem_ = 0; continue; }
             if (crafting) {
                 auto* craftingDrawer=document_.GetElementById("crafting-drawer");
                 const bool store=(open_ && contains(*drawer_)) ||
                     (craftingDrawer && craftingDrawer->IsVisible(true) && contains(*craftingDrawer));
-                actions_.push_back({store ? InventoryDragActionKind::HandStore : InventoryDragActionKind::HandEndDrag,"",""});
-            } else actions_.push_back({contains(*drawer_) && open_ ? InventoryDragActionKind::HandStore : InventoryDragActionKind::HandRelease, "", ""});
+                actions_.push_back({store ? InventoryDragActionKind::HandStore : InventoryDragActionKind::HandEndDrag,0,""});
+            } else actions_.push_back({contains(*drawer_) && open_ ? InventoryDragActionKind::HandStore : InventoryDragActionKind::HandRelease, 0, ""});
             pressed_ = false;
         }
     }

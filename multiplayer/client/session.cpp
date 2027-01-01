@@ -152,7 +152,7 @@ struct Input {
     glm::vec2 drag{0};
     float gripScroll = 0;
     std::uint8_t slot = 0;
-    std::string equippedItem, requestedItem;
+    viewer::ItemId equippedItem = 0, requestedItem = 0;
     bool slotRequestQueued = false;
     std::optional<std::uint64_t> slotRequest;
     std::optional<std::pair<std::uint64_t, std::uint8_t>> groundSlotRequest;
@@ -320,14 +320,14 @@ void key(GLFWwindow* window, int code, int, int action, int modifiers) {
         !in.driver.occupied() && !in.wheelOpen && !in.actionSelection.open() &&
         !in.weaponSwitching && !in.weaponReloading && in.selectionReady()) {
         if (in.handling()) { in.throwHeld = true; in.throwPressed = true; }
-        else in.inventoryActions.push_back({viewer::InventoryDragActionKind::DiscardEquipped, "", ""});
+        else in.inventoryActions.push_back({viewer::InventoryDragActionKind::DiscardEquipped, 0, ""});
         return;
     }
     if ((code == GLFW_KEY_G || code == GLFW_KEY_H) && (in.capture || in.equipmentCursor) &&
         !in.driver.occupied() && !in.wheelOpen && !in.actionSelection.open() &&
         !in.weaponSwitching && !in.weaponReloading && in.selectionReady()) {
         in.inventoryActions.push_back({code == GLFW_KEY_G ? viewer::InventoryDragActionKind::PickUpBackpack :
-            viewer::InventoryDragActionKind::EquipGround, "", ""});
+            viewer::InventoryDragActionKind::EquipGround, 0, ""});
         return;
     }
     if (code == GLFW_KEY_TAB) {
@@ -505,7 +505,7 @@ void button(GLFWwindow* window, int buttonCode, int action, int modifiers) {
     }
     if (buttonCode == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE && in.capture && in.handling())
         in.inventoryActions.push_back({in.crafting() ? viewer::InventoryDragActionKind::HandEndDrag :
-            viewer::InventoryDragActionKind::HandRelease, "", ""});
+            viewer::InventoryDragActionKind::HandRelease, 0, ""});
     if (!in.capture || in.wheelOpen || in.signalMouseSuppressed || action != GLFW_PRESS || !viewer::hudShowsGameplay(in.hudScreen)) return;
     if (buttonCode == GLFW_MOUSE_BUTTON_LEFT && in.actionSelection.open()) {
         const auto& item = in.actions[in.actionSelection.selected()].item;
@@ -1262,7 +1262,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.slotRequestQueued = false;
                     in.slotRequest.reset();
                     in.groundSlotRequest.reset();
-                    in.requestedItem.clear();
+                    in.requestedItem = 0;
                     in.inventoryActions.clear();
                     in.craftingExitPending = in.craftingHandling = in.equipmentGripHeld = false;
                     in.craftingExitSequence = 0;
@@ -1330,7 +1330,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     }
                     if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned) {
                         const auto* item=scene.initialInventory.definition(viewer::weaponIds[p.slot]);
-                        if (!item || !weaponDefinitions.storeWeapon(item->renamed(p.equippedItem),
+                        if (!item || !weaponDefinitions.storeWeapon(item->withId(p.equippedItem),
                                 {p.slot,static_cast<int>(p.loaded),0}))
                             throw std::runtime_error("Invalid equipped weapon");
                     }

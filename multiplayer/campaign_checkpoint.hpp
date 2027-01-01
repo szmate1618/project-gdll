@@ -43,7 +43,7 @@ struct CampaignCheckpoint {
     std::map<std::string,CampaignPosition> positions;
     std::string fingerprint;
 };
-inline constexpr std::uint32_t checkpointVersion = 8;
+inline constexpr std::uint32_t checkpointVersion = 9;
 inline constexpr std::size_t checkpointLimit = 15*1024*1024;
 std::vector<std::uint8_t> encodeCheckpoint(const CampaignCheckpoint& checkpoint);
 CampaignCheckpoint decodeCheckpoint(const std::vector<std::uint8_t>& encoded);

@@ -112,8 +112,8 @@ std::string formatItemQuantity(const ItemInventoryConfig& inventory, int amount)
     return result + " m";
 }
 Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay, std::vector<std::string> tags)
-    : id_(std::move(id)), prototype_(id_), inventory_(std::move(inventory)), gameplay_(std::move(gameplay)), tags_(std::move(tags)) {
-    const bool weapon = inventory_.type == "weapon" && gameplay_.id == id_ &&
+    : prototype_(std::move(id)), inventory_(std::move(inventory)), gameplay_(std::move(gameplay)), tags_(std::move(tags)) {
+    const bool weapon = inventory_.type == "weapon" && gameplay_.id == prototype_ &&
         inventory_.ammoType.empty() && !inventory_.stackable && inventory_.maxStack == 1;
     const bool ammo = inventory_.type == "ammo" && gameplay_.id.empty() &&
         !inventory_.ammoType.empty() && inventory_.maxStack > 0 &&
@@ -125,11 +125,11 @@ Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay,
         (inventory_.stackable || inventory_.maxStack == 1);
     const bool quantity = inventory_.quantityUnit == "count" ||
         (inventory_.quantityUnit == "m" && equipment && inventory_.stackable);
-    if (id_.empty() || inventory_.name.empty() || (!weapon && !ammo && !medical && !equipment) ||
+    if (prototype_.empty() || inventory_.name.empty() || (!weapon && !ammo && !medical && !equipment) ||
         !quantity || (inventory_.meleeDamage && (!std::isfinite(*inventory_.meleeDamage) ||
             *inventory_.meleeDamage<0 || *inventory_.meleeDamage>1)) ||
         inventory_.width < 1 || inventory_.width > 16 || inventory_.height < 1 || inventory_.height > 16)
-        throw std::invalid_argument("Invalid inventory/gameplay components for item " + id_);
+        throw std::invalid_argument("Invalid inventory/gameplay components for item " + prototype_);
     if (inventory_.type=="liquid_container" && !inventory_.liquidContainer)
         throw std::invalid_argument("Liquid container item needs a cavity definition");
     if (sprayColor()!=noSprayColor) {
@@ -143,8 +143,8 @@ Item::Item(std::string id, ItemInventoryConfig inventory, WeaponConfig gameplay,
         liquidFillLitres_=inventory_.liquidContainer->initialFillLitres;
     }
 }
-Item Item::renamed(const std::string& id) const {
-    if (id.empty()) throw std::invalid_argument("Empty inventory instance ID");
+Item Item::withId(ItemId id) const {
+    if (!id) throw std::invalid_argument("Zero inventory instance ID");
     // The constructor validates a definition against its gameplay ID.
     // A second instance retains that definition and all runtime metadata.
     auto result = *this;
@@ -174,8 +174,8 @@ Item Item::withModel(ItemModelConfig model) const {
     inventory.chop.reset(); // Rebuilt assemblies use their own part-local contacts.
     auto tags=tags_;
     tags.erase(std::remove(tags.begin(),tags.end(),"canopy"),tags.end());
-    auto result=Item(id_,std::move(inventory),WeaponConfig{},std::move(tags));
-    result.prototype_=prototype_; result.grips_=grips_; result.custom_=true;
+    auto result=Item(prototype_,std::move(inventory),WeaponConfig{},std::move(tags));
+    result.id_=id_; result.grips_=grips_; result.custom_=true;
     return result;
 }
 Item Item::withCrafting(ItemModelConfig model, std::vector<ItemGrip> grips) const {

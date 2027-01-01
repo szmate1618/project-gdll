@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "ground_items.hpp"
 #include "collision_world.hpp"
 #include "inventory/inventory_config.hpp"
@@ -87,14 +88,14 @@ void mappedWater() {
 }
 void carriedCloth() {
     auto inventory = viewer::loadPlayerInventory(root);
-    const auto torch = inventory.find("rags")->withTag("soaked_gasoline").withPartTag(0,"soaked_gasoline");
-    require(inventory.setItemTags(torch) && viewer::itemHasTorchParts(*inventory.find("rags")),
+    const auto torch = inventory.find(loadoutId("rags"))->withTag("soaked_gasoline").withPartTag(0,"soaked_gasoline");
+    require(inventory.setItemTags(torch) && viewer::itemHasTorchParts(*inventory.find(loadoutId("rags"))),
             "Fuel-soaked rag fixture did not burn");
     const auto mass = inventory.carriedMassKg();
     require(viewer::soakCarriedCloth(inventory) && !viewer::soakCarriedCloth(inventory),
             "Immersion must soak each carried absorbent part exactly once");
-    require(inventory.find("rags")->hasTag("soaked_water") && inventory.quantity("rags")==4 &&
-            !viewer::itemHasTorchParts(*inventory.find("rags")) && !inventory.find("pistol")->hasTag("soaked_water") &&
+    require(inventory.find(loadoutId("rags"))->hasTag("soaked_water") && inventory.quantity(loadoutId("rags"))==4 &&
+            !viewer::itemHasTorchParts(*inventory.find(loadoutId("rags"))) && !inventory.find(loadoutId("pistol"))->hasTag("soaked_water") &&
             inventory.carriedMassKg()>mass, "Water should douse the torch, preserve stacks and add cloth mass");
 }
 void nativeClothAbsorption() {

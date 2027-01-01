@@ -237,7 +237,7 @@ std::string medicalItems(const PlayerInventory& inventory, const PlayerInjury* t
             const bool global = *treatment == Treatment::Painkiller;
             if (global ? health && health->canTakePainkiller() : target && target->canTreat(*treatment))
                 result += "<button class='health-apply" + std::string(*treatment == Treatment::Bandage ? " health-bandage" : "") +
-                    "' data-injury='" + std::to_string(global ? 0 : target->id()) + "' data-supply='" + encode(item.id()) +
+                    "' data-injury='" + std::to_string(global ? 0 : target->id()) + "' data-supply='" + std::to_string(item.id()) +
                     "'>" + (global ? "Take" : "Apply") + "</button>";
         }
         result += "</div>";
@@ -287,7 +287,7 @@ void HealthView::ProcessEvent(Rml::Event& event) {
         if (id.empty()) continue;
         InventoryDragAction action;
         action.kind = InventoryDragActionKind::TreatInjury;
-        action.item = target->GetAttribute<Rml::String>("data-supply", "");
+        action.item = parseItemId(target->GetAttribute<Rml::String>("data-supply", ""));
         action.injury = std::stoull(id);
         if (action.injury && action.injury != selected_) return; // A selection changed in the same input batch.
         actions_.push_back(std::move(action));

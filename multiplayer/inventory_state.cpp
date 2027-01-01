@@ -83,7 +83,7 @@ void applyCarriedWeapons(viewer::Weapons& weapons, const viewer::PlayerInventory
     if (!player.inventoryState || player.inventoryState->items.size() != inventory.items().size() ||
         player.slot >= viewer::equipmentSlotCount || weapons.reloading())
         throw std::runtime_error("Invalid inventory weapon snapshot");
-    std::map<std::string, viewer::WeaponItem> magazines;
+    std::map<viewer::ItemId, viewer::WeaponItem> magazines;
     for (const auto& entry : player.inventoryState->items) {
         const auto* item = inventory.find(entry.id);
         if (!item) throw std::runtime_error("Unknown inventory item in weapon snapshot");

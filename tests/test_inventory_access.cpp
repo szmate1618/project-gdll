@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "inventory_fixture.hpp"
 #include "inventory/inventory_access.hpp"
 #include "inventory/inventory_config.hpp"
@@ -17,9 +18,9 @@ viewer::InventoryContainer backpack(int width, int height) {
 }
 void columnsAndSelfExclusion() {
     auto container = backpack(5, 10);
-    const viewer::InventoryItemRectangle item{"item", 1, 3, 3, 2};
-    container.items = {item, {"top-left", 1, 0, 1, 2}, {"top-middle", 2, 1, 1, 1},
-        {"below-left", 1, 6, 1, 3}, {"below-middle", 2, 7, 1, 1}};
+    const viewer::InventoryItemRectangle item{1, 1, 3, 3, 2};
+    container.items = {item, {28, 1, 0, 1, 2}, {29, 2, 1, 1, 1},
+        {30, 1, 6, 1, 3}, {31, 2, 7, 1, 1}};
     const auto access = viewer::inventoryAccess(container, item);
     require(access.scores.obstruction == 2, "Obstruction must use the worst column, excluding the entire item itself");
     near(access.scores.support, 4.0 / 3, "Support must average occupied cells below all footprint cells, including unsupported columns");
@@ -27,18 +28,18 @@ void columnsAndSelfExclusion() {
     container.items.erase(container.items.begin());
     const auto absentSelf = viewer::inventoryAccess(container, item);
     near(absentSelf.seconds, access.seconds, "Pickup before removal and placement while held must ignore self identically");
-    const auto edge = viewer::inventoryAccess(container, {"edge", 4, 0, 1, 10});
+    const auto edge = viewer::inventoryAccess(container, {2, 4, 0, 1, 10});
     require(edge.scores.obstruction == 0 && edge.scores.support == 0, "Grid boundary rays must stay within the grid");
     auto vertical = backpack(3, 8);
-    vertical.items = {{"rotated", 1, 2, 1, 4}, {"above", 1, 0, 1, 1}, {"below", 1, 7, 1, 1}};
+    vertical.items = {{3, 1, 2, 1, 4}, {4, 1, 0, 1, 1}, {5, 1, 7, 1, 1}};
     const auto rotated = viewer::inventoryAccess(vertical, vertical.items.front());
     require(rotated.scores.obstruction == 1 && rotated.scores.support == 1,
         "Tall/rotated items must not count their own cells as obstruction or support");
 }
 void independentSwapScores() {
     auto container = backpack(6, 9);
-    const viewer::InventoryItemRectangle incoming{"incoming", 1, 3, 3, 2}, outgoing{"outgoing", 3, 3, 2, 2};
-    container.items = {outgoing, {"high-blocker", 1, 0, 1, 2}, {"low-blocker", 4, 1, 1, 1}, {"support", 1, 6, 3, 2}};
+    const viewer::InventoryItemRectangle incoming{6, 1, 3, 3, 2}, outgoing{7, 3, 3, 2, 2};
+    container.items = {outgoing, {32, 1, 0, 1, 2}, {33, 4, 1, 1, 1}, {8, 1, 6, 3, 2}};
     const auto placed = viewer::inventoryAccess(container, incoming, outgoing.item);
     const auto picked = viewer::inventoryAccess(container, outgoing, incoming.item);
     require(placed.scores.obstruction == 2 && placed.scores.support == 2, "Incoming footprint scores are wrong");
@@ -49,12 +50,12 @@ void independentSwapScores() {
 void fixedCompartmentsAndFloor() {
     auto fixed = backpack(2, 3);
     fixed.grid.backpackAccess.reset(); fixed.grid.accessTime = .35;
-    fixed.items = {{"above", 0, 0, 1, 1}, {"below", 0, 2, 1, 1}};
-    const auto access = viewer::inventoryAccess(fixed, {"item", 0, 1, 1, 1});
+    fixed.items = {{4, 0, 0, 1, 1}, {5, 0, 2, 1, 1}};
+    const auto access = viewer::inventoryAccess(fixed, {1, 0, 1, 1, 1});
     near(access.seconds, .35, "Body slots and external pockets must retain fixed access time");
     require(access.scores.obstruction == 0 && access.scores.support == 0, "Non-backpack-main storage must not use occupancy scores");
     fixed.grid.backpackAccess = viewer::BackpackAccessConfig{0, 100};
-    near(viewer::inventoryAccess(fixed, {"item", 0, 1, 1, 1}).seconds, 0, "Support must not make access time negative");
+    near(viewer::inventoryAccess(fixed, {1, 0, 1, 1, 1}).seconds, 0, "Support must not make access time negative");
 }
 void transferBasesAndFloor() {
     viewer::StorageGrid source{1, 4, 2}, destination = source;
@@ -80,7 +81,7 @@ void operationSnapshots() {
     auto inventory = inventory_fixture::crowdedBackpack(VIEWER_ITEM_ROOT);
     viewer::InventoryDrag drag(inventory);
     const auto pack = "backpack/tactical_backpack/main";
-    drag.pickUp("submachine_gun");
+    drag.pickUp(loadoutId("submachine_gun"));
     drag.drop(pack, 3, 0);
     const auto first = *drag.pending();
     require(first.sourceAccess.scores.obstruction == 0 && first.sourceAccess.scores.support == 2,
@@ -100,7 +101,7 @@ void operationSnapshots() {
         "The next placement must score the updated contents after the previous swap");
     near(drag.pending()->durationSeconds, 3.20, "Auto-picked item's next move must combine source and destination adjustments");
     drag.advance(.1); drag.cancel();
-    require(inventory.locationOf("submachine_gun")->placement->x == 0 && !inventory.held(), "Cancel must restore scored/timed swap chains instantly");
+    require(inventory.locationOf(loadoutId("submachine_gun"))->placement->x == 0 && !inventory.held(), "Cancel must restore scored/timed swap chains instantly");
 }
 } // namespace
 int main() {

@@ -14,16 +14,16 @@ struct WeaponSwitchTiming {
 // Storage locations remain reserved while equipped. Score both footprints
 // excluding the pair; charge each compartment base once and both adjustments.
 std::optional<WeaponSwitchTiming> weaponSwitchTiming(const PlayerInventory& inventory,
-    const WeaponConfig& oldWeapon, const WeaponConfig& newWeapon);
+    const WeaponState& from, const WeaponState& to, ItemId target = 0);
 
 // Simulation-thread transaction. Call update before consuming combat input.
 // Direct Weapons::equip remains available for initialization/replication.
 class WeaponSwitch {
 public:
     bool begin(Weapons& weapons, const PlayerInventory& inventory, std::size_t target, double seconds,
-        const std::string& item = {});
+        ItemId item = {});
     bool begin(Weapons& weapons, PlayerInventory& inventory, GroundItems& ground, const Camera& camera,
-        const CollisionWorld& collision, std::size_t target, double seconds, const std::string& item = {});
+        const CollisionWorld& collision, std::size_t target, double seconds, ItemId item = {});
     bool update(Weapons& weapons, const PlayerInventory& inventory, double seconds); // True only on completion.
     bool pending() const { return pending_.has_value(); }
     double remaining(double seconds) const;
@@ -33,7 +33,7 @@ private:
         std::size_t from, to;
         double readyAt;
         WeaponSwitchTiming timing;
-        std::string fromItem, toItem;
+        ItemId fromItem, toItem;
         bool storedGrip;
     };
     std::optional<Pending> pending_;

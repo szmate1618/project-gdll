@@ -209,7 +209,9 @@ struct GripPlacement::Impl {
         }
         if (!base.crafted() || bodies.size()!=1) item=items.instances().create(item);
         // Validate and publish the durable definition before replacing any body.
-        saveCraftedItem(saveDirectory/(item.id()+".toml"),item);
+        // The campaign can be selected after this editor is created.
+        const auto& directory=saveDirectory.empty() ? items.instances().craftedDirectory() : saveDirectory;
+        saveCraftedItem(directory/(std::to_string(item.id())+".toml"),item);
         const auto id=items.place(item,0,{},origin+q*center,{},q);
         world->parkCraftingProp(items.prop(id)->body());
         for (const auto old:groundIds) items.erase(old);

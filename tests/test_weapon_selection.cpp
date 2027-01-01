@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "action_selection.hpp"
 #include "weapon_switch.hpp"
 #include "inventory/inventory_config.hpp"
@@ -44,10 +45,10 @@ void transitions() {
     auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
     viewer::Weapons weapons(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons",
                             std::filesystem::path(VIEWER_ITEM_ROOT) / "inventory.toml", true);
-    const auto unarmed = viewer::weaponSwitchTiming(inventory, weapons.state(viewer::punchSlot).config,
-                                                      weapons.state(viewer::kickSlot).config);
+    const auto unarmed = viewer::weaponSwitchTiming(inventory, weapons.state(viewer::punchSlot),
+                                                      weapons.state(viewer::kickSlot));
     require(unarmed && unarmed->total() == 0, "Switching from Punch to Kick must use no storage");
-    require(inventory.assignShortcut(7, "molotov") && viewer::actionShortcuts(inventory)[7].equipment == 5,
+    require(inventory.assignShortcut(7, loadoutId("molotov")) && viewer::actionShortcuts(inventory)[7].equipment == 5,
             "The player must be able to restore the Molotov shortcut");
     viewer::WeaponSwitch switching;
     weapons.trigger(true);
@@ -64,11 +65,11 @@ void transitions() {
     require(switching.update(weapons, inventory, 11 + duration) && weapons.slot() == 1 && !weapons.fire(11 + duration),
             "Completion must equip once without firing a click held during switching");
     require(!switching.update(weapons, inventory, 100) && !switching.pending(), "Completion must not repeat");
-    const auto punch = viewer::weaponSwitchTiming(inventory, weapons.equipped().config, weapons.state(viewer::punchSlot).config);
+    const auto punch = viewer::weaponSwitchTiming(inventory, weapons.equipped(), weapons.state(viewer::punchSlot));
     require(punch && punch->draw == 0 && punch->storageAccess > 0,
             "Punch must have no storage/draw cost, while putting away its old weapon stays timed");
     near(punch->storageAccess, .7, "Switching to fists must charge only the old weapon's sling access");
-    const auto fromPunch = viewer::weaponSwitchTiming(inventory, weapons.state(viewer::punchSlot).config, weapons.equipped().config);
+    const auto fromPunch = viewer::weaponSwitchTiming(inventory, weapons.state(viewer::punchSlot), weapons.equipped());
     near(fromPunch->storageAccess, .7, "Switching from fists must charge only the new weapon's sling access");
     require(switching.begin(weapons, inventory, viewer::handlingSlot, 100), "Object handling must be selectable through the normal switch transaction");
     require(switching.update(weapons, inventory, 200) && weapons.slot() == viewer::handlingSlot, "Switching must finish equipping object handling");
@@ -84,10 +85,10 @@ void transitions() {
     weapons.trigger(true);
     require(!weapons.fire(207) && !weapons.discard() && weapons.equipped().config.melee,
             "Axe must use gesture melee without ammunition or a dropped equippable");
-    const auto separate = viewer::weaponSwitchTiming(inventory, weapons.state(0).config, weapons.state(4).config);
+    const auto separate = viewer::weaponSwitchTiming(inventory, weapons.state(0), weapons.state(4));
     near(separate->storageAccess, 1.0, "Holster and vest pouch must each charge their access time");
-    const auto* broom=inventory.find("broom");
-    const auto custom=broom->withCrafting(broom->inventory().model,{{}}).renamed("hand_owned_custom");
+    const auto* broom=inventory.find(loadoutId("broom"));
+    const auto custom=broom->withCrafting(broom->inventory().model,{{}}).withId(101);
     require(!inventory.owns(custom.id()) && weapons.equipCrafted(custom),"Could not equip a custom item owned only by the hand slot");
     require(switching.begin(weapons,inventory,viewer::handlingSlot,210) && switching.update(weapons, inventory, 211) &&
             weapons.slot()==viewer::handlingSlot && weapons.craftedItem(),
@@ -100,36 +101,40 @@ void sharedStorageAndBothAdjustments() {
     const auto original = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     viewer::InventoryContents contents;
     // Three distinct 1x1 items: old at the bottom, new in the middle and one blocker above.
-    const auto& model = original.owned.at("pistol");
-    for (const char* id : {"old", "new", "blocker"}) {
-        auto config = model.gameplay(); config.id = id; config.drawTimeSeconds = .25;
-        contents.owned.emplace(id, viewer::Item(id, {id, "weapon", 1, 1}, config, {}));
-    }
+    const auto& model = original.owned.at(loadoutId("pistol"));
+    auto config = model.gameplay();
+    config.drawTimeSeconds = .25;
+    const auto pistol = viewer::Item(model.prototype(), {"Pistol", "weapon", 1, 1}, config, {});
+    for (viewer::ItemId id : {1, 2, 3}) contents.owned.emplace(id, pistol.withId(id));
+    viewer::WeaponState first{config};
+    first.itemId = 1;
+    auto second = first;
+    second.itemId = 2;
     viewer::StorageLoadout loadout;
     loadout.backpack = viewer::StorageBackpack{};
     loadout.backpack->id = "test";
     loadout.backpack->grid = {1, 4, 2, {}, viewer::BackpackAccessConfig{.5, .25}};
     const auto reference = viewer::backpackStorageReference("test");
-    contents.placements = {{"old", {reference, 0, 3}}, {"new", {reference, 0, 1}}, {"blocker", {reference, 0, 0}}};
+    contents.placements = {{1, {reference, 0, 3}}, {2, {reference, 0, 1}}, {3, {reference, 0, 0}}};
     viewer::PlayerInventory inventory(loadout, contents);
-    const auto timing = viewer::weaponSwitchTiming(inventory, inventory.find("old")->gameplay(), inventory.find("new")->gameplay());
+    const auto timing = viewer::weaponSwitchTiming(inventory, first, second);
     require(timing.has_value(), "Synthetic switch must have valid storage");
     near(timing->storageAccess, 3.0, "Shared storage must charge one base and both obstruction penalties, excluding the pair");
     near(timing->total(), 3.5, "Total must retain both draw operations");
     // Obstruction belongs to the new weapon; support belongs to the old one.
-    contents.placements["new"].y = 2;
-    contents.placements["old"].y = 0;
-    contents.placements["blocker"].y = 1;
+    contents.placements[2].y = 2;
+    contents.placements[1].y = 0;
+    contents.placements[3].y = 1;
     viewer::PlayerInventory reversed(loadout, contents);
-    const auto reverse = viewer::weaponSwitchTiming(reversed, reversed.find("old")->gameplay(), reversed.find("new")->gameplay());
+    const auto reverse = viewer::weaponSwitchTiming(reversed, first, second);
     near(reverse->storageAccess, 2.25, "Shared base must retain the old weapon's support and the new weapon's obstruction");
     // Equal configuration values do not make separate compartments identical.
     loadout.equipment.push_back({"pouch", "POUCH", {{"main", "MAIN", 0, 0, {1, 4, 2}}}});
-    contents.placements["new"] = {"body/pouch/main", 0, 0};
+    contents.placements[2] = {"body/pouch/main", 0, 0};
     viewer::PlayerInventory different(loadout, contents);
-    const auto across = viewer::weaponSwitchTiming(different, different.find("old")->gameplay(), different.find("new")->gameplay());
+    const auto across = viewer::weaponSwitchTiming(different, first, second);
     near(across->storageAccess, 3.75, "Different compartments must charge both bases plus the backpack support adjustment");
-    const auto back = viewer::weaponSwitchTiming(different, different.find("new")->gameplay(), different.find("old")->gameplay());
+    const auto back = viewer::weaponSwitchTiming(different, second, first);
     near(back->storageAccess, 3.75, "Backpack adjustment must apply equally when drawing instead of storing the weapon");
 }
 void theoreticalRanges() {
@@ -142,8 +147,8 @@ void theoreticalRanges() {
         viewer::InventoryContainer container; container.grid = grid;
         for (int cell = 0; cell < 6; ++cell)
             if (cell != item && (mask & (1u << cell)))
-                container.items.push_back({std::to_string(cell), cell % 2, cell / 2, 1, 1});
-        const auto access = viewer::inventoryAccess(container, {"item", item % 2, item / 2, 1, 1});
+                container.items.push_back({viewer::ItemId(cell+1), cell % 2, cell / 2, 1, 1});
+        const auto access = viewer::inventoryAccess(container, {viewer::ItemId(item+1), item % 2, item / 2, 1, 1});
         minimum = std::min(minimum, access.seconds); maximum = std::max(maximum, access.seconds);
     }
     near(range.best, minimum, "Best theoretical access must be attainable");

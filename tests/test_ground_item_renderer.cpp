@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "renderer.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/item_config.hpp"
@@ -151,11 +152,11 @@ int main(int argc, char** argv) {
         renderer.warmMaterials(camera, floor);
         renderer.render(camera);
         require(ground.count() == 0 && pixels() == empty, "Interior warm-up left a visible or physical item");
-        ground.add(*inventory.find("pistol_rounds_1"),23,{}, {-.25f,.1f,0});
+        ground.add(*inventory.find(loadoutId("pistol_rounds_1")),23,{}, {-.25f,.1f,0});
         renderer.render(camera); const auto ammo=pixels();
         camera.setPosition({0,.9f,1.2f}); camera.setOrientation(-90,-33);
         renderer.render(camera); const auto beforeWeapon=pixels();
-        ground.add(*inventory.find("pistol"),0,viewer::WeaponItem{0,7,0},{.25f,.15f,0});
+        ground.add(*inventory.find(loadoutId("pistol")),0,viewer::WeaponItem{0,7,0},{.25f,.15f,0});
         renderer.render(camera); const auto weapon=pixels();
         const auto changed=[](const auto& a,const auto& b) {
             std::size_t count=0;
@@ -165,7 +166,7 @@ int main(int argc, char** argv) {
         };
         require(changed(empty,ammo)>100,"Dropped ammo did not render");
         require(changed(beforeWeapon,weapon)>100,"Dropped weapon model did not render");
-        ground.add(*inventory.find("stake"),0,viewer::WeaponItem{viewer::stakeSlot,0,0},
+        ground.add(*inventory.find(loadoutId("stake")),0,viewer::WeaponItem{viewer::stakeSlot,0,0},
                    {0,.65f,-.25f}, {}, glm::angleAxis(glm::radians(65.f),glm::vec3(1,0,0)));
         renderer.render(camera);
         require(changed(weapon,pixels())>100,"Stake model did not render");
@@ -221,7 +222,7 @@ int main(int argc, char** argv) {
         // Use two colored triangles with a large empty gap inside one physical
         // box: drawing the collider instead would fill that entire gap.
         viewer::CraftedItemData meshData;
-        meshData.id="lifted_mesh"; meshData.prototype="synthetic_prop";
+        meshData.id=1; meshData.prototype="synthetic_prop";
         meshData.name="Lifted colored prop"; meshData.acoustics="crate";
         meshData.width=meshData.height=2; meshData.tags={"wood"};
         viewer::ItemModelPart collider;
@@ -294,7 +295,7 @@ int main(int argc, char** argv) {
         fullCan.add(gasoline,0,{}, {0,.3f,0});
         emptyCan.add(gasoline.withLiquidFill(0),0,{}, {0,.3f,0});
         tiltedCan.add(gasoline,0,{}, {0,.3f,0},{},glm::angleAxis(glm::radians(58.f),glm::vec3(0,0,1)));
-        bottleSource.add(*inventory.find("molotov"),0,viewer::WeaponItem{5,1,0},{0,.25f,0});
+        bottleSource.add(*inventory.find(loadoutId("molotov")),0,viewer::WeaponItem{5,1,0},{0,.25f,0});
         camera.setPosition({.65f,.7f,1}); camera=camera.aimed(glm::vec3(0,.3f,0)-camera.position());
         const auto verifyContainers=[&](viewer::SceneDepthMode mode) {
             renderer.setSceneDepthMode(mode);

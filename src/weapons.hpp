@@ -48,7 +48,7 @@ struct WeaponState {
     bool owned = false;
     int loaded = 0, reserve = 0; // reserve is a display cache of inventory ammo stacks.
     double readyAt = 0;
-    std::string itemId{}; // Selected inventory instance for this type. Empty for skills.
+    ItemId itemId{}; // Selected inventory instance for this type. Empty for skills.
 };
 enum class WeaponFireResult { none, fired, empty };
 // A transferable weapon carries its magazine and cooldown. Reserve ammo stays
@@ -62,7 +62,7 @@ struct WeaponItem {
 class Weapons {
 public:
     Weapons(const std::filesystem::path& definitions, const std::filesystem::path& inventory, bool enableMelee = false);
-    bool equip(std::size_t slot, const std::string& itemId = {});
+    bool equip(std::size_t slot, ItemId itemId = {});
     // Restricted sessions start on this slot and may retain a second unarmed action.
     void retainOnly(std::size_t slot, std::optional<std::size_t> alternate = {});
     std::size_t slot() const { return slot_; }
@@ -129,7 +129,7 @@ public:
     WeaponFireResult fireAttempt(double seconds, PlayerInventory& inventory,
                                  const std::function<bool(float)>& accept = {});
     void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
-        const std::string& equippedItem = {}, const std::map<std::string, WeaponItem>& magazines = {});
+        ItemId equippedItem = {}, const std::map<ItemId, WeaponItem>& magazines = {});
     void syncAmmo(const PlayerInventory& inventory);
     // Top up ready throwables and supplies from the backpack at the end of sleep.
     void replenishReadyAccess(PlayerInventory& inventory);
@@ -138,8 +138,8 @@ public:
     std::optional<WeaponItem> discard(std::size_t slot);
     // Inventory transfers address an exact instance and never change selection on pickup.
     bool storeWeapon(const Item& item, WeaponItem weapon);
-    std::optional<WeaponItem> carriedWeapon(const std::string& id) const;
-    std::optional<WeaponItem> discardItem(const std::string& id);
+    std::optional<WeaponItem> carriedWeapon(ItemId id) const;
+    std::optional<WeaponItem> discardItem(ItemId id);
     std::string status() const;
 private:
     friend class WeaponReload;
@@ -147,7 +147,7 @@ private:
     std::array<WeaponState, equipmentSlotCount> weapons_;
     // Each native slot keeps one selected magazine. Only additional copies
     // need separate storage, keyed by their inventory instance ID.
-    std::map<std::string, WeaponItem> spares_;
+    std::map<ItemId, WeaponItem> spares_;
     SwordMelee sword_, axe_, crafted_;
     std::optional<Item> craftedItem_;
     std::array<std::optional<Item>,2> meleeItems_; // Immutable sword/axe physical definitions.

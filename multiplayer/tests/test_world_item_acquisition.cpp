@@ -56,7 +56,7 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     const auto initialCount=initialItems.size();
     // Gripped starter equipment also carries a custom model. Count only new imports.
     const auto importedItems=[&] {
-        std::vector<std::string> result;
+        std::vector<viewer::ItemId> result;
         for (const auto& [id,item]:player.inventory.items())
             if (item.custom() && !initialItems.count(id)) result.push_back(id);
         return result;
@@ -79,24 +79,24 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
         return index;
     };
     const auto g=spawn(1.3f); const auto gSource=scene.boxes->prop(g);
-    send({{Action::PickUpBackpack,"",""}});
+    send({{Action::PickUpBackpack,0,""}});
     require(!gSource.valid() && !scene.boxes->active(g) && player.inventory.items().size()==initialCount+1 && importedItems().size()==1,
         "Authoritative G must acquire an ordinary crate once despite duplicate commands");
     const auto h=spawn(1.7f); const auto hSource=scene.boxes->prop(h);
-    send({{Action::EquipGround,"",""}});
+    send({{Action::EquipGround,0,""}});
     require(!hSource.valid() && !scene.boxes->active(h) && player.inventory.items().size()==initialCount+2 &&
             player.weapons.slot()==selected && !player.weapons.craftedItem(),
         "Authoritative H must store an ungripped ordinary object without inventing a combat weapon");
     const auto held=spawn(1.1f); const auto heldSource=scene.boxes->prop(held);
-    send({{Action::HandGrabWorld,"",""}},false,true,true);
+    send({{Action::HandGrabWorld,0,""}},false,true,true);
     require(player.interaction.heldProp()==std::optional<viewer::PhysicsProp>(heldSource) && !player.interaction.craftingMode(),
         "Freehand pointer presses must grab ordinary world props outside Crafting");
-    send({{Action::HandRelease,"",""}},false,false,true);
-    send({{Action::HandGrabWorld,"",""}},true,true);
+    send({{Action::HandRelease,0,""}},false,false,true);
+    send({{Action::HandGrabWorld,0,""}},true,true);
     require(player.interaction.heldProp() && *player.interaction.heldProp()==heldSource && !player.handInventory.active(),
         "The Crafting world action must grab an ordinary source before inventory acquisition");
-    send({{Action::HandEndDrag,"",""}},true);
-    send({{Action::HandStore,"",""}},true);
+    send({{Action::HandEndDrag,0,""}},true);
+    send({{Action::HandStore,0,""}},true);
     require(!heldSource.valid() && !scene.boxes->active(held) && !player.interaction.grabbing() &&
             player.inventory.items().size()==initialCount+3 && importedItems().size()==3,
         "Returning a freehand world prop through the authoritative drawer must convert and acquire it exactly once");
@@ -136,7 +136,7 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
             std::abs(replicaGround.prop(pose.entry.id)->mass()-original.inventory().model.massKg)<1e-5f,
         "Ground replication must preserve the imported item definition and physical mass");
     cursor=scene.groundItems->prop(pose.entry.id)->center();
-    send({{Action::PickUpBackpack,"",""}},true);
+    send({{Action::PickUpBackpack,0,""}},true);
     require(player.inventory.owns(itemId) && player.inventory.find(itemId)->custom() && !player.inventory.find(itemId)->crafted() &&
             scene.groundItems->count()==0 && player.inventory.items().size()==initialCount+3,
         "Reacquiring the dropped imported object must preserve its identity without reviving any original box");

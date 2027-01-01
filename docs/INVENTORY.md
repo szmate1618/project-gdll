@@ -89,8 +89,10 @@ model's Y-up frame; grip +Z points into the object and +Y points toward the
 knuckles. Primitive rotations are local quaternions. Complete model, material,
 and grip data travel with inventory/ground records and the retained equipped
 custom item, including when no backpack space is available. Saved definitions
-use schema-versioned TOML under `userdata/crafted_items/` and validate a temporary
-file before replacing the prior definition.
+use `userdata/crafted_items/<world-id>/<item-id>.toml`. The game validates a
+temporary file before replacing the prior definition. Campaigns use their run
+ID as the directory name. Each free-play world gets a separate directory
+when it first saves a craft.
 
 Crafted swing speed follows the object's mass distribution about that grip:
 heavy parts farther from the palm slow the cut and recovery. The
@@ -142,9 +144,9 @@ still owned and appears in tag/type queries, including immediately after a swap.
 Read-only accessors expose the complete item map, placements, layout and configured
 shortcuts when a caller needs to enumerate them.
 
-Hotbar references are item instance IDs or `skill:<ID>`. Registered skill labels
-are loaded from `skills.toml` separately from stored item ownership. Skills
-occupy no storage. Unknown references are rejected.
+In `inventory.toml` a hotbar entry names a loadout key or `skill:<ID>`.
+At runtime each shortcut holds a numeric item ID or a skill name. Skill labels
+come from `skills.toml`. Skills occupy no storage. Unknown references are rejected.
 
 Storage tiles, reachable ground items, drag ghosts, item details and the equipment
 and crafting drawers show transparent photographs of the actual item geometry.
@@ -368,10 +370,18 @@ multiplayer snapshots and disappear when a drag finishes or is cancelled.
 
 ## Item identity and replication
 
-The standalone game or multiplayer server assigns each new item or stack a
-serial number and a random 25-character world identifier. The serial increases
-across all players and world spawns. Independent sessions use different world
-identifiers, so their serials can overlap. Treat the full ID as opaque.
+The standalone game or multiplayer server assigns each new item or stack the
+next unsigned 64-bit `ItemId` in that world. The sequence starts at 1 and
+covers every player, spawn and craft. Zero denotes a definition or an empty
+reference. An item keeps its number when it changes hands. Independent worlds
+can reuse numbers because items stay in their world. World IDs appear only
+in the directory path for crafted items.
+
+Multiplayer messages and checkpoints store item numbers as unsigned integers.
+Crafted TOML files store each number as decimal text to cover the full unsigned
+range. When reopening a campaign the host resumes above both the saved counter
+and any craft saved since that checkpoint.
+
 `GroundItems::add` creates a new copy. `GroundItems::place` moves an existing
 copy to the ground and preserves its ID. The numeric body ID identifies only
 that stay on the ground. Splitting a stack gives the new piece its own ID.
@@ -526,6 +536,6 @@ part as a torch flame and light source in place of the flashlight. Water-soaked
 cloth retains its tag without igniting. Switching items restores the player's
 flashlight preference. Flames follow the saved part and its grip motion,
 including on other players. Runtime item tags and part tags survive
-storage/ground transfers and multiplayer snapshots. Crafted saves use schema 5
-for part-local [blade edges and thrust points](../storage/SCHEMA.md#cutting-edges-and-thrust-points).
+storage/ground transfers and multiplayer snapshots. Crafted saves use schema 6
+and preserve part-local [blade edges and thrust points](../storage/SCHEMA.md#cutting-edges-and-thrust-points).
 Earlier schema versions are rejected. Parts without authored colliders remain blunt.

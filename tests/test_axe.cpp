@@ -103,7 +103,7 @@ void itemDamagePolicy() {
     const viewer::CollisionWorld world(viewer::Model{});
     for (const auto configured : {std::optional<float>(.137f), std::optional<float>(0), std::optional<float>{}}) {
         auto inventory = native.inventory(); inventory.meleeDamage = configured;
-        const viewer::Item item(native.id(), inventory, native.gameplay(), native.tags());
+        const viewer::Item item(native.prototype(), inventory, native.gameplay(), native.tags());
         auto zombies = bodies(); viewer::SwordMelee axe; viewer::AxeCombat combat;
         // A full-speed fallback hit kills this rig and removes its injury
         // record. Slow only that case to retain a fractional-damage comparison.

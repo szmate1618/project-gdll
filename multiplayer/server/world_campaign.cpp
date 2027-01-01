@@ -95,7 +95,7 @@ void World::loadOperator(ServerPlayer& p) {
     p.vitals=viewer::PlayerVitals::restore(saved.health,saved.damageEvents);
     if (!applyInventory(p.inventory,scene_.initialInventory,saved.inventory))
         throw std::runtime_error("Invalid saved operator inventory");
-    std::map<std::string,viewer::WeaponItem> magazines;
+    std::map<viewer::ItemId,viewer::WeaponItem> magazines;
     for (const auto& entry:saved.inventory.items)
         if (entry.weapon) magazines.emplace(entry.id,*entry.weapon);
     p.weapons.synchronizeOwnership(p.inventory,viewer::punchSlot,0,{},magazines);

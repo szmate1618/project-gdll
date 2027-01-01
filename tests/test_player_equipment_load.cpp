@@ -1,3 +1,4 @@
+#include "loadout_ids.hpp"
 #include "fps_controller.hpp"
 #include "collision_world.hpp"
 #include "camera_rig.hpp"
@@ -136,19 +137,19 @@ void inventoryMass() {
     auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
     const float initial = inventory.carriedMassKg();
     require(initial > 20, "Starting equipment must contribute mass");
-    require(inventory.consume("pistol_rounds_1", 60), "Mass fixture must consume ammunition");
+    require(inventory.consume(loadoutId("pistol_rounds_1"), 60), "Mass fixture must consume ammunition");
     near(inventory.carriedMassKg(), initial - .72f, "An empty stack must contribute zero mass");
-    require(inventory.consume("duct_tape", 1275), "Mass fixture must consume fractional metres");
+    require(inventory.consume(loadoutId("duct_tape"), 1275), "Mass fixture must consume fractional metres");
     near(inventory.carriedMassKg(), initial - .72f - .006375f, "Metre stacks must use kilograms per displayed metre");
     const float mass = inventory.carriedMassKg();
     {
         viewer::InventoryDrag drag(inventory);
-        require(drag.pickUp("sniper"), "Mass fixture must hold an inventory item");
+        require(drag.pickUp(loadoutId("sniper")), "Mass fixture must hold an inventory item");
         near(inventory.carriedMassKg(), mass, "Dragging must retain carried weight");
     }
     auto contents = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
-    contents.owned.erase("sniper"); contents.placements.erase("sniper");
-    for (auto& shortcut : contents.hotbar) if (shortcut == "sniper") shortcut.clear();
+    contents.owned.erase(loadoutId("sniper")); contents.placements.erase(loadoutId("sniper"));
+    for (auto& shortcut : contents.hotbar) if (shortcut == loadoutId("sniper")) shortcut = {};
     require(inventory.synchronizeContents(std::move(contents)), "Mass fixture must remove an item");
     near(inventory.carriedMassKg(), initial - 5, "Transferred items must leave the carried mass total");
 
@@ -162,13 +163,13 @@ void inventoryMass() {
     liquid.bottom = 0; liquid.top = .2f; liquid.rimHeight = .01f;
     definition.liquidContainer = liquid;
     viewer::InventoryContents supplies;
-    supplies.owned.emplace("container", viewer::Item("container", definition, {}, {}));
-    supplies.placements.emplace("container", viewer::ItemPlacement{"body/belt/pocket", 0, 0});
+    supplies.owned.emplace(1, viewer::Item("container", definition, {}, {}).withId(1));
+    supplies.placements.emplace(1, viewer::ItemPlacement{"body/belt/pocket", 0, 0});
     viewer::StorageLoadout storage;
     storage.equipment.push_back({"belt", "Belt", {{"pocket", "Pocket", 0, 0, {1, 1, 0}}}});
     viewer::PlayerInventory containers(storage, supplies);
     near(containers.carriedMassKg(), 2.3f, "Carried weight must include liquid and shell mass");
-    require(containers.setLiquidFill("container", .5f), "Mass fixture must change liquid fill");
+    require(containers.setLiquidFill(1, .5f), "Mass fixture must change liquid fill");
     near(containers.carriedMassKg(), .8f, "Changing liquid fill must immediately update carried mass");
 }
 } // namespace

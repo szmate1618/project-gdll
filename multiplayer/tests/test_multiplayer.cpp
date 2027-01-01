@@ -1,3 +1,4 @@
+#include "../../tests/loadout_ids.hpp"
 #include "starting_items.hpp"
 #include "protocol.hpp"
 #include "inventory_state.hpp"
@@ -26,9 +27,9 @@ void clearExampleLiquids(multiplayer::Scene& scene) {
     for (const auto& pose:scene.groundItems->poses())
         if (pose.entry.item.hasLiquidFill()) scene.groundItems->erase(pose.entry.id);
 }
-viewer::GroundItemPose groundPose(const viewer::GroundItems& items,const std::string& item) {
+viewer::GroundItemPose groundPose(const viewer::GroundItems& items,viewer::ItemId item) {
     for (const auto& pose:items.poses()) if (pose.entry.item.id()==item) return pose;
-    throw std::runtime_error("Expected ground item is missing: "+item);
+    throw std::runtime_error("Expected ground item is missing: "+std::to_string(item));
 }
 template<class F> void rejects(F run, const char* message) {
     bool rejected = false;
@@ -69,7 +70,7 @@ void protocol() {
     player.weaponSwitchRemaining = 1.25f; player.weaponSwitchDuration = 3.5f;
     player.reloadRemaining = 2.25f; player.reloadDuration = 4.5f;
     player.ammoQuantities = {0, 5, 60};
-    player.ammoItemIds = {"empty", "partial", "full"};
+    player.ammoItemIds = {1, 2, 3};
     player.inventoryPlacements.push_back({"backpack/tactical_backpack/main", 7, 0, 90});
     s.players.push_back(player);
     s.zombies.push_back({}); s.doors.push_back({3, .5f}); s.boxes.push_back({}); s.boxes.back().removed = true;
@@ -192,7 +193,7 @@ void protocol() {
     {
         Snapshot thin;
         GroundItemState nail;
-        nail.id=1; nail.item="nails"; nail.prototype="nail"; nail.quantity=1;
+        nail.id=1; nail.item=loadoutId("nails"); nail.prototype="nail"; nail.quantity=1;
         nail.halfExtents={.006f,.05f,.0045f};
         thin.groundItems.push_back(nail);
         const auto encoded=encode(thin);
@@ -211,23 +212,23 @@ void protocol() {
     inventoryCommand.preserveEquippedSlot = true;
     inventoryCommand.gripScroll = -2.5f;
     inventoryCommand.inventoryActions = {
-        {viewer::InventoryDragActionKind::PickUp, "pistol_rounds_1", "", 0, 0, 0},
-        {viewer::InventoryDragActionKind::Rotate, "", "", 0, 0, -1},
-        {viewer::InventoryDragActionKind::Drop, "", "body/chest_pouch/pouch", 1, 0, 0},
-        {viewer::InventoryDragActionKind::Cancel, "pistol_rounds_1", "", 0, 0, 0},
-        {viewer::InventoryDragActionKind::PickUpBackpack, "", ""},
-        {viewer::InventoryDragActionKind::EquipGround, "", ""},
-        {viewer::InventoryDragActionKind::DiscardEquipped, "", ""}};
+        {viewer::InventoryDragActionKind::PickUp, loadoutId("pistol_rounds_1"), "", 0, 0, 0},
+        {viewer::InventoryDragActionKind::Rotate, 0, "", 0, 0, -1},
+        {viewer::InventoryDragActionKind::Drop, 0, "body/chest_pouch/pouch", 1, 0, 0},
+        {viewer::InventoryDragActionKind::Cancel, loadoutId("pistol_rounds_1"), "", 0, 0, 0},
+        {viewer::InventoryDragActionKind::PickUpBackpack, 0, ""},
+        {viewer::InventoryDragActionKind::EquipGround, 0, ""},
+        {viewer::InventoryDragActionKind::DiscardEquipped, 0, ""}};
     const auto commandBytes = encode(Commands{{inventoryCommand}});
     const auto inventoryCommands = std::get<Commands>(decode(commandBytes.data(), commandBytes.size()));
     require(inventoryCommands.commands[0].objectHandling && inventoryCommands.commands[0].throwHeld &&
             inventoryCommands.commands[0].preserveEquippedSlot &&
             inventoryCommands.commands[0].gripScroll == -2.5f &&
             inventoryCommands.commands[0].inventoryActions.size() == 7 &&
-            inventoryCommands.commands[0].inventoryActions[0].item == "pistol_rounds_1" &&
+            inventoryCommands.commands[0].inventoryActions[0].item == loadoutId("pistol_rounds_1") &&
             inventoryCommands.commands[0].inventoryActions[1].turns == 3 &&
             inventoryCommands.commands[0].inventoryActions[2].x == 1 &&
-            inventoryCommands.commands[0].inventoryActions[3].item == "pistol_rounds_1" &&
+            inventoryCommands.commands[0].inventoryActions[3].item == loadoutId("pistol_rounds_1") &&
             inventoryCommands.commands[0].inventoryActions[4].kind == viewer::InventoryDragActionKind::PickUpBackpack &&
             inventoryCommands.commands[0].inventoryActions[5].kind == viewer::InventoryDragActionKind::EquipGround &&
             inventoryCommands.commands[0].inventoryActions[6].kind == viewer::InventoryDragActionKind::DiscardEquipped,
@@ -238,8 +239,8 @@ void protocol() {
         Command crafting; crafting.sequence = 1; crafting.crafting = true; crafting.objectHandling = true;
         crafting.movement.yawDegrees = 0;
         crafting.interactionDirection = glm::normalize(glm::vec3(1,.2f,-.3f));
-        crafting.inventoryActions = {{viewer::InventoryDragActionKind::HandGrabWorld,"",""},
-            {viewer::InventoryDragActionKind::HandEndDrag,"",""}};
+        crafting.inventoryActions = {{viewer::InventoryDragActionKind::HandGrabWorld,0,""},
+            {viewer::InventoryDragActionKind::HandEndDrag,0,""}};
         const auto encoded = encode(Commands{{crafting}});
         const auto decoded = std::get<Commands>(decode(encoded.data(),encoded.size())).commands.front();
         require(decoded.crafting && decoded.interactionDirection == crafting.interactionDirection &&
@@ -1451,7 +1452,7 @@ void serverCommands(const std::filesystem::path& asset) {
     require(player.shots == shots + 2, "Releasing and pressing the trigger did not fire again");
     c.slot = 1;
     reportFire(c);
-    const auto delay = viewer::weaponSwitchTiming(scene.initialInventory, player.weapons.equipped().config, player.weapons.state(1).config);
+    const auto delay = viewer::weaponSwitchTiming(player.inventory, player.weapons.equipped(), player.weapons.state(1));
     const int switchTicks = static_cast<int>(std::ceil(delay->total() / tickSeconds)) + 5;
     for (int tick = 0; tick < switchTicks; ++tick, ++c.sequence) {
         world.submit(first, Commands{{c}}); world.step();
@@ -1511,8 +1512,7 @@ void triggerResets(const std::filesystem::path& asset) {
         };
         Command command; command.slot = reset.reload ? reset.slot : 0;
         const auto settleTicks = [&](std::size_t target) {
-            const auto timing = viewer::weaponSwitchTiming(scene.initialInventory, player.weapons.equipped().config,
-                                                           player.weapons.state(target).config);
+            const auto timing = viewer::weaponSwitchTiming(player.inventory, player.weapons.equipped(), player.weapons.state(target));
             return static_cast<int>(std::ceil(timing->total() / tickSeconds)) + 5;
         };
         advance(command, settleTicks(command.slot));
@@ -1745,17 +1745,17 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
         const auto decoded=std::get<Commands>(decode(bytes.data(),bytes.size()));
         world.submit(id,decoded); world.submit(id,decoded); world.step();
     };
-    send({{Action::HandGrabWorld,"",""}},true);
+    send({{Action::HandGrabWorld,0,""}},true);
     require(player.interaction.heldBox()==box && player.camera.yawDegrees()==-90 && player.camera.pitchDegrees()==0,
         "Crafting must grab along the off-center cursor ray without changing the player's viewing direction");
-    send({{Action::HandEndDrag,"",""}});
+    send({{Action::HandEndDrag,0,""}});
     require(player.interaction.grabbing() && world.snapshot(id).players.front().holdingProp,
         "A Crafting release must preserve the held item and its replicated grip");
     const auto parked=scene.boxes->pose(box).center;
     for(int tick=0;tick<20;++tick) send();
     require(glm::distance(scene.boxes->pose(box).center,parked)<.001f && player.shots==0,
         "A released crafting item must remain parked without firing or falling");
-    send({{Action::HandRelease,"",""}});
+    send({{Action::HandRelease,0,""}});
     send({{Action::HandPickUp,nails,""}});
     require(player.handInventory.active() && player.handInventory.remaining()==0 && player.interaction.heldProp() &&
             player.inventory.quantity(nails)==19 && scene.groundItems->count()==1 &&
@@ -1769,14 +1769,14 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
     const auto heldItem = world.snapshot(id).players.front().grip;
     require(heldItem && heldItem->space == PlayerGrip::Space::GroundItem &&
             heldItem->id == scene.groundItems->poses().front().entry.id, "Held item lost its stable ID");
-    send({{Action::HandEndDrag,"",""}});
+    send({{Action::HandEndDrag,0,""}});
     require(!player.handInventory.active() && player.inventory.quantity(nails)==19 && scene.groundItems->count()==1 &&
             nailPoses().at(0).entry.quantity==1 && nailPoses().at(0).entry.item.id()!=nails,
         "A completed Crafting nail gesture must publish one physical nail and preserve the remaining stack");
     send({{Action::HandPickUp,nails,""}});
     require(player.handInventory.active() && player.handInventory.remaining()==0 && scene.groundItems->count()==2,
         "A second Crafting nail must become physical in the first authoritative update");
-    send({{Action::HandStore,"",""}});
+    send({{Action::HandStore,0,""}});
     require(!player.handInventory.active() && !player.interaction.grabbing() &&
             player.inventory.quantity(nails)==19 && scene.groundItems->count()==1,
         "Returning an immediate Crafting preview to a drawer must restore exactly one nail");
@@ -1792,7 +1792,7 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
         require(completed[index].entry.quantity==1 && settled[index].entry.quantity==1 &&
                 glm::distance(completed[index].body.center,settled[index].body.center)<.001f,
             "Nails completed after Crafting closes must remain parked with single-item quantities");
-    send({{Action::HandPickUp,nails,""},{Action::HandEndDrag,"",""}});
+    send({{Action::HandPickUp,nails,""},{Action::HandEndDrag,0,""}});
     require(!player.handInventory.active() && player.interaction.grabbing() &&
             player.inventory.quantity(nails)==17 && scene.groundItems->count()==3,
         "Leaving a drawer and releasing in one command must create and park exactly one physical nail");
@@ -1805,7 +1805,7 @@ void serverBindingSnapshots(const std::filesystem::path& asset) {
     scene.collision->setBoxes(scene.boxes.get()); scene.spawnEye={0,1.7f,1};
     World world(scene); const auto id=world.join();
     const glm::vec3 center{0,1.4f,0};
-    const auto toolId=scene.groundItems->add(*scene.initialInventory.find("duct_tape"),10000,std::nullopt,center);
+    const auto toolId=scene.groundItems->add(*scene.initialInventory.find(loadoutId("duct_tape")),10000,std::nullopt,center);
     const auto tool=*scene.groundItems->prop(toolId);
     scene.boxes->add(center+glm::vec3(-.07f,0,0),glm::vec3(.1f));
     scene.boxes->add(center+glm::vec3(.07f,0,0),glm::vec3(.1f));
@@ -2190,13 +2190,13 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     // Leave one vest cell free and make the reserve pistol stack slower to access.
     Command reserve;
     reserve.inventoryActions = {{Action::PickUp, secondStack, "", 0, 0, 0},
-        {Action::Drop, "", "backpack/tactical_backpack/main", 3, 8, 0}};
+        {Action::Drop, 0, "backpack/tactical_backpack/main", 3, 8, 0}};
     submit(reserve);
     for (int i = 0; i < 600 && player.inventoryDrag.pending(); ++i) world.step();
     require(!player.inventory.held(), "Reserve stack setup must complete");
     Command move;
     move.inventoryActions = {{Action::PickUp, firstStack, "", 0, 0, 0},
-        {Action::Drop, "", "body/tactical_vest/upper_left", 0, 1, 0}};
+        {Action::Drop, 0, "body/tactical_vest/upper_left", 0, 1, 0}};
     submit(move);
     require(player.inventoryDrag.pending() && world.snapshot(id).players[0].inventoryDragging,
             "A network inventory move must start authoritative storage access");
@@ -2213,7 +2213,7 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
             "Reload must consume the fastest matching stack after the network move");
     Command merge;
     merge.inventoryActions = {{Action::PickUp, secondStack, "", 0, 0, 0},
-        {Action::Drop, "", "body/tactical_vest/upper_left", 0, 1, 0}};
+        {Action::Drop, 0, "body/tactical_vest/upper_left", 0, 1, 0}};
     submit(merge);
     for (int i = 0; i < 600 && player.inventoryDrag.pending(); ++i) world.step();
     require(player.inventory.quantity(firstStack) == 60 && player.inventory.quantity(secondStack) == 59 &&
@@ -2229,7 +2229,7 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     submit(fire);
     Command outward;
     outward.inventoryActions = {{Action::PickUp, firstStack, "", 0, 0, 0},
-        {Action::Drop, "", "backpack/tactical_backpack/main", 2, 9, 0}};
+        {Action::Drop, 0, "backpack/tactical_backpack/main", 2, 9, 0}};
     submit(outward);
     require(bool(player.inventoryDrag.pending()), "Jitter fixture must have a pending first move");
     // The client completed its first timer before this delayed server did.
@@ -2246,7 +2246,7 @@ void serverInventoryAmmo(const std::filesystem::path& asset) {
     auto& overloaded = const_cast<ServerPlayer&>(player);
     overloaded.inventoryDrag.pickUp(firstStack);
     require(bool(player.inventory.held()), "Overflow fixture failed to reserve the stack");
-    overloaded.pendingInventoryActions.resize(1024, {Action::Rotate, "", ""});
+    overloaded.pendingInventoryActions.resize(1024, {Action::Rotate, 0, ""});
     Command overflow;
     overflow.inventoryActions = {{Action::DropGround, firstStack, ""}};
     const auto previous = player.resolved;
@@ -2264,7 +2264,7 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     Scene scene(options); clearExampleLiquids(scene); scene.model=ground();
     {
         auto measured = scene.initialInventory;
-        require(measured.setQuantity("duct_tape", 12375) && measured.setQuantity("wire_spool", 625),
+        require(measured.setQuantity(loadoutId("duct_tape"), 12375) && measured.setQuantity(loadoutId("wire_spool"), 625),
             "Fractional material replication fixture must accept metre quantities");
         Snapshot sent;
         PlayerState owner; owner.id = 1; owner.inventoryState = captureInventory(measured);
@@ -2273,8 +2273,8 @@ void serverGroundInventory(const std::filesystem::path& asset) {
         const auto received = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
         auto replica = scene.initialInventory;
         require(applyInventory(replica, scene.initialInventory, *received.players.front().inventoryState) &&
-                replica.quantity("duct_tape") == 12375 && replica.quantity("wire_spool") == 625 &&
-                replica.find("wire_spool")->inventory().quantityUnit == "m",
+                replica.quantity(loadoutId("duct_tape")) == 12375 && replica.quantity(loadoutId("wire_spool")) == 625 &&
+                replica.find(loadoutId("wire_spool"))->inventory().quantityUnit == "m",
             "Inventory replication must preserve fractional metre quantities and their units exactly");
     }
     scene.collision=std::make_unique<viewer::CollisionWorld>(scene.model,std::vector<viewer::TrunkCollider>{},scene.doors.get());
@@ -2315,16 +2315,16 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     require(!replica.owns(rounds) && replicaGround.count()==copy.groundItems.size() && groundPose(replicaGround,rounds).entry.quantity==60,
         "Ground replica lost item metadata or quantity");
     const auto groundId=groundPose(*scene.groundItems,rounds).entry.id;
-    submit({{Action::TakeGround,"",original.storage,original.x,original.y,original.rotation/90,groundId}});
+    submit({{Action::TakeGround,0,original.storage,original.x,original.y,original.rotation/90,groundId}});
     require(scene.groundItems->count()==0 && player.inventory.quantity(rounds)==60,
         "Server ground pickup must restore the selected placement and quantity");
     require(player.controller.movementState().equipmentMassKg == originalMass &&
         player.controller.movementSpeed(true) == originalSpeed,
         "Picking up ammunition must restore its weight penalty on the same command");
-    submit({{Action::TakeGround,"",original.storage,original.x,original.y,0,groundId}});
+    submit({{Action::TakeGround,0,original.storage,original.x,original.y,0,groundId}});
     require(player.inventory.ammoCount("pistol_rounds")==120, "Duplicate pickup duplicated ammunition");
     const auto farId=scene.groundItems->add(*player.inventory.find(rounds),7,{},player.controller.feet()+glm::vec3(5,0,0));
-    submit({{Action::TakeGround,"","backpack/tactical_backpack/main",3,8,0,farId}});
+    submit({{Action::TakeGround,0,"backpack/tactical_backpack/main",3,8,0,farId}});
     require(scene.groundItems->count()==1 && player.inventory.ammoCount("pistol_rounds")==120,
         "Server must reject out-of-reach ground items even for a valid destination");
     const auto pistolPlacement=player.inventory.placements().at(pistol);
@@ -2334,7 +2334,7 @@ void serverGroundInventory(const std::filesystem::path& asset) {
     const auto nearbyPistol=std::find_if(nearby.begin(),nearby.end(),[&](const auto& entry) { return entry.item.id()==pistol; });
     require(nearbyPistol!=nearby.end() && std::none_of(nearby.begin(),nearby.end(),[&](const auto& entry) { return entry.id==farId; }),
         "Nearby ground query must find the dropped pistol and exclude the out-of-reach ammo");
-    submit({{Action::TakeGround,"",pistolPlacement.storage,pistolPlacement.x,pistolPlacement.y,0,nearbyPistol->id}});
+    submit({{Action::TakeGround,0,pistolPlacement.storage,pistolPlacement.x,pistolPlacement.y,0,nearbyPistol->id}});
     require(player.weapons.state(0).owned && player.weapons.state(0).loaded==12 && player.inventory.hotbar()[2]==pistol,
         "Weapon pickup must restore its magazine and configured hotbar binding");
 }
@@ -2361,7 +2361,7 @@ void otherPlayersPistol(const std::filesystem::path& asset, PistolPickup pickup)
         "Each player must start with a shortcut to their own pistol");
     const bool equip = pickup != PistolPickup::Store;
     const bool swap = pickup == PistolPickup::SwapEquipped;
-    require(recipient.inventory.assignShortcut(7, ""), "Could not free a shortcut");
+    require(recipient.inventory.assignShortcut(7, {}), "Could not free a shortcut");
     if (!swap) {
         const auto pocket = test::startingItems(scene.initialInventory, recipient.inventory).at("molotovs_2");
         require(recipient.inventory.consume(pocket, 1), "Could not make room for a second pistol");
@@ -2385,7 +2385,7 @@ void otherPlayersPistol(const std::filesystem::path& asset, PistolPickup pickup)
     require(!donor.inventory.owns(incoming) && dropped.entry.weapon && dropped.entry.weapon->loaded == 11,
         "Dropping the donor's pistol changed its identity or magazine");
     const auto aim = recipient.camera.aimed(dropped.body.center - recipient.camera.position());
-    submit(second, aim, {{equip ? Action::EquipGround : Action::PickUpBackpack, "", ""}});
+    submit(second, aim, {{equip ? Action::EquipGround : Action::PickUpBackpack, 0, ""}});
     require(scene.groundItems->count() == (swap ? 1u : 0u) && scene.groundItems->instances().lastSerial() == serial,
         "Picking up another player's pistol must transfer the same instance exactly once");
     if (swap) {
@@ -2433,12 +2433,12 @@ void serverEditableHotbar(const std::filesystem::path& asset) {
         const auto bytes = encode(Commands{{c}});
         world.submit(id, std::get<Commands>(decode(bytes.data(), bytes.size()))); world.step();
     };
-    submit({{Action::AssignShortcut, pistol, "", 9}, {Action::AssignShortcut, "", "", 2}});
+    submit({{Action::AssignShortcut, pistol, "", 9}, {Action::AssignShortcut, 0, "", 2}});
     require(player.inventory.hotbar()[9] == pistol && player.inventory.hotbar()[2].empty() && player.weapons.slot() == 0,
         "Server assignment edits must change only the shared hotbar");
-    submit({{Action::SwapShortcuts, "", "", 8, 9}});
+    submit({{Action::SwapShortcuts, 0, "", 8, 9}});
     require(player.inventory.hotbar()[8] == pistol, "Server slot swapping lost the item reference");
-    submit({{Action::AssignShortcut, "missing", "", 8}});
+    submit({{Action::AssignShortcut, 99999, "", 8}});
     require(player.inventory.hotbar()[8] == pistol, "An unowned unknown item must not replace an authoritative binding");
     submit({{Action::PickUp, pistol, ""}, {Action::DropGround, pistol, ""}});
     require(!player.inventory.owns(pistol) && player.inventory.hotbar()[8] == pistol && scene.groundItems->count() == 1,
@@ -2484,7 +2484,7 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
         const auto decoded = std::get<Commands>(decode(bytes.data(), bytes.size()));
         world.submit(id, decoded); world.submit(id, decoded); world.step();
     };
-    const auto placeAtAim = [&](const std::string& item, glm::vec3 direction) {
+    const auto placeAtAim = [&](viewer::ItemId item, glm::vec3 direction) {
         const auto count = scene.groundItems->count();
         submit({{Action::PickUp, item, ""}, {Action::DropGround, item, ""}});
         for (int i = 0; i < 600 && (player.inventoryDrag.pending() || !player.pendingInventoryActions.empty()); ++i)
@@ -2497,14 +2497,14 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
     };
     placeAtAim(pistol, {0, 0, -1});
     const auto beforePickup = player.weapons.slot();
-    submit({{Action::PickUpBackpack, "", ""}}, -90);
+    submit({{Action::PickUpBackpack, 0, ""}}, -90);
     require(player.inventory.owns(pistol) && player.inventory.placements().at(pistol).storage ==
         "body/hip_holster/holster" && player.weapons.slot() == beforePickup,
         "G must use the current command aim and store in the free holster without equipping");
-    submit({{Action::AssignShortcut, "", "", 3}, {Action::AssignShortcut, "", "", 6}});
+    submit({{Action::AssignShortcut, 0, "", 3}, {Action::AssignShortcut, 0, "", 6}});
     for (const auto& item : {grenade, molotov}) {
         placeAtAim(item, {0, 0, -1});
-        submit({{Action::PickUpBackpack, "", ""}}, -90);
+        submit({{Action::PickUpBackpack, 0, ""}}, -90);
     }
     const auto snapshot = world.snapshot(id);
     require(player.inventory.hotbar()[3] == grenade && player.inventory.hotbar()[6] == molotov &&
@@ -2518,7 +2518,7 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
     require(player.weapons.slot() == viewer::handlingSlot && !player.weaponSwitch.pending(),
         "Shortcut fixture must finish equipping the free-hand skill");
     placeAtAim(pistol, {1, 0, 0});
-    submit({{Action::EquipGround, "", ""}});
+    submit({{Action::EquipGround, 0, ""}});
     require(player.weapons.slot() == 0 && player.weapons.state(0).loaded == 12 && scene.groundItems->count() == 0,
         "H must equip the acquired weapon without restoring the command's previous skill slot");
     for (int i = 0; i < 3; ++i) {
@@ -2529,12 +2529,12 @@ void serverGroundShortcuts(const std::filesystem::path& asset) {
     require(player.weapons.slot() == 0 && !player.weaponSwitch.pending(),
         "Commands sent before H acknowledgement must preserve the new authoritative slot");
     placeAtAim(shotgun, {1, 0, 0});
-    submit({{Action::EquipGround, "", ""}});
+    submit({{Action::EquipGround, 0, ""}});
     require(player.weapons.slot() == 2 && player.inventory.placements().at(shotgun).storage == "body/left_shoulder_sling/carry" &&
         player.inventory.placements().at(shotgun).rotation == 90 && !player.inventory.owns(pistol) &&
         scene.groundItems->count() == 1 && groundPose(*scene.groundItems,pistol).entry.item.id() == pistol,
         "H must transfer the target once and drop the previously equipped weapon");
-    submit({{Action::DiscardEquipped, "", ""}});
+    submit({{Action::DiscardEquipped, 0, ""}});
     require(!player.inventory.owns(shotgun) && scene.groundItems->count() == 2,
         "F outside free-hand mode must discard the equipped weapon once");
 }
@@ -2563,7 +2563,7 @@ void serverHandInventory(const std::filesystem::path& asset) {
     submit({{Action::HandPickUp,axe,""}});
     for (int tick = 0; tick < 600 && !player.interaction.grabbing(); ++tick) submit();
     require(player.interaction.grabbing(), "Could not retrieve the reference axe to clear fixture storage");
-    submit({{Action::HandRelease,"",""}}, false);
+    submit({{Action::HandRelease,0,""}}, false);
     require(!player.inventory.owns(axe) && scene.groundItems->count() == 1,
         "Shortcut fixture must release the reference axe before clearing its ground prop");
     scene.groundItems->erase(groundPose(*scene.groundItems,axe).entry.id);
@@ -2575,7 +2575,7 @@ void serverHandInventory(const std::filesystem::path& asset) {
     const auto snapshot = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
     require(snapshot.players[0].handInventoryActive && snapshot.players[0].handAccessRemaining > 0,
         "Retrieval access progress must survive snapshot serialization");
-    submit({{Action::HandRelease,"",""}}, false);
+    submit({{Action::HandRelease,0,""}}, false);
     require(!player.handInventory.active() && player.inventory.placements().at(pistol).storage == original.storage &&
         scene.groundItems->count() == 0, "Releasing before retrieval completes must cancel safely on the server");
     submit({{Action::HandPickUp,pistol,""}});
@@ -2583,7 +2583,7 @@ void serverHandInventory(const std::filesystem::path& asset) {
     require(player.interaction.grabbing() && scene.groundItems->count() == 1,
         "Completed network retrieval must create a physical grip exactly once");
     for (int tick = 0; tick < 10; ++tick) submit(); // Drawer closed; left remains held.
-    submit({{Action::HandStore,"",""}}, false);
+    submit({{Action::HandStore,0,""}}, false);
     require(!player.handInventory.active() && scene.groundItems->count() == 0 &&
         player.inventory.placements().at(pistol).storage == original.storage && player.weapons.state(0).loaded == 12,
         "Returning a continuous network grip must restore its original placement and magazine");
@@ -2598,7 +2598,7 @@ void serverHandInventory(const std::filesystem::path& asset) {
         "Interrupted input must put the retrieved weapon back in its reserved slot with its magazine");
     submit({{Action::HandPickUp,pistol,""}});
     for (int tick = 0; tick < 120 && !player.interaction.grabbing(); ++tick) submit();
-    submit({{Action::HandRelease,"",""}}, false);
+    submit({{Action::HandRelease,0,""}}, false);
     require(!player.inventory.owns(pistol) && !player.weapons.state(0).owned && scene.groundItems->count() == 1,
         "Network release must commit physical ownership exactly once");
     const auto released = world.snapshot(id);
@@ -2606,14 +2606,14 @@ void serverHandInventory(const std::filesystem::path& asset) {
         "A completed physical drop must publish a reconciliable inventory snapshot");
     submit();
     require(player.interaction.grabbing(), "A released item must be grabbable through normal world interaction");
-    submit({{Action::HandStore,"",""}}, false);
+    submit({{Action::HandStore,0,""}}, false);
     require(scene.groundItems->count() == 0 && player.inventory.placements().at(pistol).storage ==
         "body/hip_holster/holster", "A regrabbed pistol must return through the drawer into the free holster");
     scene.groundItems->place(*player.inventory.find(pistol), 0, viewer::WeaponItem{0,12,0},
         player.camera.position() + player.camera.direction() * .7f);
     submit();
     require(player.interaction.grabbing(), "Could not grab the duplicate equipment rejection fixture");
-    submit({{Action::HandStore,"",""}}, false);
+    submit({{Action::HandStore,0,""}}, false);
     require(scene.groundItems->count() == 1 && player.handInventory.rejectedStores() == 1,
         "A rejected authoritative return must keep the world item and publish feedback");
     const auto rejectionBytes = encode(world.snapshot(id));

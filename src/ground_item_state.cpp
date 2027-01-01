@@ -6,7 +6,7 @@
 #include <stdexcept>
 
 namespace viewer {
-Item restoreItemDefinition(const PlayerInventory& catalog,const std::string& id,const std::string& prototype,
+Item restoreItemDefinition(const PlayerInventory& catalog,ItemId id,const std::string& prototype,
     const std::optional<CraftedItemData>& crafted) {
     if (crafted) {
         if (crafted->id!=id || crafted->prototype!=prototype) throw std::runtime_error("Custom item identity disagrees with transfer");
@@ -14,7 +14,7 @@ Item restoreItemDefinition(const PlayerInventory& catalog,const std::string& id,
     }
     const auto* definition=catalog.definition(prototype);
     if (!definition) throw std::runtime_error("Unknown item prototype");
-    return definition->renamed(id);
+    return definition->withId(id);
 }
 
 GroundItemState captureGroundItem(const GroundItemPose& pose) {
@@ -37,14 +37,13 @@ GroundItemPose restoreGroundItem(const PlayerInventory& catalog, const GroundIte
         throw std::runtime_error("Liquid fill disagrees with ground item type");
     if (entry.liquidFillLitres) item=item.withLiquidFill(*entry.liquidFillLitres);
     if (entry.tagState) item=item.withTagState(*entry.tagState);
-    const auto* prototype=catalog.definition(entry.prototype);
     if (entry.quantity > static_cast<std::uint32_t>(item.inventory().maxStack) ||
         (item.inventory().stackable && entry.quantity==0) ||
         (entry.slot == 255) != (item.inventory().type!="weapon") ||
         (item.hasTag("canopy") ? entry.panels.size()!=Canopy::panelCount : !entry.panels.empty()) ||
         (entry.crafted && entry.quantity!=0) ||
-        (entry.slot != 255 && (!prototype || entry.slot>=weaponIds.size() || prototype->id() != weaponIds.at(entry.slot) ||
-            entry.loaded > static_cast<std::uint32_t>(prototype->gameplay().magazineCapacity))))
+        (entry.slot != 255 && (entry.slot>=weaponIds.size() || item.prototype() != weaponIds.at(entry.slot) ||
+            entry.loaded > static_cast<std::uint32_t>(item.gameplay().magazineCapacity))))
         throw std::runtime_error("Invalid ground item definition");
     std::optional<WeaponItem> weapon;
     if (entry.slot != 255) weapon = WeaponItem{entry.slot, static_cast<int>(entry.loaded), entry.readyAt};

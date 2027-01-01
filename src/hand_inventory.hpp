@@ -10,7 +10,7 @@ namespace viewer {
 class HandInventory {
 public:
     explicit HandInventory(PlayerInventory& inventory) : inventory_(inventory), drag_(inventory) {}
-    bool begin(const std::string& item, bool crafting = false);
+    bool begin(ItemId item, bool crafting = false);
     bool finishCraftingPlacement(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons);
     void update(double dt, const Camera& camera, PlayerInteraction& interaction,
                 BoxLayer& boxes, GroundItems& ground, Weapons& weapons, const CollisionWorld& collision);
@@ -22,7 +22,7 @@ public:
     void release(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons);
     // Roll back an unfinished inventory retrieval when network controls go idle.
     void interrupt(PlayerInteraction& interaction, GroundItems& ground, Weapons& weapons);
-    bool active() const { return !item_.empty(); }
+    bool active() const { return item_ != 0; }
     double remaining() const { return remaining_; }
     double duration() const { return duration_; }
     std::uint32_t rejectedStores() const { return rejectedStores_; }
@@ -31,7 +31,7 @@ private:
     void syncLiquidFill(const GroundItems& ground);
     PlayerInventory& inventory_;
     InventoryDrag drag_;
-    std::string item_;
+    ItemId item_{};
     std::optional<std::uint64_t> groundId_;
     double remaining_ = 0, duration_ = 0;
     std::uint32_t rejectedStores_ = 0; // Counts failed returns of held equippable items.
