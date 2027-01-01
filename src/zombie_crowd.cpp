@@ -67,6 +67,26 @@ const ZombieCrowd::Push* ZombieCrowd::push(std::size_t id) const {
     return bodies_[push.against].present ? &push : nullptr;
 }
 
+void ZombieCrowd::visitContacts(std::size_t id, const std::function<void(std::size_t)>& visit) const {
+    if (id >= bodies_.size() || !bodies_[id].present) return;
+    const auto& body = bodies_[id];
+    constexpr float reach = 2 * bodyRadius + .05f;
+    static_assert(reach < cellSize);
+    std::size_t checks = 0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int z = -1; z <= 1; ++z) {
+            const auto cell = cells_.find({body.cell.x + x, body.cell.z + z});
+            if (cell == cells_.end()) continue;
+            for (const auto other : cell->second) {
+                if (other == id) continue;
+                if (++checks > neighborBudget) return;
+                const auto delta = bodies_[other].feet - body.feet;
+                if (glm::dot(delta, delta) <= reach * reach) visit(other);
+            }
+        }
+    }
+}
+
 void ZombieCrowd::recordPush(std::size_t id, std::size_t contact, glm::vec2 effort) {
     auto& index = bodies_[id].pushIndex;
     const auto* previous = push(id);

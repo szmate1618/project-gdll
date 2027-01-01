@@ -555,6 +555,22 @@ void streetInvestigation() {
     }
 
     scene.doors.reset();
+    // This investigator has no attack clips. With a sealed entrance it
+    // must eventually leave the threshold clear, even across route retries.
+    auto blocked = investigator(scene, street, upstairs);
+    bool reached = false, withdrew = false;
+    for (int tick = 0; tick < 65 * 60 && blocked.behaviors.find(0); ++tick) {
+        clock.advance(dt);
+        blocked.updateBehavior(dt, absent, scene.world);
+        const auto z = blocked.instances[0].restRoot[3].z;
+        require(z > 6, "Recovery cannot bypass a sealed entrance");
+        reached |= z < 7;
+        withdrew |= reached && z > 7.5f;
+        if (const auto* b = blocked.behaviors.find(0))
+            require(b->target == upstairs, "The original upstairs evidence must survive repositioning");
+    }
+    require(withdrew && !blocked.behaviors.find(0), "An inaccessible route must release a distant investigator");
+
     auto closed = investigator(scene, street, upstairs);
     for (int tick = 0; tick < 480; ++tick) {
         clock.advance(dt);

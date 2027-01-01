@@ -306,9 +306,15 @@ int breachTicks(int count) {
     scene.zombies.attachPhysics(scene.physics);
     viewer::PhysicsScene physics(scene.physics, scene.world, {-30, 0, -30}, {30, 3, 30});
     viewer::ZombieDoorCollision blockers(scene.physics);
+    bool activeAtBack = false;
     for (int tick = 1; tick <= 50 * 60; ++tick) {
         scene.stepAttack(physics, blockers);
-        if (scene.doors.restraint(0).broken) return tick;
+        const auto* back = scene.zombies.behaviors.find(count - 1);
+        activeAtBack |= back && back->investigation.activeAt > 3.;
+        if (scene.doors.restraint(0).broken) {
+            require(activeAtBack, "Physical strikes must keep the attacker and the back of the line interested");
+            return tick;
+        }
     }
     throw std::runtime_error("Door failed to yield in the single-file pursuit fixture");
 }
@@ -322,11 +328,14 @@ void walkingAloneCannotBreach() {
         scene.zombies.assets[0].attackLeftClip.reset();
         scene.zombies.assets[0].attackRightClip.reset();
         scene.player.feet.z = -5;
-        addZombie(scene.zombies, {0, 0, start}, ZombieState::investigating, {0, 0, -4});
+        addZombie(scene.zombies, {0, 0, start}, ZombieState::chasing, {0, 0, -4});
         viewer::ZombieDoorCollision blockers(scene.physics);
         scene.doors.activateNear({0, 0, 0});
         const auto initial = scene.doors.restraint(0).maxFlexMeters;
         for (int tick = 0; tick < 40 * 60; ++tick) {
+            // Keep the walker pressing for the full load test. A stale
+            // investigation would now back away from the test panel.
+            scene.zombies.behaviors.find(0)->targetObservedSeconds = viewer::SimulationClock::instance().seconds();
             scene.step();
             scene.physics->step(dt, [&](float) { blockers.prepare(scene.doors, scene.zombies, scene.world); });
             require(!scene.zombies.instances[0].attackClip,
@@ -337,6 +346,25 @@ void walkingAloneCannotBreach() {
         require(!scene.doors.restraint(0).broken && scene.doors.restraint(0).maxFlexMeters == initial,
                 "A lone walker without a strike must not stretch the door restraint");
     }
+}
+
+void missedSwingsExpire() {
+    DoorScene scene;
+    scene.player.feet.z = -5;
+    addZombie(scene.zombies, {0, 0, 2}, ZombieState::investigating, {0, 0, -4});
+    // This asset plays its attack but has no physical arm contacts.
+    int swings = 0;
+    bool attacking = false;
+    for (int tick = 0; tick < 60 * 60; ++tick) {
+        scene.step();
+        const auto& actor = scene.zombies.instances[0];
+        if (actor.attackClip && !attacking) ++swings;
+        attacking = actor.attackClip != 0;
+        require(actor.restRoot[3].z > .3f, "Recovery crossed a closed panel");
+        if (scene.zombies.behaviors.find(0)->state == ZombieState::idle) break;
+    }
+    require(swings >= 2 && !attacking && scene.zombies.behaviors.find(0)->state == ZombieState::idle,
+            "Repeated swing starts without physical contact must eventually stop");
 }
 
 // Measure the actual first-step deflection of a fresh panel. Use a fixed
@@ -508,6 +536,7 @@ int main(int argc, char** argv) {
             std::cout << "Checked all door swings on " << checked << " prepared models\n";
         }
         walkingAloneCannotBreach();
+        missedSwingsExpire();
         localPressure();
         const auto solo = breachTicks(1), packed = breachTicks(8);
         require(packed > 4 * 60 && packed + 60 < solo,

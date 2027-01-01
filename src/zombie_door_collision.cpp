@@ -6,6 +6,7 @@
 #include "door_layer.hpp"
 #include "box_layer.hpp"
 #include "physics_world.hpp"
+#include "simulation_clock.hpp"
 
 #include <box3d/box3d.h>
 #include <algorithm>
@@ -53,10 +54,10 @@ struct ZombieDoorCollision::Impl {
         return false;
     }
 
-    void updateBrace(Entry& entry, DoorLayer& doors, const ZombieLayer& zombies, std::size_t id,
+    void updateBrace(Entry& entry, DoorLayer& doors, ZombieLayer& zombies, std::size_t id,
                      const CollisionWorld& scene) {
         const auto& z = zombies.instances[id];
-        const auto* behavior = zombies.behaviors.find(id);
+        auto* behavior = zombies.behaviors.find(id);
         const auto chest = entry.feet + glm::vec3(0, 1.2f, 0);
         const auto forward = glm::vec3(z.restRoot[2]);
         const bool holding = behavior && behavior->doorContact && !behavior->perceptionSuspended &&
@@ -83,6 +84,7 @@ struct ZombieDoorCollision::Impl {
             const auto part = z.attackClip == 1 ? RagdollPart::lowerArmLeft : RagdollPart::lowerArmRight;
             if (pressingDoor(zombies.physics_->world.bodyId(z.ragdollHandle, part), doors, hit->door)) {
                 entry.lastStrike = z.attackRevision;
+                behavior->investigation.struck(SimulationClock::instance().seconds());
                 entry.planted = hit->door;
                 entry.followThrough = bashSteps;
             }

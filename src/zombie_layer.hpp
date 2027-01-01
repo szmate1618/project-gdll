@@ -206,7 +206,7 @@ struct ZombieLayer {
     std::size_t explode(glm::vec3 origin, float radius, double animationSeconds, const CollisionWorld& world);
     const ZombieShootingStats& shootingStats() const { return shootingStats_; }
     // Silent noise at a world position, with a source level in dB at one meter.
-    // Only idle, living zombies already in the behavior pool can hear it.
+    // Only existing listeners in the behavior pool can react.
     void makeNoise(glm::vec3 position, float decibels);
     void makeNoise(const NoiseEvent& noise);
     // Bounded presentation notifications, independent of AI noise propagation.

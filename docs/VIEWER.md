@@ -2746,8 +2746,33 @@ policy, and midnight actors ignore hearing before activation.
 
 An investigator searching along a fence listens for new sounds using the same
 rules as an idle zombie once its last evidence is at least **3 seconds** old.
-A fresh sighting takes priority. Radio listeners, door attackers and indoor
-searchers retain their own responses.
+Other investigators can do the same after **3 seconds** without progress or
+fresh evidence. Following a sound in the same building still takes precedence.
+A fresh sighting interrupts recovery. Radio listeners, swings in progress
+and timed room searches retain their own behavior.
+
+**Stalled investigations** can involve an occupied position, an object or
+an inaccessible route. [Recovery](../src/zombie_investigation_recovery.cpp) tracks net
+movement of **1.25 m** in any horizontal direction. A confirmed physical
+strike also counts. Starting an attack or pushing a stationary body does
+not. A blocked investigator can inherit the original time of the blocker's
+last activity. In a packed queue, bodies within **5 cm** of contact also
+share this time, even while waiting without a push. A circular queue
+cannot keep itself interested by passing the same time around.
+
+Within **1 m** horizontally of the goal, an investigator gives others room
+after **7–11 seconds** without progress. Farther away it waits **20–24
+seconds** to allow for traffic, backs up to **1.5 m** and retries the route
+for **20 seconds**. If that fails, it withdraws again. The investigator
+looks around for **3–5 seconds** before returning to idle. Movement uses
+normal collision checks and the retreat leaves the remembered position intact.
+Fence detours retain their own deadline.
+
+After **four minutes** within **3 m** horizontally of the same spot,
+shuffling, strikes and borrowed activity stop renewing interest. The normal
+recovery sequence can then run. This allows for doors that take minutes to
+break. If changing attack timing, restraint strength or queue spacing, check
+slow breaches and congested stair landings alongside sealed routes.
 
 Once a second, active idle zombies listen for [car radios](AUDIO.md#car-radio).
 They walk to the closest audible car, face it and wait beside it. They stop

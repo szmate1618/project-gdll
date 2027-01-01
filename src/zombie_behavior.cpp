@@ -362,6 +362,12 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
             detour = fence.waypoint;
         }
     } else behavior.fence = {};
+    const auto recovery = recoverInvestigation(behavior, instance, now, seconds, world, crowd);
+    if (recovery == InvestigationStep::finished) {
+        changeState(behavior, ZombieState::idle, now);
+        stopZombieLocomotion(instance);
+    }
+    if (recovery != InvestigationStep::proceed) return true;
     if (houseRoute && !detour) {
         behavior.flanking.cancel();
         arrived = searching ? houses.stepSearch(behavior, instance, seconds, now, world, crowd, doorContact, &asset) :
@@ -554,6 +560,7 @@ void ZombieLayer::interruptForStagger(std::size_t id, std::optional<std::uint32_
     behavior.sight = ZombieSight::none;
     behavior.flanking.cancel();
     behavior.fence = {};
+    behavior.investigation = {};
     if (behavior.state == ZombieState::attacking) changeState(behavior, ZombieState::chasing, now);
     if (source == collisionPlayers_.end()) return;
 
@@ -593,19 +600,22 @@ void ZombieLayer::makeNoise(const NoiseEvent& noise) {
         const bool hiding = behavior->state == ZombieState::hiding;
         const bool following = (behavior->state == ZombieState::houseInvestigating ||
                                 behavior->state == ZombieState::searching) && behavior->sight == ZombieSight::none;
-        const bool atFence = behavior->state == ZombieState::investigating && behavior->fence.active() &&
-                             behavior->sight == ZombieSight::none && now - behavior->targetObservedSeconds >= 3.;
-        if (behavior->state != ZombieState::idle && !hiding && !following && !atFence) continue;
+        const bool stalled = (behavior->state == ZombieState::investigating ||
+                              behavior->state == ZombieState::houseInvestigating) &&
+            behavior->sight == ZombieSight::none && !behavior->radioStopDistance &&
+            behavior->lunge.phase == ZombieLunge::Phase::ready && now - behavior->targetObservedSeconds >= 3. &&
+            (behavior->fence.active() || behavior->investigation.stalled(now));
+        if (behavior->state != ZombieState::idle && !hiding && !following && !stalled) continue;
         if (hiding && glm::dot(behavior->lookDirection, behavior->lookDirection) > 0) continue;
         auto& instance = instances[id];
         if (instance.removed || instance.ragdoll || instance.asset >= assets.size()) continue;
         const auto feet = glm::vec3(instance.restRoot[3]);
         if (noiseLevelAt({position, decibels}, feet) < zombieHearingThresholdDecibels) continue;
-        if (following) {
-            if (!houseInvestigations_.followNoise(*behavior, feet, position, now)) continue;
+        if (following && houseInvestigations_.followNoise(*behavior, feet, position, now)) {
             if (auto* trace = ZombieTrace::active) trace->record(*behavior, ZombieTrace::Event::follow, nullptr, nullptr, &noise);
             continue; // Updating a trail does not replay the initial hearing reaction.
         }
+        if (following && !stalled) continue;
         const glm::vec2 offset(position.x - feet.x, position.z - feet.z);
         const float distance = glm::length(offset);
         const bool investigate = !hiding && investigateNoise(id, sequence);
@@ -616,6 +626,7 @@ void ZombieLayer::makeNoise(const NoiseEvent& noise) {
         if (!hiding) {
             if (investigate) {
                 behavior->fence = {};
+                if (glm::distance(position, behavior->target) > 1.f) behavior->investigation = {};
                 behavior->target = position;
                 behavior->targetVelocity = glm::vec2(0);
                 behavior->targetObservedSeconds = now;
@@ -853,6 +864,7 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
         const bool claimed = stepBehavior(behavior, instance, assets[instance.asset], selectedPlayer, world,
                      seconds, now, animationSeconds, staggerPerception_, behaviorStats_, crowd_, houseInvestigations_, players,
                      scenarioFallback, attackHits_, attackNoises_);
+        trackInvestigation(behavior, glm::vec3(instance.restRoot[3]), now, crowd_, behaviors);
         if (auto* trace = ZombieTrace::active) {
             if (behavior.state != previousState || behavior.perceptionSuspended != suspended)
                 trace->record(behavior, ZombieTrace::Event::state);

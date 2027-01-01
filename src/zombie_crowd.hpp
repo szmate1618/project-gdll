@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -50,6 +51,9 @@ public:
     // Borrowed until the next movement or membership change.
     struct Push { std::size_t from, against; glm::vec2 effort; };
     const Push* push(std::size_t id) const;
+    // Bodies within 5 cm of contact, including stationary neighbours that
+    // need no collision correction this step. Bounded by neighborBudget.
+    void visitContacts(std::size_t id, const std::function<void(std::size_t)>& visit) const;
     // Preferred unit X/Z direction for direct pursuit. targetOffset is in
     // meters from the indexed feet. Uses only local body positions, with a
     // stable ID-based passing side; no visibility or scene queries. Collision

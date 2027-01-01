@@ -130,6 +130,7 @@ bool ZombieHouseInvestigation::followNoise(ZombieBehavior& behavior, glm::vec3 f
         auto path = graph->route(feet, sound, nullptr, travel);
         if (path.points.empty()) return false;
         route.replacePath(std::move(path));
+        behavior.investigation = {};
         route.pursuit = false;
     }
     if (behavior.state == ZombieState::searching && route.next == route.path.points.size()) {
