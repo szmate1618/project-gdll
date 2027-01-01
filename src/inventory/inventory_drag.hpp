@@ -38,11 +38,13 @@ public:
     bool advance(double seconds);
     void cancel();
     // Commit the swap chain and relinquish the held item to the world.
+    bool canRelease() const;
     bool release(bool thrown = false);
     // Assignment may restore a simple pickup, never roll back a completed swap.
     bool canAssignShortcut() const;
 private:
     void completePlacement();
+    void finish(bool restoreOriginal);
     PlayerInventory& inventory_;
     std::optional<std::map<ItemId, ItemPlacement>> originalPlacements_;
     std::optional<PendingInventoryPlacement> pending_;

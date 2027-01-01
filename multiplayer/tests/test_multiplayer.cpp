@@ -2166,6 +2166,71 @@ void serverMedical(const std::filesystem::path& asset) {
     for (int tick = 0; tick < 60; ++tick) world.step();
     require(player.vitals.health() > before, "The authoritative world must advance base health regeneration");
 }
+void serverReloadDuringMove(const std::filesystem::path& asset) {
+    using namespace multiplayer;
+    using Action = viewer::InventoryDragActionKind;
+    Options options; options.map = asset; options.trees = options.forests = options.birds = false;
+    options.zombieCount = options.dogCount = 0;
+    for (bool holdReserve : {true, false}) {
+        Scene scene(options);
+        World world(scene);
+        const auto id = world.join();
+        const auto& player = world.players().at(id);
+        Command command; command.slot = 5;
+        const auto send = [&] {
+            ++command.sequence;
+            const auto bytes = encode(Commands{{command}});
+            world.submit(id, std::get<Commands>(decode(bytes.data(), bytes.size())));
+            world.step();
+        };
+        send();
+        for (int i = 0; i < 1200 && player.weapons.slot() != 5; ++i) world.step();
+        command.left = true;
+        send();
+        const auto plan = viewer::planWeaponReload(player.weapons.equipped(), player.inventory);
+        require(plan && player.weaponReload.pending(), "Server did not start automatic retrieval");
+        const auto picked = holdReserve ? plan->source : player.weapons.state(0).itemId;
+        auto replica = player.inventory;
+        viewer::InventoryDrag local(replica);
+        require(local.pickUp(picked), "Client could not predict the pickup");
+        command.left = false;
+        command.inventoryActions = {{Action::PickUp, picked, ""}};
+        send();
+        for (int i = 0; i < 250 && player.weaponReload.pending(); ++i) world.step();
+        require(player.inventory.held() && player.inventory.held()->item == picked &&
+                player.weapons.equipped().loaded == 1 && !player.inventory.owns(plan->source),
+                "Retrieval must consume the bottle without ending the move");
+        const auto bytes = encode(world.snapshot(id));
+        const auto snapshot = std::get<Snapshot>(decode(bytes.data(), bytes.size()));
+        const auto& state = snapshot.players.front();
+        const auto source = std::find(state.ammoItemIds.begin(), state.ammoItemIds.end(), plan->source);
+        require(state.inventoryDragging && !state.inventoryState && source != state.ammoItemIds.end() &&
+                state.ammoQuantities.at(source - state.ammoItemIds.begin()) == 0,
+                "The moving player needs the consumed ID before a complete inventory can arrive");
+        applyInventoryQuantities(replica, state);
+        applyInventoryQuantities(replica, state);
+        require(!replica.owns(plan->source) && replica.placeholders().size() == 1 &&
+                replica.ammoCount("molotovs") == 1, "Repeated updates consumed a second bottle");
+        rejects([&] { captureInventory(player.inventory); }, "Captured a move in progress as a complete inventory");
+        const auto other = world.join();
+        for (const auto& peer : world.snapshot(other).players)
+            require(std::find(peer.ammoItemIds.begin(), peer.ammoItemIds.end(), plan->source) == peer.ammoItemIds.end(),
+                    "A peer received private inventory placeholders");
+        if (holdReserve) {
+            command.inventoryActions = {{Action::Cancel, picked, ""}};
+            send();
+        } else world.interruptConnection(id);
+        local.cancel();
+        const auto settled = world.snapshot(id);
+        const auto& own = *std::find_if(settled.players.begin(), settled.players.end(), [&](const auto& p) { return p.id == id; });
+        require(!own.inventoryDragging && own.inventoryState &&
+                std::find(own.ammoItemIds.begin(), own.ammoItemIds.end(), plan->source) == own.ammoItemIds.end() &&
+                player.inventory.placeholders().empty() && !player.inventory.placements().count(plan->source) &&
+                applyInventory(replica, scene.initialInventory, *own.inventoryState) && !replica.owns(plan->source) &&
+                replica.owns(player.weapons.state(0).itemId) && own.loaded == 1,
+                "Cancellation or disconnection left a stale placement or reversed the reload");
+    }
+}
 void serverInventoryAmmo(const std::filesystem::path& asset) {
     using namespace multiplayer;
     using Action = viewer::InventoryDragActionKind;
@@ -2699,6 +2764,7 @@ int main(int argc, char** argv) {
         for (auto crossing : {Crossing::jump, Crossing::run, Crossing::climb, Crossing::ledge})
             vaultPrediction(argv[1], crossing);
         remotePostureInterpolation(argv[1]); bindingPreviewMatchesDisplayedProps(argv[1]); triggerResets(argv[1]); serverCommands(argv[1]); replicationViewOrdering(argv[1]); catchUpWeapons(argv[1]); queuedInputTimeout(argv[1]); inputRecovery(argv[1]); serverObjectHandling(argv[1]); serverCraftingGestures(argv[1]); serverBindingSnapshots(argv[1]); serverAutomaticObjectThrows(argv[1]); temporaryObjectHandling(argv[1]); serverGrenades(argv[1]); serverMolotov(argv[1]); serverMolotov(argv[1],true); serverChargedGrenades(argv[1]); serverUndergrowth(argv[1]); serverMedical(argv[1]); serverInventoryAmmo(argv[1]); serverGroundInventory(argv[1]); serverGroundShortcuts(argv[1]); serverHandInventory(argv[1]);
+        serverReloadDuringMove(argv[1]);
         serverDrowning(argv[1]);
         serverEditableHotbar(argv[1]);
         otherPlayersPistol(argv[1], PistolPickup::Store);

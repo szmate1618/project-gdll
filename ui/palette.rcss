@@ -117,6 +117,7 @@ body.loadout { background-color: #2b2d2fed; }
 }
 .action-slot:hover { background-color: #f5f6f21a; border-color: #f5f6f2b0; }
 .storage-item:hover { background-color: #f5f6f242; border-color: #ff938c; }
+.storage-item.placeholder, .inventory-ghost.placeholder { background-color: #f5f6f208; opacity: 0.65; }
 
 #map-layers input { background-color: #232527; }
 #map-layers label:hover { background-color: #f5f6f214; }

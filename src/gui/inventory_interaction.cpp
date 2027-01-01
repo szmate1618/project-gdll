@@ -82,6 +82,18 @@ bool InventoryInteraction::assignShortcut(int slot) {
 void InventoryInteraction::refresh() {
     destinationGrid_ = nullptr;
     populateInventory(document_, inventory_);
+    displayedItemCount_ = inventory_.items().size();
+    if (drag_.pending()) {
+        // A reload may replace an item with a frame while the placement
+        // timer is running. Keep the ghost anchored to the rebuilt grid.
+        Rml::ElementList grids;
+        document_.GetElementsByClassName(grids, "storage-grid");
+        for (auto* grid : grids)
+            if (grid->GetAttribute<Rml::String>("data-storage", "") == drag_.pending()->destination.storage) {
+                destinationGrid_ = grid;
+                break;
+            }
+    }
     populateActionHotbar(document_, inventory_);
     details();
     document_.UpdateDocument();
@@ -142,7 +154,7 @@ void InventoryInteraction::rotate(int turns) {
     }
     if (!drag_.held() || drag_.pending()) return;
     const auto& held = *drag_.held();
-    const auto rectangle = inventoryRectangle(inventory_.items().at(held.item), {"", 0, 0, held.rotation});
+    const auto rectangle = inventoryRectangle(inventory_.layoutItem(held.item), {"", 0, 0, held.rotation});
     const int oldX = anchorX_, oldY = anchorY_;
     if (turns > 0) { anchorX_ = rectangle.height - 1 - oldY; anchorY_ = oldX; }
     else { anchorX_ = oldY; anchorY_ = rectangle.width - 1 - oldX; }
@@ -161,6 +173,8 @@ void InventoryInteraction::ghost() {
         hint("Click to move · Scroll to rotate · Right-click to cancel");
         return;
     }
+    const auto held = groundHeld_ ? HeldInventoryItem{groundHeld_->item.id(), groundRotation_} : *drag_.held();
+    const bool placeholder = !groundHeld_ && inventory_.placeholders().count(held.item);
     const auto hovered = hit();
     InventoryDropCheck check;
     float left = x_ - anchorX_ * cellWidth_, top = y_ - anchorY_ * cellHeight_;
@@ -180,11 +194,14 @@ void InventoryInteraction::ghost() {
         left = hovered.left + (hovered.x - anchorX_) * cellWidth_;
         top = hovered.top + (hovered.y - anchorY_) * cellHeight_;
         if (groundHeld_) check.result = canTake(hovered) || hovered.storage == "ground" ? InventoryDrop::Free : InventoryDrop::Rejected;
-        else if (hovered.storage == "ground") check.result = ground_ ? InventoryDrop::Free : InventoryDrop::Rejected;
+        else if (hovered.storage == "ground") check.result = ground_ && drag_.canRelease() ? InventoryDrop::Free : InventoryDrop::Rejected;
         else check = drag_.preview(hovered.storage, hovered.x - anchorX_, hovered.y - anchorY_);
     }
     // Mirror the same drop check in text so color is never the only cue.
-    if (drag_.pending()) hint("Placing item · Right-click to cancel");
+    if (drag_.pending()) hint(placeholder ? "Placing empty frame · Right-click to cancel" : "Placing item · Right-click to cancel");
+    else if (placeholder && check.result == InventoryDrop::Free) hint("Consumed · Click to finish the move");
+    else if (placeholder && check.result == InventoryDrop::Swap) hint("Consumed · Click to swap the empty frame");
+    else if (placeholder) hint("Consumed · Place in storage or right-click to cancel");
     else if (hovered.shortcut >= 0 && check.result == InventoryDrop::Free) hint("Assign to shortcut");
     else if (hovered.storage.empty()) hint("Choose a destination · Right-click to cancel");
     else if (check.result == InventoryDrop::Rejected) hint("Cannot place here · Scroll to rotate");
@@ -192,17 +209,17 @@ void InventoryInteraction::ghost() {
     else if (check.result == InventoryDrop::Merge) hint("Click to merge stacks");
     else if (hovered.storage == "ground") hint(groundHeld_ ? "Click to leave on ground" : "Click to drop on ground");
     else hint("Click to place · Scroll to rotate");
-    const auto held = groundHeld_ ? HeldInventoryItem{groundHeld_->item.id(), groundRotation_} : *drag_.held();
-    const auto& item = groundHeld_ ? groundHeld_->item : inventory_.items().at(held.item);
+    const auto& item = groundHeld_ ? groundHeld_->item : inventory_.layoutItem(held.item);
     const auto rectangle = inventoryRectangle(item, {"", 0, 0, held.rotation});
     ghost_->SetProperty("display", "block");
     ghost_->SetClass("valid", check.result == InventoryDrop::Free || check.result == InventoryDrop::Merge);
     ghost_->SetClass("swap", check.result == InventoryDrop::Swap);
     ghost_->SetClass("placing", bool(drag_.pending()));
+    ghost_->SetClass("placeholder", placeholder);
     for (const auto& property : {std::pair{Rml::PropertyId::Left, left}, {Rml::PropertyId::Top, top},
             {Rml::PropertyId::Width, rectangle.width * cellWidth_}, {Rml::PropertyId::Height, rectangle.height * cellHeight_}})
         ghost_->SetProperty(property.first, Rml::Property(property.second, Rml::Unit::PX));
-    const auto markup = itemPreviewMarkup(groundHeld_ ? groundHeld_->id : held.item,held.rotation,bool(groundHeld_)) +
+    const auto markup = placeholder ? "" : itemPreviewMarkup(groundHeld_ ? groundHeld_->id : held.item,held.rotation,bool(groundHeld_)) +
         (item.inventory().stackable ? "<span class='storage-item-quantity'>" +
             (item.inventory().quantityUnit == "m" ? std::string("m") :
                 formatItemQuantity(item.inventory(), groundHeld_ ? groundHeld_->quantity : inventory_.quantity(held.item))) + "</span>" : "");
@@ -256,6 +273,7 @@ void InventoryInteraction::process(const std::vector<HudPointerEvent>& events, i
     feet_ = feet; forward_ = forward;
     const double elapsed = advanceTime ? elapsedSinceUpdate(seconds) : 0;
     refreshGround();
+    if (displayedItemCount_ != inventory_.items().size()) refresh();
     refreshInventoryQuantities(document_, inventory_, weapons_);
     bool advancePending = bool(drag_.pending());
     const auto updatePointer = [&] {

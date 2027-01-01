@@ -953,6 +953,53 @@ int main(int argc, char** argv) {
                 transfer(viewer::bodyStorageReference(belt.id, slot.id));
             transfer("body/tactical_vest/upper_left");
         }
+        // A reload can consume the target of an already confirmed swap.
+        {
+            auto inventory = viewer::loadPlayerInventory(std::filesystem::path(VIEWER_HUD_DIR).parent_path());
+            viewer::Hud hud(VIEWER_HUD_DIR, inventory);
+            viewer::HudState page;
+            page.screen = viewer::HudScreen::Inventory;
+            const auto draw = [&] { clear(); hud.draw(page, 1280, 720); checkState(); };
+            const auto click = [&](Rml::Vector2f point) {
+                hud.pointerMove(point.x / 1280, point.y / 720);
+                hud.pointerButton(0, true); hud.pointerButton(0, false); draw();
+            };
+            draw();
+            auto* doc = bodyGrid(holster)->GetOwnerDocument();
+            const auto corner = [&](viewer::ItemId id) {
+                auto* item = doc->GetElementById("quantity-" + std::to_string(id))->GetParentNode();
+                return item->GetAbsoluteOffset(Rml::BoxArea::Content) + Rml::Vector2f(5, 5);
+            };
+            const auto spare = loadoutId("molotovs_1"), source = loadoutId("molotovs_2");
+            const auto front = corner(spare), top = corner(source);
+            // Rotate around the top-left grabbed cell to keep that cell under the pointer.
+            click(front); hud.mouseWheel(-1); click(top);
+            require(inventory.held() && inventory.held()->item == spare && inventory.consume(source, 1),
+                    "Could not consume the swap target");
+            hud.pointerMove(.75f, .6f); page.seconds += .2; draw();
+            Rml::ElementList frames;
+            doc->GetElementsByClassName(frames, "placeholder");
+            require(frames.size() == 1 && frames.front()->IsClassSet("storage-item") &&
+                    frames.front()->GetInnerRML().empty(), "A consumed reserve must show an empty grid frame");
+            page.seconds += 5; draw();
+            frames.clear(); doc->GetElementsByClassName(frames, "placeholder");
+            require(inventory.held() && inventory.held()->item == source && frames.size() == 1 &&
+                    frames.front()->IsClassSet("inventory-ghost") && frames.front()->GetInnerRML().empty() &&
+                    doc->GetElementById("inventory-help")->IsVisible() &&
+                    doc->GetElementById("inventory-type")->GetInnerRML() == "Consumed" &&
+                    doc->GetElementById("inventory-quantity")->GetInnerRML() == "0" &&
+                    doc->GetElementById("inventory-item-preview")->GetInnerRML().empty(),
+                    "The displaced frame must follow the pointer without a bottle or fuel");
+            if (argc > 1) capture((std::string(argv[1]) + "-consumed.ppm").c_str(), pixels(1280, 720), 1280, 720);
+            hud.mouseWheel(1); click(front);
+            page.screen = viewer::HudScreen::Gameplay; draw();
+            require(inventory.held() && inventory.placeholders().count(source),
+                    "A confirmed placement must retain its empty frame while hidden");
+            page.seconds += 5; draw();
+            require(!inventory.held() && inventory.placeholders().empty() && !inventory.placements().count(source) &&
+                    inventory.placements().at(spare).storage == "backpack/tactical_backpack/top_quick_access",
+                    "Hidden completion must retire the frame and commit the real item");
+        }
         // A new ankle pocket uses an ordinary storage reference.
         // The wheel must remain available for rotation during a long transfer.
         {

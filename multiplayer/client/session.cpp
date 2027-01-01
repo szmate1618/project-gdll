@@ -1419,16 +1419,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                         in.actions = viewer::actionShortcuts(*inventory);
                         if (layoutChanged && in.hud) in.hud->refreshInventoryLayout();
 #endif
-                    } else if (inventory && !p.ammoQuantities.empty()) {
-                        // IDs keep live quantities attached to the correct
-                        // stacks while ownership changes await acknowledgement.
-                        if (p.ammoItemIds.size() != p.ammoQuantities.size()) throw std::runtime_error("Invalid authoritative ammo IDs");
-                        for (std::size_t index=0; index<p.ammoItemIds.size(); ++index) {
-                            const auto& itemId=p.ammoItemIds[index];
-                            if (inventory->owns(itemId) && !inventory->setQuantity(itemId,static_cast<int>(p.ammoQuantities[index])))
-                                throw std::runtime_error("Invalid authoritative ammo quantity");
-                        }
-                    }
+                    } else if (inventory) multiplayer::applyInventoryQuantities(*inventory, p);
                     if (!ready) {
 #ifdef MP_GRAPHICS
                         if (log) log->record("first player state tick=" + std::to_string(snapshot->tick));

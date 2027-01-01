@@ -26,8 +26,9 @@ InventoryDropCheck InventoryDrag::preview(const std::string& storage, int x, int
     if (!originalPlacements_ || !inventory_.held_ || pending_) return {};
     const auto found = inventory_.layout_.find(storage);
     if (found == inventory_.layout_.end()) return {};
-    if (!inventoryItemAllowed(found->second.grid, inventory_.contents_.owned.at(inventory_.held_->item))) return {};
-    const auto rectangle = inventoryRectangle(inventory_.contents_.owned.at(inventory_.held_->item), {storage, x, y, inventory_.held_->rotation});
+    const auto& source = inventory_.layoutItem(inventory_.held_->item);
+    if (!inventoryItemAllowed(found->second.grid, source)) return {};
+    const auto rectangle = inventoryRectangle(source, {storage, x, y, inventory_.held_->rotation});
     if (!inventoryRectangleFits(found->second.grid, rectangle)) return {};
     InventoryDropCheck check{InventoryDrop::Free, {}};
     for (const auto& other : found->second.items) {
@@ -36,8 +37,7 @@ InventoryDropCheck InventoryDrag::preview(const std::string& storage, int x, int
         check = {InventoryDrop::Swap, other.item};
     }
     if (check.result == InventoryDrop::Swap) {
-        const auto& source = inventory_.contents_.owned.at(inventory_.held_->item);
-        const auto& target = inventory_.contents_.owned.at(check.displaced);
+        const auto& target = inventory_.layoutItem(check.displaced);
         if (itemStacksCompatible(source, target)) {
             // A merge returns the source stack to its pickup footprint. In a
             // swap chain that footprint may already hold the preceding item.
@@ -58,7 +58,7 @@ InventoryDropCheck InventoryDrag::drop(const std::string& storage, int x, int y)
     if (check.result == InventoryDrop::Rejected) return check;
     const ItemPlacement destination{storage, x, y, inventory_.held_->rotation};
     const auto& container = inventory_.layout_.at(storage);
-    const auto rectangle = inventoryRectangle(inventory_.contents_.owned.at(inventory_.held_->item), destination);
+    const auto rectangle = inventoryRectangle(inventory_.layoutItem(inventory_.held_->item), destination);
     const auto access = inventoryAccess(container, rectangle, check.displaced);
     const bool unchanged = check.result == InventoryDrop::Free && storage == sourcePlacement_.storage &&
         x == sourcePlacement_.x && y == sourcePlacement_.y && destination.rotation == sourcePlacement_.rotation;
@@ -90,11 +90,7 @@ void InventoryDrag::completePlacement() {
         inventory_.consume(placed.item, transfer);
         inventory_.setQuantity(check.displaced, inventory_.quantity(check.displaced) + transfer);
         inventory_.contents_.placements[placed.item] = sourcePlacement_;
-        sourcePlacement_ = {};
-        sourceAccess_ = {};
-        inventory_.held_.reset();
-        originalPlacements_.reset();
-        inventory_.rebuild();
+        finish(false);
         return;
     }
     if (check.result == InventoryDrop::Swap) {
@@ -104,45 +100,53 @@ void InventoryDrag::completePlacement() {
         // Snapshot the outgoing footprint before publishing the incoming item.
         // Automatic pickup is free now; its source access is paid on the next drop.
         sourceAccess_ = inventoryAccess(inventory_.layout_.at(sourcePlacement_.storage),
-            inventoryRectangle(inventory_.contents_.owned.at(check.displaced), displaced), placed.item);
+            inventoryRectangle(inventory_.layoutItem(check.displaced), displaced), placed.item);
         inventory_.contents_.placements.erase(check.displaced);
         inventory_.held_ = HeldInventoryItem{check.displaced, rotation};
-    } else {
-        sourcePlacement_ = {};
-        sourceAccess_ = {};
-        inventory_.held_.reset();
-        originalPlacements_.reset();
     }
     inventory_.contents_.placements[placed.item] = placement.destination;
-    inventory_.rebuild();
+    if (check.result == InventoryDrop::Swap) inventory_.rebuild();
+    else finish(false);
 }
-void InventoryDrag::cancel() {
+void InventoryDrag::finish(bool restoreOriginal) {
+    // A consumed supply can leave a ready-access vacancy where it actually
+    // started. Moving the empty frame cannot create a new supply slot.
+    for (const auto& [id, item] : inventory_.placeholders_) {
+        inventory_.rememberUse(item, originalPlacements_->at(id));
+        originalPlacements_->erase(id);
+        inventory_.contents_.placements.erase(id);
+    }
+    inventory_.placeholders_.clear();
+    if (restoreOriginal) inventory_.contents_.placements = std::move(*originalPlacements_);
     pending_.reset();
     sourceAccess_ = {};
     sourcePlacement_ = {};
-    if (!originalPlacements_) return;
-    inventory_.contents_.placements = std::move(*originalPlacements_);
     originalPlacements_.reset();
     inventory_.held_.reset();
     inventory_.rebuild();
 }
+void InventoryDrag::cancel() {
+    if (originalPlacements_) finish(true);
+}
+bool InventoryDrag::canRelease() const {
+    // HandInventory also tests a release on a copy of the held inventory.
+    // Only the original drag can resolve a chain containing placeholders.
+    return held() && !pending_ && inventory_.owns(held()->item) &&
+        (originalPlacements_ || inventory_.placeholders_.empty());
+}
 bool InventoryDrag::release(bool thrown) {
-    if (!inventory_.held_ || pending_) return false;
+    if (!canRelease()) return false;
     const auto id = inventory_.held_->item;
     if (thrown) inventory_.rememberUse(inventory_.contents_.owned.at(id), sourcePlacement_);
     if (std::find(inventory_.hotbar().begin(), inventory_.hotbar().end(), id) != inventory_.hotbar().end())
         inventory_.contents_.shortcutItems.insert_or_assign(id, inventory_.contents_.owned.at(id));
     inventory_.contents_.owned.erase(id);
     inventory_.contents_.quantities.erase(id);
-    inventory_.held_.reset();
-    originalPlacements_.reset();
-    sourceAccess_ = {};
-    sourcePlacement_ = {};
-    inventory_.rebuild();
+    finish(false);
     return true;
 }
 bool InventoryDrag::canAssignShortcut() const {
-    if (!originalPlacements_ || !held() || pending_ || inventory_.placements().size() + 1 != originalPlacements_->size()) return false;
+    if (!originalPlacements_ || !canRelease() || inventory_.placements().size() + 1 != originalPlacements_->size()) return false;
     for (const auto& [id, placement] : inventory_.placements()) {
         const auto found = originalPlacements_->find(id);
         if (found == originalPlacements_->end()) return false;

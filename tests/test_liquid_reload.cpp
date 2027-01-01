@@ -1,5 +1,7 @@
 #include "loadout_ids.hpp"
 #include "inventory/inventory_config.hpp"
+#include "inventory/inventory_drag.hpp"
+#include "inventory/item_mass.hpp"
 #include "weapon_reload.hpp"
 #include "weapons.hpp"
 #include <cmath>
@@ -37,6 +39,48 @@ void liquidReload() {
     require(weapons.fireAttempt(102,inventory)==viewer::WeaponFireResult::fired &&
             weapons.equipped().loaded==0 && inventory.find(loadoutId("molotov"))->liquidFillLitres()==0,
         "A partially filled Molotov must still fire once");
+}
+void reloadDuringMove(bool holdReserve) {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
+    require(weapons.equip(5), "Could not equip the Molotov");
+    weapons.trigger(true);
+    require(weapons.fireAttempt(0, inventory) == viewer::WeaponFireResult::fired, "Could not throw the Molotov");
+    const auto source = loadoutId("molotovs_2"), spare = loadoutId("molotovs_1");
+    const auto top = inventory.placements().at(source);
+    const auto front = inventory.placements().at(spare);
+    require(inventory.setLiquidFill(source, .33f) && inventory.assignShortcut(9, source), "Could not prepare reserve");
+    const auto shell = viewer::itemMassKg(inventory.find(source)->withLiquidFill(0), 1);
+    const auto mass = inventory.carriedMassKg();
+    viewer::WeaponReload reload;
+    viewer::InventoryDrag drag(inventory);
+    const auto picked = holdReserve ? source : loadoutId("pistol");
+    require(reload.begin(weapons, inventory, 0) && drag.pickUp(picked), "Could not start overlapping move");
+    require(reload.update(weapons, inventory, reload.duration()) == 1 && !reload.pending() &&
+            weapons.equipped().loaded == 1 && inventory.find(loadoutId("molotov"))->liquidFillLitres() == .33f,
+            "Retrieval must transfer fuel on schedule while moving items");
+    require(drag.held() && drag.held()->item == picked && inventory.placeholders().count(source) &&
+            !inventory.owns(source) && !inventory.locationOf(source) && !inventory.shortcutItem(source) &&
+            !inventory.hotbar()[9].item && !inventory.consume(source, 1) && inventory.ammoCount("molotovs") == 1 &&
+            std::abs(inventory.carriedMassKg() - (mass - shell)) < .0001f,
+            "A consumed reserve retained ownership, a shortcut, mass or fuel");
+    if (holdReserve) {
+        require(!drag.release() && !drag.canAssignShortcut(), "An empty frame cannot be discarded or bound");
+        drag.rotate(-1);
+        require(drag.drop(front.storage, front.x, front.y).displaced == spare && drag.advance(10) &&
+                drag.held() && drag.held()->item == spare && inventory.placements().at(source).storage == front.storage,
+                "The empty frame must rotate and survive a swap until the chain finishes");
+    } else {
+        require(inventory.itemsIn(top.storage).empty() && inventory.layout().at(top.storage).items.at(0).item == source,
+                "A stored placeholder must reserve space without appearing in storage queries");
+    }
+    drag.cancel();
+    require(!drag.held() && inventory.placeholders().empty() && !inventory.placements().count(source) &&
+            inventory.layout().at(top.storage).items.empty() && inventory.placements().at(spare).storage == front.storage &&
+            inventory.placements().at(loadoutId("pistol")).storage == "body/hip_holster/holster" &&
+            weapons.equipped().loaded == 1 && inventory.ammoCount("molotovs") == 1,
+            "Cancelling a move must restore only surviving items and leave the reload complete");
 }
 void emptiedDuringReload() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
@@ -82,6 +126,6 @@ void drainedCarriedBottles() {
 }
 }
 int main() {
-    try { liquidReload(); emptiedDuringReload(); drainedCarriedBottles(); std::cout<<"Liquid bottle reload checks passed\n"; return 0; }
+    try { liquidReload(); reloadDuringMove(true); reloadDuringMove(false); emptiedDuringReload(); drainedCarriedBottles(); std::cout<<"Liquid bottle reload checks passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
 }

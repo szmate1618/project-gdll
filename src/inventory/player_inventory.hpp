@@ -80,6 +80,10 @@ public:
     std::vector<InventoryMatch> findByType(std::string_view type) const;
     std::vector<InventoryMatch> itemsIn(const std::string& storage) const;
     const auto& items() const { return contents_.owned; }
+    // During a move, placements and the cursor can also refer to consumed
+    // items. Their definitions are for footprint and storage rules only.
+    const auto& placeholders() const { return placeholders_; }
+    const Item& layoutItem(ItemId id) const;
     const auto& placements() const { return contents_.placements; }
     const auto& hotbar() const { return contents_.hotbar; }
     const auto& shortcutItems() const { return contents_.shortcutItems; }
@@ -106,5 +110,6 @@ private:
     InventoryContents contents_;
     InventoryLayout layout_;
     std::optional<HeldInventoryItem> held_;
+    std::map<ItemId, Item> placeholders_;
 };
 } // namespace viewer

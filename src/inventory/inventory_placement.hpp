@@ -30,7 +30,8 @@ std::string backpackStorageReference(const std::string& backpack, const std::str
 
 // Resolves equipped storage references and requires exactly one in-bounds,
 // non-overlapping placement per owned item. No GPU state or item interaction.
-// A held item temporarily has no placement. All other ownership invariants hold.
+// An active drag also reserves the footprints of consumed items. Exactly
+// one item or placeholder is held without a placement during that drag.
 InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const InventoryContents& inventory,
-                                     ItemId heldItem = {});
+                                     ItemId heldItem = {}, const std::map<ItemId, Item>& placeholders = {});
 } // namespace viewer

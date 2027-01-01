@@ -237,7 +237,9 @@ struct PlayerState {
     viewer::PlayerBodyPose melee;
     float weaponSwitchRemaining = 0, weaponSwitchDuration = 0; // Server simulation seconds.
     float reloadRemaining = 0, reloadDuration = 0;
-    std::vector<std::uint32_t> ammoQuantities{}; // Counts keyed by ammoItemIds, also while a placement is pending.
+    // Counts keyed by ammoItemIds. During moves the owner also receives
+    // zero for each individually consumed reserve until the move ends.
+    std::vector<std::uint32_t> ammoQuantities{};
     bool inventoryDragging = false;
     std::vector<viewer::ItemPlacement> inventoryPlacements{}; // All item IDs in the same map order, when idle.
     std::optional<InventoryState> inventoryState{}; // Observer only, when no transaction is active.

@@ -11,7 +11,6 @@
 #include <RmlUi/Core/StringUtilities.h>
 #include <algorithm>
 #include <cmath>
-#include <functional>
 #include <iomanip>
 #include <RmlUi/Core.h>
 #include <locale>
@@ -43,8 +42,10 @@ std::string grenadeQuantity(const Item& item, const Weapons* weapons, const Grou
     if (weapons) if (const auto weapon = weapons->carriedWeapon(item.id())) return std::to_string(weapon->loaded);
     return "—"; // No combat state available; ownership alone does not imply a live grenade.
 }
-std::string gridMarkup(const InventoryContainer& container, double cell, const std::map<ItemId, Item>& items, const std::function<int(ItemId)>& quantity, const std::string& reference, bool ground = false,
-    const std::map<ItemId,ItemPlacement>* placements = nullptr) {
+template<class FindItem, class Quantity>
+std::string gridMarkup(const InventoryContainer& container, double cell, FindItem findItem, Quantity quantity,
+                       const std::string& reference, const std::map<ItemId, ItemPlacement>* placements = nullptr) {
+    const bool ground = !placements;
     const auto& grid = container.grid;
     std::string result = "<div class='storage-grid' data-storage=\"" + Rml::StringUtilities::EncodeRml(reference) + "\" style='width:" + number(grid.width * cell) + "dp'>";
     for (int row = 0; row < grid.height; ++row) {
@@ -53,29 +54,40 @@ std::string gridMarkup(const InventoryContainer& container, double cell, const s
         result += "</div>";
     }
     for (const auto& rectangle : container.items) {
-        const auto& item = items.at(rectangle.item);
-        const bool explosive = std::find(item.tags().begin(), item.tags().end(), "explosive") != item.tags().end();
-        result += "<div class='storage-item" + std::string(explosive ? " explosive" : "") + "' " + std::string(ground ? "data-ground" : "data-item") + "=\"" + std::to_string(rectangle.item) + "\" style='" +
+        const auto* item = findItem(rectangle.item);
+        const std::string style = !item ? " placeholder" : item->hasTag("explosive") ? " explosive" : "";
+        result += "<div class='storage-item" + style + "' " + std::string(ground ? "data-ground" : "data-item") + "=\"" + std::to_string(rectangle.item) + "\" style='" +
             position(rectangle.x * cell, rectangle.y * cell) + "width:" + number(rectangle.width * cell) +
             "dp;height:" + number(rectangle.height * cell) + "dp;font-size:" + number(std::min(10.0, cell * .48)) + "dp'>";
-        const int rotation = placements ? placements->at(rectangle.item).rotation : 0;
-        result += itemPreviewMarkup(ground ? rectangle.item : item.id(),rotation,ground);
-        if (item.inventory().stackable || item.inventory().liquidContainer || item.gameplay().grenade)
-            result += "<span class='storage-item-quantity' id='quantity-" + std::string(ground ? "ground-" : "") + std::to_string(rectangle.item) + "'>" +
-                (item.gameplay().grenade && !ground ? "—" : quantityBadge(item.inventory(), quantity(rectangle.item))) + "</span>";
+        if (item) {
+            const int rotation = placements ? placements->at(rectangle.item).rotation : 0;
+            result += itemPreviewMarkup(rectangle.item, rotation, ground);
+            if (item->inventory().stackable || item->inventory().liquidContainer || item->gameplay().grenade)
+                result += "<span class='storage-item-quantity' id='quantity-" + std::string(ground ? "ground-" : "") + std::to_string(rectangle.item) + "'>" +
+                    (item->gameplay().grenade && !ground ? "—" : quantityBadge(item->inventory(), quantity(rectangle.item))) + "</span>";
+        }
         result += "</div>";
     }
     return result + "</div>";
 }
 
 std::string gridMarkup(const InventoryContainer& container, double cell, const PlayerInventory& inventory, const std::string& reference) {
-    return gridMarkup(container, cell, inventory.items(), [&](const auto& id) { return inventory.quantity(id); }, reference, false, &inventory.placements());
+    return gridMarkup(container, cell, [&](ItemId id) { return inventory.find(id); },
+        [&](ItemId id) { return inventory.quantity(id); }, reference, &inventory.placements());
+}
+std::size_t itemCount(const InventoryContainer& container, const PlayerInventory& inventory) {
+    return std::count_if(container.items.begin(), container.items.end(),
+        [&](const auto& rect) { return inventory.owns(rect.item); });
 }
 std::string occupants(const InventoryContainer& container, const PlayerInventory& inventory) {
     if (container.items.empty()) return {};
-    if (container.items.size() == 1)
-        return inventory.items().at(container.items.front().item).inventory().name;
-    return std::to_string(container.items.size()) + " items";
+    const auto count = itemCount(container, inventory);
+    if (!count) return "Consumed";
+    if (count == 1) {
+        for (const auto& rect : container.items)
+            if (const auto* item = inventory.find(rect.item)) return item->inventory().name;
+    }
+    return std::to_string(count) + " items";
 }
 
 std::string timing(const StorageGrid& grid) {
@@ -132,7 +144,7 @@ std::string bodyCard(const BodyStorageCard& card, int cell, const PlayerInventor
         const auto& container = inventory.layout().at(reference);
         result += "<div class='body-pocket' style='" + position(pocket.left, pocket.top) + "'>" +
             gridMarkup(container, cell, inventory, reference) + "</div>";
-        count += container.items.size();
+        count += itemCount(container, inventory);
         if (single) contents = occupants(container, inventory);
         if (slot.grid.width != first.grid.width || slot.grid.height != first.grid.height ||
             slot.grid.accessTime != first.grid.accessTime) uniform = false;
@@ -234,26 +246,41 @@ void refreshInventoryQuantities(Rml::ElementDocument& document, const PlayerInve
 void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInventory& inventory, ItemId selected,
                               const GroundItem* ground, const Weapons* weapons, int groundRotation) {
     auto* preview = document.GetElementById("inventory-item-preview");
+    const bool placeholder = !ground && inventory.placeholders().count(selected);
     const auto markup = ground ? itemPreviewMarkup(ground->id,0,true) :
         inventory.find(selected) ? itemPreviewMarkup(selected) : "";
-    const auto selection = ground ? "ground:"+std::to_string(ground->id) : std::to_string(selected);
+    const auto selection = ground ? "ground:"+std::to_string(ground->id) : markup.empty() ? "" : std::to_string(selected);
     if (preview->GetAttribute<Rml::String>("data-preview-selection", "") != selection) {
         preview->SetAttribute("data-preview-selection",selection);
         preview->SetInnerRML(markup);
     }
-    document.GetElementById("item-details")->SetClass("has-item", !markup.empty());
+    auto* details = document.GetElementById("item-details");
+    details->SetClass("has-item", placeholder || !markup.empty());
+    details->SetClass("empty-frame", placeholder);
     const auto set = [&](const char* id, const std::string& value) {
         auto* element = document.GetElementById(id);
         const auto encoded = Rml::StringUtilities::EncodeRml(value);
         if (element->GetInnerRML() != encoded) element->SetInnerRML(encoded);
     };
-    if (!ground && (!selected || !inventory.find(selected))) {
+    if (!placeholder && markup.empty()) {
         set("inventory-item-name", "Hover over an item");
         for (const auto* id : {"inventory-type", "inventory-quantity", "inventory-size", "inventory-tags", "inventory-current-location", "inventory-access-time"}) set(id, "—");
         return;
     }
-    const auto& item = ground ? ground->item : inventory.items().at(selected);
+    const auto& item = ground ? ground->item : inventory.layoutItem(selected);
     set("inventory-item-name", item.inventory().name);
+    const bool held = !ground && inventory.held() && inventory.held()->item == selected;
+    const auto placement = ground ? ItemPlacement{"ground", 0, 0, groundRotation} : held ? ItemPlacement{"", 0, 0, inventory.held()->rotation} : inventory.placements().at(selected);
+    const auto rectangle = inventoryRectangle(item, placement);
+    set("inventory-size", std::to_string(rectangle.width) + " × " + std::to_string(rectangle.height) + " / " + std::to_string(placement.rotation) + "°");
+    if (placeholder) {
+        set("inventory-type", "Consumed");
+        set("inventory-quantity", "0");
+        set("inventory-tags", "—");
+        set("inventory-current-location", "EMPTY FRAME");
+        set("inventory-access-time", "—");
+        return;
+    }
     const auto tagged = [&](const char* tag) { return std::find(item.tags().begin(), item.tags().end(), tag) != item.tags().end(); };
     set("inventory-type", tagged("long_gun") ? "Primary weapon" : tagged("handgun") ? "Handgun" : tagged("grenade") ? "Grenade" : item.inventory().type);
     set("inventory-quantity", item.sprayColor()!=noSprayColor ?
@@ -264,15 +291,11 @@ void populateInventoryDetails(Rml::ElementDocument& document, const PlayerInvent
     std::string tags;
     for (const auto& tag : item.tags()) { if (!tags.empty()) tags += ", "; tags += tag; }
     set("inventory-tags", tags);
-    const bool held = !ground && inventory.held() && inventory.held()->item == selected;
-    const auto placement = ground ? ItemPlacement{"ground", 0, 0, groundRotation} : held ? ItemPlacement{"", 0, 0, inventory.held()->rotation} : inventory.placements().at(selected);
-    const auto rectangle = inventoryRectangle(item, placement);
-    set("inventory-size", std::to_string(rectangle.width) + " × " + std::to_string(rectangle.height) + " / " + std::to_string(placement.rotation) + "°");
     set("inventory-current-location", ground ? "GROUND / WITHIN 2 METRES" : held ? "IN HAND" : storageName(inventory.storage(), placement.storage));
     std::ostringstream access;
     if (held || ground) access << "—";
     else {
-        const auto time = inventoryAccess(inventory.layout().at(placement.storage), inventoryRectangle(item, placement));
+        const auto time = inventoryAccess(inventory.layout().at(placement.storage), rectangle);
         access << std::fixed << std::setprecision(2) << time.seconds << "s";
     }
     set("inventory-access-time", access.str());
@@ -297,7 +320,8 @@ InventoryContainer populateGroundInventory(Rml::ElementDocument& document, const
     }
     container.grid.height = std::max(16, row + rowHeight + 4);
     auto* host = document.GetElementById("ground-storage");
-    const auto markup = gridMarkup(container, 18, items, [&](const auto& id) { return quantities.at(id); }, "ground", true);
+    const auto markup = gridMarkup(container, 18, [&](ItemId id) { return &items.at(id); },
+        [&](ItemId id) { return quantities.at(id); }, "ground");
     if (host->GetInnerRML() != markup) host->SetInnerRML(markup);
     return container;
 }

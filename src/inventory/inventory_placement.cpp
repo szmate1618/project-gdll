@@ -32,9 +32,12 @@ bool inventoryRectanglesOverlap(const InventoryItemRectangle& a, const Inventory
     return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
-InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const InventoryContents& inventory, ItemId heldItem) {
-    if (heldItem && (inventory.owned.find(heldItem) == inventory.owned.end() || inventory.placements.count(heldItem)))
-        throw std::runtime_error("Held inventory item must be owned and have no placement");
+InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const InventoryContents& inventory,
+                                     ItemId heldItem, const std::map<ItemId, Item>& placeholders) {
+    const auto present = [&](ItemId id) { return inventory.owned.count(id) || placeholders.count(id); };
+    if (!heldItem && !placeholders.empty()) throw std::runtime_error("Inventory placeholders require an active drag");
+    if (heldItem && (!present(heldItem) || inventory.placements.count(heldItem)))
+        throw std::runtime_error("Held inventory item must exist and have no placement");
     InventoryLayout result;
     const auto add = [&](const std::string& reference, const StorageGrid& grid) {
         if (!result.emplace(reference, InventoryContainer{grid, {}}).second)
@@ -49,12 +52,12 @@ InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const Invent
         for (const auto& slot : backpack.slots)
             add(backpackStorageReference(backpack.id, slot.id), slot.grid);
     }
-    for (const auto& [id, item] : inventory.owned) {
+    const auto place = [&](ItemId id, const Item& item) {
         const auto invalid = [&](const std::string& reason) {
             throw std::runtime_error("inventory.toml: placements." + std::to_string(id) + " " + reason);
         };
         if (!id || id != item.id()) invalid("does not match a valid item instance ID");
-        if (id == heldItem) continue;
+        if (id == heldItem) return;
         const auto placement = inventory.placements.find(id);
         if (placement == inventory.placements.end()) invalid("is required for every owned item");
         const auto& entry = placement->second;
@@ -69,11 +72,16 @@ InventoryLayout buildInventoryLayout(const StorageLoadout& loadout, const Invent
             if (inventoryRectanglesOverlap(rectangle, placed))
                 invalid("overlaps " + std::to_string(placed.item) + " in " + entry.storage);
         container.items.push_back(rectangle);
+    };
+    for (const auto& [id, item] : inventory.owned) place(id, item);
+    for (const auto& [id, item] : placeholders) {
+        if (inventory.owned.count(id)) throw std::runtime_error("Inventory placeholder is still owned");
+        place(id, item);
     }
     // Also reject stale placements when callers construct a snapshot directly.
     for (const auto& [id, placement] : inventory.placements) {
         (void)placement;
-        if (inventory.owned.find(id) == inventory.owned.end())
+        if (!present(id))
             throw std::runtime_error("inventory.toml: placements." + std::to_string(id) + " is not owned");
     }
     return result;

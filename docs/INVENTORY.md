@@ -141,8 +141,9 @@ Do not retain a location snapshot and expect it to update after a move.
 `InventoryLocationKind::Storage` includes the compartment, cell position and
 rotation. `InventoryLocationKind::Hand` has no stored placement. A held item is
 still owned and appears in tag/type queries, including immediately after a swap.
-Read-only accessors expose the complete item map, placements, layout and configured
-shortcuts when a caller needs to enumerate them.
+During a move, the cursor and grid can also contain temporary empty frames.
+Use `layoutItem(id)` for their geometry and storage restrictions. Use `find(id)`,
+`items()` or `itemsIn(storage)` for actual belongings.
 
 In `inventory.toml` a hotbar entry names a loadout key or `skill:<ID>`.
 At runtime each shortcut holds a numeric item ID or a skill name. Skill labels
@@ -213,6 +214,17 @@ keeps advancing confirmed free-space drops and merges on that clock. A swap
 leaves another item in hand, so closing with an unfinished swap or an
 unplaced pickup cancels the chain. Right-click cancels while the page is open.
 
+Reloads finish on schedule during inventory moves. A consumed reserve leaves
+the player's inventory immediately and its shortcuts clear. For a Molotov,
+only the transferred fuel still counts toward carried weight. An empty frame
+keeps the reserve's ID, footprint and rotation under the cursor or in
+storage, including during a pending swap. It can be rotated, placed or
+swapped, but cannot be used, bound to a shortcut or dropped into the world.
+The last placement, release of a real item, or cancellation clears all frames
+in the chain. There is no timer for an unfinished move. Cancellation restores
+only surviving items. A depleted body slot keeps its usual ready-access
+preference at the original location if still vacant.
+
 Click once to pick up an item and again to choose a destination. The mouse
 wheel rotates a held item. The ground list resets to the first row on entry.
 
@@ -237,7 +249,7 @@ Standalone endpoint times cannot simply be added because their bases may be shar
 
 ## Ammo stacks and reloads
 
-Ammo descriptors in `storage/ammo/` define `type = "ammo"`, `ammo_type`,
+Counted ammo descriptors in `storage/ammo/` define `type = "ammo"`, `ammo_type`,
 `stackable = true` and `max_stack`. Root `inventory.toml` declares each stack
 under `[ammo.<loadout-key>]`, with `item` naming its descriptor and
 `quantity` between zero and its maximum. Each instance needs a placement.
@@ -253,7 +265,8 @@ missing magazine rounds; if none can, choose the largest stack. One reload
 uses one stack and may partially fill the magazine. The duration snapshots
 `reload_time_seconds` from the weapon's gameplay file plus the selected stack's
 access time. Transfer occurs at completion; shooting, switching and discarding
-wait for it. Retrieval leaves the stack in place even at zero.
+wait for it. Retrieval leaves counted stacks in place even at zero. Each
+Molotov reserve is an individual [bottle](#liquid-containers).
 
 Grenades have one loaded grenade. A successful throw automatically starts the
 same retrieval process for another grenade of the matching `ammo_type`.
@@ -396,9 +409,12 @@ its ID even when the recipient carries the same model.
 
 Multiplayer replays sequenced inventory
 pickup, rotation, placement and cancellation through the server's `InventoryDrag`.
-Snapshots update quantities during moves. Complete ownership and ground
-corrections wait until queued operations are acknowledged and the local and
-authoritative placement transactions are idle. The protocol version changes
+Snapshots update quantities during moves. While a move is open, the owner's
+snapshots report a count of zero for each consumed reserve ID. The client
+retains a counted stack at zero and shows an empty frame for an individual
+reserve. Frames stay out of complete inventory records and campaign saves.
+Complete ownership and ground corrections wait until queued operations are
+acknowledged and both placement transactions are idle. The protocol version changes
 with this dynamic ownership format.
 New actions wait behind an earlier server placement timer. Placements and stack
 changes last for the session and do not rewrite TOML.

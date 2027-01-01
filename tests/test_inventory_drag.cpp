@@ -94,6 +94,25 @@ void swapChains() {
     require(wideInventory.placements().count(1) && wideInventory.placements().count(2), "Rejected drop must retain both occupied items");
     wide.cancel();
 }
+void consumptionDuringPlacement() {
+    auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    const auto source = loadoutId("molotovs_1"), other = loadoutId("molotovs_2");
+    const auto first = loadoutId("pistol_rounds_1"), second = loadoutId("pistol_rounds_2");
+    const auto destination = inventory.placements().at(second);
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp(first) && drag.drop(destination.storage, destination.x, destination.y).result == viewer::InventoryDrop::Merge &&
+            drag.pending() && inventory.consume(source, 1) && drag.advance(10),
+            "A different supply being consumed interrupted an ammo merge");
+    require(!drag.held() && !inventory.placements().count(source) && inventory.placeholders().empty(),
+            "A completed merge left a consumed footprint behind");
+    require(drag.pickUp(other), "Could not hold the remaining bottle");
+    drag.rotate(2);
+    const auto top = "backpack/tactical_backpack/top_quick_access";
+    require(drag.drop(top, 0, 0).result == viewer::InventoryDrop::Free && drag.pending() &&
+            inventory.consume(other, 1) && !drag.advance(.1) && inventory.placeholders().count(other) &&
+            drag.advance(10) && !drag.held() && inventory.placeholders().empty() && inventory.layout().at(top).items.empty(),
+            "A bottle consumed during placement must keep its timer and leave the destination empty");
+}
 void tagRestrictions() {
     auto storage = inventory_fixture::storage(VIEWER_ITEM_ROOT);
     auto inventory = inventory_fixture::crowdedBackpack(VIEWER_ITEM_ROOT);
@@ -209,6 +228,6 @@ void craftingStackMerging() {
 }
 } // namespace
 int main() {
-    try { rotationAndBoundaries(); swapChains(); tagRestrictions(); ammoMerging(); craftingStackMerging(); std::cout << "Inventory drag checks passed\n"; return 0; }
+    try { rotationAndBoundaries(); swapChains(); consumptionDuringPlacement(); tagRestrictions(); ammoMerging(); craftingStackMerging(); std::cout << "Inventory drag checks passed\n"; return 0; }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

@@ -196,7 +196,7 @@ std::uint64_t GroundItems::addDropped(const Item& item, int quantity, std::optio
 }
 bool GroundItems::drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons& weapons,
     glm::vec3 feet, glm::vec3 forward, const CollisionWorld& collision, const VehicleSeatRef* seat) {
-    if (!drag.held() || drag.pending() || weapons.reloading()) return false;
+    if (!drag.canRelease() || weapons.reloading()) return false;
     forward.y = 0;
     const float length = glm::length(forward);
     forward = length > .001f ? forward / length : glm::vec3(0, 0, -1);

@@ -75,7 +75,7 @@ bool PlayerInventory::swapShortcuts(int source, int destination) {
     return true;
 }
 void PlayerInventory::rebuild() {
-    layout_ = buildInventoryLayout(storage_, contents_, held_ ? held_->item : 0);
+    layout_ = buildInventoryLayout(storage_, contents_, held_ ? held_->item : 0, placeholders_);
     // Swaps are reversible until the last drop. A cancelled chain must keep its reservations.
     if (!held_) forgetOccupiedSlots();
 }
@@ -83,6 +83,10 @@ bool PlayerInventory::owns(ItemId id) const { return find(id) != nullptr; }
 const Item* PlayerInventory::find(ItemId id) const {
     const auto found = contents_.owned.find(id);
     return found == contents_.owned.end() ? nullptr : &found->second;
+}
+const Item& PlayerInventory::layoutItem(ItemId id) const {
+    if (const auto* item = find(id)) return *item;
+    return placeholders_.at(id);
 }
 const Item* PlayerInventory::definition(const std::string& prototype) const {
     if (!contents_.definitions) return nullptr;
@@ -98,12 +102,18 @@ bool PlayerInventory::consume(ItemId id, int amount) {
     if (amount < 0 || found == contents_.quantities.end() || amount > found->second) return false;
     found->second -= amount;
     if (amount>0 && found->second==0 && !find(id)->inventory().stackable) {
-        const auto placement = contents_.placements.find(id);
-        if (placement != contents_.placements.end()) rememberUse(*find(id), placement->second);
         contents_.quantities.erase(found);
-        contents_.owned.erase(id); contents_.placements.erase(id);
         for (auto& shortcut:contents_.hotbar) if (shortcut==id) shortcut = {};
-        rebuild();
+        if (held_) {
+            // The drag still needs this footprint, even for an unrelated
+            // pickup: cancellation restores the entire original layout.
+            placeholders_.insert(contents_.owned.extract(id));
+        } else {
+            rememberUse(*find(id), contents_.placements.at(id));
+            contents_.owned.erase(id);
+            contents_.placements.erase(id);
+            rebuild();
+        }
     }
     return true;
 }
@@ -208,8 +218,10 @@ std::vector<InventoryMatch> PlayerInventory::findByType(std::string_view type) c
 }
 std::vector<InventoryMatch> PlayerInventory::itemsIn(const std::string& storage) const {
     std::vector<InventoryMatch> result;
-    for (const auto& [id, placement] : placements())
-        if (placement.storage == storage) result.push_back({find(id), {InventoryLocationKind::Storage, placement}});
+    for (const auto& [id, placement] : placements()) {
+        if (placement.storage != storage) continue;
+        if (const auto* item = find(id)) result.push_back({item, {InventoryLocationKind::Storage, placement}});
+    }
     return result;
 }
 } // namespace viewer

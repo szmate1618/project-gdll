@@ -69,6 +69,28 @@ void bottles(const PlayerInventory& catalog) {
     require(inventory.insert(rounds, 1, {vest, 1, 0}) && inventory.vacantSlots().empty(),
             "Explicit ground placement should override a vacant reservation");
 }
+void pendingBottleSwap(const PlayerInventory& catalog) {
+    auto inventory = emptyInventory();
+    const auto& bottle = *catalog.find(loadoutId("molotovs_1"));
+    const auto& spare = *catalog.find(loadoutId("molotovs_2"));
+    InventoryDrag drag(inventory);
+    require(inventory.insert(bottle, 1, {vest, 0, 0}) && inventory.insert(spare, 1, {mainBag, 0, 0}) &&
+            drag.pickUp(spare.id()) && drag.drop(vest, 0, 0).result == InventoryDrop::Swap && drag.pending(),
+            "Could not start a bottle swap");
+    require(inventory.consume(bottle.id(), 1) && drag.advance(10) &&
+            drag.held() && drag.held()->item == bottle.id() && !inventory.owns(bottle.id()),
+            "A pending swap must pick up the frame of a consumed target");
+    require(drag.drop(pocket, 0, 0).result == InventoryDrop::Free && !drag.advance(.1) &&
+            inventory.placeholders().size() == 1 && drag.advance(10) && !drag.held() &&
+            inventory.placeholders().empty() && inventory.layout().at(pocket).items.empty() &&
+            inventory.placements().at(spare.id()).storage == vest && inventory.vacantSlots().empty(),
+            "Completing a swap must keep the replacement and remove the frame");
+    require(drag.pickUp(spare.id()) && inventory.consume(spare.id(), 1) &&
+            drag.drop(vest, 1, 0).result == InventoryDrop::Free && drag.advance(10) &&
+            inventory.items().empty() && inventory.placements().empty() && inventory.vacantSlots().size() == 1 &&
+            inventory.vacantSlots().front().placement.x == 0,
+            "Ready access must remember the consumed supply's original slot, even if its frame moves");
+}
 void stones(const PlayerInventory& catalog) {
     auto inventory = emptyInventory();
     const auto stone = catalog.find(loadoutId("hunting_knife"))->withFootprint(1, 1).withTag("stone").withTag("replenishable");
@@ -136,6 +158,7 @@ int main() {
         const auto catalog = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
         stacks(catalog);
         bottles(catalog);
+        pendingBottleSwap(catalog);
         stones(catalog);
         mixedStoneSizes(catalog);
         taggedSupplies();

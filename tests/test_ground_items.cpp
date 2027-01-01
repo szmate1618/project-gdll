@@ -425,6 +425,11 @@ int main() {
         viewer::PhysicsScene scene(physics, collision, {-10,-1,-10}, {10,10,10});
         const auto placement = inventory.placements().at(loadoutId("pistol_rounds_1"));
         viewer::InventoryDrag drag(inventory);
+        const auto bottle = loadoutId("molotovs_2");
+        require(drag.pickUp(bottle) && inventory.consume(bottle, 1) &&
+                !ground.drop(inventory, drag, weapons, {0,.05f,0}, {0,0,-1}, collision) &&
+                drag.held() && !ground.count(), "An empty frame must never create a world item");
+        drag.cancel();
         require(drag.pickUp(loadoutId("pistol_rounds_1")), "Could not pick up ammo fixture");
         require(ground.drop(inventory, drag, weapons, {0,.05f,0}, {0,0,-1}, collision), "Could not drop ammo");
         require(!inventory.owns(loadoutId("pistol_rounds_1")) && inventory.ammoCount("pistol_rounds") == 60 && ground.count() == 1,

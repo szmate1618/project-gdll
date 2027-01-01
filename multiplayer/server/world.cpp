@@ -1210,7 +1210,7 @@ Snapshot World::snapshot(std::uint32_t id) {
                 s.players.back().ammoQuantities.push_back(static_cast<std::uint32_t>(player.inventory.quantity(itemId)));
                 s.players.back().ammoItemIds.push_back(itemId);
             }
-        if (!player.inventory.held())
+        if (!s.players.back().inventoryDragging)
             for (const auto& [itemId, item] : player.inventory.items()) {
                 (void)item;
                 s.players.back().inventoryPlacements.push_back(player.inventory.placements().at(itemId));
@@ -1220,6 +1220,10 @@ Snapshot World::snapshot(std::uint32_t id) {
         state.medical = observer.vitals.healthState();
         state.equippedItem = observer.weapons.equipped().itemId;
         if (!state.inventoryDragging) state.inventoryState = captureInventory(observer.inventory, &observer.weapons);
+        for (const auto& entry : observer.inventory.placeholders()) {
+            state.ammoItemIds.push_back(entry.first);
+            state.ammoQuantities.push_back(0);
+        }
     }
     s.groundItems = captureGround(*scene_.groundItems, observer.controller.feet());
     for (const auto& drop:scene_.groundItems->liquidDrops())

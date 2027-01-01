@@ -60,6 +60,7 @@ private:
     Rml::Element* progressFill_ = nullptr;
     Rml::Element* progressLabel_ = nullptr;
     Rml::Element* destinationGrid_ = nullptr; // Valid until refresh rebuilds the grids.
+    std::size_t displayedItemCount_ = 0;
     std::optional<double> lastSeconds_;
     float normalizedX_ = 0, normalizedY_ = 0, x_ = 0, y_ = 0;
     float wheel_ = 0, cellWidth_ = 16, cellHeight_ = 16;

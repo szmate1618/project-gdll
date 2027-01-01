@@ -106,6 +106,8 @@ body.loadout { pointer-events: auto; }
 .inventory .has-item .detail-name { left: 90dp; top: 39dp; }
 .inventory .detail-subtitle { display: none; left: 90dp; right: 12dp; top: 66dp; font-size: 11dp; line-height: 14dp; }
 .inventory .has-item .detail-subtitle, .inventory .has-item .detail-square { display: block; }
+.inventory .empty-frame .detail-name, .inventory .empty-frame .detail-subtitle { left: 16dp; }
+.inventory .empty-frame .detail-square { display: none; }
 #inventory-tips { position: absolute; left: 16dp; top: 94dp; font-size: 13dp; line-height: 30dp; color: #c9cfce; }
 .has-item #inventory-tips { display: none; }
 .inventory .has-item .detail-fields { display: flex; }

@@ -57,6 +57,7 @@ std::optional<glm::vec2> takeInventoryActions(Command& command, std::vector<view
     return pointer;
 }
 InventoryState captureInventory(const viewer::PlayerInventory& inventory, const viewer::Weapons* weapons) {
+    if (inventory.held()) throw std::logic_error("Cannot capture an unfinished inventory move");
     InventoryState state;
     state.hotbar = inventory.hotbar();
     state.vacantSlots = inventory.vacantSlots();
@@ -76,6 +77,21 @@ InventoryState captureInventory(const viewer::PlayerInventory& inventory, const 
             state.items.back().weapon = weapons->carriedWeapon(id);
     }
     return state;
+}
+void applyInventoryQuantities(viewer::PlayerInventory& inventory, const PlayerState& player) {
+    if (player.ammoItemIds.size() != player.ammoQuantities.size()) throw std::runtime_error("Invalid authoritative ammo IDs");
+    for (std::size_t index = 0; index < player.ammoItemIds.size(); ++index) {
+        const auto id = player.ammoItemIds[index];
+        const auto* item = inventory.find(id);
+        if (!item) continue; // Already applied, or the local move finished first.
+        const auto count = player.ammoQuantities[index];
+        if (item->inventory().stackable) {
+            if (!inventory.setQuantity(id, static_cast<int>(count)))
+                throw std::runtime_error("Invalid authoritative stack quantity");
+        } else if (!player.inventoryDragging || count || !inventory.consume(id, 1)) {
+            throw std::runtime_error("Invalid authoritative item consumption");
+        }
+    }
 }
 void applyCarriedWeapons(viewer::Weapons& weapons, const viewer::PlayerInventory& inventory, const PlayerState& player) {
     // Validate the entire loadout before synchronizeOwnership clears the old
