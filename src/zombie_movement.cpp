@@ -1,6 +1,7 @@
 #include "zombie_update_profile.hpp"
 #include "zombie_movement.hpp"
 #include "collision_world.hpp"
+#include "door_collision.hpp"
 #include "zombie_crowd.hpp"
 #include "character_step.hpp"
 
@@ -65,6 +66,24 @@ float standingHeight(const GroundHit& hit) {
     return hit.height + (radius * (1 / hit.normal.y - 1) + skin / hit.normal.y);
 }
 
+std::optional<glm::vec3> standingSupport(glm::vec3 above, const CollisionWorld& world) {
+    // Limit the search to this storey, including a body wedged in a sitting pose.
+    const auto hit = world.walkingGroundAt(above.x, above.z, above.y - 1.15f, above.y + .05f);
+    if (!hit || hit->normal.y < minNormalY) return {};
+    above.y = standingHeight(*hit);
+    return above;
+}
+
+bool separateHorizontally(glm::vec3& feet, const Contact& contact, float margin = 0) {
+    const glm::vec2 normal(contact.normal.x, contact.normal.z);
+    const float squared = glm::dot(normal, normal);
+    if (squared < 1e-6f) return false; // Ceiling or top of a low obstacle; no climbing.
+    const auto correction = normal * ((contact.depth + margin) / squared);
+    feet.x += correction.x;
+    feet.z += correction.y;
+    return true;
+}
+
 enum class Support { checkContacts, clearDescent, drop };
 
 Support support(glm::vec3& feet, const CollisionWorld& world, float startY, WalkingGroundCache* cache,
@@ -107,12 +126,7 @@ Footing resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& world,
         if (footing == Support::clearDescent) return {feet};
         const auto deepest=blockingContact(feet,world,skin,false,contacts,doorContact,collidePlayers);
         if (!deepest) return {feet, footing == Support::drop};
-        const glm::vec2 normal(deepest->normal.x, deepest->normal.z);
-        const float squared = glm::dot(normal, normal);
-        if (squared < 1e-6f) return {start}; // Ceiling or top of a low obstacle; no climbing.
-        const auto correction = normal * (deepest->depth / squared);
-        feet.x += correction.x;
-        feet.z += correction.y;
+        if (!separateHorizontally(feet, *deepest)) return {start};
         const float correctedTravel = horizontalDistance(start, feet);
         if (correctedTravel > allowance + tolerance) {
             // A glancing jamb correction can slightly exceed the requested
@@ -130,12 +144,30 @@ Footing resolve(glm::vec3 start, glm::vec3 desired, const CollisionWorld& world,
 }
 
 std::optional<glm::vec3> zombieStandingFeet(glm::vec3 above, const CollisionWorld& world) {
-    // Limit the search to this storey, including a body wedged in a sitting pose.
-    const auto hit = world.walkingGroundAt(above.x, above.z, above.y - 1.15f, above.y + .05f);
-    if (!hit || hit->normal.y < minNormalY) return {};
-    above.y = standingHeight(*hit);
-    if (!clear(above, world, skin)) return {};
-    return above;
+    const auto feet = standingSupport(above, world);
+    if (!feet || !clear(*feet, world, skin)) return {};
+    return feet;
+}
+
+std::optional<glm::vec3> zombieRecoveryFeet(glm::vec3 pelvis, const CollisionWorld& world) {
+    auto feet = standingSupport(pelvis, world);
+    if (!feet) return {};
+    const float floorY = feet->y;
+    for (int attempt = 0; !clear(*feet, world, skin); ++attempt) {
+        if (attempt == resolutionIterations) return {};
+        // Only scene contacts can shift the target. A player can veto it,
+        // but cannot push a recovering zombie to a different position.
+        const auto obstacle = blockingContact(*feet, world, skin, false, nullptr, nullptr, false);
+        if (!obstacle || std::abs(obstacle->normal.y) >= minNormalY) return {};
+        // Leave room for a panel to move slightly during the rise. Elsewhere
+        // a skin keeps world-space rounding from recreating the overlap.
+        const float margin = obstacle->door ? zombieDoorPadding : skin;
+        if (!separateHorizontally(*feet, *obstacle, margin) || horizontalDistance(pelvis, *feet) > radius)
+            return {};
+        feet = standingSupport({feet->x, pelvis.y, feet->z}, world);
+        if (!feet || std::abs(feet->y - floorY) > zombieStepHeight) return {};
+    }
+    return feet;
 }
 
 float zombieWaterSpeed(glm::vec3 feet, const CollisionWorld& world, glm::vec2 heading) {

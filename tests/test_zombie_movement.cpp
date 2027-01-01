@@ -253,6 +253,38 @@ void boxesAndDoorPoses() {
     const auto panelStop = viewer::moveZombieBody(from, to, doorWorld);
     require(glm::dot(panelStop.feet - current.center, axis) > .3f,
             "The rotated open panel must still block at its current physical pose");
+    auto pelvis = current.center + axis * .16f;
+    pelvis.y = .4f;
+    const auto recovery = viewer::zombieRecoveryFeet(pelvis, doorWorld);
+    require(!viewer::zombieStandingFeet(pelvis, doorWorld) && recovery &&
+            glm::dot(*recovery - current.center, axis) > .34f && viewer::zombieStandingFeet(*recovery, doorWorld),
+            "Recovery must clear the swung door on the same side without relaxing standing clearance");
+    const float angle = doors.angle(0);
+    doors.setAngle(0, angle + .02f); // About 1 cm of travel at the panel center.
+    require(viewer::zombieStandingFeet(*recovery, doorWorld).has_value(),
+            "Minor door motion immediately invalidated the recovery target");
+    doors.setAngle(0, angle + .10f);
+    require(!viewer::zombieStandingFeet(*recovery, doorWorld), "A door swinging into the target must block the rise");
+}
+
+void recoveryClearance() {
+    auto model = floor();
+    wall(model);
+    quad(model, "building_test_walls", {-20,0,0}, {20,0,0}, {20,3,0}, {-20,3,0});
+    const viewer::CollisionWorld corner(model);
+    const auto feet = viewer::zombieRecoveryFeet({.16f,.2f,.17f}, corner);
+    require(feet && feet->x > .35f && feet->z > .35f, "Recovery must clear both walls of a corner");
+    require(!viewer::zombieRecoveryFeet({.1f,.2f,.1f}, corner),
+            "Successive corrections must share a single body radius of travel");
+
+    // At large world coordinates a correction to exact contact can round
+    // back into the same wall even though there is plenty of room.
+    viewer::Model distant;
+    quad(distant, "terrain", {19995,0,-5}, {19995,0,5}, {20005,0,5}, {20005,0,-5});
+    quad(distant, "building_test_walls", {20000,0,-5}, {20000,0,5}, {20000,3,5}, {20000,3,-5});
+    const viewer::CollisionWorld distantWall(distant);
+    const auto outside = viewer::zombieRecoveryFeet({20000.16f,.2f,0}, distantWall);
+    require(outside && viewer::zombieStandingFeet(*outside, distantWall), "Recovery stuck against a distant wall");
 }
 
 void contactCandidateReuse() {
@@ -364,6 +396,11 @@ void stepOrFall() {
         else
             require(move.overDrop && move.feet.y >= height, "A long drop must not snap the body down");
     }
+
+    auto narrow = ledge(.6f);
+    quad(narrow, "building_test_walls", {-.24f,0,-5}, {-.24f,0,5}, {-.24f,3,5}, {-.24f,3,-5});
+    require(!viewer::zombieRecoveryFeet({-.08f,.8f,0}, viewer::CollisionWorld(narrow)),
+            "Recovery must not shift a fallen body off its ledge");
 
     // A lower floor under the proposed position is irrelevant if another
     // zombie stops this walker on the platform.
@@ -683,6 +720,7 @@ int main() {
         thinWallsSlidingAndCorners();
         polesFencesGuardrailsAndTrunks();
         boxesAndDoorPoses();
+        recoveryClearance();
         contactCandidateReuse();
         cachedLiveSupport();
         descendingSupportUsesOneContactQuery();

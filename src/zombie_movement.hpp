@@ -24,6 +24,10 @@ struct ZombieMovement {
 // A supported, unobstructed standing capsule directly below this point.
 std::optional<glm::vec3> zombieStandingFeet(glm::vec3 above, const CollisionWorld& world);
 
+// Choose a get-up target. A narrow fallen rig can settle closer to a wall
+// than a standing body, so allow up to one body radius of lateral correction.
+std::optional<glm::vec3> zombieRecoveryFeet(glm::vec3 pelvis, const CollisionWorld& world);
+
 // Scale intentional locomotion, leaving geometric movement probes unchanged.
 float zombieWaterSpeed(glm::vec3 feet, const CollisionWorld& world, glm::vec2 heading = {});
 

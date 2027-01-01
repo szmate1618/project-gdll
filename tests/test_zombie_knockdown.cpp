@@ -4,6 +4,7 @@
 #include "physics_world.hpp"
 #include "simulation_clock.hpp"
 #include "zombie_animation.hpp"
+#include "zombie_movement.hpp"
 #include "zombie_player_collision.hpp"
 #include "zombie_door_collision.hpp"
 #include "door_layer.hpp"
@@ -196,6 +197,42 @@ void interruptedByObstacle() {
     f.until(ZombieFallPhase::upright, 360);
 }
 
+void recoverBesideWall() {
+    Fixture f;
+    f.fall();
+    f.step(165);
+    const auto pelvis = f.pelvis();
+    // The fallen rig fits beneath these partitions. Its upright capsule
+    // overlaps the left one and cannot fit between the two.
+    const float left = pelvis.x - .17f;
+    Model partitions;
+    partitions.materials.emplace_back();
+    const auto addPartition = [&](float x) {
+        interior_fixture::quad(partitions, {x,.6f,-3}, {x,.6f,3}, {x,2,3}, {x,2,-3},
+                               "building_test_walls", glm::mat4(1), true);
+        interior_fixture::bounds(partitions);
+    };
+    addPartition(left);
+    const auto single = partitions;
+    addPartition(left + .56f);
+    f.collision.setRuntimeGeometry(partitions);
+    f.step(90);
+    require(f.z().fallPhase == ZombieFallPhase::down, "Stood in or crossed a gap narrower than the body");
+
+    f.collision.setRuntimeGeometry(single);
+    require(!zombieStandingFeet(f.pelvis(), f.collision), "Fixture must obstruct the original standing position");
+    f.players.push_back({{left + .86f, 0, pelvis.z}});
+    f.step(30);
+    require(f.z().fallPhase == ZombieFallPhase::down, "Stood through a player beside the wall");
+    f.players.clear();
+    f.until(ZombieFallPhase::rising, 30);
+    f.until(ZombieFallPhase::upright, 130);
+    const glm::vec3 feet(f.z().restRoot[3]);
+    require(feet.x > left + ZombieCrowd::bodyRadius && zombieStandingFeet(feet, f.collision) &&
+            glm::distance(feet, glm::vec3(pelvis.x, 0, pelvis.z)) <= ZombieCrowd::bodyRadius,
+            "Recovery must clear the wall on the original side and stay close to the pelvis");
+}
+
 void contactMomentum() {
     const glm::vec3 chest(0,1.35f,0);
     Fixture graze;
@@ -280,6 +317,7 @@ int main(int argc, char** argv) {
         propContact(true);
         propContact(false);
         interruptedByObstacle();
+        recoverBesideWall();
         recover({}, {0,0,-70});
         interruptions();
         for (int i = 1; i < argc; ++i) {

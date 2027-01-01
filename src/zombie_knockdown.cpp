@@ -234,7 +234,7 @@ void ZombieLayer::advanceKnockdown(std::size_t id, float seconds, const Collisio
         if (rig.fallenSeconds < minimumDownSeconds || z.fallPhase != ZombieFallPhase::down || rig.retrySeconds > 0)
             return;
         rig.retrySeconds = .2f;
-        const auto feet = zombieStandingFeet(bodies.pelvisPosition(handle), world);
+        const auto feet = zombieRecoveryFeet(bodies.pelvisPosition(handle), world);
         if (!feet || !canStand(id, *feet)) return;
 
         auto plan = std::make_unique<Physics::Recovery>();

@@ -4681,14 +4681,19 @@ Physics drives the fall and slide. The same body stays vulnerable and indexed
 around the pelvis while AI movement and attacks pause.
 
 After at least three seconds down and 0.2 s of quiet pelvis and torso motion,
-the zombie checks for walkable support and room to stand. If blocked by a
-vehicle, wall, player or another standing or rising zombie, it waits. The
-solved pose blends to an idle sample over 1.5 s, keeping the previous heading
-and placing the new root under the pelvis. The lower body follows the targets
-and the upper body uses limited spring torques. After a half-second hold,
-the zombie returns to AI movement with its injuries intact. A hard hit or
-a new obstruction can interrupt the rise. Death releases the same rig and
-cancels its recovery.
+the zombie first tries to stand directly under its pelvis. A fallen body can
+fit closer to a door or wall than an upright one. In that case the zombie
+can shift up to **30 cm** away from the obstruction as it rises. The new
+spot needs walkable ground within one step of the original floor and room
+for the full standing body. If the scene, a player or another standing or
+rising zombie blocks it, the zombie waits and retries.
+
+The solved pose blends to an idle sample over 1.5 s, keeping the previous
+heading. The lower body follows the targets and the upper body uses limited
+spring torques. After a half-second hold, the zombie returns to AI movement
+with its injuries intact. The destination stays fixed throughout the rise.
+A hard hit or a new obstruction can interrupt it. Death releases the same
+rig and cancels its recovery.
 
 This is an interpolated get-up without a dedicated clip. Feet can slide and
 the mesh can intersect the floor, especially on slopes. The floor constraint
@@ -6446,9 +6451,10 @@ meshes, repeat punch impacts, and cleanup/reuse after unequipping or removal.
 `viewer_zombie_ragdoll` also checks recovery toward a captured bent pose,
 torso lean and recovery after impact, planted feet under gravity and impacts,
 and anchor translation and cleanup.
-`viewer_zombie_knockdown` checks balance, prop contacts, blocked and interrupted
-recovery, injury retention and pursuit. Pass one or more zombie GLBs to
-`./build/test_zombie_knockdown` to exercise the authored skeletons.
+`viewer_zombie_knockdown` checks balance, prop contacts, recovery beside a
+wall, blocked and interrupted rises, injury retention and pursuit. Pass one
+or more zombie GLBs to `./build/test_zombie_knockdown` to exercise the
+authored skeletons.
 `viewer_vehicle_zombie_collision` checks slow pushes, nonlethal impacts, the 5 m/s transition,
 normal-driving knockdowns, swept and scaled/rotated contacts, shielding by walls,
 spatial publication, parked fleets, and normal scenario movement without native
