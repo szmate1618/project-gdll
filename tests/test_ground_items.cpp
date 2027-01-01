@@ -234,6 +234,28 @@ void spareWeaponTransfers() {
             ground.poses().at(0).entry.weapon.value().loaded == 12,
             "Dropping a stowed pistol changed the active copy");
 }
+void equipSecondMolotov() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons", root/"inventory.toml", true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld clear(viewer::Model{});
+    viewer::Camera camera;
+    camera.setPosition({0, 1.65f, 0});
+    camera.setOrientation(-90, 0);
+    require(inventory.consume("molotovs_2", 1), "Could not free space for a second Molotov");
+    const auto incoming = inventory.find("molotov")->withLiquidFill(.12f);
+    ground.add(incoming, 0, viewer::WeaponItem{5, 1, 4}, camera.position() + camera.direction());
+    require(ground.equip(weapons, inventory, camera, clear, {}), "Could not equip the second Molotov");
+    const auto equipped = weapons.equipped().itemId;
+    const auto* bottle = inventory.find(equipped);
+    require(bottle && equipped != incoming.id() && bottle->liquidFillLitres() == .12f && weapons.equipped().readyAt == 4,
+            "H must equip the newly acquired bottle with its own fill and cooldown");
+    weapons.trigger(true);
+    require(weapons.fireAttempt(5, inventory) == viewer::WeaponFireResult::fired &&
+            inventory.find(equipped)->liquidFillLitres() == 0 && inventory.find("molotov")->liquidFillLitres() == .75f,
+            "Throwing the second Molotov must leave the original bottle full");
+}
 void pickupShortcuts() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     const auto catalog = viewer::loadPlayerInventory(root);
@@ -368,7 +390,7 @@ void stackMergeConservesMass() {
 int main() {
     try {
         compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
-        spareWeaponTransfers(); pickupShortcuts(); interruptedPistolDraw(); interruptedKnifeDraw();
+        spareWeaponTransfers(); equipSecondMolotov(); pickupShortcuts(); interruptedPistolDraw(); interruptedKnifeDraw();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);

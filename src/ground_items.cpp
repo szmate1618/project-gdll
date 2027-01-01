@@ -53,21 +53,21 @@ bool previewSphere(const Item& item,glm::vec3 halfExtents) {
     const float radius=glm::length((bounds.maximum-bounds.minimum)*.5f);
     return glm::all(glm::lessThan(glm::abs(halfExtents-glm::vec3(radius)),glm::vec3(1e-5f)));
 }
-bool insertGroundItem(const GroundItem& entry, PlayerInventory& inventory, Weapons& weapons,
+std::optional<std::string> insertGroundItem(const GroundItem& entry, PlayerInventory& inventory, Weapons& weapons,
     const ItemPlacement& destination) {
-    if (entry.weapon.has_value() != (entry.item.inventory().type == "weapon")) return false;
+    if (entry.weapon.has_value() != (entry.item.inventory().type == "weapon")) return {};
     std::string itemId = entry.item.id();
     if (inventory.owns(itemId)) {
-        if (!entry.item.inventory().stackable && !entry.item.inventory().liquidContainer) return false;
+        if (!entry.item.inventory().stackable && !entry.item.inventory().liquidContainer) return {};
         itemId = "ground_" + std::to_string(entry.id);
         while (inventory.owns(itemId)) itemId += "_";
     }
-    if (!inventory.insert(entry.item.renamed(itemId), entry.quantity, destination)) return false;
+    if (!inventory.insert(entry.item.renamed(itemId), entry.quantity, destination)) return {};
     const auto& acquired = *inventory.find(itemId);
-    if (entry.weapon && !weapons.storeWeapon(acquired, *entry.weapon)) return false;
+    if (entry.weapon && !weapons.storeWeapon(acquired, *entry.weapon)) return {};
     inventory.assignPickupShortcut(acquired);
     weapons.syncAmmo(inventory);
-    return true;
+    return itemId;
 }
 }
 GroundItems::GroundItems(std::shared_ptr<PhysicsWorld> world, bool replica)
@@ -493,8 +493,9 @@ bool GroundItems::equipImpl(Weapons& weapons, PlayerInventory& inventory, const 
         if (!outgoing.pickUp(item->id()) || !outgoing.release() || !candidateWeapons.discard(slot)) return false;
     }
     const auto destination = pickupPlacement(candidateInventory, entry.item, entry.quantity);
-    if (!destination || !insertGroundItem(entry, candidateInventory, candidateWeapons, *destination) ||
-        !candidateWeapons.equip(entry.weapon->slot, entry.item.id())) return false;
+    if (!destination) return false;
+    const auto acquiredId = insertGroundItem(entry, candidateInventory, candidateWeapons, *destination);
+    if (!acquiredId || !candidateWeapons.equip(entry.weapon->slot, *acquiredId)) return false;
     if (dropped) {
         const auto id = add(dropped->item, dropped->quantity, dropped->weapon, center, velocity,
             glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));
