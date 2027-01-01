@@ -438,6 +438,19 @@ Measure startup, first-frame work and steady frames separately.
   lighting, and rerun the [open crowd control](../docs/BENCHMARKS.md#required-case-zombies-open-100k-v1).
   Keep the clear daylight fast path and require a repeatable gameplay gain.
 
+## 15. Evaluate room and doorway culling in large interiors
+
+- [ ] **Use the existing room layouts to skip hidden interior geometry.**
+  Compare against the static floorplan depth prepass in the Máriabesnyő
+  monastery and Grassalkovich Palace. Build portals from room boundaries,
+  door openings, open passages and stairs without expanding the exterior
+  [portal grid](../src/indoor_portal_builder.cpp). Keep shared surfaces and
+  uncertain connections visible, including views through windows and across
+  courtyards. Start with opaque static meshes and keep shadow visibility
+  independent. Check moving doors and floor transitions for missing pixels.
+  Measure traversal, draw submission, GPU time and frame times during a walk
+  before deciding whether the extra complexity pays off.
+
 ## Parallel physics
 
 - [x] [Shared simulation worlds](../src/physics_world.cpp) select the Box3D

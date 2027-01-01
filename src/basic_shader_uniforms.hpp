@@ -44,6 +44,7 @@ struct BasicShaderUniforms {
     GLint canopySkyLocation_ = -1, canopyGroundLocation_ = -1, moonFoliageLocation_ = -1;
     GLint shadowDistanceLocation_ = -1, shadowFadeLocation_ = -1;
     GLint interiorShellULocation_ = -1, interiorShellVLocation_ = -1, interiorShellHeightsLocation_ = -1;
+    GLint interiorSunMaskLocation_ = -1, interiorSunGridLocation_ = -1;
     GLint interiorShellVertexCountLocation_ = -1, interiorShellVerticesLocation_ = -1, interiorShellNextLocation_ = -1;
     GLint hazeColorLocation_ = -1, hazeDensityLocation_ = -1, hazeStartLocation_ = -1;
     GLint groundFogLocation_ = -1, aerialPerspectiveLocation_ = -1, forestVisibilityLocation_ = -1;

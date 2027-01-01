@@ -617,17 +617,35 @@ tile the remaining floor. The ramp and cutout
 are shared by rendering, capsule walking, sight and Box3D prop collision; an
 opening is not merely a visual mask. The final roof-level ceiling stays intact.
 
-Sun shadows already use the original solid building shells, including across
+## Indoor sunlight
+
+Sun shadows use the original solid building shells, including across
 windows and doors. Inside a resident house, exact containment in its oriented
 shell keeps interior receivers in shadow, preventing depth bias and filtering
 from producing bright strips along roof, wall and floor contacts. A 1 mm margin
 handles float32 projection rounding. Ambient and local lights retain their
-usual behavior; disabling shadows bypasses this check. Direct sunlight through
+usual behavior. Disabling shadows bypasses this check. Direct sunlight through
 windows or open doors would require changing both this check and the sun casters.
-For irregular shells this uses the actual polygon, including its recesses. The
-rectangle fast path stays constant-cost; irregular shells add at most 24 edge
-checks per shaded receiver inside the bounding rectangle while the camera is
-inside that house. This does not add a scan of town buildings per pixel.
+
+Rectangular houses use the oriented bounds directly. For a single shell
+with more than four outer vertices or a courtyard, the OpenGL renderer
+[precomputes horizontal containment](../src/interior_sun_mask.cpp) when the
+floorplan enters the rendered set. Each 256 × 256 R8 texture takes 64 KiB
+of texels. The [renderer](../src/floorplan_renderer.cpp) stages the upload
+through a temporary pixel buffer, reuses the texture across door movement
+and neighbouring floorplan updates, and releases it on removal.
+
+The [shader](../shaders/basic.frag) checks the camera's shell, height and
+oriented bounds first. A marked texel lies entirely inside the footprint
+and clear of courtyard edges, so a visible surface there can skip the edge
+loop. This works for moving and fixed surfaces. Other texels use the original
+polygon test, including at thin recesses and small openings. Buildings with
+separate wing volumes always use the occupied wing's exact boundary and
+height range. Sun direction, shadow maps and local lights remain dynamic.
+
+For comparisons, `Renderer::setInteriorSunMask(false)` disables sampling
+while retaining the uploaded textures. `sceneStats().interiorSunMask` reports
+whether the camera bound a mask. See the [walk and camera checks](benchmarks/interior-sun-mask-2027-01-01.md).
 
 ## Streaming and multiplayer
 
@@ -948,7 +966,7 @@ physics, injury and replication work.
 ```bash
 cmake -S . -B build
 cmake --build build -j4
-ctest --test-dir build -R 'house_.*layout|house_footprint|floorplan|interior_zombies' --output-on-failure
+ctest --test-dir build -R 'house_.*layout|house_footprint|floorplan|interior_zombies|interior_sun_mask' --output-on-failure
 # Optional read-only check against the published map:
 ./build/test_floorplans output/godollo.glb
 # Requires a working OpenGL display:
@@ -978,5 +996,6 @@ have been released, then verifies disappearance and reappearance across sleep.
 Irregular cases cover corner cutouts, recessed entrances, small extensions and
 slightly skew walls, with one to three storeys, rotated/reflected coordinates,
 area conservation, walking support, door clearance and exact regeneration. GPU
-checks retain exterior depth in a missing corner and verify that its sunlit
-receiver is not included in the house's analytic shadow mask.
+checks retain exterior depth in a missing corner and verify that its exposed
+surface stays sunlit. The mask tests cover rotated edges, reversed winding,
+sub-texel courtyards, clamped lookups and exact frame comparisons.

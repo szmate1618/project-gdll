@@ -80,6 +80,8 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     interiorShellULocation_ = glGetUniformLocation(program, "uInteriorShellU");
     interiorShellVLocation_ = glGetUniformLocation(program, "uInteriorShellV");
     interiorShellHeightsLocation_ = glGetUniformLocation(program, "uInteriorShellHeights");
+    interiorSunMaskLocation_ = glGetUniformLocation(program, "uInteriorSunMask");
+    interiorSunGridLocation_ = glGetUniformLocation(program, "uInteriorSunGrid");
     interiorShellVertexCountLocation_ = glGetUniformLocation(program, "uInteriorShellVertexCount");
     interiorShellVerticesLocation_ = glGetUniformLocation(program, "uInteriorShellVertices");
     interiorShellNextLocation_ = glGetUniformLocation(program, "uInteriorShellNext");

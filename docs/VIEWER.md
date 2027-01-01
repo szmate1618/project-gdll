@@ -1958,6 +1958,22 @@ the whole-wall test alone. Two experimental switches are available there.
 `--general-occlusion` tests nearby opaque building walls and roofs outdoors.
 See the [whole-wall and outdoor measurements](benchmarks/camera-occlusion-2026-11-18.md).
 
+Independently of portal culling, the OpenGL renderer seeds the camera depth
+buffer with opaque, fixed [floorplan geometry](../src/floorplan_renderer.cpp)
+when the camera is inside a building. This lets the GPU reject hidden town
+and interior surfaces before shading them. The prepass biases depth away from
+the camera so the ordinary colour pass still resolves seams and writes final
+depth. Moving doors keep their normal draw order. Shadow maps and the
+experimental surface buffer skip this prepass.
+
+For renderer comparisons, call `Renderer::setFloorplanDepthPrepass(false)`
+to disable it. `sceneStats().floorplanDepthDraws` counts the extra draws.
+See the [monastery walk and image checks](benchmarks/floorplan-depth-2027-01-01.md).
+
+For visible surfaces, the [indoor sunlight mask](FLOORPLANS.md#indoor-sunlight)
+lets the shader skip repeated polygon tests deep inside irregular buildings.
+Courtyard edges and uncertain cells retain the exact test.
+
 ### Outdoor rendering experiments
 
 The standalone viewer and multiplayer client enable terrain horizon culling

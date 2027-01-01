@@ -1461,6 +1461,12 @@ whole-wall policy, which requires an opaque indoor surface to cover the screen. 
 The benchmark's off mode corresponds to `--no-indoor-wall-occlusion` in the
 game. See the [full-game timings and open-field crowd control on Radeon 660M](benchmarks/camera-occlusion-2026-11-18.md).
 
+The [indoor depth comparison](benchmarks/floorplan-depth-2027-01-01.md)
+measures a separate camera pass. Keep its setting the same in both variants
+when measuring portal culling. The [indoor sunlight comparison](benchmarks/interior-sun-mask-2027-01-01.md)
+measures the additional saving from caching footprint containment with that
+pass enabled.
+
 ### Connected-room portal culling
 
 Compare culling off, the whole-wall policy, and the gameplay default with

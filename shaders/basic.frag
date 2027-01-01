@@ -234,6 +234,8 @@ uniform float uShadowFadeStart;
 uniform vec4 uInteriorShellU;
 uniform vec4 uInteriorShellV;
 uniform vec2 uInteriorShellHeights; // Floor, final ceiling, in world metres.
+uniform sampler2D uInteriorSunMask;
+uniform vec4 uInteriorSunGrid; // X/Z origin in metres, texels per metre. Zero scale disables.
 uniform int uInteriorShellVertexCount; // Zero keeps the rectangular fast path.
 uniform vec2 uInteriorShellVertices[128]; // Outer boundary and courtyard rings.
 uniform int uInteriorShellNext[128]; // Next vertex within the same closed ring.
@@ -376,6 +378,13 @@ float sunlightVisibility(float sunFacing, float distanceFromEye) {
         if (u >= uInteriorShellU.z - shellTolerance && u <= uInteriorShellU.w + shellTolerance &&
             v >= uInteriorShellV.z - shellTolerance && v <= uInteriorShellV.w + shellTolerance)
         {
+            // Only cells wholly inside the shell are marked. Resolve all
+            // boundary cells and courtyard openings with the exact test.
+            if (uInteriorSunGrid.z > 0.0) {
+                ivec2 cell = ivec2((vWorldPosition.xz - uInteriorSunGrid.xy) * uInteriorSunGrid.zw);
+                ivec2 last = textureSize(uInteriorSunMask, 0) - 1;
+                if (texelFetch(uInteriorSunMask, clamp(cell, ivec2(0), last), 0).r > 0.5) return 0.0;
+            }
             bool inside = uInteriorShellVertexCount == 0;
             for (int i = 0; i < uInteriorShellVertexCount; ++i) {
                 vec2 a = uInteriorShellVertices[i], b = uInteriorShellVertices[uInteriorShellNext[i]];

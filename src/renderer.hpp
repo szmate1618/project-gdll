@@ -97,6 +97,7 @@ class FireEffects;
 class GpuTimer;
 class DoorLayer;
 class FloorplanLayer;
+struct HouseFloorplan;
 class CameraOcclusion;
 class WindowLayer;
 class WindowQuadBuffer;
@@ -157,6 +158,8 @@ struct SceneRenderStats {
     TreeCardOrder treeCardOrder = TreeCardOrder::Normal;
     std::size_t earlyBuildingDraws = 0;
     bool earlyItemDepth = false;
+    std::size_t floorplanDepthDraws = 0;
+    bool interiorSunMask = false;
     std::size_t specializedCrowdTriangles = 0;
     struct {
         std::size_t candidates = 0, wallPages = 0;
@@ -277,6 +280,8 @@ public:
     GpuFrameQueue& frameQueue() { return frameQueue_; }
     void setSceneryOcclusion(SceneryOcclusion* occlusion, SceneryStage stage);
     void setEarlyCrowd(bool enabled) { earlyCrowd_ = enabled; }
+    void setFloorplanDepthPrepass(bool enabled) { floorplanDepthPrepass_ = enabled; }
+    void setInteriorSunMask(bool enabled) { interiorSunMaskEnabled_ = enabled; }
     void setCrowdShading(CrowdShading mode);
     void setSurfaceBuffer(bool enabled);
     // The original scene is needed once to index the material cache.
@@ -735,7 +740,8 @@ private:
     std::size_t queueBuildingDraw(const BuildingDrawRange& range);
     std::size_t flushBuildingDraws();
     void drawBoxes(const glm::mat4& projectionView);
-    void drawFloorplans();
+    void drawFloorplans(bool staticOnly = false);
+    void updateInteriorSunMasks(const FloorplanLayer& layer);
     void applyInteriorSunOcclusion(const Camera& camera);
     void drawDoodads(const glm::mat4& projectionView, bool shadowPass = false);
     void releaseDoodads() noexcept;
@@ -1098,6 +1104,19 @@ private:
     std::vector<std::size_t> headlightVehicles_;
     ModelGPU floorplanModel_;
     std::vector<DrawInstance> floorplanDraws_;
+    std::vector<std::size_t> floorplanDepthDraws_;
+    bool floorplanDepthPrepass_ = true;
+    struct InteriorSunTexture {
+        explicit InteriorSunTexture(const HouseFloorplan& plan);
+        ~InteriorSunTexture();
+        InteriorSunTexture(const InteriorSunTexture&) = delete;
+        InteriorSunTexture& operator=(const InteriorSunTexture&) = delete;
+        GLuint texture = 0;
+        glm::vec4 grid{};
+    };
+    static constexpr GLint interiorSunUnit = 19; // After the grass views.
+    bool interiorSunMaskEnabled_ = true;
+    std::map<std::string, InteriorSunTexture> interiorSunMasks_;
     const FloorplanLayer* floorplanSource_ = nullptr;
     std::uint64_t floorplanRevision_ = 0;
     ModelGPU boxModel_;

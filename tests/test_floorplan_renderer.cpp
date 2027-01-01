@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace {
 constexpr int width = 960, height = 720;
@@ -32,6 +34,37 @@ float depth(const viewer::Camera& camera, glm::vec3 point) {
     float result = 0;
     glReadPixels(int((ndc.x + 1) * width * .5f), int((ndc.y + 1) * height * .5f), 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &result);
     return viewer::sceneClipControl() ? 1.f-result : result;
+}
+auto captureFrame(viewer::Renderer& renderer, const viewer::Camera& camera) {
+    std::vector<unsigned char> color(width * height * 3);
+    std::vector<float> depths(width * height);
+    renderer.render(camera);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, color.data());
+    glReadPixels(0, 0, width, height, GL_DEPTH_COMPONENT, GL_FLOAT, depths.data());
+    return std::make_pair(std::move(color), std::move(depths));
+}
+void checkFloorplanDepth(viewer::Renderer& renderer, const viewer::Camera& camera,
+                         const viewer::FloorplanLayer& layer) {
+    const auto original = renderer.sceneDepthMode();
+    const auto fixed = layer.renderModel().draws.size() - layer.doorDraws().size();
+    require(fixed && !layer.doorDraws().empty(), "Depth fixture needs static geometry and interactive panels");
+    for (auto mode : {original, viewer::SceneDepthMode::Conventional24}) {
+        renderer.setSceneDepthMode(mode);
+        renderer.setFloorplanDepthPrepass(false);
+        const auto reference = captureFrame(renderer, camera);
+        require(!renderer.sceneStats().floorplanDepthDraws, "Disabled prepass must submit no floorplan depth");
+        renderer.setFloorplanDepthPrepass(true);
+        const auto result = captureFrame(renderer, camera);
+        require(renderer.sceneStats().floorplanDepthDraws == fixed, "Only fixed surfaces should seed indoor depth");
+        require(reference.second == result.second, "Biased floorplan depth must be replaced by exact camera depth");
+        require(reference.first == result.first, "Floorplan depth must preserve doorways, edges and surface colours");
+        GLboolean color[4];
+        glGetBooleanv(GL_COLOR_WRITEMASK, color);
+        require(color[0] && color[1] && color[2] && color[3] && !glIsEnabled(GL_POLYGON_OFFSET_FILL),
+                "Floorplan depth must restore colour writes and polygon offset");
+    }
+    renderer.setSceneDepthMode(original);
 }
 void checkIndoorWallOcclusion(viewer::Renderer& renderer, viewer::CameraOcclusion& occlusion) {
     viewer::Camera camera;
@@ -88,6 +121,7 @@ void render(const std::filesystem::path& capture) {
     renderer.updateDoors(doors); renderer.updateFloorplans(layer); renderer.render(camera);
     const auto partition = pixel(camera, {2, 1.65f, 4});
     require(partition != bare, "A generated partition must replace the distant bare shell in the camera view");
+    checkFloorplanDepth(renderer, camera, layer);
     checkIndoorWallOcclusion(renderer, occlusion);
     camera.setPosition({0, 1.65f, 5.6f});
     renderer.render(camera);
@@ -169,11 +203,13 @@ void render(const std::filesystem::path& capture) {
     renderer.render(camera);
     if (!capture.empty()) renderer.writeScreenshot(capture.string() + ".corner-seam.ppm");
     const auto cornerSeam = pixel(camera, {5, 4.5f, 5.97f});
+    require(!renderer.sceneStats().interiorSunMask, "A rectangular house needs no interior sunlight texture");
     const auto wallInside = pixel(camera, {5, 4.5f, 5.4f});
     int cornerDifference = 0;
     for (int channel = 0; channel < 3; ++channel) cornerDifference += std::abs(int(cornerSeam[channel]) - int(wallInside[channel]));
     require(cornerDifference < 12, "Closed wall corner must block sunlight along the vertical contact edge");
     layer.update({glm::vec3(100)}); renderer.updateFloorplans(layer); renderer.render(camera);
+    require(!renderer.sceneStats().floorplanDepthDraws, "Eviction must clear the static depth draws");
     require(pixel(camera, {5, 4.5f, 5.97f}) == bareCorner,
             "Eviction must clear the exact interior shadow and restore the bare shell's lighting");
     GLboolean depthWrite = GL_FALSE; glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
@@ -193,16 +229,34 @@ void renderIrregular(const std::filesystem::path& capture) {
     const auto bare = depth(camera, {4, 0, 4.8f});
     doors.setAngle(0, .7f); layer.update({doors.panel(0).center});
     require(layer.residentCount() == 1, "Rendering fixture must accept its concave house");
-    renderer.updateDoors(doors); renderer.updateFloorplans(layer); renderer.render(camera);
+    renderer.updateDoors(doors);
+    GLuint unpack;
+    glGenBuffers(1, &unpack);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack);
+    renderer.updateFloorplans(layer);
+    GLint restored;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &restored);
+    require(static_cast<GLuint>(restored) == unpack, "Streaming must restore the caller's pixel unpack buffer");
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glDeleteBuffers(1, &unpack);
+    renderer.render(camera);
+    require(!renderer.sceneStats().floorplanDepthDraws, "An outside camera must skip resident floorplan depth");
     require(std::abs(depth(camera, {4, 0, 4.8f}) - bare) < .000001f,
             "Missing building corners must retain exterior depth rather than receive a bounding-box floor/ceiling");
     for (const auto& door : layer.resident().begin()->second.doors) doors.setAngle(door.id, door.panel.inward ? -1.5f : 1.5f);
     renderer.updateFloorplans(layer);
     camera.setPosition({-1, 4.5f, 4.5f}); camera.setOrientation(12, -7);
-    renderer.render(camera);
+    renderer.setShadows(true);
+    renderer.setInteriorSunMask(false);
+    const auto exact = captureFrame(renderer, camera);
+    require(!renderer.sceneStats().interiorSunMask, "Disabled lookup must use the exact polygon test");
+    renderer.setInteriorSunMask(true);
+    require(captureFrame(renderer, camera) == exact, "Cached sunlight must preserve concave walls and open doors");
+    require(renderer.sceneStats().interiorSunMask, "The concave interior should bind its sunlight texture");
     if (!capture.empty()) renderer.writeScreenshot(capture.string() + ".irregular.ppm");
     camera.setPosition({16, 16, 20}); camera.setOrientation(-128.66f, -27);
     renderer.render(camera);
+    require(!renderer.sceneStats().interiorSunMask, "Leaving the building must clear the shader lookup");
     if (!capture.empty()) renderer.writeScreenshot(capture.string() + ".irregular-overview.ppm");
 
     // Isolate the analytic sun mask: an exterior receiver in the missing corner
@@ -216,7 +270,11 @@ void renderIrregular(const std::filesystem::path& capture) {
     camera.setPosition({1.98f, 4.4f, 5}); camera.setOrientation(0, 0);
     mask.render(camera); const auto exterior = pixel(camera, {4, 4.4f, 5});
     mask.updateFloorplans(layer); mask.render(camera);
+    require(mask.sceneStats().interiorSunMask, "The exterior probe should be viewed from a cached interior");
     require(pixel(camera, {4, 4.4f, 5}) == exterior, "An irregular shell's exact sun mask must not shade the exterior recess");
+    layer.update({glm::vec3(100)});
+    mask.updateFloorplans(layer); mask.render(camera);
+    require(!mask.sceneStats().interiorSunMask, "An evicted floorplan cannot supply a sunlight lookup");
     viewer::Renderer::checkErrors("irregular floorplan depth and exact sun containment");
 }
 void renderApartment(const std::filesystem::path& capture) {
@@ -253,6 +311,7 @@ void renderApartment(const std::filesystem::path& capture) {
     for(const auto& door:plan.doors)doors.setAngle(door.id,door.panel.inward ? -1.2f : 1.2f);
     renderer.updateFloorplans(layer);renderer.setShadows(true);
     aim({center.x,plan.floor+1.7f,center.y},stair.bottom+glm::vec3(0,1.3f,0));
+    checkFloorplanDepth(renderer, camera, layer);
     renderer.render(camera);if(!capture.empty())renderer.writeScreenshot(capture.string()+".apartments.ppm");
     auto direction=stair.top-stair.bottom;direction.y=0;direction=glm::normalize(direction);
     const auto side=glm::normalize(glm::cross(glm::vec3(0,1,0),direction));
@@ -292,6 +351,7 @@ void renderComplex(const std::filesystem::path& capture) {
             glm::vec2 center(0); for (const auto p:room.polygon) center+=p/float(room.polygon.size());
             aim({center.x,plan.floorHeight(room.storey)+1.65f,center.y},(stair.bottom+stair.top)*.5f+glm::vec3(0,.6f,0));
             renderer.setShadows(true); renderer.render(camera);
+            require(!renderer.sceneStats().interiorSunMask, "An occupied wing must keep its own shell test");
             if (!capture.empty()) renderer.writeScreenshot(capture.string()+(variant==0 ? ".courtyard-interior.ppm" : ".angled-interior.ppm"));
         }
         viewer::Renderer::checkErrors("complex courtyard/angled interior rendering");

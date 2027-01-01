@@ -355,6 +355,7 @@ void Renderer::release() noexcept {
     releaseModel(model_);
     releaseModel(boxModel_);
     releaseModel(floorplanModel_);
+    interiorSunMasks_.clear();
     for (auto& entry:windowMeshes_) releaseModel(entry.second.gpu);
     windowMeshes_.clear();
     releaseModel(shardMesh_);
@@ -742,6 +743,7 @@ void Renderer::applyBasicSamplersAndVisibility() {
     glUniform1i(skinningBonesLocation_, 2);
     glUniform1i(shadowMapLocation_, 3);
     glUniform1i(flashlightShadowMapLocation_, 4);
+    glUniform1i(interiorSunMaskLocation_, interiorSunUnit);
     if (canopyMapLocation_ >= 0) glUniform1i(canopyMapLocation_, canopyUnit);
     glUniform1i(zombieWoundsLocation_, 5);
     if (vehicleNoiseLocation_ >= 0) glUniform1i(vehicleNoiseLocation_, vehicleNoiseUnit);
@@ -1130,27 +1132,32 @@ void Renderer::renderFrame(const Camera& camera, double animationSeconds, const 
     std::optional<ItemBatches> cameraItems;
     const bool checkItems = insideSunShell_ && groundSource_ && groundSource_->count() &&
         (beams.flashlightFar > 0.f || beams.headlightNear < nightLighting_.flashlightRange);
-    if (!surfaces && (cameraInCabin_ || checkItems)) {
+    const bool floorplanDepth = floorplanDepthPrepass_ && insideSunShell_ && !floorplanDepthDraws_.empty();
+    if (!surfaces && (cameraInCabin_ || checkItems || floorplanDepth)) {
         frame_stage_profile::Timer timer(frame_stage_profile::Stage::props);
         if (checkItems) {
             cameraItems = prepareDroppedWeapons(projectionView, true);
             // A screen's worth of projected box faces justifies a second draw.
             sceneStats_.earlyItemDepth = cameraItems->projectedArea * projection[0][0] * projection[1][1] >= 1.f;
         }
-        // Only opaque cabin trim and the steering wheel can hide scenery here.
         // Bias depth away so the original order still decides coplanar ties.
-        if (cameraInCabin_ || sceneStats_.earlyItemDepth) {
+        if (cameraInCabin_ || sceneStats_.earlyItemDepth || floorplanDepth) {
             selectBasicShader();
-            glUniform1i(shadowPassLocation_, GL_TRUE);
             glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
             glEnable(GL_POLYGON_OFFSET_FILL);
             glPolygonOffset(0, sceneReversedDepth ? -8.f : 8.f);
-            if (cameraInCabin_) drawCockpit(nullptr);
-            if (sceneStats_.earlyItemDepth) drawDroppedWeapons(*cameraItems, true);
+            // Keep the camera vertex transform for the floorplan. The shadow
+            // program groups the view and projection multiplies differently.
+            if (floorplanDepth) drawFloorplans(true);
+            if (cameraInCabin_ || sceneStats_.earlyItemDepth) {
+                glUniform1i(shadowPassLocation_, GL_TRUE);
+                if (cameraInCabin_) drawCockpit(nullptr);
+                if (sceneStats_.earlyItemDepth) drawDroppedWeapons(*cameraItems, true);
+                glUniform1i(shadowPassLocation_, GL_FALSE);
+            }
             glDisable(GL_POLYGON_OFFSET_FILL);
             glPolygonOffset(0, 0);
             glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            glUniform1i(shadowPassLocation_, GL_FALSE);
         }
     }
     std::vector<VehicleGlass> deferredGlass;

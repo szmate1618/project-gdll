@@ -713,7 +713,7 @@ add_library(viewer_renderer STATIC src/renderer.cpp src/renderer_meshes.cpp src/
     src/boid/bird_renderer.cpp
     src/gpu_timer.cpp src/gpu_frame_queue.cpp
     src/box_renderer.cpp
-    src/floorplan_renderer.cpp src/window_renderer.cpp src/window_quads.cpp
+    src/floorplan_renderer.cpp src/interior_sun_mask.cpp src/window_renderer.cpp src/window_quads.cpp
     src/doodad_renderer.cpp
     src/dropped_weapon_renderer.cpp
     src/liquid_renderer.cpp
@@ -1737,6 +1737,10 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_compile_definitions(test_acoustics PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
     viewer_warnings(test_acoustics)
     add_test(NAME viewer_acoustics COMMAND test_acoustics)
+    add_executable(test_interior_sun_mask tests/test_interior_sun_mask.cpp)
+    target_link_libraries(test_interior_sun_mask PRIVATE viewer_renderer)
+    viewer_warnings(test_interior_sun_mask)
+    add_test(NAME viewer_interior_sun_mask COMMAND test_interior_sun_mask)
     add_executable(test_floorplan_renderer tests/test_floorplan_renderer.cpp)
     target_link_libraries(test_floorplan_renderer PRIVATE viewer_objects viewer_renderer glfw)
     target_compile_definitions(test_floorplan_renderer PRIVATE GLFW_INCLUDE_NONE GL_GLEXT_PROTOTYPES
