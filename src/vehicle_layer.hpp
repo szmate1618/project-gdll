@@ -81,6 +81,8 @@ public:
     bool blocksSight(glm::vec3 origin, glm::vec3 target) const;
     void movePanel(std::size_t car, VehiclePart part, std::uint8_t travel);
     bool breakPane(std::size_t car, VehiclePart part);
+    // A single confirmed hand contact. Success means this blow broke the pane.
+    bool strikePane(std::size_t car, VehiclePart part);
     // Replicated rigid poses. World velocity at the centre of mass (m/s)
     // and the client's estimated chassis angular velocity (rad/s).
     void setPose(std::size_t car, const VehiclePose& pose, glm::vec3 velocity, glm::vec3 angularVelocity = {});

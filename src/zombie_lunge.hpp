@@ -26,6 +26,7 @@ struct ZombieLunge {
     std::uint32_t targetPlayer = 0;
     bool animated = false, nextRight = false;
     bool targetsDoor = false; // A contact-directed swing; player visibility cannot cancel its windup.
+    bool targetsWindow = false; // Use fitted car panels for this swing, including after a seat exit.
     glm::vec3 previousHand{0}; // Last solved physical hand position, world meters.
     bool physicalHandValid = false;
 };

@@ -430,7 +430,7 @@ add_library(viewer_zombies STATIC src/zombie_animation_cache.cpp src/animated_mo
     src/zombie_layer.cpp src/zombie_models.cpp src/zombie_paint.cpp src/zombie_bounds.cpp src/zombie_lod.cpp src/zombie_lod_assets.cpp src/zombie_hit.cpp src/zombie_damage.cpp src/zombie_dismemberment.cpp src/zombie_shooting.cpp src/zombie_chase.cpp src/zombie_attack.cpp src/zombie_lunge.cpp src/zombie_melee_attack.cpp src/zombie_behavior.cpp src/zombie_flanking.cpp src/zombie_animation.cpp src/zombie_animation_blend.cpp
     src/melee_combat.cpp src/melee_contact_mesh.cpp src/zombie_bone_collision.cpp src/zombie_ragdoll.cpp src/zombie_detached_parts.cpp src/zombie_ragdoll_pose.cpp src/zombie_active_attack.cpp src/zombie_knockdown.cpp src/zombie_spatial_index.cpp src/zombie_crowd.cpp src/zombie_crowd_steering.cpp src/zombie_movement.cpp
     src/zombie_door_collision.cpp src/zombie_door_pressure.cpp src/zombie_perception.cpp src/zombie_render_updates.cpp
-    src/zombie_fence_search.cpp src/zombie_investigation_recovery.cpp
+    src/zombie_fence_search.cpp src/zombie_investigation_recovery.cpp src/zombie_vehicle_attack.cpp
     src/zombie_navigation.cpp src/zombie_scenario.cpp src/scenario_density.cpp src/zombie_scenario_routes.cpp src/zombie_travel.cpp src/zombie_hit_capsules.cpp src/zombie_shot_query.cpp src/zombie_melee_hit.cpp src/zombie_melee_query.cpp
     src/zombie_wounds.cpp src/zombie_wound_skinning.cpp src/zombie_wound_surface.cpp src/zombie_cavity_physics.cpp
     src/zombie_house_investigation.cpp src/zombie_house_movement.cpp src/zombie_house_search.cpp
@@ -1631,6 +1631,15 @@ if(BUILD_TESTING AND GD_VIEWER)
     target_link_libraries(test_vehicle_panels PRIVATE viewer_vehicles viewer_interaction viewer_objects viewer_sword_combat)
     viewer_warnings(test_vehicle_panels)
     add_test(NAME viewer_vehicle_panels COMMAND test_vehicle_panels "${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
+
+    add_executable(test_zombie_vehicle_attack tests/test_zombie_vehicle_attack.cpp)
+    target_link_libraries(test_zombie_vehicle_attack PRIVATE viewer_zombies)
+    viewer_warnings(test_zombie_vehicle_attack)
+    add_test(NAME viewer_zombie_vehicle_attack COMMAND test_zombie_vehicle_attack "${CMAKE_CURRENT_SOURCE_DIR}/vehicles")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/zombies/models/ZombieMale_A.glb")
+        add_test(NAME viewer_zombie_vehicle_attack_model COMMAND test_zombie_vehicle_attack
+            "${CMAKE_CURRENT_SOURCE_DIR}/vehicles" "${CMAKE_CURRENT_SOURCE_DIR}/assets/zombies/models/ZombieMale_A.glb")
+    endif()
 
     add_executable(test_context_action tests/test_context_action.cpp)
     target_link_libraries(test_context_action PRIVATE viewer_vehicles)

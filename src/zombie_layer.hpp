@@ -385,6 +385,7 @@ private:
     std::optional<std::vector<ZombieContentPose>> replicatedWoundContents_;
     void updateBehaviorImpl(float seconds, const ZombiePlayer& player, const CollisionWorld& world,
                             double animationSeconds, const std::vector<ZombiePlayer>* players);
+    void checkWindowStrike(ZombieBehavior& behavior, VehicleLayer& cars);
     // Falls outlive a movement command, behavior or shove. Only airborne IDs need a tick.
     std::vector<std::size_t> fallingIds_;
     void advanceFalls(float seconds, const CollisionWorld& world);

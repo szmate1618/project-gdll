@@ -68,6 +68,9 @@ struct VehiclePanelLayout {
     glm::mat4 hingeTransform(VehiclePart hinge, const VehiclePanels& state) const;
     // The part above the belt line, after sliding and hinging.
     VehiclePanelArea posed(const VehiclePanelArea& area, const VehiclePanels& state) const;
+    // Physics contacts are on the simplified hull. Match the fitted pane in
+    // chassis coordinates and reject hits on perpendicular roof/pillar faces.
+    VehiclePart glassAt(glm::vec3 point, glm::vec3 normal, const VehiclePanels& state) const;
 };
 struct VehiclePanelHit {
     std::size_t car;

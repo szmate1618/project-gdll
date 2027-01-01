@@ -468,6 +468,7 @@ void World::step(Clock::time_point wallTime) {
             targets.push_back({player.controller.feet(), player.controller.eyeHeight(), player.controller.bodyHeight(),
                                id, player.velocity, player.controller.bodyRadius(), player.house.house(), player.controller.collisionBox(),
                                sleepPlan_.state().guarding(id), player.controller.leanOffset()});
+            if (const auto* seat = vehicleSeats_.cabinSeat(id)) targets.back().cabinCar = seat->car;
             if (campaign_ || (scene_.zombies.perceptionEnabled() && !scene_.zombies.instances.empty())) {
                 player.sightPoints = viewer::playerSightPoints(advancePlayerPose(id, player));
                 targets.back().rigSight = &player.sightPoints;

@@ -13,3 +13,7 @@
 - [ ] Test these interactions with the engine off and on, after driving,
   and after a campaign reload. Check the host and a remote player's view
   of the same item. Measure the cost in a large parked fleet and in traffic.
+- [ ] Consider saving [partial window damage](../docs/VIEWER.md#attacks-on-occupied-vehicles)
+  per vehicle and pane in campaign checkpoints. Today only broken panes
+  persist. After restoring a checkpoint with two hits on one window, a
+  third hit from any zombie would break that window.

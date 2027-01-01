@@ -479,6 +479,44 @@ void backlogVelocityMeasuresTheWholeTick(const Options& options) {
             "Draining queued inputs must not inflate player velocity beyond actual running speed");
 }
 
+void occupiedWindow(const Options& options) {
+    Scene scene(options);
+    openScene(scene,false);
+    const auto enter = vehicle_fixture::approach(scene,1);
+    World world(scene);
+    const auto player = world.join();
+    vehicle_fixture::walk(world,player,enter);
+    auto& cars = *scene.vehicles;
+    using Part = viewer::VehiclePart;
+    cars.movePanel(0,Part::FrontRight,0);
+    require(playerState(world.snapshot(player),player).seat == 1, "Window fixture failed to board the passenger");
+    const auto car = cars.pose(0).chassis;
+    const auto feet = car.center + glm::vec3(3,-viewer::vehiclePivotHeight,0);
+    auto& z = scene.zombies.instances.front();
+    z.transform = z.restTransform = z.restRoot =
+        glm::rotate(glm::translate(glm::mat4(1),feet),-glm::half_pi<float>(),glm::vec3(0,1,0));
+    scene.zombies.rebuildSpatialIndex();
+    scene.zombies.setPerceptionEnabled(true);
+    int swings = 0, brokenAt = 0;
+    for (int tick = 0; tick < 720; ++tick) {
+        const auto swinging = z.attackClip != 0;
+        world.step();
+        if (!swinging && z.attackClip) ++swings;
+        if (!brokenAt && cars.panels(0).brokenPane(Part::RightGlass)) {
+            brokenAt = swings;
+            require(swings >= 3, "Passenger pane broke without repeated attacks");
+            const auto update = wire(world.snapshot(player));
+            require(update.vehicles.at(0).panels.brokenPane(Part::RightGlass), "Broken glass did not replicate");
+        }
+        if (world.players().at(player).vitals.health() < 1.f) {
+            require(brokenAt && swings > brokenAt, "Passenger took damage through intact glass or the breaking blow");
+            return;
+        }
+    }
+    throw std::runtime_error("No passenger hit after " + std::to_string(swings) +
+                             " swings, glass broke on swing " + std::to_string(brokenAt));
+}
+
 void vehicleExitDoesNotBecomeImpactVelocity(const Options& options) {
     Scene scene(options);
     openScene(scene, false);
@@ -521,6 +559,7 @@ int main(int argc, char** argv) {
         disabledPerceptionStopsDamage(options);
         livingPhysicalAttackReplication(options);
         backlogVelocityMeasuresTheWholeTick(options);
+        occupiedWindow(options);
         vehicleExitDoesNotBecomeImpactVelocity(options);
         std::cout << "Multiplayer zombie attack authority, health and measured velocity passed\n";
         return 0;

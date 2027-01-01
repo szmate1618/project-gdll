@@ -81,7 +81,7 @@ public:
     void driveRecovery(std::size_t handle, const RagdollPose& target, float seconds, float floorY);
     // Moving animation targets in world meters. Lower-body frames are supported;
     // torso/head/arms remain dynamic and follow damped joint springs.
-    void drivePose(std::size_t handle, const RagdollPose& target, float seconds);
+    void drivePose(std::size_t handle, const RagdollPose& target, float seconds, bool windowSwing = false);
     // Drive only relative angles. All bodies remain dynamic, including the legs.
     void driveFreePose(std::size_t handle, const RagdollPose& target, float curl);
     b3BodyId bodyId(std::size_t handle, RagdollPart part) const;

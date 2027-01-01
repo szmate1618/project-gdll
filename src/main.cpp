@@ -1575,6 +1575,7 @@ void updateZombieBehavior(AppState& app, float seconds, double animationSeconds,
     if (app.floorplans) app.house.update(feet, viewer::SimulationClock::instance().seconds(), app.floorplans->footprints());
     if (!app.zombies && !app.dogs) return;
     viewer::ZombiePlayer target{feet, eyeHeight, height};
+    target.cabinCar = app.driver.cabinCar();
     target.leanOffset = app.driver.occupied() ? eye - feet - glm::vec3(0,eyeHeight,0) :
         app.rig.walking() ? player.leanOffset() : glm::vec3(0);
     target.velocity = app.driver.car() ? app.cars->velocity(*app.driver.car()) : app.playerVelocity;

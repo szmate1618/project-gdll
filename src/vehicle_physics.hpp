@@ -54,6 +54,8 @@ struct VehiclePhysics {
     VehiclePowertrainState powertrain;
     VehicleDamage damage;
     VehiclePanels panels;
+    // Transient authority-side wear. Only broken panes replicate and persist.
+    std::array<std::uint8_t, partIndex(VehiclePart::None)-partIndex(VehiclePart::LeftGlass)> swipeHits{};
     bool radioOn = false;
     VehicleWaterState water;
     float intakeSeconds = 0, recoverySeconds = 0;
@@ -70,4 +72,6 @@ private:
     void createBogie(std::size_t station, float gravity);
     void destroyWheels();
 };
+// Read-only Box3D pre-solve filter for attacking forearms against a car shell.
+bool vehicleSwipeContact(b3ShapeId a, b3ShapeId b, b3Pos point, b3Vec3 normal, void*);
 } // namespace viewer

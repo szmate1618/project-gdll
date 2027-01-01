@@ -2920,6 +2920,30 @@ visible player. Physical hands can push and strain the panel. Player injury
 still requires the usual fresh contact and visibility checks. Idle or hiding
 zombies and custom rigs without authored melee clips do not initiate door swings.
 
+#### Attacks on occupied vehicles
+
+When a zombie sees an occupant of a stopped car within **5 m**, it can
+approach a window. It favours the occupant's side and windows with fewer
+attackers. A bonnet, cargo bed, high cab or nearby wall can put a window
+out of reach. The zombie keeps the player's last observed position as its
+pursuit target. Leaving the seat or driving away releases the approach
+after any committed swing finishes.
+
+Each pane breaks after **three** strikes. Attackers share progress on the
+same pane. Only a physical contact by the striking arm during the forward
+swing counts, at most once per swing. The breaking blow cannot injure the
+occupant. Broken panes persist with the vehicle. Partial progress resets
+on checkpoint restore. Bullets and other hard impacts retain their normal
+glass-breaking rules.
+
+At a lowered or broken window, zombies keep using the alternating swipes
+and torso lean described below. An arm can pass through the clear part
+of the opening. The remaining glass, sill and pillars can still stop it.
+The hand has to make contact with the player, so a swing can miss even
+when the zombie sees the occupant clearly.
+
+#### Attack timing and contact
+
 Player-attack eligibility is sampled at **10 Hz**, with stable-ID phases in simulation
 time, independently of normal perception and `--no-zombie-staggering`. Entering
 or reentering range checks immediately, then follows those slots; missed slots

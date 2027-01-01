@@ -183,6 +183,7 @@ bool beginZombieLunge(ZombieLunge& lunge, ZombieInstance& instance,
 void cancelZombieLunge(ZombieLunge& lunge, double now, ZombieInstance* instance) {
     lunge.phase = ZombieLunge::Phase::ready;
     lunge.targetsDoor = false;
+    lunge.targetsWindow = false;
     if (instance) instance->attackClip = 0;
     lunge.nextAttackSeconds = std::max(lunge.nextAttackSeconds, now + zombieAttackCooldownSeconds);
 }

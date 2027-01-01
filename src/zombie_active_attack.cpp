@@ -128,7 +128,7 @@ void ZombieLayer::updateActiveAttacks(float seconds) {
             if (instance.activationPose.empty()) instance.activationPose = sampleAnimatedPose(asset, 0, 0, &*clip);
             startLivingPose(id);
         }
-        physics_->world.drivePose(instance.ragdollHandle, desired, seconds);
+        physics_->world.drivePose(instance.ragdollHandle, desired, seconds, behavior.lunge.targetsWindow);
     }
 }
 

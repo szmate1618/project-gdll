@@ -3,6 +3,7 @@
 #include "frame_stage_profile.hpp"
 #include "physics_impacts.hpp"
 #include "corpse_settling.hpp"
+#include "vehicle_physics.hpp"
 
 #include <box3d/box3d.h>
 #include <algorithm>
@@ -85,6 +86,7 @@ PhysicsWorld::PhysicsWorld(const std::filesystem::path& acousticStorage, unsigne
     world_ = b3CreateWorld(&definition);
     if (!b3World_IsValid(world_)) throw std::runtime_error("Unable to create Box3D world");
     b3World_SetCustomFilterCallback(world_, allowShapeContact, this);
+    b3World_SetPreSolveCallback(world_, vehicleSwipeContact, nullptr);
     try {
         waterForces_ = std::make_unique<WaterForces>();
         impacts_ = std::make_unique<PhysicsImpacts>(world_, acousticStorage);

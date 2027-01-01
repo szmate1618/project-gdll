@@ -128,17 +128,11 @@ void VehicleLayer::captureDamage() {
                     target = std::min<int>(target,std::max(0,travel));
                 }
             }
-            if (WindowLayer::hardImpact(hit.approachSpeed,kg)) {
-                const auto& layout=panelLayout(*id);
-                for (const auto& a:layout.areas) {
-                    if (!vehicleGlass(a.part)) break;
-                    const auto pane=layout.posed(a,panels(*id));
-                    if (pane.contains(local,.015f) && std::abs(glm::dot(normal,pane.normal()))>.5f) {
-                        breakPane(*id,a.part);
-                        break;
-                    }
-                }
-            }
+            // Zombie swipes count once per committed hand swing, even when
+            // the solver reports several hard contacts on the same pane.
+            if (WindowLayer::hardImpact(hit.approachSpeed,kg) &&
+                b3Shape_GetFilter(B3_ID_EQUALS(body,a) ? hit.shapeIdB : hit.shapeIdA).categoryBits != zombieAttackBodyCategory)
+                breakPane(*id,panelLayout(*id).glassAt(local,normal,panels(*id)));
             // Underbody scrapes and vertical landings are outside the eight panels.
             if (!simulating(*id) || std::abs(normal.y) > .75f) return;
             damageAt(*id,local,hit.approachSpeed,kg);
@@ -229,6 +223,13 @@ void VehicleLayer::movePanel(std::size_t index,VehiclePart part,std::uint8_t tra
     state.travel[partIndex(part)]=travel;
     car.setPanels(state);
 }
+bool VehicleLayer::strikePane(std::size_t index,VehiclePart part) {
+    auto& car=*impl_->cars.at(index);
+    if (!vehicleGlass(part) || car.panels.brokenPane(part)) return false;
+    auto& hits=car.swipeHits[partIndex(part)-partIndex(VehiclePart::LeftGlass)];
+    constexpr unsigned strikesToBreak=3;
+    return ++hits>=strikesToBreak && breakPane(index,part);
+}
 bool VehicleLayer::breakPane(std::size_t index,VehiclePart part) {
     auto& car=*impl_->cars.at(index);
     auto state=car.panels;
@@ -285,6 +286,7 @@ void VehicleLayer::setPose(std::size_t index,const VehiclePose& pose,glm::vec3 v
 }
 void VehicleLayer::resetParked(std::size_t index,const VehiclePose& start) {
     setPose(index,start,{});
+    impl_->cars[index]->swipeHits={};
     setDriven(index,false);
     impl_->cars[index]->radioOn = false;
     impl_->cars[index]->hotSeconds=0;

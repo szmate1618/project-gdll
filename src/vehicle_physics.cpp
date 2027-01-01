@@ -55,6 +55,7 @@ VehiclePhysics::VehiclePhysics(PhysicsWorld& w, const VehicleConfig& c, const Ve
     shape.baseMaterial.friction = .4f;
     shape.density = 0.f;
     shape.enableHitEvents=!collision.panels.areas.empty();
+    shape.userData=this; // Stable until the chassis hulls are destroyed.
     for (const auto& part : collision.body) {
         const auto id = b3CreateHullShape(body,&shape,part.hull.get());
         if (part.enclosesCabin) cabinSolids.push_back(id);
@@ -320,6 +321,25 @@ void VehiclePhysics::setPose(const VehiclePose& pose, glm::vec3 velocity, glm::v
         hotSeconds = 0;
         ++revision;
     }
+}
+bool vehicleSwipeContact(b3ShapeId a,b3ShapeId b,b3Pos point,b3Vec3,void*) {
+    if (b3Shape_GetFilter(a).categoryBits==zombieAttackBodyCategory) std::swap(a,b);
+    if (b3Shape_GetFilter(a).categoryBits!=vehicleBodyCategory ||
+        b3Shape_GetFilter(b).categoryBits!=zombieAttackBodyCategory) return true;
+    // Only the enclosing hulls carry a car pointer. Wheels and swung-out
+    // panels keep their contacts. The solver may call this on worker threads.
+    const auto* car=static_cast<const VehiclePhysics*>(b3Shape_GetUserData(a));
+    if (!car || !car->panels.changed()) return true;
+    const auto local=b3Body_GetLocalPoint(car->body,point);
+    const glm::vec3 p(local.x,local.y,local.z);
+    const auto& layout=car->collision.panels;
+    for (const auto& area:layout.areas) {
+        if (!vehicleGlass(area.part)) break;
+        if (!area.contains(p,.02f)) continue;
+        if (car->panels.brokenPane(area.part)) return false;
+        if (!layout.posed(area,car->panels).contains(p,.02f)) return false;
+    }
+    return true;
 }
 VehiclePart VehiclePhysics::openPanel(b3ShapeId shape) const {
     for (std::size_t i=0; i<openPanels.size(); ++i)

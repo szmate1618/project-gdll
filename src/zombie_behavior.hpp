@@ -5,6 +5,7 @@
 #include "zombie_perception.hpp"
 #include "zombie_lunge.hpp"
 #include "zombie_flanking.hpp"
+#include "zombie_vehicle_attack.hpp"
 #include "zombie_fence_search.hpp"
 #include "zombie_investigation_recovery.hpp"
 #include "zombie_spatial_index.hpp"
@@ -56,6 +57,7 @@ struct ZombieBehavior {
     // between swings so the pressure stops as soon as the route clears.
     std::optional<glm::vec3> doorContact{};
     ZombieFlanking flanking{};
+    ZombieVehicleApproach vehicle{};
     ZombieFenceSearch fence{};
     ZombieInvestigationRecovery investigation{};
     // Static candidates belong to sparse behavior entries, not every population
@@ -103,6 +105,7 @@ struct ZombiePlayer {
     glm::vec3 leanOffset{0}; // Head position relative to neutral; hips/feet stay fixed.
     // Borrowed for this update only. Dogs and attack checks keep the controller points below.
     const PlayerSightPoints* rigSight = nullptr;
+    std::optional<std::size_t> cabinCar = std::nullopt; // Occupied seat, excluding trunk and entry/exit.
     std::size_t sightPointCount() const { return glm::dot(leanOffset, leanOffset) > 1e-6f ? 4 : 3; }
     std::array<glm::vec3, 4> sightPoints() const {
         const auto eye = feet + glm::vec3(0, eyeHeight, 0);

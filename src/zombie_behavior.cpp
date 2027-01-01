@@ -165,6 +165,7 @@ void observePlayer(ZombieBehavior& behavior, ZombieInstance& instance, ZombiePla
         behavior.attackClock = {};
         behavior.attackVisible = false;
         behavior.holdingAttackPosition = false;
+        behavior.vehicle = {};
         behavior.flanking.cancel();
         if (behavior.state == ZombieState::chasing) changeState(behavior, ZombieState::investigating, now);
         behavior.targetPlayer = player.id;
@@ -214,7 +215,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
                   ZombiePlayer player, const CollisionWorld& world,
                   float seconds, double now, double animationSeconds,
                   bool staggerPerception, ZombieBehaviorStats& stats, ZombieCrowd& crowd,
-                  ZombieHouseInvestigation& houses,
+                  ZombieHouseInvestigation& houses, const ZombieBehaviorPool& neighbors,
                   const std::vector<ZombiePlayer>* players,
                   bool scenarioFallback, std::vector<ZombieAttackHit>& hits, std::vector<NoiseEvent>& noises) {
     if (behavior.lunge.phase == ZombieLunge::Phase::ready) behavior.doorContact.reset();
@@ -271,8 +272,9 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         behavior.holdingAttackPosition = eligible && glm::dot(delta, delta) <= reach * reach;
         return behavior.holdingAttackPosition && !movingTarget();
     };
-    const auto beginAttack = [&] {
-        const bool started = hasZombieMeleeAttack(asset) ? beginZombieMeleeAttack(behavior.lunge, instance, asset, player, now) :
+    const auto beginAttack = [&](const glm::vec3* window = nullptr) {
+        const bool started = window || hasZombieMeleeAttack(asset) ?
+            beginZombieMeleeAttack(behavior.lunge, instance, asset, player, now, window) :
             beginZombieLunge(behavior.lunge, instance, player, now);
         if (started) {
             behavior.holdingAttackPosition = true;
@@ -296,6 +298,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         return glm::dot(delta, delta) <= reach * reach && beginAttack();
     };
     const auto stepAttack = [&] {
+        const bool trackingWindow = behavior.lunge.targetsWindow && behavior.sight != ZombieSight::none;
         if (behavior.lunge.animated)
             stepZombieMeleeAttack(behavior.lunge, instance, asset, world, behavior.zombie,
                 players ? players->data() : &player, players ? players->size() : 1,
@@ -304,10 +307,18 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
                 players ? players->data() : &player, players ? players->size() : 1,
                 seconds, now, hits, stats.attackRays, &noises);
         if (behavior.lunge.phase == ZombieLunge::Phase::ready && behavior.state == ZombieState::attacking)
-            changeState(behavior, behavior.sight == ZombieSight::full ? ZombieState::chasing : ZombieState::investigating, now);
+            changeState(behavior, trackingWindow || behavior.sight == ZombieSight::full ?
+                        ZombieState::chasing : ZombieState::investigating, now);
     };
     auto feet = glm::vec3(instance.restRoot[3]);
-    const bool eligible = attackEligible(behavior, instance, player, world, now, stats);
+    // A seated player's feet can be well behind the obstacle. A window
+    // controls when to swing, never how far an actual hit can reach.
+    const bool seated = player.cabinCar && asset.attackLeftClip && asset.attackRightClip;
+    if (seated) {
+        behavior.attackClock = {};
+        behavior.attackVisible = false;
+    }
+    const bool eligible = !seated && attackEligible(behavior, instance, player, world, now, stats);
     if (behavior.lunge.phase != ZombieLunge::Phase::ready) {
         behavior.flanking.cancel();
         // Range and visibility gate starting a swing, not finishing it. Contact
@@ -317,6 +328,21 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     if (behavior.state == ZombieState::attacking)
         changeState(behavior, behavior.sight == ZombieSight::full ? ZombieState::chasing : ZombieState::investigating, now);
+    std::optional<glm::vec3> window;
+    if (seated || behavior.vehicle.car != SIZE_MAX) {
+        window = zombieWindowDestination(behavior, feet, player, world, neighbors, now);
+        if (window) {
+            behavior.flanking.cancel();
+            behavior.fence = {};
+            if (atZombieWindow(behavior.vehicle,feet)) {
+                const auto point = behavior.vehicle.aim;
+                const auto toward = (behavior.sight == ZombieSight::none ? behavior.target : point) - feet;
+                if (turnZombieToward(instance, {toward.x,toward.z}, seconds) &&
+                    behavior.sight != ZombieSight::none && beginAttack(&point)) stepAttack();
+                return true;
+            }
+        }
+    }
     if (beginCloseAttack(eligible)) {
         stepAttack();
         return true;
@@ -339,12 +365,12 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
         }
     }
     const bool searching = behavior.state == ZombieState::searching;
-    const bool houseRoute = searching || houses.prepare(behavior, feet);
+    const bool houseRoute = !window && (searching || houses.prepare(behavior, feet));
     const auto street = houseRoute ? houses.streetApproach(behavior.zombie) : std::nullopt;
-    std::optional<glm::vec3> detour;
+    auto detour = window;
     auto& doorContact = behavior.doorContact;
     bool arrived;
-    if (!houseRoute || street) {
+    if (!window && (!houseRoute || street)) {
         if (behavior.fence.active() && behavior.state == ZombieState::chasing &&
             behavior.sight == ZombieSight::none && now - behavior.targetObservedSeconds >= 1.4) {
             // Running along a panel can turn the player out of the sight
@@ -383,13 +409,21 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     if (instance.falling) return true;
     feet = glm::vec3(instance.restRoot[3]);
+    // Sliding along the side of a car can leave a blocked pursuer looking
+    // parallel to the window. Look back at the remembered position.
+    if (seated && !houseRoute && !behavior.radioStopDistance && !instance.walking && !doorContact &&
+        behavior.sight == ZombieSight::none && behavior.targetPlayer == player.id &&
+        glm::distance(behavior.target,feet) < 3.f) {
+        const auto look = behavior.target - feet;
+        turnZombieToward(instance, {look.x,look.z}, seconds);
+    }
     if (doorContact && beginZombieDoorAttack(behavior.lunge, instance, asset, *doorContact, now)) {
         behavior.flanking.cancel();
         // Retain the movement state and house route. After recovery/cooldown,
         // another ordinary move either encounters the panel again or passes it.
         stopZombieLocomotion(instance);
     } else {
-        const bool eligibleAfterMove = attackEligible(behavior, instance, player, world, now, stats);
+        const bool eligibleAfterMove = !seated && attackEligible(behavior, instance, player, world, now, stats);
         if (beginCloseAttack(eligibleAfterMove) || holdAttackPosition(eligibleAfterMove))
             stopZombieLocomotion(instance);
         else if (!detour && arrived && !movingTarget() && (houseRoute || behavior.sight != ZombieSight::none ||
@@ -857,12 +891,14 @@ void ZombieLayer::updateBehaviorImpl(float seconds, const ZombiePlayer& player,
             continue;
         }
         const auto beforeTransform = instance.transform;
+        if (behavior.lunge.targetsWindow && instance.activeRagdoll && world.vehicles())
+            checkWindowStrike(behavior, *world.vehicles());
         const auto beforeRoot = instance.restRoot;
         const auto beforeSeconds = instance.walkSeconds;
         const bool wasRunning = instance.running;
         const auto previousChase = instance.chaseRevision;
         const bool claimed = stepBehavior(behavior, instance, assets[instance.asset], selectedPlayer, world,
-                     seconds, now, animationSeconds, staggerPerception_, behaviorStats_, crowd_, houseInvestigations_, players,
+                     seconds, now, animationSeconds, staggerPerception_, behaviorStats_, crowd_, houseInvestigations_, behaviors, players,
                      scenarioFallback, attackHits_, attackNoises_);
         trackInvestigation(behavior, glm::vec3(instance.restRoot[3]), now, crowd_, behaviors);
         if (auto* trace = ZombieTrace::active) {

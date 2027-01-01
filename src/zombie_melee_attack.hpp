@@ -15,7 +15,8 @@ bool hasZombieMeleeAttack(const AnimatedModel& asset);
 constexpr float maximumZombieDoorReach = .88f;
 float zombieDoorReach(const AnimatedModel& asset, const ZombieInstance& instance);
 bool beginZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
-                           const AnimatedModel& asset, const ZombiePlayer& player, double now);
+                           const AnimatedModel& asset, const ZombiePlayer& player, double now,
+                           const glm::vec3* window = nullptr);
 // Snapshot a movement contact point in world meters. Uses the same authored
 // clips/cooldown, without replacing the remembered pursuit/investigation target.
 bool beginZombieDoorAttack(ZombieLunge& cycle, ZombieInstance& instance,

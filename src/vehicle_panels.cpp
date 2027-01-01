@@ -148,6 +148,14 @@ glm::mat4 VehiclePanelLayout::hingeTransform(Part hinge, const VehiclePanels& st
     const float angle=h.radians*state.travel[partIndex(hinge)]/255.f;
     return glm::translate(glm::rotate(glm::translate(glm::mat4(1),h.pivot),angle,h.axis),-h.pivot);
 }
+VehiclePart VehiclePanelLayout::glassAt(V point, V normal, const VehiclePanels& state) const {
+    for (const auto& area : areas) {
+        if (!vehicleGlass(area.part)) break;
+        const auto pane = posed(area,state);
+        if (pane.contains(point,.015f) && std::abs(glm::dot(normal,pane.normal())) > .5f) return area.part;
+    }
+    return Part::None;
+}
 VehiclePanelArea VehiclePanelLayout::posed(const VehiclePanelArea& a, const VehiclePanels& state) const {
     auto result=a;
     const float t=state.slide(a.part);

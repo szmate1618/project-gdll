@@ -421,7 +421,7 @@ public:
         }
     }
 
-    void enableAttackContacts() {
+    void enableAttackContacts(bool windowSwing) {
         for (const auto body : bodies_) {
             std::vector<b3ShapeId> shapes(b3Body_GetShapeCount(body));
             const int count = b3Body_GetShapes(body, shapes.data(), static_cast<int>(shapes.size()));
@@ -430,6 +430,8 @@ public:
                 filter.categoryBits = zombieAttackBodyCategory;
                 filter.maskBits |= playerBodyCategory;
                 b3Shape_SetFilter(shapes[i], filter, false);
+                if (windowSwing && (B3_ID_EQUALS(body,bodies_[lowerArmLeft]) || B3_ID_EQUALS(body,bodies_[lowerArmRight])))
+                    b3Shape_EnablePreSolveEvents(shapes[i], true);
             }
         }
         for (const auto part : {lowerArmLeft, lowerArmRight}) {
@@ -440,6 +442,7 @@ public:
             shape.filter = b3Shape_GetFilter(existing);
             const auto hand = part == lowerArmRight;
             const b3Sphere sphere{handPoints_[hand], .10f};
+            shape.enablePreSolveEvents = windowSwing;
             handShapes_[hand] = b3CreateSphereShape(bodies_[part], &shape, &sphere);
             // Fingers retain their captured pose relative to the forearm.
             // Cover the panel and jamb so a fast swipe cannot hook behind
@@ -479,7 +482,7 @@ public:
         return lift;
     }
 
-    void drivePose(const RagdollPose& target, float seconds, std::optional<float> floorY = {}) {
+    void drivePose(const RagdollPose& target, float seconds, std::optional<float> floorY = {}, bool windowSwing = false) {
         if (!driven_) {
             holdPose();
             // Muscle torque caps (N*m); preserve the existing absolute pose
@@ -494,7 +497,7 @@ public:
             // dynamically in an attack; there is no balance controller yet.
             for (const auto part : {pelvis, upperLegLeft, lowerLegLeft, upperLegRight, lowerLegRight})
                 b3Body_SetType(bodies_[part], b3_kinematicBody);
-            if (!floorY) enableAttackContacts();
+            if (!floorY) enableAttackContacts(windowSwing);
             driven_ = true;
         }
         const glm::vec3 lift(0, floorY ? recoveryLift(target, *floorY) : 0, 0);
@@ -577,6 +580,7 @@ public:
                 auto filter = b3Shape_GetFilter(shapes[i]);
                 filter.categoryBits = ragdollBodyCategory;
                 filter.maskBits |= playerBodyCategory;
+                b3Shape_EnablePreSolveEvents(shapes[i], false);
                 b3Shape_SetFilter(shapes[i], filter, false);
             }
         }
@@ -982,10 +986,10 @@ void ZombieRagdollWorld::driveRecovery(std::size_t handle, const RagdollPose& ta
         throw std::invalid_argument("Invalid recovery target");
     impl_->entries[handle].ragdoll->drivePose(target, seconds, floorY);
 }
-void ZombieRagdollWorld::drivePose(std::size_t handle, const RagdollPose& target, float seconds) {
+void ZombieRagdollWorld::drivePose(std::size_t handle, const RagdollPose& target, float seconds, bool windowSwing) {
     if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");
     if (!std::isfinite(seconds) || seconds <= 0) throw std::invalid_argument("Invalid pose drive interval");
-    impl_->entries[handle].ragdoll->drivePose(target, seconds);
+    impl_->entries[handle].ragdoll->drivePose(target, seconds, {}, windowSwing);
 }
 void ZombieRagdollWorld::releasePose(std::size_t handle) {
     if (!valid(handle)) throw std::out_of_range("Invalid ragdoll handle");

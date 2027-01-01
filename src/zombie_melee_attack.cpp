@@ -3,6 +3,7 @@
 #include "zombie_chase.hpp"
 #include "zombie_hit_capsules.hpp"
 #include "zombie_animation.hpp"
+#include "vehicle_layer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -30,10 +31,21 @@ glm::vec3 handPosition(const AnimatedModel& asset, const ZombieInstance& instanc
     return glm::vec3(instance.transform * point);
 }
 
-bool blocked(const CollisionWorld& world, glm::vec3 start, glm::vec3 end) {
+bool blocked(const CollisionWorld& world, glm::vec3 start, glm::vec3 end, bool window) {
     if (!world.lineOfSight(start, end)) return true;
+    // As with seated lean, keep scene contacts but omit the solid walking
+    // hull. Physical arm contacts and live panel checks handle the car.
     return !world.contacts(end - glm::vec3(0, zombieHandRadius, 0),
-        zombieHandRadius, 2 * zombieHandRadius).empty();
+        zombieHandRadius, 2 * zombieHandRadius, 0, 0, window ? ContactPolicy::seatedLean : ContactPolicy::complete).empty();
+}
+
+bool vehicleCover(const VehicleLayer& cars, glm::vec3 chest, glm::vec3 wrist, const ZombiePlayer& victim) {
+    if (cars.blocksSight(chest,wrist) || cars.panelHit(chest,wrist-chest,glm::distance(chest,wrist))) return true;
+    if (!victim.cabinCar) return false;
+    // The wrist and player capsules can touch on opposite sides of a
+    // thin pane. Check the last few centimetres to the seated body too.
+    const glm::vec3 body(victim.feet.x,wrist.y,victim.feet.z);
+    return cars.panelHit(wrist,body-wrist,glm::distance(wrist,body)).has_value();
 }
 
 float contact(glm::vec3 start, glm::vec3 end, const ZombiePlayer& player) {
@@ -117,13 +129,16 @@ bool beginMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
 } // namespace
 
 bool beginZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
-                           const AnimatedModel& asset, const ZombiePlayer& player, double now) {
-    if (!beginMeleeAttack(cycle, instance, asset, player.feet, now)) return false;
+                           const AnimatedModel& asset, const ZombiePlayer& player, double now, const glm::vec3* window) {
+    if (!beginMeleeAttack(cycle, instance, asset, window ? *window : player.feet, now)) return false;
     cycle.targetPlayer = player.id;
+    cycle.targetsWindow = window != nullptr;
     // The clips already reach a standing player's upper body on level ground.
     // Commit to the change in chest height now so a later duck can dodge it.
-    const auto offset = player.feet - glm::vec3(instance.restRoot[3]);
-    const float drop = .75f * (1.8f - player.height) - offset.y;
+    const auto offset = (window ? *window : player.feet) - glm::vec3(instance.restRoot[3]);
+    // At arm's length the rising part of the swipe reaches the window
+    // earlier (and higher) than the normal contact with a player's chest.
+    const float drop = window ? 1.50f - offset.y : .75f * (1.8f - player.height) - offset.y;
     if (std::abs(drop) > .03f) {
         const float reach = std::max(.85f, glm::length(glm::vec2(offset.x, offset.z)));
         cycle.swingPitch = std::clamp(std::atan2(drop, reach), glm::radians(-20.f), glm::radians(40.f));
@@ -172,11 +187,24 @@ void stepZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
         };
         // Trace from the supported torso too: a hand already behind a newly
         // closed door must not injure someone through that door.
-        const auto chest = glm::vec3(instance.restRoot[3]) + glm::vec3(0, 1.2f, 0);
-        const bool handBlocked = blocked(world, hand, desired);
+        const auto chest = glm::vec3(instance.restRoot[3]) + glm::vec3(0, cycle.targetsWindow ? 1.4f : 1.2f, 0);
+        const bool handBlocked = blocked(world, hand, desired, cycle.targetsWindow);
         if (handBlocked || !world.lineOfSight(chest, desired)) {
             if (handBlocked) emitContact(desired);
             cycle.strikeStopped = true; break;
+        }
+        if (cycle.targetsWindow && !physical && world.vehicles()) {
+            // The walking hull encloses even a broken window. Test the live
+            // fitted panels for custom rigs that lack physical contacts.
+            auto& cars = *world.vehicles();
+            const auto ray = desired - chest;
+            const auto panel = cars.panelHit(chest, ray, glm::length(ray) + zombieHandRadius);
+            if (panel) {
+                if (vehicleGlass(panel->part)) cars.strikePane(panel->car, panel->part);
+                emitContact(panel->point);
+                cycle.strikeStopped = true;
+                break;
+            }
         }
         float nearest = std::numeric_limits<float>::infinity();
         const ZombiePlayer* victim = nullptr;
@@ -189,7 +217,10 @@ void stepZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
         if (victim) {
             const auto impact = glm::mix(hand, desired, nearest);
             emitContact(impact);
-            if (canZombieAttack(instance, *victim, world, hitRays, ZombieSightCone::swipeContact)) {
+            const auto* cars = world.vehicles();
+            const bool covered = cars && (cycle.targetsWindow || victim->cabinCar) &&
+                                 vehicleCover(*cars,chest,impact,*victim);
+            if (!covered && canZombieAttack(instance, *victim, world, hitRays, ZombieSightCone::swipeContact)) {
                 const auto travel = desired - hand;
                 hits.push_back({zombie, victim->id, zombieBaseAttackDamage,
                     glm::dot(travel, travel) > 1e-12f ? travel : victim->feet - glm::vec3(instance.restRoot[3]),
