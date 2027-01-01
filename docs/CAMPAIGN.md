@@ -262,8 +262,10 @@ and infected crossing the main road.
 | Fenced yard | 2 | Park at the turn on Fogadalom utca and walk uphill through the southeast gate | Two loaded SMGs, five HE grenades and six advanced bandages |
 
 The four supply markers stay at the original locations even if the crates
-move or are emptied. The truck marker follows the vehicle. Move a loose lid
-aside with Object handling. Aim at an item and press **G** to stow it or
+move or are emptied. The truck marker follows the vehicle. Hold **Alt** and
+grab near the middle of a loose lid with the left mouse button. Sweep up
+and sideways, then release to drop it clear of the rim.
+Aim at an item and press **G** to stow it or
 use the **F1** ground grid. Supplies from different stops stack under the
 usual inventory rules. The HUD shows whether the truck is back at field HQ
 and how many survivors are home.

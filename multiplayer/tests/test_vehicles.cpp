@@ -296,6 +296,8 @@ void panelInteractions(const Options& o) {
         send();
         const auto held=player.interaction.grabbedPanel();
         require(held && held->second==part,"Server missed freehand vehicle grab");
+        const auto grip=wire(world.snapshot(id)).players.front().grip;
+        require(grip && grip->space==PlayerGrip::Space::WorldPanel,"A vehicle panel grip must lock camera pitch on foot");
         c.drag.y=-74;
         for (int i=0;i<15;++i) send();
         c.left=false;

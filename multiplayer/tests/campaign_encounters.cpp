@@ -371,7 +371,8 @@ std::vector<glm::vec3> checkCrates(Scene& scene,const MissionStatus& status) {
             });
             check(start!=initial.end() && start->body.center.y>body.center.y+half.y,
                 "Supplies must fall into the box from above");
-            check(local.y>-half.y+.02f && local.y<half.y,"Supply failed to settle inside the box");
+            check(local.y>-half.y+.02f && local.y<half.y,
+                pose.entry.item.prototype()+" failed to settle inside crate "+std::to_string(i));
             ++contents;
         }
         check(lids==1 && contents==counts[i],"Crate "+std::to_string(i)+" lost its lid or cargo");

@@ -5,6 +5,11 @@
 #include <optional>
 
 namespace viewer {
+// Panel drags use vertical motion to push or pull while the view stays level.
+inline void lookFreehand(Camera& camera, float dx, float dy, bool holdingPanel) {
+    camera.look(dx * .5f, holdingPanel ? 0.f : dy * .5f);
+}
+
 // Window fractions use a top-left origin. Letterbox coordinates have no world
 // ray; the scene's projection, rather than the window aspect, determines aim.
 inline std::optional<glm::vec3> cursorInteractionDirection(const Camera& camera,

@@ -1054,7 +1054,7 @@ void playerGrip(Wire& w, PlayerState& player) {
         return;
     }
     if (w.reading) grip.emplace().space = static_cast<PlayerGrip::Space>(kind);
-    if (grip->space != PlayerGrip::Space::World) w.integer(grip->id);
+    if (!grip->worldSpace()) w.integer(grip->id);
     w.vector(grip->point);
     switch (grip->space) {
     case PlayerGrip::Space::Box:
@@ -1067,6 +1067,7 @@ void playerGrip(Wire& w, PlayerState& player) {
             glm::all(glm::lessThanEqual(glm::abs(grip->point), glm::vec3(4)))) return;
         break;
     case PlayerGrip::Space::World:
+    case PlayerGrip::Space::WorldPanel:
         if (grip->id == 0) return;
         break;
     }

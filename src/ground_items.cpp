@@ -149,7 +149,9 @@ void GroundItems::spawn(std::uint64_t id, const Item& item, int quantity, std::o
         motion.displacement = .001f * container->capacityLitres;
     if (motion.mass<=0) throw std::invalid_argument("Cannot spawn an empty item stack");
     motion.friction = 1;
-    motion.continuous = true;
+    // Box3D skips bullet-vs-bullet sweeps. Keep open crates as ordinary
+    // dynamic bodies so fast, small cargo sweeps against their thin panels.
+    motion.continuous = !item.hasTag("crate");
     if (item.hasTag("wood")) motion.materialId=propMaterialId("wood");
     else if (item.hasTag("cardboard")) motion.materialId=propMaterialId("cardboard");
     auto size = boxSize(item,weapon);

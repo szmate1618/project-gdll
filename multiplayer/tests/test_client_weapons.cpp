@@ -336,11 +336,30 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
             key(window, GLFW_KEY_TAB, 0, GLFW_PRESS, 0);
             require(in.capture && !in.equipmentCursor, "Tab must recapture the client cursor");
             const auto freehandCamera=in.camera;
-            in.firstMouse=true;
-            mouse(window,100,100); mouse(window,160,125);
-            require(std::abs(in.camera.yawDegrees()-freehandCamera.yawDegrees()-3.f)<.001f &&
-                    in.camera.pitchDegrees()==freehandCamera.pitchDegrees() && in.cursorFraction.x>0 && in.cursorFraction.y>0,
-                "Freehand must move the pointer, turn at half speed, and keep camera pitch fixed");
+            const auto checkLook=[&](const PlayerState& state,bool held,bool fixedPitch) {
+                in.syncHand(state);
+                in.leftHeld=held;
+                in.camera=freehandCamera; in.drag={}; in.firstMouse=true;
+                mouse(window,100,100); mouse(window,160,125);
+                auto expected=freehandCamera;
+                expected.look(30, fixedPitch ? 0.f : -12.5f);
+                require(std::abs(in.camera.yawDegrees()-expected.yawDegrees())<.001f &&
+                        std::abs(in.camera.pitchDegrees()-expected.pitchDegrees())<.001f &&
+                        in.cursorFraction.x>0 && in.cursorFraction.y>0 && in.drag==glm::vec2(60,-25),
+                    "Freehand must send full drag, use half-speed look and lock pitch only while holding a panel");
+            };
+            auto panel=authoritative;
+            panel.holdingProp=true;
+            panel.grip=PlayerGrip{PlayerGrip::Space::WorldPanel,0,{0,1,0}};
+            checkLook(panel,true,true);
+            checkLook(panel,false,false); // The release can precede the next snapshot.
+            auto prop=panel;
+            prop.grip->space=PlayerGrip::Space::World;
+            checkLook(prop,true,false);
+            prop.grip->space=PlayerGrip::Space::GroundItem;
+            prop.grip->id=1;
+            checkLook(prop,true,false);
+            checkLook(authoritative,false,false);
             in.camera=freehandCamera; in.drag={}; in.firstMouse=true;
             button(window, GLFW_MOUSE_BUTTON_RIGHT, GLFW_PRESS, 0);
             auto rotate = command(in, window, false, 0);

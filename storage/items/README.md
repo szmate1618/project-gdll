@@ -27,6 +27,11 @@ Keep the bottom at Y=0 and check that the contents and matching lid still
 fit after resizing. Regenerate the [inventory previews](../previews/README.md)
 after changing a model's appearance.
 
+The three Máriabesnyő supply crates use 20 mm bottoms and 15 mm walls.
+Their 12 mm lids weigh 3.84 kg for firearms, 1.72 kg for ammunition and
+2.47 kg for gear. Calculate each solid panel's mass from its volume in cubic
+metres times 480 kg/m³. The game reads the recorded masses directly.
+
 The [wooden pallet](furniture_wooden_pallet.inventory.toml) has three runners
 and three deck boards. Warehouse placement uses the named `pallet_deck`
 board to center stock and checks the other boards for support.

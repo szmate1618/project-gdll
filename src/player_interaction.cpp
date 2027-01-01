@@ -1,5 +1,6 @@
 #include "player_interaction.hpp"
 #include "collision_world.hpp"
+#include "interaction_camera.hpp"
 #include "window_layer.hpp"
 #include "vehicle_layer.hpp"
 #include "object_throw.hpp"
@@ -97,16 +98,13 @@ bool PlayerInteraction::press(Hand hand, const Camera& camera, DoorLayer& doors,
     return objects_.press(camera, boxes, world);
 }
 void PlayerInteraction::look(Camera& camera, float dx, float dy) {
-    if (rotating()) { objects_.rotateMouse(dx, dy); return; }
+    if (!rotating()) lookFreehand(camera, dx, dy, doors_.grabbing());
     moveGrip(dx, dy);
-    camera.look(dx * .5f, 0);
 }
 void PlayerInteraction::moveGrip(float dx, float dy) {
     if (rotating()) objects_.rotateMouse(dx, dy);
-    else {
-        objects_.moveMouse(craftingMode() ? dx : 0, dy);
-        doors_.moveMouse(dx, dy);
-    }
+    else if (doors_.grabbing()) doors_.moveMouse(dx, dy);
+    else objects_.moveMouse(dx, dy);
 }
 void PlayerInteraction::update(const Camera& camera, float dt, DoorLayer& doors, BoxLayer& boxes,
                                const CollisionWorld& world, double seconds) {

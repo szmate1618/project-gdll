@@ -49,7 +49,9 @@ struct Car {
         return hands.press(Hand::Left,camera,doors,boxes,world,0);
     }
     void drag(float dy) {
+        const auto pitch=camera.pitchDegrees();
         hands.look(camera,0,dy);
+        require(camera.pitchDegrees()==pitch,"A vehicle panel drag must leave camera pitch fixed");
         for (int i=0;i<30;++i) hands.update(camera,1.f/60,doors,boxes,world,i/60.);
         hands.release(Hand::Left,camera,doors,boxes,world,1);
     }

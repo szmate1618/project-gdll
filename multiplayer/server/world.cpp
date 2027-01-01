@@ -844,10 +844,7 @@ void World::step(Clock::time_point wallTime) {
                     }
                 }
                 player.interaction.adjustDistance(command.gripScroll);
-                if (command.crafting) {
-                    if (player.interaction.rotating()) player.interaction.moveGrip(command.drag.x,command.drag.y);
-                } else player.interaction.look(player.camera, command.drag.x, command.drag.y);
-                player.camera.setOrientation(command.movement.yawDegrees, command.pitch);
+                if (!command.crafting || player.interaction.rotating()) player.interaction.moveGrip(command.drag.x, command.drag.y);
                 player.interaction.update(handlingCamera, tickSeconds / inputs, *scene_.doors, *scene_.boxes,
                                            *scene_.collision, now);
                 if (player.interaction.takeNailDriven())

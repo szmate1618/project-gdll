@@ -85,6 +85,7 @@ void protocol() {
         const glm::vec3 point(.15f,.03f,-.2f);
         for (const auto grip : {PlayerGrip{PlayerGrip::Space::Box, 7, point},
                                 PlayerGrip{PlayerGrip::Space::GroundItem, 9000000000ull, point},
+                                PlayerGrip{PlayerGrip::Space::WorldPanel, 0, player.movement.feet + point},
                                 PlayerGrip{PlayerGrip::Space::World, 0, player.movement.feet + point}}) {
             p.grip = grip;
             const auto packet = encode(held);
@@ -94,6 +95,8 @@ void protocol() {
         }
         p.grip = PlayerGrip{PlayerGrip::Space::Box, maxBoxes, point};
         rejects([&] { encode(held); }, "Invalid grip box encoded");
+        p.grip = PlayerGrip{PlayerGrip::Space::WorldPanel, 1, point};
+        rejects([&] { encode(held); }, "World panel encoded with a body ID");
         p.grip = PlayerGrip{PlayerGrip::Space::GroundItem, std::uint64_t(1) << 63, point};
         rejects([&] { encode(held); }, "Client-only item ID encoded in a grip");
         p.grip = PlayerGrip{PlayerGrip::Space::GroundItem, 3, {0, 0, 4.1f}};

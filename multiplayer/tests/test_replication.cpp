@@ -466,7 +466,7 @@ void windowCommands(Options options) {
     require(snapshot.windows.size()==2,"command changes missing from world snapshot");
     const auto actor=std::find_if(snapshot.players.begin(),snapshot.players.end(),[&](const auto& p){return p.id==id;});
     const auto contact=indoor.interaction.panelPoint();
-    require(actor!=snapshot.players.end() && actor->grip && actor->grip->space==PlayerGrip::Space::World &&
+    require(actor!=snapshot.players.end() && actor->grip && actor->grip->space==PlayerGrip::Space::WorldPanel &&
             contact && glm::distance(actor->grip->point,*contact)<.001f,
             "The client's hand needs the live point on the moving sash");
     command.left=false;

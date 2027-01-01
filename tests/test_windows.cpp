@@ -261,6 +261,7 @@ void handling() {
     require(w.state(4).angle==2000 && w.leaf(4).center.z<6,"stepping back must pull the window inside");
     camera.setPosition(start);
     hands.look(camera,0,-180); hands.update(camera,.4f,h.doors,h.boxes,h.world,.5);
+    require(camera.pitchDegrees()==0,"Pulling the window must keep the camera level");
     require(w.state(4).angle==9000 && !w.state(5).angle,"indoor handle must open the full 90 degrees");
     hands.look(camera,0,120); hands.update(camera,.3f,h.doors,h.boxes,h.world,.8);
     hands.release(Hand::Left,camera,h.doors,h.boxes,h.world,.8);

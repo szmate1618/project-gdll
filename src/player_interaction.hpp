@@ -41,8 +41,9 @@ public:
         else cancel();
         return objects_.grip(camera, boxes, prop);
     }
-    // Freehand: vertical prop movement and half-speed horizontal camera look.
+    // Freehand look follows the drag at half speed. Panels keep pitch fixed.
     void look(Camera& camera, float dx, float dy);
+    // Detached cursor or a server command that already contains the view angles.
     void moveGrip(float dx, float dy);
     bool adjustDistance(float wheel) { return objects_.adjustDistance(wheel); }
     // After direct grabs and inventory retrieval, before the next physics step.

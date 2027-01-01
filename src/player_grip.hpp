@@ -15,10 +15,13 @@ struct ItemGrip;
 // A replicated rigid body carries its contact in local metres. Other props
 // supply a world point without exposing process-local physics handles.
 struct PlayerGrip {
-    enum class Space : std::uint8_t { World = 1, Box, GroundItem };
+    // Door, sash and vehicle panel contacts use world metres too, but have
+    // distinct mouse controls from loose props without a replicated body.
+    enum class Space : std::uint8_t { World = 1, Box, GroundItem, WorldPanel };
     Space space = Space::World;
     std::uint64_t id = 0;
     glm::vec3 point{0};
+    bool worldSpace() const { return space == Space::World || space == Space::WorldPanel; }
 };
 
 struct PalmContact {

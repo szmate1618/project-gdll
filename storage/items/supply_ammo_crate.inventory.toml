@@ -7,49 +7,49 @@ width = 4
 height = 4
 
 [model]
-mass_kg = 13.8382272
+mass_kg = 6.29184
 
 [[model.parts]]
 name = "bottom"
-mass_kg = 7.8936
+mass_kg = 2.8704
 shape = "box"
 material = "wood"
-center = [0.0, 0.0275, 0.0]
-size = [0.65, 0.055, 0.46]
+center = [0.0, 0.01, 0.0]
+size = [0.65, 0.02, 0.46]
 color = [0.42, 0.26, 0.13]
 
 [[model.parts]]
 name = "front"
-mass_kg = 1.84704
+mass_kg = 1.0296
 shape = "box"
 material = "wood"
-center = [0.0, 0.1475, 0.214]
-size = [0.65, 0.185, 0.032]
+center = [0.0, 0.13, 0.2225]
+size = [0.65, 0.22, 0.015]
 color = [0.47, 0.29, 0.14]
 
 [[model.parts]]
 name = "back"
-mass_kg = 1.84704
+mass_kg = 1.0296
 shape = "box"
 material = "wood"
-center = [0.0, 0.1475, -0.214]
-size = [0.65, 0.185, 0.032]
+center = [0.0, 0.13, -0.2225]
+size = [0.65, 0.22, 0.015]
 color = [0.47, 0.29, 0.14]
 
 [[model.parts]]
 name = "left"
-mass_kg = 1.1252736
+mass_kg = 0.68112
 shape = "box"
 material = "wood"
-center = [-0.309, 0.1475, 0.0]
-size = [0.032, 0.185, 0.396]
+center = [-0.3175, 0.13, 0.0]
+size = [0.015, 0.22, 0.43]
 color = [0.55, 0.36, 0.19]
 
 [[model.parts]]
 name = "right"
-mass_kg = 1.1252736
+mass_kg = 0.68112
 shape = "box"
 material = "wood"
-center = [0.309, 0.1475, 0.0]
-size = [0.032, 0.185, 0.396]
+center = [0.3175, 0.13, 0.0]
+size = [0.015, 0.22, 0.43]
 color = [0.55, 0.36, 0.19]

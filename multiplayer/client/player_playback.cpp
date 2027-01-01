@@ -139,8 +139,7 @@ void interpolate(PlayerState& p, const PlayerState& before, float t, glm::vec3 s
     }
     // Physical grips belong to the displayed object, independent of the
     // smoothed root. Only a prop without a replica needs a buffered point.
-    if (p.grip && before.grip && p.grip->space == PlayerGrip::Space::World &&
-        before.grip->space == PlayerGrip::Space::World &&
+    if (p.grip && before.grip && p.grip->worldSpace() && before.grip->space == p.grip->space &&
         glm::distance(p.grip->point, before.grip->point) < .5f)
         p.grip->point = glm::mix(before.grip->point, p.grip->point, t);
 }

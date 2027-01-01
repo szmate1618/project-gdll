@@ -1,7 +1,10 @@
 #include "interior_fixture.hpp"
+#include "application_paths.hpp"
 #include "box_layer.hpp"
 #include "collision_world.hpp"
 #include "ground_items.hpp"
+#include "inventory/item_config.hpp"
+#include "item_model_geometry.hpp"
 #include "melee_grip.hpp"
 #include "object_interaction.hpp"
 #include "player_grip.hpp"
@@ -176,10 +179,10 @@ void heldGripAndLook() {
     viewer::DoorLayer doors({}, f.physics);
     viewer::PlayerInteraction input;
     require(input.press(Hand::Left, f.camera, doors, f.boxes, f.world, 0), "Left click must grab a prop");
-    auto expected = f.camera; expected.look(50, 0);
+    auto expected = f.camera; expected.look(50, 50);
     input.look(f.camera, 100, 100);
     require(f.camera.yawDegrees() == expected.yawDegrees() && f.camera.pitchDegrees() == expected.pitchDegrees(),
-            "Freehand motion must turn the camera at half speed without changing its pitch");
+            "Dragging a loose prop must turn and tilt the camera at half speed");
     require(input.heldBox() == 0, "Mouse movement must retain the selected object");
     const auto before = f.boxes.velocity(0);
     input.release(Hand::Left, f.camera, doors, f.boxes, f.world, .5);
@@ -253,12 +256,47 @@ void freehandTranslation() {
     };
     advance();
     const auto raised = f.boxes.pose(0).center;
-    require(raised.y > start.y + .25f && glm::length(glm::vec2(raised.x-start.x, raised.z-start.z)) < .02f,
-        "Diagonal freehand motion must lift the prop vertically without dragging it sideways");
+    require(raised.y > start.y + .25f && raised.x > start.x + .4f && std::abs(raised.z-start.z) < .02f,
+        "Diagonal freehand motion must lift a prop and move it to the right without walking");
     input.look(f.camera, -120, -100);
     advance();
     require(glm::distance(f.boxes.pose(0).center, start) < .05f,
-        "Reversing vertical freehand motion must lower the prop back to its starting height");
+        "Reversing freehand motion must return the prop to its starting position");
+}
+void supplyLidSweep() {
+    const auto directory = viewer::applicationResourceRoot() / "storage/items";
+    for (const std::string kind : {"firearms", "ammo", "gear"}) {
+        Fixture f;
+        viewer::GroundItems items(f.physics);
+        f.world.setItemBoxes(&items.collisionBodies());
+        viewer::DoorLayer doors({}, f.physics);
+        viewer::PlayerInteraction hand;
+        const auto crate = viewer::loadItem(directory, "supply_" + kind + "_crate");
+        const auto lid = viewer::loadItem(directory, crate.prototype() + "_lid");
+        const auto height = viewer::itemModelBounds(crate.inventory().model).maximum.y;
+        const auto base = items.add(crate, 0, {}, {0, height * .5f, 0});
+        const auto cover = items.add(lid, 0, {}, {0, height + .02f, 0});
+        constexpr float dt = 1.f / 60;
+        const auto step = [&] { f.physics->step(dt, [&](float) { items.prepare(f.scene); }); };
+        for (int i = 0; i < 60; ++i) step();
+        const auto start = items.prop(cover)->center();
+        require(start.y >= height, "The loose lid must start on the rim");
+        f.camera.setPosition({0, 1.7f, 1});
+        f.camera = f.camera.aimed(start - f.camera.position());
+        require(hand.press(Hand::Left, f.camera, doors, f.boxes, f.world, 0) && hand.heldProp() == items.prop(cover),
+                "Aiming at the lid must grab it independently of the crate");
+        // A 150 ms up-and-right flick, with no foot movement or throw action.
+        for (int i = 0; i < 9; ++i) {
+            hand.look(f.camera, 20, 10);
+            hand.update(f.camera, dt, doors, f.boxes, f.world, i * dt);
+            step();
+        }
+        hand.release(Hand::Left, f.camera, doors, f.boxes, f.world, 9 * dt);
+        for (int i = 0; i < 120; ++i) step();
+        const auto end = items.prop(cover)->center();
+        require(end.y < .05f && end.x > items.prop(base)->center().x + .5f,
+                "A stationary player's mouse flick must leave the lid on the ground beside the open crate");
+    }
 }
 void injuredGrip() {
     using viewer::InjuryBodyPart;
@@ -467,12 +505,15 @@ void routingAndCancellation() {
         require(input.press(Hand::Left, f.camera, doors, f.boxes, world, 0), "Nearest reachable target must be grabbed");
         require(boxInFront ? input.heldBox().has_value() : input.grabbedDoor().has_value(), "Left hand must select the nearer door or prop");
         auto expectedCamera = f.camera;
-        expectedCamera.look(50, 0);
+        expectedCamera.look(50, boxInFront ? 50 : 0);
         input.look(f.camera, 100, 100);
         require(f.camera.yawDegrees() == expectedCamera.yawDegrees() && f.camera.pitchDegrees() == expectedCamera.pitchDegrees(),
-                "Freehand door or box grabs must use half-speed yaw and preserve pitch");
+                "Only a door grip should lock pitch during half-speed look");
         const auto before = f.boxes.velocity(0);
         input.cancel();
+        expectedCamera.look(0, -20);
+        input.look(f.camera, 0, -40);
+        require(f.camera.pitchDegrees() == expectedCamera.pitchDegrees(), "Releasing the door must restore freehand pitch");
         require(!input.grabbing() && glm::distance(before, f.boxes.velocity(0)) < .001f,
                 "Mode changes must cancel door and object grips without throwing");
     }
@@ -583,6 +624,7 @@ int main() {
     try {
         reselectParkedProp();
         handContacts();
+        supplyLidSweep();
         picking(); throws(); automaticThrows(); heldGripAndLook(); freehandTranslation(); injuredGrip(); heldRotation(); pushReachAndOcclusion(); heldMovementAndDrop(); liftingDraggingAndCollisions(); routingAndCancellation(); craftingSuspension(); dragDistance(); rotationSelection();
         std::cout << "Object picking, hands, throw directions, strength, movement and collision tests passed\n";
         return 0;

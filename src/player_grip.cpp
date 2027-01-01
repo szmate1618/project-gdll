@@ -13,7 +13,7 @@ std::optional<PlayerGrip> playerGrip(const PlayerInteraction& interaction, const
     const auto grip = interaction.heldGrip();
     if (!grip) {
         if (const auto point = interaction.panelPoint())
-            return PlayerGrip{PlayerGrip::Space::World, 0, *point};
+            return PlayerGrip{PlayerGrip::Space::WorldPanel, 0, *point};
         return {};
     }
     if (const auto box = boxes.indexOf(grip->prop))
@@ -148,7 +148,7 @@ HandContacts propContacts(const PlayerGrip& grip, const BoxLayer* boxes, const G
                           vec3 shoulders, vec3 right) {
     // Left is the physical grab. Resolve against the live object even when
     // its presentation clock runs ahead of the buffered player sample.
-    if (grip.space == PlayerGrip::Space::World) return {PalmContact{grip.point, {}}, {}};
+    if (grip.worldSpace()) return {PalmContact{grip.point, {}}, {}};
     if (grip.space == PlayerGrip::Space::GroundItem) {
         if (items) {
             if (const auto root = items->rootBody(grip.id))

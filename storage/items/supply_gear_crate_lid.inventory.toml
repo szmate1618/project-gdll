@@ -7,13 +7,13 @@ width = 4
 height = 2
 
 [model]
-mass_kg = 6.58944
+mass_kg = 2.47104
 
 [[model.parts]]
 name = "lid"
-mass_kg = 6.58944
+mass_kg = 2.47104
 shape = "box"
 material = "wood"
-center = [0.0, 0.016, 0.0]
-size = [0.78, 0.032, 0.55]
+center = [0.0, 0.006, 0.0]
+size = [0.78, 0.012, 0.55]
 color = [0.64, 0.44, 0.24]

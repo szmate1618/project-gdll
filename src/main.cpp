@@ -1924,9 +1924,9 @@ void inputSelfTest(GLFWwindow* window) {
         const auto beforeFreehand = handling.rig.camera();
         cursor(window, 100, 100); cursor(window, 160, 125);
         if (std::abs(handling.rig.camera().yawDegrees()-beforeFreehand.yawDegrees()-3.f) > .001f ||
-            handling.rig.camera().pitchDegrees()!=beforeFreehand.pitchDegrees() ||
+            std::abs(handling.rig.camera().pitchDegrees()-beforeFreehand.pitchDegrees()+1.25f) > .001f ||
             glm::distance(handling.cursorFraction,glm::vec2(160.f/originalWidth,125.f/originalHeight)) > .001f)
-            throw std::runtime_error("Freehand must retain normal pointer motion, half-speed yaw, and fixed pitch");
+            throw std::runtime_error("A held prop must retain normal pointer motion and half-speed look on both axes");
         handling.rig.camera() = beforeFreehand; handling.firstMouse = true;
         const auto view = handling.rig.camera().view();
         scrollCallback(window,0,1);

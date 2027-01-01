@@ -996,7 +996,9 @@ and data URIs are supported. Zombie assets may have at most 128 skeleton nodes
 (including non-joint scene nodes); incompatible rigs fail before hosting.
 Weapon definitions and starting inventory are loaded once per scene and copied
 for each joining player, so changing files cannot change a running session.
-The current wire protocol is version 149. Rebuild both client and server together.
+The current wire protocol is version 150. Rebuild both client and server together.
+Snapshots distinguish doors, windows and vehicle panels from other world-space
+grips so the client knows when to keep the camera pitch fixed.
 A box hidden while its interior is unloaded can reappear in its original slot.
 Older clients treated every hidden slot as permanently removed.
 Campaign snapshots carry elapsed campaign ticks alongside the session tick.
@@ -1186,7 +1188,10 @@ Another player's grip takes priority. A fully closed window only opens from
 inside. The server checks obstacles as the panel moves.
 
 **Object handling** is the default skill in hotbar slot **0**. Hold left mouse to grab
-one nearby door, window leaf or prop. Only someone indoors can unlatch a
+one nearby door, window leaf or prop. The camera turns and tilts at half
+sensitivity. Drag loose props up, down or sideways. Holding a door, window
+or vehicle panel keeps the pitch fixed while you drag.
+Only someone indoors can unlatch a
 closed window. Pull down to open it inward or push up to close it. Outside,
 you can push an ajar leaf further open or pull it shut until it latches. The grip
 ends when left mouse is released. Hold right mouse and drag to turn or tilt a

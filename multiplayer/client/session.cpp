@@ -108,7 +108,7 @@ struct Input {
     bool leftPressed = false, rightPressed = false, leftHeld = false;
     bool rightHeld = false, wheelOpen = false, signalMouseSuppressed = false;
     bool throwHeld = false, throwPressed = false, suppressThrowUntilRelease = false;
-    bool holdingProp = false, handInventoryActive = false;
+    bool holdingProp = false, holdingPanel = false, handInventoryActive = false;
     bool arenaMode = false;
     bool cancelInteraction = false; // Preserve cancellation even between outgoing commands.
     std::array<bool, 2> altHeld{};
@@ -200,6 +200,11 @@ struct Input {
     }
     bool freehandCursor() const { return capture && handPointer(); }
     bool showHandIcon() const { return handPointer() && !holdingProp; }
+    void syncHand(const multiplayer::PlayerState& player) {
+        holdingProp = player.holdingProp;
+        holdingPanel = player.grip && player.grip->space == viewer::PlayerGrip::Space::WorldPanel;
+        handInventoryActive = player.handInventoryActive;
+    }
 };
 #ifdef MP_GRAPHICS
 void syncCursor(GLFWwindow* window, Input& in, bool center = false) {
@@ -436,7 +441,7 @@ void mouse(GLFWwindow* window, double x, double y) {
     const bool punchDrag = fists && in.rightHeld && !in.suppressRightUntilRelease && !in.driver.occupied() &&
         !in.weaponSwitching && !in.actionSelection.open() && !in.signalMouseSuppressed;
     if (!meleeDrag && !rotateGrip && !punchDrag) {
-        if (in.freehandCursor()) in.camera.look(dx * .5f, 0);
+        if (in.freehandCursor()) viewer::lookFreehand(in.camera, dx, dy, in.holdingPanel && in.leftHeld);
         else in.camera.look(dx, dy);
     }
     // A quick drag and release can both precede the next command. Subsequent
@@ -1352,8 +1357,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     in.canThrowGrenade = p.vehicle == multiplayer::noVehicle && weaponDefinitions.equipped().config.grenade.has_value();
                     if (inventory) in.reconcileSelection(p);
                     else in.equippedSlot = p.slot;
-                    in.holdingProp = p.holdingProp;
-                    in.handInventoryActive = p.handInventoryActive;
+                    in.syncHand(p);
 #ifdef MP_GRAPHICS
                     const bool craftingExitAcknowledged = in.craftingExitSequence && p.resolved >= in.craftingExitSequence;
                     if (in.hudScreen != viewer::HudScreen::Crafting && !in.holdingProp && !in.handInventoryActive &&

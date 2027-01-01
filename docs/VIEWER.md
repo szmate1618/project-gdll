@@ -4333,11 +4333,16 @@ support and sight queries do not move boxes.
 
 With Object handling selected, aim at a crate, dropped equippable weapon or
 loose torso object within 1.5 m horizontally and 2 m vertically of the camera,
-and hold left mouse to grab and drag it; release left to let go. The nearer door or prop wins; walls, trunks, doors
-and other props block grabs behind them. Mouse up/down moves the picked point
-vertically without tilting the camera. Mouse right/left turns the camera at half
-the normal sensitivity without shifting the grip sideways. Object handling keeps
-a normal-speed hand pointer available for the equipment drawer. It replaces
+and hold left mouse to grab and drag it. Release left to let go. The nearer
+door or prop wins. Walls, trunks, doors and other props block grabs behind them.
+
+The camera turns and tilts at half sensitivity with empty hands or a loose
+prop. Drag up or down to lift or lower the prop and left or right to move it
+sideways. A diagonal sweep can lift a loose crate lid clear of the rim.
+While you hold a door, window or vehicle panel, the camera still turns at
+half sensitivity but keeps its pitch fixed so you can push and pull.
+
+Object handling keeps a normal-speed hand pointer for the equipment drawer. It replaces
 the crosshair and starts at screen center on entry, including when you hold
 Alt. Aim with the longest fingertip. Click the world to grab, or release over
 the drawer to store the item. The icon disappears while you have a grip and

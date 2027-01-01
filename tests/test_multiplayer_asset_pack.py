@@ -884,6 +884,17 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             route = installed["route"][supply["truck"]["route"]]
             self.assertEqual((route["from"], route["to"]), (supply["target"], supply["finish"]))
             self.assertIn(basilica["sanctuary"]["reverse_until"], route["via"])
+            for item in items:
+                if not item.startswith("supply_"):
+                    continue
+                path = f"storage/items/{item}.inventory.toml"
+                model = tomllib.loads(archive.read(path).decode())["model"]
+                self.assertAlmostEqual(model["mass_kg"], sum(p["mass_kg"] for p in model["parts"]), msg=path)
+                for part in model["parts"]:
+                    width, height, depth = part["size"]
+                    thickness = {"bottom": .020, "lid": .012}.get(part["name"], .015)
+                    self.assertEqual(min(part["size"]), thickness, msg=path)
+                    self.assertAlmostEqual(part["mass_kg"], width * height * depth * 480, msg=path)
             for path in (scenario, level, *furniture, *supplies, *navigation, *images):
                 entry = path.relative_to(self.root).as_posix()
                 self.assertEqual(archive.read(entry), path.read_bytes())
