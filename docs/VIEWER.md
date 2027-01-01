@@ -539,7 +539,8 @@ a sprain costs 6% of base health, plus 1.5 percentage points per extra m/s.
 At **10 m/s** a fracture costs 18%, plus 2 points per extra m/s up to 50%.
 Both cause swelling. These thresholds correspond to drops of roughly 2.5 m
 and 5.1 m from rest. Moving left at touchdown puts the injury on the left leg.
-Other landings affect the right leg. Ordinary jumps and completed vaults are safe.
+Other landings affect the right leg. Ordinary jumps and vaults onto nearby
+ground are safe. Falling after a window climb can injure you.
 For a typical fall, a splint eases the limp first. Pain relief can help
 further once pain is the larger remaining penalty.
 
@@ -5395,16 +5396,20 @@ window. Approach within 25° of straight on. At an inside fence corner,
 you can also aim between the two spans. The player turns to cross one
 span if it supports both palms. When jumping from farther away, keep
 moving forward to catch a fence or low barrier that would block the jump.
-There’s no need to press Space again. The controller checks overhead
-clearance and the landing before committing. You can look around during
-the move. Weapons lower while your hands are busy.
+There’s no need to press Space again. The controller checks clearance
+along the whole route before committing. Barriers and platforms also
+require a stable landing. You can look around during the move. Weapons
+lower while your hands are busy.
 
 To climb through the middle of a double window from either side, **clear
 both halves**. You can open both fully, break both panes, or open one half
 and break the other. If you open only one half, face the middle of that
 half. Breaking just one pane of a standard pair leaves too little room to
 climb through. The player can shift up to 12 cm sideways to find a clear
-route and a safe landing.
+route. A wall blocking the exit prevents the climb. You can climb out over
+steep or uneven ground and through upper-storey windows. If there's no
+stable landing within reach, you drop from the sill and can take
+[fall damage](#injury-types-and-recovery).
 If something blocks the way mid-climb, wait for it to clear or hold **S**
 to back out, regardless of which way you're looking.
 

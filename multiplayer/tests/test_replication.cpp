@@ -478,24 +478,31 @@ void windowCommands(Options options) {
     for (int i=0;i<45;++i) world.step();
     require(layer.state(5).angle==9000 && !layer.state(4).angle,"Enter failed to finish opening a released sash");
 }
-void windowCrossing(Options options,bool broken) {
+enum class WindowRoute { open, broken, upstairs };
+void windowCrossing(Options options,WindowRoute route) {
     options.cars=false;
     Scene server(options),client(options);
     installHouse(server);
     installHouse(client);
     auto& glass=*server.collision->windows();
-    const auto middle=glass.opening(4).center;
+    const bool drop=route==WindowRoute::upstairs;
+    const auto first=drop ? 6u : 4u;
+    const auto middle=glass.opening(first).center;
     server.spawnEye=middle+glm::vec3(0,.2f,.8f);
     World world(server);
     const auto id=world.join();
-    for (auto leaf : {4u,5u}) {
-        if (broken) glass.apply({leaf,0,0,128,128});
+    if (drop) {
+        auto& upstairs=const_cast<ServerPlayer&>(world.players().at(id));
+        upstairs.controller.teleport({middle.x,3.01f,middle.z-.8f});
+    }
+    for (auto leaf : {first,first+1}) {
+        if (route==WindowRoute::broken) glass.apply({leaf,0,0,128,128});
         else glass.setAngle(leaf,90);
     }
     for (int i=0;i<5;++i) world.step();
     Command jump;
     jump.sequence=1;
-    jump.movement={1,0,-90,false,true};
+    jump.movement={1,0,drop ? 90.f : -90.f,false,true};
     world.submit(id,Commands{{jump}});
     world.step();
     const auto bytes=encode(world.snapshot(id));
@@ -509,9 +516,12 @@ void windowCrossing(Options options,bool broken) {
     client.collision->windows()->setObservers({{server.spawnEye}});
     require(client.collision->lineOfSight(server.spawnEye,middle-glm::vec3(0,0,.8f)),
             "Client retained a solid center after receiving both changed leaves");
-    for (int i=0;i<180;++i) world.step();
-    const auto& player=world.players().at(id).controller;
-    require(player.grounded() && player.feet().z<middle.z-.9f,"Server failed to finish the window crossing");
+    for (int i=0;i<(drop ? 240 : 180);++i) world.step();
+    const auto& player=world.players().at(id);
+    const auto feet=player.controller.feet();
+    require(player.controller.grounded() && (drop ? feet.z>middle.z+.9f : feet.z<middle.z-.9f),
+            "Server failed to finish the window crossing");
+    require(player.vitals.damageEvents()==(drop ? 1u : 0u),"Expected a single injury only for the upstairs fall");
 }
 void windows(const Options& options) {
     Scene host(options), client(options);
@@ -630,7 +640,7 @@ int main(int argc, char** argv) {
         staggeredSnapshots(); pacedSnapshots(); poseProtocol();
         Options options; options.map = argv[1]; options.trees = options.forests = false; options.zombieCount = 0;
         doorCommands(options); windowCommands(options); windows(options);
-        for (bool broken : {false,true}) windowCrossing(options,broken);
+        for (auto route : {WindowRoute::open,WindowRoute::broken,WindowRoute::upstairs}) windowCrossing(options,route);
         retryWithPendingCorpse(options);
         dogsAcrossAttempts(options);
         Scene scene(options); retiredBoxes(scene, options);

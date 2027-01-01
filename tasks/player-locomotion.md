@@ -513,10 +513,13 @@ torso box to 50 cm during a window climb. When starting against the sill,
 the player eases back just enough to keep the corners of the folded torso
 clear of the bottom rail.
 
-The player takes the straightest route first. If the route or landing is
+The player takes the straightest route first. If the route or exit is
 blocked, the controller tries nearby lines within 12 cm to either side.
 Each attempt checks the full movement against the frame, sill, moving
 leaves and other obstacles, including room to stand on the far side.
+A nearby, stable floor lets the player lower onto it. Over a drop, steep
+ground or uneven footing, the crossing ends at sill height and ordinary
+gravity, collision and landing damage take over.
 A new obstruction pauses the climb with the torso tucked inside the
 frame. Holding **S** retraces the route.
 

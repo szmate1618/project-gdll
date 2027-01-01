@@ -154,8 +154,11 @@ bool PlayerVault::valid() const {
     if (foldsFlat()) {
         const float drop = ledge.y - landing.y;
         if (std::abs(beyond - gateInset) > .005f) return false;
+        // The crossing can end in midair. Only the descent controlled by
+        // the climb animation is bounded. The subsequent fall can be any height.
         if (surface == Surface::window)
-            return !climb && rise >= .25f && rise <= maxClimb && drop >= .25f && drop <= maxClimb;
+            return !climb && rise >= .25f && rise <= maxClimb &&
+                landing.y <= ledge.y + sillClearance && drop <= maxClimb;
         return surface == Surface::solid && rise >= minClimb && rise <= 2.45f &&
                drop >= minClimb && drop <= 2.45f && std::min(rise,drop) <= 1.1f;
     }
@@ -387,10 +390,14 @@ std::optional<PlayerVault> FPSController::planVault(const FPSInput& input, const
             path.surface = Surface::window;
             const auto cross = [&](float shift) -> std::optional<PlayerVault> {
                 path.ledge = sill->point + shift*sill->right;
-                if (!land(path.ledge+gateInset*forward,path.ledge.y-maxClimb,path.ledge.y-.25f)) return {};
+                const auto exit = path.ledge + gateInset*forward;
+                // Lower onto a nearby floor when possible. Otherwise keep
+                // the feet at sill height for the handoff to gravity.
+                if (!land(exit,path.ledge.y-maxClimb,path.ledge.y))
+                    path.landing = exit + sillClearance*up;
                 return finish();
             };
-            // Prefer a straight crossing. If the route or landing is blocked,
+            // Prefer a straight crossing. If the route or exit is blocked,
             // probe nearby lines on the same sill, still checking every pose.
             const float nearest = std::clamp(0.f,sill->minShift,sill->maxShift);
             if (auto plan = cross(nearest)) return plan;

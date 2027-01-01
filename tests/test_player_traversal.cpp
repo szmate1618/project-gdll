@@ -34,7 +34,7 @@ FPSController start(const CollisionWorld& scene, vec3 feet = {0,.002f,.6f}) {
     require(player.grounded(),"Missing fixture support");
     return player;
 }
-void finish(FPSController& player, const CollisionWorld& scene, FPSInput input = {}) {
+void completeTraversal(FPSController& player, const CollisionWorld& scene, FPSInput input = {}) {
     FPSController replay;
     replay.restoreMovement(player.movementState());
     for (int i=0; i<360 && player.movementState().vault; ++i) {
@@ -46,7 +46,11 @@ void finish(FPSController& player, const CollisionWorld& scene, FPSInput input =
             scene.contacts(player.feet(),player.bodyRadius(),player.bodyHeight(),0,0,ContactPolicy::player);
         for (const auto& hit : hits) require(hit.depth < .0002f,"Body entered obstacle");
     }
-    require(!player.movementState().vault && player.grounded(),"Traversal did not land");
+    require(!player.movementState().vault,"Traversal did not finish");
+}
+void finish(FPSController& player, const CollisionWorld& scene, FPSInput input = {}) {
+    completeTraversal(player,scene,input);
+    require(player.grounded(),"Traversal did not land");
 }
 void timing() {
     auto platform = ground();
@@ -309,6 +313,50 @@ void windows() {
     }
 }
 
+void windowDrops() {
+    enum class Exit { drop, slope, edge, platform, wall };
+    for (auto exit : {Exit::drop,Exit::slope,Exit::edge,Exit::platform,Exit::wall}) {
+        auto model = window_fixture::house();
+        quad(model,{1,3,4},{1,3,6},{4,3,6},{4,3,4},"floor");
+        if (exit==Exit::slope)
+            quad(model,{1.8f,3,6.4f},{1.8f,3,8},{3.4f,3.8f,8},{3.4f,3.8f,6.4f},"ramp");
+        if (exit==Exit::edge)
+            quad(model,{1,3.4f,6.4f},{1,3.4f,7.25f},{4,3.4f,7.25f},{4,3.4f,6.4f},"balcony");
+        if (exit==Exit::platform)
+            quad(model,{1,3.8f,6.4f},{1,3.8f,8},{4,3.8f,8},{4,3.8f,6.4f},"platform");
+        if (exit==Exit::wall)
+            quad(model,{1,3,6.1f},{4,3,6.1f},{4,6,6.1f},{1,6,6.1f},"wall");
+        CollisionWorld world(model);
+        world.enableWindows(model);
+        auto& glass = *world.windows();
+        const auto middle = glass.opening(6).center;
+        glass.setObservers({{middle-vec3(0,0,.8f)}});
+        glass.setAngle(6,90);
+        glass.setAngle(7,90);
+        auto player = start(world,{middle.x,3.002f,middle.z-.8f});
+        player.update(tick,{1,0,90,false,true},world);
+        const auto path = player.movementState().vault;
+        if (exit==Exit::wall) {
+            require(!path,"Started climbing into a wall just beyond an upstairs window");
+            continue;
+        }
+        require(path && path->style()==PlayerVault::Style::window,"Required a level landing outside the window");
+        completeTraversal(player,world);
+        require(player.feet().z>middle.z+.9f,"Did not clear the sill");
+        if (exit==Exit::platform) {
+            require(player.grounded() && std::abs(player.feet().y-3.8f)<.01f,"Missed a platform just below the sill");
+            continue;
+        }
+        require(!player.grounded(),"Expected to fall beyond the sill");
+        const auto impact = player.update(1,{},world);
+        require(player.grounded() && impact.speed>0,"Window exit bypassed ordinary falling");
+        if (exit==Exit::drop)
+            require(player.feet().y<.01f && impact.speed>=7,"Upstairs drop did not produce a damaging landing");
+        else
+            require(player.feet().y>3.39f && player.feet().y<3.5f,"Fell through the surface below the window");
+    }
+}
+
 void blockedWindow(CollisionWorld& world) {
     const auto center = world.windows()->leaf(4,0).center;
     const vec3 outside{center.x,.002f,center.z+.6f};
@@ -474,6 +522,7 @@ int main() try {
     passages();
     doors();
     windows();
+    windowDrops();
     pairedWindows();
     narrowWindows();
     std::cout << "Traversal timing, panels, grabs, prop stability, passages and windows passed\n";
