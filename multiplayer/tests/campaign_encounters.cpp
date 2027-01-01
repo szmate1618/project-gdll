@@ -267,6 +267,19 @@ EscapeLayout escapeLayout(const Scene& scene,bool actualMap) {
             check(!goals || (goal && goals->allows(xz(*goal))),"Campaign goal escaped its density map");
             if (actualMap && group.name=="submerged")
                 check(scene.collision->water().immersion(feet)>1.7f,"Lakebed zombie's eyes are above water");
+            // The shortcut from the gap in the village fences crosses both
+            // tracks. Leave the west edge and the tree line as detours.
+            constexpr float sightRange=50, westEdgeX=-494, treeLineX=-295;
+            if (group.name=="yard_track")
+                check(!goal && glm::distance(xz(feet),glm::vec2(-430,760))<25 && feet.x-westEdgeX>sightRange,
+                    "Field group missed the shortcut or closed the western detour");
+            if (group.name=="yard_track_patrol") {
+                const glm::vec2 fork(-457,590);
+                check(goal && group.routeMode==viewer::ZombieRouteMode::patrol &&
+                    feet.x<fork.x && goal->x>fork.x && glm::distance(xz(feet),fork)<sightRange &&
+                    glm::distance(xz(*goal),fork)>sightRange && treeLineX-goal->x>sightRange,
+                    "Patrol must cross the fork and clear it without closing the eastern detour");
+            }
             layout.emplace_back(actor.restRoot,goal ? std::optional(*goal) : std::nullopt);
         }
     }
@@ -461,8 +474,8 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         glm::distance(xz(first),xz(exit))+200<glm::distance(xz(first),glm::vec2(-467,180)),
         "Escape must be shorter and end beside the western rail bridge");
     const auto layout=escapeLayout(scene,actualMap);
-    constexpr std::size_t outdoors=4996, walkers=1500;
-    check(layout.size()==outdoors && living(scene)==5000 && traveling(scene)==walkers,
+    constexpr std::size_t outdoors=5008, walkers=1507;
+    check(layout.size()==outdoors && living(scene)==outdoors+4 && traveling(scene)==walkers,
         "Solo escape lost outdoor groups, house residents or traveling columns");
     const auto* graph=scene.floorplans->navigationGraph(session.buildings().front());
     check(graph && graph->roomAt(first),"Escape did not start in a room");

@@ -232,6 +232,13 @@ farm, leaving the street clearer behind it. Head north to the railway.
 Follow the channel west on the village side of the tracks and meet
 just south of the bridge. Reaching the circle together is enough.
 
+Past the fenced yards, the shortcut to the bridge cuts through a group on
+the first dirt track. Skirt them along the western edge of the field and
+watch for the patrol to move east before crossing the next fork. For a
+longer detour, follow the tree line east of the fenced plot, then turn
+west behind the railway houses. The walls screen you from the crowd by
+the channel, but the gaps expose you again.
+
 Survivors keep **Punch** on **0** and **Kick** on **7**. Guns, gripped
 melee weapons, spray cans and the first HE grenade take the first free shortcut when picked up.
 Each HE grenade is a separate item. Its shortcut follows the next grenade after
@@ -419,21 +426,28 @@ pass the houses and enter the checkpoint later.
 
 ### Outdoor population
 
-The first mission starts with **5,000 zombies solo**. All teams share
-4,996 outdoor zombies. Four more appear in each occupied starting house,
-up to 5,028 total for eight survivors.
+The first mission starts with **5,012 zombies solo**. All teams share
+5,008 outdoor zombies. Four more appear in each occupied starting house,
+up to 5,040 total for eight survivors.
 
-Of the 3,496 stationary outdoor zombies, 3,200 gather in ten pockets.
+Of the 3,501 stationary outdoor zombies, 3,200 gather in ten pockets.
 Their relative weights favour the motorway queue and forecourt. Smaller
 groups collect at junctions, the railway houses and farm entrances.
 The numbers at each location vary between runs. This leaves long stretches
 between crowds where a few hidden stragglers can still hear a player.
 
-Of the 1,500 walkers, 800 patrol the divided road between the lakes and
+Of the 1,507 walkers, 800 patrol the divided road between the lakes and
 280 follow the railway through the valley in both directions. Another 144
 circle a block of large buildings. A one-way column of 256 leaves the
-southern village and crosses the wheat fields to the farm. The remaining
-20 choose their own endpoints.
+southern village and crosses the wheat fields to the farm. Seven patrol
+the field north of the village. The remaining 20 choose their own endpoints.
+
+The two field groups use rectangles. Five wait near the southern track
+at (−430, 760). The seven walkers follow the northern track between
+(−485, 602) and (−398, 557). At the eastern end they are more than 50 m
+from the fork, too far to spot someone crossing there for the first time.
+Both groups use ordinary sight and hearing, so a chase can change which
+crossing is clear.
 
 All images are north up with west on the left. The four full-level maps
 are 500 × 2,000 pixels at 2 m per pixel. The three local images fit
@@ -465,6 +479,7 @@ between endpoints. Ordinary perception can interrupt travel.
 | Divided road, rail, block and farm lane | 800 + 280 + 144 + 256 | 0 | 1,480 |
 | Stationary crowds | 3,200 | 0 | 3,200 |
 | Residents, woodland, lakebed and strays | 160 + 112 + 24 + 20 | 0 | 316 |
+| Field group and fork patrol | 5 + 7 | 0 | 12 |
 | Main road crossing | 9 | 2 | 19 |
 | Western fence patrol | 4 | 1 | 9 |
 | Forest trail patrol | 6 | 2 | 16 |

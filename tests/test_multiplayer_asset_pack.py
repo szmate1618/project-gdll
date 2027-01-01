@@ -875,6 +875,10 @@ class MultiplayerAssetPackTests(unittest.TestCase):
                 self.assertEqual(len(set(passages)), 3, f"Each mission needs its own {field}")
             self.assertEqual(escape["houses"]["pool_size"], 50)
             self.assertEqual(escape["finish"], "extraction")
+            track = escape["zombies"]["yard_track"]
+            patrol = escape["zombies"]["yard_track_patrol"]
+            self.assertEqual((track["count"], track["movement"]), (5, "idle"))
+            self.assertEqual((patrol["count"], patrol["movement"], patrol["route_mode"]), (7, "travel", "patrol"))
             self.assertEqual(supply["start"], "ridge")
             self.assertEqual(supply["truck"]["cargo_layout"], "nine_crates")
             self.assertNotIn("supplies_optional", supply["truck"])

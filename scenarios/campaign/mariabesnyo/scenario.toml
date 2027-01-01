@@ -11,7 +11,7 @@ title = "Máriabesnyő"
 level = "mariabesnyo/mariabesnyo.glb"
 
 [defaults]
-actor_slots = 5192
+actor_slots = 5204
 retry_layout = "same"
 extraction_radius_m = 15
 extraction_height_m = 5
@@ -106,7 +106,7 @@ neighbor_weapons = true
 # Only occupy houses with a checked escape route.
 # Reserve spare houses for late joins. Populate each at first deployment.
 
-# 4,996 outdoors, plus four per occupied house (5,000 solo, 5,028 full).
+# 5,008 outdoors, plus four per occupied house (5,012 solo, 5,040 full).
 # The full-level images cover 1 x 4 km at 2 m per pixel, north up.
 # The three local column images follow the roads and rails at 1 m per pixel.
 [mission.zombies.residents]
@@ -199,6 +199,24 @@ destinations = [
   [-334, 1226, -307, 1258], [-277, 1296, -246, 1329],
   [-126, 1476, -94, 1508], [-181, 1563, -148, 1596], [-239, 1622, -201, 1656]
 ]
+placement_search_radius = 1
+
+# Beyond the fenced yards, the direct line to the bridge crosses two tracks.
+# Leave room to skirt the first group along the western edge of the field.
+[mission.zombies.yard_track]
+count = 5
+movement = "idle"
+spawn = [-442, 748, -419, 772]
+placement_search_radius = 1
+
+# Cross the northern fork in both directions. The patrol turns short of the
+# fenced plot, leaving the approach behind the railway houses open to the east.
+[mission.zombies.yard_track_patrol]
+count = 7
+movement = "travel"
+spawn = [-490, 597, -480, 607]
+destination = [-403, 552, -393, 562]
+route_mode = "patrol"
 placement_search_radius = 1
 
 # 02. Recover the agents' truck. Take what you can for the Basilica.
