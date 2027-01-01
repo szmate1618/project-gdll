@@ -312,7 +312,7 @@ void scenarioExplosions(const Options& options) {
         client.receive(start, player);
 
         require(scene.grenades->throwFrom(scene.spawnEye, {1, 0, 0}, {}, viewer::SimulationClock::instance().seconds(),
-                                          {.01f, 1, 10}, *scene.collision), "Could not throw the scenario grenade");
+                                          {.01f, 1, 10}, .45f, *scene.collision), "Could not throw the scenario grenade");
         world.step();
         const auto blast = world.snapshot(player);
         require(blast.explosions.size() == 1 && blast.explosions.front().id == 1, "Expected the first grenade of the attempt");

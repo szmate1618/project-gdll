@@ -123,10 +123,10 @@ public:
     // runs only for an eligible trigger and must not change this Weapons object.
     // A rejected semi-automatic press is consumed, not queued.
     WeaponFireResult fireAttempt(double seconds, const std::function<bool()>& accept = {});
-    // Live throws spend the exact grenade or bottle fuel only on acceptance,
-    // then start timed retrieval from the same inventory.
+    // The callback receives launch power and the selected throwable's mass in
+    // kg (zero for other actions). Only an accepted throw consumes the item.
     WeaponFireResult fireAttempt(double seconds, PlayerInventory& inventory, WeaponReload& reload,
-                                 const std::function<bool(float)>& accept = {});
+                                 const std::function<bool(float power, float massKg)>& accept = {});
     void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
         ItemId equippedItem = {}, const std::map<ItemId, WeaponItem>& magazines = {});
     void syncAmmo(const PlayerInventory& inventory);

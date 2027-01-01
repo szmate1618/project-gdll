@@ -1,5 +1,6 @@
 #include "loadout_ids.hpp"
 #include "ground_items.hpp"
+#include "furniture.hpp"
 #include "weapon_switch.hpp"
 #include "weapon_reload.hpp"
 #include "action_selection.hpp"
@@ -112,6 +113,26 @@ void replicatedMassChanges() {
             replica.poses()[0].entry.item.inventory().model.massKg==3.5f,
         "A total-mass snapshot edit must update physical mass together with the transmitted component weights");
 }
+void thinColliderMasses() {
+    const auto directory = std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/items";
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    const auto check = [&](const viewer::Item& item) {
+        const auto id = ground.add(item, 0, {}, {0, 1, 0});
+        require(std::abs(ground.prop(id)->mass() - viewer::itemMassKg(item, 0)) < 1e-5f,
+                "Thin colliders must preserve the inventory mass");
+        const auto parts = viewer::itemPartMasses(item.inventory().model);
+        const auto& boxes = ground.collisionBodies();
+        for (std::size_t part = 0; part < parts.size(); ++part) {
+            const auto shape = boxes.colliderShape(0, part);
+            require(std::abs(b3Shape_ComputeMassData(shape).mass - parts[part]) < 1e-6f,
+                    "Thickening one collider must preserve each part's individual mass");
+        }
+        ground.erase(id);
+    };
+    for (const auto* name : {"baking_tray", "metal_ruler", "metal_spatula"}) check(viewer::loadItem(directory, name));
+    check(viewer::furnitureItem(viewer::FurnitureKind::StockCarton));
+    check(viewer::furnitureItem(viewer::FurnitureKind::ProductPacket));
+}
 void stackPhysicsMasses() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     auto physics=std::make_shared<viewer::PhysicsWorld>();
@@ -133,10 +154,9 @@ void stackPhysicsMasses() {
             std::abs(ammoProp.mass()-.084f)<1e-6f && std::abs(nailProp.mass()-.018f)<1e-6f,
         "Quantity-only snapshots must refresh generic and modeled masses without replacing their bodies");
     const auto molotov=viewer::loadItem(root/"storage/weapons","molotov");
-    const auto bottles=viewer::loadItem(root/"storage/ammo","molotovs");
     const auto weaponId=authority.add(molotov,0,viewer::WeaponItem{5,1,0}, {2,1,0});
-    const auto spareId=authority.add(bottles,1,{}, {3,1,0});
-    const auto secondSpareId=authority.add(bottles.withId(104),1,{}, {4,1,0});
+    const auto spareId=authority.add(molotov,0,viewer::WeaponItem{5,1,0}, {3,1,0});
+    const auto secondSpareId=authority.add(molotov,0,viewer::WeaponItem{5,1,0}, {4,1,0});
     require(std::abs(authority.prop(weaponId)->mass()-.8f)<1e-6f &&
             std::abs(authority.prop(spareId)->mass()+authority.prop(secondSpareId)->mass()-1.6f)<1e-6f,
         "Dropped Molotovs must use the same realistic unit weight as spare bottles");
@@ -264,7 +284,7 @@ void equipSecondMolotov() {
     viewer::Camera camera;
     camera.setPosition({0, 1.65f, 0});
     camera.setOrientation(-90, 0);
-    require(inventory.consume(loadoutId("molotovs_2"), 1), "Could not free space for a second Molotov");
+    require(inventory.consumeGrenade(loadoutId("molotovs_2")) && weapons.discardItem(loadoutId("molotovs_2")), "Could not free space for a second Molotov");
     const auto incoming = inventory.find(loadoutId("molotov"))->withLiquidFill(.12f);
     const auto body = ground.add(incoming, 0, viewer::WeaponItem{5, 1, 4}, camera.position() + camera.direction());
     const auto incomingId = ground.rootBody(body)->item.id();
@@ -277,7 +297,7 @@ void equipSecondMolotov() {
     viewer::WeaponReload reload;
     weapons.trigger(true);
     require(weapons.fireAttempt(5, inventory, reload) == viewer::WeaponFireResult::fired &&
-            inventory.find(equipped)->liquidFillLitres() == 0 && inventory.find(loadoutId("molotov"))->liquidFillLitres() == .75f,
+            !inventory.owns(equipped) && !weapons.carriedWeapon(equipped) && inventory.find(loadoutId("molotov"))->liquidFillLitres() == .75f,
             "Throwing the second Molotov must leave the original bottle full");
 }
 void individualGrenadeTransfers() {
@@ -328,7 +348,7 @@ void pickupShortcuts() {
     };
     const auto& tool = *catalog.find(loadoutId("hunting_knife"));
     require(take(tool, 0) && inventory.hotbar() == contents.hotbar, "An ungripped tool consumed a shortcut");
-    ground.place(*catalog.find(loadoutId("molotovs_1")), 1, {}, center);
+    ground.place(*catalog.find(loadoutId("pistol_rounds_1")), 1, {}, center);
     require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar() == contents.hotbar,
             "Reserve ammunition consumed a shortcut");
 
@@ -355,6 +375,11 @@ void pickupShortcuts() {
     require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar()[7] == viewer::Shortcut::forSkill("punch") &&
             inventory.hotbar()[8] == loadoutId("molotov") && viewer::actionShortcuts(inventory)[8].equipment == 5,
             "A Molotov must skip the occupied key and resolve to its own throw action");
+    const auto withBottle = inventory.hotbar();
+    ground.place(*catalog.find(loadoutId("molotovs_1")), 0, viewer::WeaponItem{5, 1, 0}, center);
+    require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar() == withBottle &&
+            weapons.carriedWeapon(loadoutId("molotovs_1")),
+            "A second bottle must keep its own identity without taking another automatic shortcut");
     require(take(*catalog.find(loadoutId("stake")), 3, viewer::WeaponItem{viewer::stakeSlot, 0, 0}) &&
             inventory.hotbar()[9] == loadoutId("stake") && viewer::actionShortcuts(inventory)[9].equipment == viewer::stakeSlot,
             "A native melee weapon must take the last free key");
@@ -441,7 +466,7 @@ void stackMergeConservesMass() {
 }
 int main() {
     try {
-        compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
+        compoundQueries(); replicatedMassChanges(); thinColliderMasses(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
         itemInstanceSequence(); spareWeaponTransfers(); equipSecondMolotov(); individualGrenadeTransfers();
         pickupShortcuts(); interruptedPistolDraw(); interruptedKnifeDraw();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
@@ -456,7 +481,7 @@ int main() {
         const auto placement = inventory.placements().at(loadoutId("pistol_rounds_1"));
         viewer::InventoryDrag drag(inventory);
         const auto bottle = loadoutId("molotovs_2");
-        require(drag.pickUp(bottle) && inventory.consume(bottle, 1) &&
+        require(drag.pickUp(bottle) && inventory.consumeGrenade(bottle) && weapons.discardItem(bottle) &&
                 !ground.drop(inventory, drag, weapons, {0,.05f,0}, {0,0,-1}, collision) &&
                 drag.held() && !ground.count(), "An empty frame must never create a world item");
         drag.cancel();

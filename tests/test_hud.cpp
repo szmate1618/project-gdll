@@ -981,7 +981,7 @@ int main(int argc, char** argv) {
             const auto front = corner(spare), top = corner(source);
             // Rotate around the top-left grabbed cell to keep that cell under the pointer.
             click(front); hud.mouseWheel(-1); click(top);
-            require(inventory.held() && inventory.held()->item == spare && inventory.consume(source, 1),
+            require(inventory.held() && inventory.held()->item == spare && inventory.consumeGrenade(source),
                     "Could not consume the swap target");
             hud.pointerMove(.75f, .6f); page.seconds += .2; draw();
             Rml::ElementList frames;

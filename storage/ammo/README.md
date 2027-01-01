@@ -5,7 +5,7 @@ They extend the [inventory item schema](../weapons/README.md#inventory-schema-v3
 with `type = "ammo"` and quantity fields. The inventory loader creates the
 configured reserve stacks from root `inventory.toml`; their quantities and
 placements belong to runtime inventory state. Reloads consume matching stored
-stacks. The item descriptors also provide per-round or per-throwable masses.
+stacks. The item descriptors also provide per-round masses.
 
 ## Ammo item schema (v3 extension)
 
@@ -29,7 +29,7 @@ The file `<id>.inventory.toml` contains the display name, tags and
 stack properties. Its `id` identifies the item. The `ammo_type` matches the
 weapon gameplay file and the item referenced in `inventory.toml`. Ammo items omit `weapon`
 and have no gameplay file; firing behavior stays in the weapon definition.
-Each unit represents one round, shell or Molotov bottle.
+Each unit represents one round or shell.
 
 `width` and `height` retain the existing integer range of 1–16 inventory cells.
 They describe the entire stack's footprint, independent of its current quantity.
@@ -57,11 +57,8 @@ rounds, not stack quantities.
 
 ## Unit masses
 
-`[model].mass_kg` is a gameplay estimate for one round, shell or throwable.
+`[model].mass_kg` is a gameplay estimate for one round or shell.
 Multiply by the remaining quantity to obtain a reserve stack's current mass.
-Molotov bottles are individual liquid containers and do not stack. Their 0.80 kg
-full mass includes a 0.245 kg bottle and 0.75 L of gasoline at 0.74 kg/L; pouring
-changes their current mass. The other mass-only tables retain generic ammo models.
 
 | Ammo item | Mass per unit |
 | --- | --- |
@@ -69,7 +66,6 @@ changes their current mass. The other mass-only tables retain generic ammo model
 | `smg_rounds` | 0.012 kg |
 | `shotgun_shells` | 0.045 kg |
 | `sniper_rounds` | 0.025 kg |
-| `molotovs` | 0.80 kg |
 
 Firearm mass is fixed independently of its loaded round count. A loaded HE
 grenade or Molotov is already included in its weapon item's complete mass, so
@@ -83,13 +79,12 @@ it is counted once.
 | `smg_rounds` | Submachine gun | 60 | `ammo, smg_ammo` |
 | `shotgun_shells` | Shotgun | 24 | `ammo, shotgun_ammo` |
 | `sniper_rounds` | Sniper | 30 | `ammo, sniper_ammo` |
-| `molotovs` | Molotov cocktail | 1 (nonstackable bottle) | `ammo, grenade_ammo, incendiary` |
 
 The required `tags` array contains unique, nonempty strings made from
 lowercase letters, digits and underscores. `ammo` is the
 common category; the other tags distinguish ammo families. Ammo does not carry
 `handgun` or `long_gun`, so weapon-only holsters and slings do not accept it.
 
-`molotovs` supplies the `molotov` weapon. Each HE grenade uses the
-[`he_grenade` weapon](../weapons/he_grenade.inventory.toml) with its own
-placement in root `inventory.toml`.
+Each [HE grenade](../weapons/he_grenade.inventory.toml) and
+[Molotov](../weapons/molotov.inventory.toml) has its own weapon instance
+and placement in root `inventory.toml`.

@@ -46,14 +46,14 @@ void bottles(const PlayerInventory& catalog) {
     auto inventory = emptyInventory();
     const auto& bottle = *catalog.find(loadoutId("molotovs_1"));
     const auto& rounds = *catalog.find(loadoutId("pistol_rounds_1"));
-    require(inventory.insert(bottle, 1, {vest, 0, 0, 90}) &&
-            inventory.insert(bottle.withId(104).withLiquidFill(0), 1, {mainBag, 0, 0}) &&
-            inventory.insert(bottle.withId(106).withLiquidFill(.35f), 1, {pocket, 0, 0}) &&
-            inventory.consume(bottle.id(), 1), "Could not consume the ready bottle");
+    require(inventory.insert(bottle, 0, {vest, 0, 0, 90}) &&
+            inventory.insert(bottle.withId(104).withLiquidFill(0), 0, {mainBag, 0, 0}) &&
+            inventory.insert(bottle.withId(106).withLiquidFill(.35f), 0, {pocket, 0, 0}) &&
+            inventory.consumeGrenade(bottle.id()), "Could not consume the ready bottle");
     require(!inventory.owns(bottle.id()) && inventory.vacantSlots().size() == 1,
             "A used bottle should leave a vacant two-cell reservation");
     const auto other = pickupPlacement(inventory, rounds, 2);
-    const auto match = pickupPlacement(inventory, bottle, 1);
+    const auto match = pickupPlacement(inventory, bottle, 0);
     require(other && other->storage == vest && other->y == 1 && match && match->storage == vest &&
             match->y == 0 && match->rotation == 90, "Only a matching bottle can occupy the reserved row");
     inventory.replenishReadyAccess();
@@ -61,7 +61,7 @@ void bottles(const PlayerInventory& catalog) {
     require(inventory.vacantSlots().empty() && restored.storage == vest && restored.rotation == 90 &&
             inventory.find(106)->liquidFillLitres() == .35f && inventory.placements().at(104).storage == mainBag,
             "A refill must move the fueled bottle intact and skip empty bottles");
-    require(inventory.consume(106, 1), "Could not consume the replacement");
+    require(inventory.consumeGrenade(106), "Could not consume the replacement");
     inventory.replenishReadyAccess();
     require(inventory.vacantSlots().size() == 1, "An unsuccessful refill lost its reservation");
     require(!inventory.insert(rounds, 1, {vest, 1, 0, 45}) && inventory.vacantSlots().size() == 1,
@@ -74,10 +74,10 @@ void pendingBottleSwap(const PlayerInventory& catalog) {
     const auto& bottle = *catalog.find(loadoutId("molotovs_1"));
     const auto& spare = *catalog.find(loadoutId("molotovs_2"));
     InventoryDrag drag(inventory);
-    require(inventory.insert(bottle, 1, {vest, 0, 0}) && inventory.insert(spare, 1, {mainBag, 0, 0}) &&
+    require(inventory.insert(bottle, 0, {vest, 0, 0}) && inventory.insert(spare, 0, {mainBag, 0, 0}) &&
             drag.pickUp(spare.id()) && drag.drop(vest, 0, 0).result == InventoryDrop::Swap && drag.pending(),
             "Could not start a bottle swap");
-    require(inventory.consume(bottle.id(), 1) && drag.advance(10) &&
+    require(inventory.consumeGrenade(bottle.id()) && drag.advance(10) &&
             drag.held() && drag.held()->item == bottle.id() && !inventory.owns(bottle.id()),
             "A pending swap must pick up the frame of a consumed target");
     require(drag.drop(pocket, 0, 0).result == InventoryDrop::Free && !drag.advance(.1) &&
@@ -85,7 +85,7 @@ void pendingBottleSwap(const PlayerInventory& catalog) {
             inventory.placeholders().empty() && inventory.layout().at(pocket).items.empty() &&
             inventory.placements().at(spare.id()).storage == vest && inventory.vacantSlots().empty(),
             "Completing a swap must keep the replacement and remove the frame");
-    require(drag.pickUp(spare.id()) && inventory.consume(spare.id(), 1) &&
+    require(drag.pickUp(spare.id()) && inventory.consumeGrenade(spare.id()) &&
             drag.drop(vest, 1, 0).result == InventoryDrop::Free && drag.advance(10) &&
             inventory.items().empty() && inventory.placements().empty() && inventory.vacantSlots().size() == 1 &&
             inventory.vacantSlots().front().placement.x == 0,

@@ -6,10 +6,28 @@
 #include <stdexcept>
 
 namespace viewer {
-static std::optional<WeaponReloadPlan> planReload(const WeaponState& weapon, const PlayerInventory& inventory,
-                                                 bool backpackOnly) {
+static std::optional<WeaponReloadPlan> planGrenadeRetrieval(const WeaponState& weapon,
+                                                            const PlayerInventory& inventory, ItemId spent = 0) {
+    std::optional<WeaponReloadPlan> best;
+    for (const auto& [id, item] : inventory.items()) {
+        if (id == weapon.itemId || item.gameplay().id != weapon.config.id ||
+            (item.inventory().liquidContainer && item.liquidFillLitres() <= 0)) continue;
+        const auto location = inventory.locationOf(id);
+        if (!location || !location->placement) continue;
+        const auto& placement = *location->placement;
+        const auto& container = inventory.layout().at(placement.storage);
+        const auto access = inventoryAccess(container, inventoryRectangle(item, placement), spent).seconds;
+        const auto duration = weapon.config.reloadTimeSeconds + access;
+        if (std::isfinite(duration) && (!best || duration < best->duration))
+            best = WeaponReloadPlan{id, 1, duration};
+    }
+    return best;
+}
+
+std::optional<WeaponReloadPlan> planWeaponReload(const WeaponState& weapon, const PlayerInventory& inventory) {
     const int missing = weapon.config.magazineCapacity - weapon.loaded;
     if (!weapon.owned || missing <= 0) return std::nullopt;
+    if (weapon.config.grenade) return planGrenadeRetrieval(weapon, inventory);
     struct Source { ItemId id{}; int quantity; double access; };
     std::optional<Source> best;
     for (const auto& [id, item] : inventory.items()) {
@@ -19,7 +37,6 @@ static std::optional<WeaponReloadPlan> planReload(const WeaponState& weapon, con
         const auto location = inventory.locationOf(id);
         if (quantity <= 0 || !location || !location->placement) continue;
         const auto& placement = *location->placement;
-        if (backpackOnly && readyAccessStorage(placement.storage)) continue;
         const auto& container = inventory.layout().at(placement.storage);
         const double access = inventoryAccess(container, inventoryRectangle(item, placement)).seconds;
         if (!std::isfinite(access)) continue;
@@ -33,9 +50,6 @@ static std::optional<WeaponReloadPlan> planReload(const WeaponState& weapon, con
     if (!best) return std::nullopt;
     const double duration = weapon.config.reloadTimeSeconds + best->access;
     return WeaponReloadPlan{best->id, std::min(missing, best->quantity), duration};
-}
-std::optional<WeaponReloadPlan> planWeaponReload(const WeaponState& weapon, const PlayerInventory& inventory) {
-    return planReload(weapon, inventory, false);
 }
 
 bool WeaponReload::begin(Weapons& weapons, const PlayerInventory& inventory, double seconds) {
@@ -52,21 +66,8 @@ void WeaponReload::replaceThrownGrenade(Weapons& weapons, PlayerInventory& inven
     const auto slot = weapons.slot();
     const auto spent = weapons.equipped().itemId;
     const auto cooldown = weapons.equipped().readyAt;
-    ItemId next = 0;
-    double access = 0;
-    for (const auto& [id, spare] : weapons.spares_) {
-        if (spare.slot != slot) continue;
-        const auto location = inventory.locationOf(id);
-        if (!location || !location->placement) continue;
-        const auto& placement = *location->placement;
-        const auto& container = inventory.layout().at(placement.storage);
-        const auto rectangle = inventoryRectangle(*inventory.find(id), placement);
-        const double time = inventoryAccess(container, rectangle, spent).seconds;
-        if (std::isfinite(time) && (!next || time < access)) {
-            next = id;
-            access = time;
-        }
-    }
+    const auto plan = planGrenadeRetrieval(weapons.equipped(), inventory, spent);
+    const auto next = plan ? plan->source : 0;
     if (!inventory.consumeGrenade(spent, next) || !weapons.discardItem(spent))
         throw std::logic_error("Lost the selected grenade during launch");
     weapons.syncAmmo(inventory);
@@ -77,7 +78,7 @@ void WeaponReload::replaceThrownGrenade(Weapons& weapons, PlayerInventory& inven
     }
     if (!weapons.equip(slot, next)) throw std::logic_error("Lost the replacement grenade");
     auto& grenade = weapons.weapons_[slot];
-    const double duration = grenade.config.reloadTimeSeconds + access;
+    const double duration = plan->duration;
     grenade.readyAt = std::max({grenade.readyAt, cooldown, seconds + duration});
     pending_ = Pending{slot, next, 1, seconds + duration, duration};
     weapons.reloading_ = true;
@@ -92,17 +93,9 @@ void WeaponReload::cancel(Weapons& weapons) {
 static int loadRounds(WeaponState& weapon, PlayerInventory& inventory, ItemId id, int requested) {
     const auto* source = inventory.find(id);
     if (!source || source->inventory().type != "ammo" || source->inventory().ammoType != weapon.config.ammoType) return 0;
-    std::optional<float> liquidFill;
-    if (source->inventory().liquidContainer) {
-        liquidFill=source->liquidFillLitres();
-        const auto* destination=inventory.find(weapon.itemId);
-        if (*liquidFill<=0 || !destination || !destination->inventory().liquidContainer ||
-            *liquidFill>destination->inventory().liquidContainer->capacityLitres) return 0;
-    }
     const int rounds = std::min({requested, inventory.quantity(id),
         weapon.config.magazineCapacity - weapon.loaded});
     if (rounds <= 0 || !inventory.consume(id, rounds)) return 0;
-    if (liquidFill) inventory.setLiquidFill(weapon.itemId,*liquidFill);
     weapon.loaded += rounds;
     return rounds;
 }
@@ -116,8 +109,14 @@ int WeaponReload::update(Weapons& weapons, PlayerInventory& inventory, double se
     weapons.reloading_ = false;
     if (weapons.slot() != operation.slot || !weapons.equipped().owned) return 0;
     auto& weapon = weapons.weapons_[operation.slot];
-    if (weapon.config.isHEGrenade())
-        return weapon.itemId == operation.source && inventory.owns(operation.source) ? 1 : 0;
+    if (weapon.config.grenade) {
+        // Automatic retrieval has already selected the next copy. A manual
+        // reload of a poured-out bottle draws a fueled one without consuming either.
+        weapons.syncAmmo(inventory);
+        const auto next = weapons.carriedWeapon(operation.source);
+        if (!next || !next->loaded || !inventory.owns(operation.source)) return 0;
+        return weapons.equip(operation.slot, operation.source) ? 1 : 0;
+    }
     const int rounds = loadRounds(weapon, inventory, operation.source, operation.rounds);
     if (rounds > 0) weapons.syncAmmo(inventory);
     return rounds;
@@ -125,24 +124,6 @@ int WeaponReload::update(Weapons& weapons, PlayerInventory& inventory, double se
 
 void Weapons::replenishReadyAccess(PlayerInventory& inventory) {
     if (inventory.held() || !inventory.storage().backpack) return;
-    // Refill an empty Molotov first. Complete HE grenades move intact with
-    // the other ready-access items below.
-    const auto replenish = [&](WeaponState& weapon) {
-        if (!weapon.owned || !weapon.config.grenade || weapon.loaded) return;
-        const auto location = inventory.locationOf(weapon.itemId);
-        if (!location || !location->placement || !readyAccessStorage(location->placement->storage)) return;
-        if (const auto plan = planReload(weapon, inventory, true))
-            loadRounds(weapon, inventory, plan->source, plan->rounds);
-    };
-    for (auto& weapon : weapons_) replenish(weapon);
-    for (auto& [id, spare] : spares_) {
-        if (!weapons_[spare.slot].config.grenade || spare.loaded) continue;
-        auto weapon = weapons_[spare.slot];
-        weapon.itemId = id;
-        weapon.loaded = spare.loaded;
-        replenish(weapon);
-        spare.loaded = weapon.loaded;
-    }
     inventory.replenishReadyAccess();
     syncAmmo(inventory);
 }

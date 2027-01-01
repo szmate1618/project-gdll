@@ -43,10 +43,10 @@ const Item* PlayerInventory::shortcutItem(ItemId id) const {
 void PlayerInventory::assignPickupShortcut(const Item& item) {
     if (!item.id() || held_ || (item.inventory().type != "weapon" && !item.crafted() && item.sprayColor() == noSprayColor)) return;
     auto& slots = contents_.hotbar;
-    // Keep one automatic HE binding. Players can still bind specific copies.
-    if (item.gameplay().isHEGrenade())
+    // Keep one automatic binding per throwable type. Players can still bind specific copies.
+    if (item.gameplay().grenade)
         for (const auto& shortcut : slots)
-            if (const auto* other = find(shortcut.item); other && other->gameplay().isHEGrenade()) return;
+            if (const auto* other = find(shortcut.item); other && other->prototype() == item.prototype()) return;
     auto slot = std::find(slots.begin(), slots.end(), item.id());
     if (slot == slots.end()) slot = std::find(slots.begin(), slots.end(), Shortcut{});
     if (slot == slots.end()) return;
@@ -113,10 +113,10 @@ bool PlayerInventory::consume(ItemId id, int amount) {
 }
 bool PlayerInventory::consumeGrenade(ItemId id, ItemId replacement) {
     const auto* item = find(id);
-    if (!item || !item->gameplay().isHEGrenade() || id == replacement) return false;
+    if (!item || !item->gameplay().grenade || id == replacement) return false;
     if (replacement) {
         const auto* next = find(replacement);
-        if (!next || !next->gameplay().isHEGrenade()) return false;
+        if (!next || next->gameplay().id != item->gameplay().id) return false;
     }
     removeConsumedItem(id, replacement);
     return true;
@@ -192,7 +192,7 @@ bool PlayerInventory::synchronizeContents(InventoryContents contents) {
     } catch (const std::exception&) { return false; }
 }
 bool PlayerInventory::insert(const Item& item, int quantity, const ItemPlacement& placement) {
-    if (held_ || !item.id() || owns(item.id()) || (item.gameplay().isHEGrenade() && quantity)) return false;
+    if (held_ || !item.id() || owns(item.id()) || (item.gameplay().grenade && quantity)) return false;
     auto candidate = contents_;
     candidate.owned.emplace(item.id(), item);
     candidate.placements.emplace(item.id(), placement);

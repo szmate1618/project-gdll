@@ -224,12 +224,12 @@ bool Grenades::canThrow(glm::vec3 eyes, const CollisionWorld& world, GrenadeKind
         world.contacts(eyes - glm::vec3(0, clearance, 0), clearance, clearance * 2).empty();
 }
 bool Grenades::throwFrom(glm::vec3 eyes, glm::vec3 direction, glm::vec3 playerVelocity,
-                         double seconds, const GrenadeConfig& config, const CollisionWorld& world, float power) {
+                         double seconds, const GrenadeConfig& config, float massKg, const CollisionWorld& world, float power) {
     if (config.kind>GrenadeKind::molotov || !canThrow(eyes, world, config.kind) || !finite(direction) || !finite(playerVelocity) || glm::length(direction) < .001f ||
         !std::isfinite(seconds) || !std::isfinite(config.fuseSeconds) || config.fuseSeconds <= 0 ||
         !std::isfinite(config.blastRadius) || (config.kind==GrenadeKind::he && config.blastRadius <= 0) ||
         !std::isfinite(config.throwSpeed) || config.throwSpeed <= 0 ||
-        !std::isfinite(power) || power < 0 || power > 1) return false;
+        !std::isfinite(massKg) || massKg <= 0 || !std::isfinite(power) || power < 0 || power > 1) return false;
     auto definition = b3DefaultBodyDef();
     definition.type = b3_dynamicBody;
     // Starting at the clear eye position prevents throwing through nearby walls.
@@ -242,10 +242,7 @@ bool Grenades::throwFrom(glm::vec3 eyes, glm::vec3 direction, glm::vec3 playerVe
     if (!b3Body_IsValid(body)) return false;
     auto shape = b3DefaultShapeDef();
     const auto* hull = config.kind==GrenadeKind::he ? impl_->hull : impl_->bottleHull;
-    // The filled bottle weighs 800 g. Its taller collider must not double the
-    // mass by reusing the HE grenade's density.
-    const float mass = config.kind==GrenadeKind::he ? .45f : .8f;
-    shape.density = mass / b3ComputeHullMass(hull,1).mass;
+    shape.density = massKg / b3ComputeHullMass(hull,1).mass;
     shape.baseMaterial.friction = .5f;
     shape.baseMaterial.restitution = config.kind==GrenadeKind::he ? restitution : 0;
     shape.filter.categoryBits = grenadeBodyCategory;

@@ -77,16 +77,19 @@ std::vector<b3ShapeId> createColliders(b3BodyId body, const std::vector<PropColl
     shapes.reserve(parts.size());
     try {
         for (const auto& part:parts) {
-            definition.density=static_cast<float>(part.massKg/colliderVolume(part));
             definition.baseMaterial.userMaterialId=part.materialId;
             b3ShapeId shape{};
             if (part.shape==PropColliderShape::Sphere) {
                 const b3Sphere sphere{vector(part.center),part.halfExtents.x};
+                definition.density=static_cast<float>(part.massKg/colliderVolume(part));
                 shape=b3CreateSphereShape(body,&definition,&sphere);
             } else {
                 const auto h=part.halfExtents;
                 const auto q=part.rotation;
                 const auto hull=b3MakeTransformedBoxHull(h.x,h.y,h.z,{vector(part.center),{{q.x,q.y,q.z},q.w}});
+                // Box3D thickens very thin boxes. Use the resulting volume so
+                // each shape still contributes exactly its assigned mass.
+                definition.density=part.massKg/hull.base.volume;
                 shape=b3CreateHullShape(body,&definition,&hull.base);
             }
             if (!b3Shape_IsValid(shape)) throw std::runtime_error("Cannot create prop collider");

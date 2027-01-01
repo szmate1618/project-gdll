@@ -1375,9 +1375,9 @@ bool updateWeapons(AppState& app, double seconds) {
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
     if (viewer::spraySlot(app.weapons.slot())) return false;
-    const auto result = app.weapons.fireAttempt(seconds, app.inventory, app.weaponReload, [&](float power) {
+    const auto result = app.weapons.fireAttempt(seconds, app.inventory, app.weaponReload, [&](float power, float massKg) {
         return !config.grenade || app.grenades->throwFrom(app.rig.camera().position(), app.rig.camera().direction(),
-            app.playerVelocity, seconds, *config.grenade, app.world, power);
+            app.playerVelocity, seconds, *config.grenade, massKg, app.world, power);
     });
     if (result == viewer::WeaponFireResult::empty && app.audio) app.audio->emptyClick();
     if (result != viewer::WeaponFireResult::fired) return false;

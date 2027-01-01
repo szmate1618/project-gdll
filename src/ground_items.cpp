@@ -132,9 +132,9 @@ std::uint64_t GroundItems::place(const Item& item, int quantity, std::optional<W
 void GroundItems::spawn(std::uint64_t id, const Item& item, int quantity, std::optional<WeaponItem> weapon,
     glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
     if (!item.id()) throw std::invalid_argument("Ground items require an instance ID");
-    if (item.gameplay().isHEGrenade() && (quantity || !weapon || weapon->slot != nativeWeaponSlot(item) ||
+    if (item.gameplay().grenade && (quantity || !weapon || weapon->slot != nativeWeaponSlot(item) ||
         !item.gameplay().validLoad(weapon->loaded)))
-        throw std::invalid_argument("Expected a single intact HE grenade");
+        throw std::invalid_argument("Expected a single throwable weapon");
     BoxSpawnMotion motion;
     motion.velocity = velocity;
     motion.rotation = rotation;
@@ -546,18 +546,23 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
     for (const auto& pose : poses) {
         const auto found=slots.find(pose.entry.id);
         const auto index=found==slots.end() ? entries_.size() : found->second;
+        const bool articulated=pose.entry.item.hasTag("canopy");
         if (found==slots.end()) {
-            auto motion=pose.entry.item.hasTag("canopy") ? Canopy::motion(bodies_.physicsWorld(),true) : BoxSpawnMotion{};
+            auto motion=articulated ? Canopy::motion(bodies_.physicsWorld(),true) : BoxSpawnMotion{};
             motion.rotation=pose.body.rotation;
-            if (!pose.entry.item.hasTag("canopy")) motion.mass=itemMassKg(pose.entry.item,pose.entry.quantity);
+            if (!articulated) motion.mass=itemMassKg(pose.entry.item,pose.entry.quantity);
             motion.acoustics=pose.entry.item.inventory().acoustics.empty() ? "crate" : pose.entry.item.inventory().acoustics;
-            const bool modeled=!pose.entry.item.inventory().model.parts.empty() && !pose.entry.item.hasTag("canopy");
+            const bool modeled=!pose.entry.item.inventory().model.parts.empty() && !articulated;
             if (modeled) bodies_.addCompound(pose.body.center,modelColliders(pose.entry.item,pose.entry.quantity,
                 previewSphere(pose.entry.item,pose.body.halfExtents)),motion);
             else bodies_.add(pose.body.center,pose.body.halfExtents*2.f,motion);
-            if (pose.entry.item.hasTag("canopy"))
+            if (articulated)
                 canopies_.emplace(pose.entry.id,std::make_unique<Canopy>(bodies_.prop(index),true));
             entries_.push_back(pose.entry);
+        } else if (articulated) {
+            // The root is one panel. The folded inventory model and total
+            // mass never describe its deployed collider.
+            entries_[index]=pose.entry;
         } else {
             const auto& previousModel=entries_[index].item.inventory().model;
             const auto& model=pose.entry.item.inventory().model;
@@ -569,7 +574,7 @@ void GroundItems::synchronize(const std::vector<GroundItemPose>& poses) {
                 (pose.entry.item.hasTag("nail") && previewSphere(pose.entry.item,bodies_.pose(index).halfExtents)!=
                     previewSphere(pose.entry.item,pose.body.halfExtents))))
                 bodies_.replaceColliders(index,modelColliders(pose.entry.item,pose.entry.quantity,previewSphere(pose.entry.item,pose.body.halfExtents)),mass);
-            else if (model.parts.empty() && !pose.entry.item.hasTag("canopy") && changedMass)
+            else if (model.parts.empty() && changedMass)
                 bodies_.replaceColliders(index,bodies_.colliders(index),mass);
             entries_[index]=pose.entry;
         }

@@ -88,8 +88,8 @@ WeaponConfig loadWeaponConfig(const std::filesystem::path& path, const std::stri
             GrenadeConfig{30,0,positive("throw_speed",30),GrenadeKind::molotov};
         if (config.automatic || config.pellets != 1 || config.hasScope)
             throw std::runtime_error(path.string() + ": grenades must be single-click, unscoped throws");
-        if (config.isHEGrenade() && (config.magazineCapacity != 1 || config.ammoPerShot != 1))
-            throw std::runtime_error(path.string() + ": an HE grenade is a single-use weapon");
+        if (config.magazineCapacity != 1 || config.ammoPerShot != 1)
+            throw std::runtime_error(path.string() + ": a grenade is a single-use weapon");
     } else if (kind == "melee") {
         if (config.ammoPerShot != 0 || config.magazineCapacity != 0 || config.automatic || config.hasScope || config.pellets != 1)
             throw std::runtime_error(path.string() + ": melee must be unscoped, single-gesture and use no ammunition");

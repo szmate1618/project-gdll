@@ -14,6 +14,8 @@ he_grenade_4 = { item = "he_grenade", loaded = 1 }
 he_grenade_5 = { item = "he_grenade", loaded = 1 }
 he_grenade_6 = { item = "he_grenade", loaded = 1 }
 molotov = 1
+molotovs_1 = { item = "molotov", loaded = 1 }
+molotovs_2 = { item = "molotov", loaded = 1 }
 stake = 0
 
 [ammo.pistol_rounds_1]
@@ -55,14 +57,6 @@ quantity = 24
 [ammo.sniper_rounds_1]
 item = "sniper_rounds"
 quantity = 30
-
-[ammo.molotovs_1]
-item = "molotovs"
-quantity = 1
-
-[ammo.molotovs_2]
-item = "molotovs"
-quantity = 1
 
 [medical.bandages]
 item = "bandage"

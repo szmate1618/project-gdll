@@ -911,7 +911,7 @@ void World::step(Clock::time_point wallTime) {
                     scene_.paint,player.camera.position(),player.camera.direction(),tickSeconds/inputs))
                 noises.push_back(*hiss);
             const auto firingSlot = player.weapons.slot();
-            if (canThrow && player.weapons.fireAttempt(now, player.inventory, player.weaponReload, [&](float throwPower) {
+            if (canThrow && player.weapons.fireAttempt(now, player.inventory, player.weaponReload, [&](float throwPower, float massKg) {
                     if (player.weapons.slot() == viewer::kickSlot) {
                         if (!consumed || !canKick) return false;
                         return player.kick.start(player.controller, player.controller.movementState(), now,
@@ -920,7 +920,7 @@ void World::step(Clock::time_point wallTime) {
                     if (config.grenade) {
                         try {
                             return scene_.grenades->throwFrom(player.camera.position(), player.camera.direction(),
-                                playerVelocity, now, *config.grenade, *scene_.collision, throwPower);
+                                playerVelocity, now, *config.grenade, massKg, *scene_.collision, throwPower);
                         } catch (const std::runtime_error& error) {
                             // throwFrom removes partially registered bodies on failure.
                             std::cerr << "Cancelled throw for player " << id << ": " << error.what() << '\n';

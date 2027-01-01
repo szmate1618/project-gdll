@@ -10,6 +10,7 @@
 #include "melee_grip.hpp"
 #include "swing_movement.hpp"
 #include "inventory/item_config.hpp"
+#include "inventory/item_mass.hpp"
 #include "inventory/player_inventory.hpp"
 
 #include <toml++/toml.hpp>
@@ -29,7 +30,7 @@ bool isMolotov(const WeaponConfig& config) {
     return config.grenade && config.grenade->kind == GrenadeKind::molotov;
 }
 
-// Pouring can invalidate a loaded round. Only reloading can create one.
+// Pouring out the fuel leaves a physical bottle that cannot be thrown as a Molotov.
 void unloadDrainedBottle(const PlayerInventory& inventory, ItemId id, int& loaded) {
     if (!loaded) return;
     const auto* bottle = inventory.find(id);
@@ -127,8 +128,8 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
         weapon.config = loadWeaponConfig(definitions / (std::string(ids[i]) + ".gameplay.toml"), ids[i]);
         if (!ammoTypes.insert(weapon.config.ammoType).second)
             throw std::runtime_error("Prototype weapons require separate ammo_type values");
-        if (weapon.config.isHEGrenade() && initialAmmo.count(weapon.config.ammoType))
-            throw std::runtime_error(inventory.string() + ": HE grenades must be individual weapons");
+        if (weapon.config.grenade && initialAmmo.count(weapon.config.ammoType))
+            throw std::runtime_error(inventory.string() + ": grenades must be individual weapons");
         weapon.reserve = initialAmmo[weapon.config.ammoType];
     }
     for (const auto& [key, value] : *guns) {
@@ -142,7 +143,7 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
             throw std::runtime_error(inventory.string() + ": invalid loaded rounds for " + name);
         if (weapon.owned) {
             spares_.emplace(keys.at(name), WeaponItem{slot, entry.loaded, 0});
-            if (weapon.config.isHEGrenade()) ++weapon.reserve;
+            if (weapon.config.grenade) weapon.reserve += entry.loaded;
         } else {
             weapon.owned = true;
             weapon.itemId = keys.at(name);
@@ -171,6 +172,7 @@ bool Weapons::equip(std::size_t slot, ItemId itemId) {
     if (itemId && itemId != weapon.itemId) {
         const auto spare = spares_.find(itemId);
         if (spare == spares_.end() || spare->second.slot != slot) return false;
+        if (weapon.config.grenade) weapon.reserve += weapon.loaded - spare->second.loaded;
         spares_.emplace(weapon.itemId, WeaponItem{slot, weapon.loaded, weapon.readyAt});
         weapon.itemId = spare->first;
         weapon.loaded = spare->second.loaded;
@@ -317,29 +319,28 @@ bool Weapons::fire(double seconds) {
     return fireAttempt(seconds) == WeaponFireResult::fired;
 }
 WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool()>& accept) {
-    if (equipped().config.isHEGrenade()) {
+    if (equipped().config.grenade) {
         cancelTrigger();
         return WeaponFireResult::none;
     }
     return tryFire(seconds, [&](float) { return !accept || accept(); });
 }
 WeaponFireResult Weapons::fireAttempt(double seconds, PlayerInventory& inventory, WeaponReload& reload,
-                                     const std::function<bool(float)>& accept) {
+                                     const std::function<bool(float, float)>& accept) {
     auto& weapon = weapons_[slot_];
-    if (weapon.config.isHEGrenade()) {
-        const auto* item = inventory.find(weapon.itemId);
-        if (!item || !item->gameplay().isHEGrenade()) {
+    const Item* throwable = nullptr;
+    if (weapon.config.grenade) {
+        throwable = inventory.find(weapon.itemId);
+        if (!throwable || throwable->gameplay().id != weapon.config.id) {
             cancelTrigger();
             return WeaponFireResult::none;
         }
-    } else if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, weapon.itemId, weapon.loaded);
-    const auto result = tryFire(seconds, accept);
-    if (result != WeaponFireResult::fired) return result;
-    if (weapon.config.isHEGrenade()) reload.replaceThrownGrenade(*this, inventory, seconds);
-    else if (isMolotov(weapon.config)) {
-        inventory.setLiquidFill(weapon.itemId, 0);
-        reload.begin(*this, inventory, seconds);
+        if (isMolotov(weapon.config) && throwable->liquidFillLitres() <= 0) weapon.loaded = 0;
     }
+    const auto result = tryFire(seconds, [&](float power) {
+        return !accept || accept(power, throwable ? itemMassKg(*throwable, 0) : 0.f);
+    });
+    if (result == WeaponFireResult::fired && throwable) reload.replaceThrownGrenade(*this, inventory, seconds);
     return result;
 }
 WeaponFireResult Weapons::tryFire(double seconds, const std::function<bool(float)>& accept) {
@@ -361,7 +362,7 @@ WeaponFireResult Weapons::tryFire(double seconds, const std::function<bool(float
         return WeaponFireResult::empty;
     }
     if (accept && !accept(throwPower)) return WeaponFireResult::none;
-    if (!weapon.config.isHEGrenade()) weapon.loaded -= weapon.config.ammoPerShot;
+    if (!weapon.config.grenade) weapon.loaded -= weapon.config.ammoPerShot;
     weapon.readyAt = seconds + weapon.config.shotIntervalSeconds;
     grenadeThrowPower_ = throwPower;
     emptyClicked_ = false;
@@ -379,7 +380,7 @@ void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t
         if (!slot) continue;
         const auto found = magazines.find(id);
         const auto magazine = found == magazines.end() ?
-            WeaponItem{*slot, item.gameplay().isHEGrenade() ? 1 : weapons_[*slot].loaded, 0} : found->second;
+            WeaponItem{*slot, item.gameplay().grenade ? 1 : weapons_[*slot].loaded, 0} : found->second;
         if (!storeWeapon(item, magazine)) throw std::invalid_argument("Invalid inventory weapon " + std::to_string(id));
     }
     if (spraySlot(equipped)) {
@@ -408,13 +409,13 @@ void Weapons::syncAmmo(const PlayerInventory& inventory) {
     }
     for (std::size_t i = 0; i < ids.size(); ++i) {
         auto& weapon = weapons_[i];
-        weapon.reserve = weapon.config.isHEGrenade() ? 0 : inventory.ammoCount(weapon.config.ammoType);
+        weapon.reserve = weapon.config.grenade ? 0 : inventory.ammoCount(weapon.config.ammoType);
         if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, weapon.itemId, weapon.loaded);
     }
     for (auto& [id, spare] : spares_) {
         auto& weapon = weapons_[spare.slot];
-        if (weapon.config.isHEGrenade()) ++weapon.reserve;
-        else if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, id, spare.loaded);
+        if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, id, spare.loaded);
+        if (weapon.config.grenade) weapon.reserve += spare.loaded;
     }
     if (craftedItem_) if (const auto* stored=inventory.find(craftedItem_->id())) {
         bool changed=stored->tags()!=craftedItem_->tags();

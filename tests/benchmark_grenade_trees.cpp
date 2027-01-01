@@ -70,7 +70,7 @@ void scenario(bool forest, int batch) {
         // colliders as well as active contacts, without grenade/grenade hits.
         for (int lane = 0; lane < batch; ++lane) {
             const glm::vec3 eyes(-64 + lane * 8.0f, 1.3f, -96 + wave * 16.0f + 1.5f);
-            if (!grenades.throwFrom(eyes, {0, 0, -1}, {0, 0, 0}, tick / 60.0, {3, 8, 14}, world))
+            if (!grenades.throwFrom(eyes, {0, 0, -1}, {0, 0, 0}, tick / 60.0, {3, 8, 14}, .45f, world))
                 throw std::runtime_error("Benchmark throw failed");
         }
         for (int frame = 0; frame < waveSteps; ++frame) step(wave >= warmupWaves ? &active : nullptr);
@@ -87,7 +87,7 @@ void scenario(bool forest, int batch) {
     // in subsequent trajectories, floor rolling and sleep between versions.
     for (int lane = 0; lane < batch; ++lane)
         if (!grenades.throwFrom({-64 + lane * 8.0f, 1.3f, .45f}, {0, 0, -1}, {0, 0, 0},
-                                tick / 60.0, {100000, 8, 14}, world))
+                                tick / 60.0, {100000, 8, 14}, .45f, world))
             throw std::runtime_error("Impact benchmark throw failed");
     struct Reset { b3BodyId body; b3Pos position; };
     std::vector<Reset> resets;

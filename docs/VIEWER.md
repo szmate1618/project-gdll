@@ -325,9 +325,8 @@ The application reads the files once when creating the player inventory at start
 restart to reload changes. The GUI borrows that model. See
 [inventory code and queries](INVENTORY.md) for the ownership and module boundaries.
 Root `inventory.toml` places the 2×1 pistol in the holster and the sniper vertically
-in the backpack. All twelve vest cells hold the eleven ammo stacks and the ready
-grenade. Occupied N×M footprints
-are drawn as tinted rectangles on the grids. References, bounds and overlap
+in the backpack. Ten ammo stacks and two HE grenades fill the twelve vest cells.
+Occupied N×M footprints appear as tinted rectangles on the grids. References, bounds and overlap
 are validated against the equipped storage. Hovering over an item shows its details.
 Compartment `allowed_tags` restrict the hip holster to `handgun` items, both
 shoulder slings to `long_gun` items and the scabbard to `sword` items.
@@ -418,8 +417,8 @@ Their positions come from that configuration. Item descriptors carry N×M grid
 footprints separately from gameplay settings in `storage/weapons/*.gameplay.toml`.
 Ownership and shortcuts are loaded with the player inventory at startup.
 Picking up a firearm, melee weapon, HE grenade, Molotov or spray can assigns
-it to the first empty slot from **0** through **9**. Additional HE grenades
-need no extra shortcut while a carried one has a binding. You can still
+it to the first empty slot from **0** through **9**. Additional HE grenades or
+Molotovs need no extra shortcut while a carried one of that type has a binding. You can still
 bind each copy yourself. A full bar lets you pick up the item. Existing assignments
 stay in place. Reserve ammunition leaves the bar unchanged.
 On Inventory or Skills, drag an item or skill onto a hotbar slot, or select it
@@ -4935,13 +4934,14 @@ interpolate the replicated bodies and fade explosion events by their age.
 `throw_speed` (0–30 m/s). All three must be finite and positive. Grenade inventory
 counts are whole grenades; `muzzle_position` is unused for throws.
 
-The starter Molotov has no default shortcut. Assign it in Inventory to equip
-the green bottle with a cloth wick. A Molotov picked up during play takes
-the first free shortcut. Molotovs share the HE grenade's throw, drop, charge,
-retrieval and cooldown rules. One bottle starts ready and two more are stored
-in the backpack. Each bottle or ammo stack occupies 1×2 cells. The bottle
-breaks on its first physical contact, including animated zombie surfaces and
-trunk overlaps. Bottle-volume sweeps catch fast throws and glancing
+The three starter Molotovs have no default shortcut. Assign one in Inventory
+to equip the green bottle with a cloth wick. Molotovs share the HE grenade's
+throw, drop, charge, retrieval and cooldown rules. Each bottle occupies 1×2
+cells in the backpack. Throwing removes the selected
+bottle and its remaining fuel. The next fueled bottle keeps its own ID and
+fill level. Pouring a bottle empty leaves it in storage until you discard it.
+The thrown bottle breaks on its first physical contact, including animated
+zombie surfaces and trunk overlaps. Bottle-volume sweeps catch fast throws and glancing
 zombie hits; the impact's flames can attach to the hit zombie's bones.
 It creates no HE blast or explosion light. Uncollided bottles expire after 30
 seconds as a bounded cleanup policy.

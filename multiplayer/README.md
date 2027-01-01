@@ -1196,8 +1196,8 @@ actions, opening menus or releasing input cancels grips and charges.
 fastest compatible spot across body and backpack storage. **H** picks up and
 equips a weapon, dropping the current weapon. Both keys equip items with saved
 grips. Firearms, melee weapons, HE grenades, Molotovs and spray cans take the
-first free hotbar slot from **0** through **9**. Extra HE grenades leave
-the remaining keys free while a carried grenade has a shortcut.
+first free hotbar slot from **0** through **9**. Extra HE grenades or Molotovs
+leave the remaining keys free while a carried copy of that type has a shortcut.
 Failed transfers preserve both items. Outside
 Object handling, **F** discards the equipped weapon.
 
@@ -1480,9 +1480,9 @@ Clients interpolate thrown bodies and show the short explosion point light;
 the flashlight toggle does not disable that light. Grenade settings and starting
 counts are in `storage/weapons/he_grenade.gameplay.toml` and `inventory.toml`.
 
-Assign the starter Molotov to a hotbar slot in Inventory. Molotovs picked up
-during play take the first free slot automatically.
-The server owns throwing and the bottle's
+Assign a starter Molotov to a hotbar slot in Inventory. The server launches
+the selected bottle with its current fuel mass, removes it from inventory
+and draws the next accessible fueled bottle. The server owns the bottle's
 first physical impact, including hits on animated zombies, then replicates only
 its impact ID, position, incoming flight direction and age. Each client casts
 ten random rays in a 60° full cone,

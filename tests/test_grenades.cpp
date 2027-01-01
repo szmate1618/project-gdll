@@ -2,6 +2,8 @@
 #include "fire_effects.hpp"
 #include "inventory/item_config.hpp"
 #include "inventory/item_mass.hpp"
+#include "inventory/inventory_config.hpp"
+#include "weapon_reload.hpp"
 #include "physics_world.hpp"
 #include "physics_scene.hpp"
 #include "box_layer.hpp"
@@ -51,7 +53,7 @@ void submergedThrow() {
     viewer::PhysicsScene scene(physics,world,model.boundsMin,model.boundsMax);
     scene.ensureNear(model.boundsMin,model.boundsMax);
     viewer::Grenades grenades(physics);
-    require(grenades.throwFrom({0,2,0},{1,0,0},{},0,{5,2,14,viewer::GrenadeKind::he},world),
+    require(grenades.throwFrom({0,2,0},{1,0,0},{},0,{5,2,14,viewer::GrenadeKind::he},.45f,world),
             "Failed to drop a grenade in water");
     for (int i=0; i<120; ++i) physics->step(1.f/60);
     const auto sinking = grenades.poses().front().center;
@@ -65,7 +67,7 @@ void submergedThrow() {
     require(grenades.poses().empty(),"Expired grenade kept a submerged body");
     // Give the bottle a short, fast impact. A long descent under drag can
     // settle below the rigid body's hit-event speed threshold.
-    require(grenades.throwFrom({0,.6f,0},{0,-1,0},{},6,{30,0,14,viewer::GrenadeKind::molotov},world),
+    require(grenades.throwFrom({0,.6f,0},{0,-1,0},{},6,{30,0,14,viewer::GrenadeKind::molotov},.8f,world),
             "Failed to drop a bottle in water");
     for (int i=1; i<=300 && !grenades.poses().empty(); ++i) {
         physics->step(1.f/60);
@@ -89,7 +91,7 @@ void molotovImpacts() {
     for (const float power : {0.f,1.f}) {
         Fixture f;
         const viewer::GrenadeConfig config{30,0,14,viewer::GrenadeKind::molotov};
-        require(f.grenades.throwFrom({0,1.7f,0},{0,0,-1},{},0,config,f.world,power),"Molotov must be throwable or droppable");
+        require(f.grenades.throwFrom({0,1.7f,0},{0,0,-1},{},0,config,.8f,f.world,power),"Molotov must be throwable or droppable");
         require(f.grenades.poses().at(0).kind==viewer::GrenadeKind::molotov,"Bottle pose lost its model kind");
         b3BodyId body{};
         auto filter=b3DefaultQueryFilter(); filter.maskBits=viewer::grenadeBodyCategory;
@@ -136,7 +138,7 @@ void molotovZombieImpacts() {
         auto& actor = zombies.instances[0];
         actor.transform = actor.restRoot = actor.restTransform = glm::translate(glm::mat4(1),glm::vec3(offset,0,-.25f));
         const viewer::GrenadeConfig config{30,0,30,viewer::GrenadeKind::molotov};
-        require(f.grenades.throwFrom({0,1.2f,0},{0,0,-1},{},0,config,f.world),"Zombie bottle fixture throw failed");
+        require(f.grenades.throwFrom({0,1.2f,0},{0,0,-1},{},0,config,.8f,f.world),"Zombie bottle fixture throw failed");
         f.scene.prepare(f.boxes); f.grenades.prepare(f.scene,f.doors);
         f.physics->step(1.f/60);
         f.grenades.update(1.0/60,f.world,&zombies);
@@ -178,7 +180,7 @@ void molotovZombieCover() {
         actor.transform = actor.restRoot = actor.restTransform = glm::translate(glm::mat4(1),feet);
     }
     zombies.instances[0].removed = true;
-    require(f.grenades.throwFrom({0,1.2f,0},{0,0,-1},{},0,{30,0,30,viewer::GrenadeKind::molotov},f.world),
+    require(f.grenades.throwFrom({0,1.2f,0},{0,0,-1},{},0,{30,0,30,viewer::GrenadeKind::molotov},.8f,f.world),
         "Covered zombie bottle fixture throw failed");
     double now = 0;
     for (int tick=1; tick<=20 && !f.grenades.poses().empty(); ++tick) {
@@ -191,12 +193,47 @@ void molotovZombieCover() {
     require(impacts.size()==1 && std::abs(impacts[0].position.z+3)<.05f,
         "Removed or covered zombies stole the bottle impact from the wall");
 }
+void thrownBottleMass() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons", root/"inventory.toml", true);
+    viewer::WeaponReload reload;
+    require(weapons.equip(5), "Could not equip a Molotov");
+    const auto config = weapons.equipped().config.grenade.value();
+    double now = 0;
+    for (const float litres : {.75f, .33f, .01f}) {
+        Fixture f;
+        const auto id = weapons.equipped().itemId;
+        require(inventory.setLiquidFill(id, litres), "Could not set the selected bottle's fuel");
+        const auto before = inventory.carriedMassKg();
+        weapons.trigger(true);
+        const auto result = weapons.fireAttempt(now, inventory, reload, [&](float power, float massKg) {
+            return f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {}, now, config, massKg, f.world, power);
+        });
+        require(result == viewer::WeaponFireResult::fired && !inventory.owns(id) && !weapons.carriedWeapon(id),
+                "Only the launched bottle should be spent");
+        auto filter = b3DefaultQueryFilter();
+        filter.maskBits = viewer::grenadeBodyCategory;
+        const auto ray = b3World_CastRayClosest(f.physics->id(), {0, 1.7f, 1}, {0, 0, -2}, filter);
+        require(ray.hit, "Launched bottle did not enter physics");
+        const auto mass = b3Body_GetMass(b3Shape_GetBody(ray.shapeId));
+        require(std::abs(mass - (.245f + .74f * litres)) < 1e-5f &&
+                std::abs(before - inventory.carriedMassKg() - mass) < .0001f,
+                "Flight must carry away the exact mass of the shell and remaining fuel");
+        now += 10;
+        if (reload.pending()) require(reload.update(weapons, inventory, now) == 1, "Could not draw the next bottle");
+        require(std::abs(before - inventory.carriedMassKg() - mass) < .0001f,
+                "Retrieving the next bottle must not remove any more mass");
+    }
+    require(!weapons.state(5).owned && !reload.pending() && weapons.slot() == viewer::handlingSlot,
+            "The third launch must leave no empty Molotov weapon");
+}
 void launchPower() {
     const auto item = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "he_grenade");
     const auto& config = item.gameplay().grenade.value();
     for (const float power : {0.f, .5f, 1.f}) {
         Fixture f;
-        require(f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {1, 0, 0}, 10, config, f.world, power),
+        require(f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {1, 0, 0}, 10, config, viewer::itemMassKg(item, 0), f.world, power),
                 "Drop and charged throw must create a body");
         b3BodyId body{};
         auto filter = b3DefaultQueryFilter(); filter.maskBits = viewer::grenadeBodyCategory;
@@ -222,7 +259,9 @@ void launchPower() {
 void collisionAndFuse() {
     Fixture f;
     require(!f.grenades.canThrow({0, 1, -2.99f}, f.world), "Cannot spawn a grenade intersecting a nearby wall");
-    require(f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, 30}, f.world), "Throw must create a body");
+    require(!f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {}, 0, {3, 8, 30}, 0, f.world) &&
+            f.grenades.poses().empty(), "A massless grenade must never enter physics");
+    require(f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, 30}, .45f, f.world), "Throw must create a body");
     bool bounced = false;
     float previousZ = 0;
     for (int i = 1; i <= 150; ++i) {
@@ -250,14 +289,14 @@ void propCollisionAndBlast() {
     Fixture f;
     // An 8 kg prop moves visibly; a 55 kg crate mostly reflects the 450 g grenade.
     f.boxes.add({0, .2f, 0}, {.4f, .4f, .4f});
-    require(f.grenades.throwFrom({0, .15f, 2}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, 14}, f.world), "Throw toward box");
+    require(f.grenades.throwFrom({0, .15f, 2}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, 14}, .45f, f.world), "Throw toward box");
     for (int i = 1; i < 45; ++i) f.step(i / 60.0);
     require(f.boxes.pose(0).center.z < -.005f, "Grenade must transfer collision momentum to an existing box");
 
     Fixture blast;
     const auto exposed = blast.boxes.add({2, .5f, 0}, {1, 1, 1});
     const auto shielded = blast.boxes.add({0, .5f, -4.5f}, {1, 1, 1});
-    require(blast.grenades.throwFrom({0, 1, 0}, {1, 0, 0}, {0, 0, 0}, 0, {.2f, 8, .01f}, blast.world), "Arm blast fixture");
+    require(blast.grenades.throwFrom({0, 1, 0}, {1, 0, 0}, {0, 0, 0}, 0, {.2f, 8, .01f}, .45f, blast.world), "Arm blast fixture");
     blast.grenades.update(.21, blast.world);
     require(blast.boxes.velocity(exposed).x > 1, "An exposed prop receives an outward explosion impulse");
     const auto spin = b3Body_GetAngularVelocity(b3Shape_GetBody(blast.boxes.colliderShape(exposed,0)));
@@ -273,7 +312,7 @@ void treeRebounds() {
         viewer::CollisionWorld world(model, {{{0, 0, -1.5f}, .25f, 12}, {{50, 0, 50}, .3f, 10}});
         viewer::PhysicsScene scene(physics, world, model.boundsMin, model.boundsMax);
         viewer::Grenades grenade(physics);
-        require(grenade.throwFrom({0, height, 0}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, speed}, world), "Throw toward trunk");
+        require(grenade.throwFrom({0, height, 0}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, speed}, .45f, world), "Throw toward trunk");
         scene.ensureNear(model.boundsMin, model.boundsMax);
         const auto before = b3World_GetCounters(physics->id()).bodyCount;
         float previousZ = 0;
@@ -291,7 +330,7 @@ void treeRebounds() {
         require(b3World_GetCounters(physics->id()).bodyCount == before, "Tree rebounds must not create any Box3D trunk bodies");
 
         viewer::Grenades miss(physics);
-        require(miss.throwFrom({1, height, 0}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, 14}, world), "Throw beside trunk");
+        require(miss.throwFrom({1, height, 0}, {0, 0, -1}, {0, 0, 0}, 0, {3, 8, 14}, .45f, world), "Throw beside trunk");
         for (int i = 0; i < 9; ++i) {
             miss.prepare(scene, doors); physics->step(1.0f / 60);
             miss.update((i + 31) / 60.0, world);
@@ -304,7 +343,7 @@ void treeReflection() {
     auto physics = std::make_shared<viewer::PhysicsWorld>();
     const viewer::CollisionWorld world({}, {{{0, 0, 0}, .25f, 12}});
     viewer::Grenades grenade(physics);
-    require(grenade.throwFrom({.5f, 1.3f, 0}, {-1, 0, 0}, {}, 0, {3, 8, 14}, world), "Set up reflection fixture");
+    require(grenade.throwFrom({.5f, 1.3f, 0}, {-1, 0, 0}, {}, 0, {3, 8, 14}, .45f, world), "Set up reflection fixture");
     b3BodyId body{};
     auto filter = b3DefaultQueryFilter(); filter.maskBits = viewer::grenadeBodyCategory;
     b3World_OverlapAABB(physics->id(), {{-1, 0, -1}, {1, 2, 1}}, filter,
@@ -356,7 +395,7 @@ void vehicleBlast() {
         cars.add({3,.8f,0}); cars.add({0,.8f,-5.5f}); cars.add({12,.8f,0});
         f.world.setVehicles(&cars);
         if (alreadyActive) cars.setDriven(0,true);
-        require(f.grenades.throwFrom({0,1,0},{1,0,0},{},0,{.2f,8,.01f},f.world),"Arm vehicle blast fixture");
+        require(f.grenades.throwFrom({0,1,0},{1,0,0},{},0,{.2f,8,.01f},.45f,f.world),"Arm vehicle blast fixture");
         const auto center = f.grenades.poses().at(0).center;
         const auto offset = cars.pose(0).chassis.center - center;
         const auto expected = glm::normalize(offset + glm::vec3(0,.35f,0)) *
@@ -386,7 +425,7 @@ void vehicleBlast() {
 }
 int main() {
     try {
-        submergedThrow(); molotovImpacts(); molotovZombieImpacts(); molotovZombieCover(); launchPower(); collisionAndFuse(); propCollisionAndBlast(); treeRebounds(); treeReflection(); zombieBlast(); vehicleBlast();
+        submergedThrow(); molotovImpacts(); molotovZombieImpacts(); molotovZombieCover(); thrownBottleMass(); launchPower(); collisionAndFuse(); propCollisionAndBlast(); treeRebounds(); treeReflection(); zombieBlast(); vehicleBlast();
         std::cout << "Grenade CCD, wall/floor/prop/trunk collision, fuse, blast cover and light tests passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

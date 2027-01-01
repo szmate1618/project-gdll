@@ -1,7 +1,6 @@
 #include "loadout_ids.hpp"
 #include "inventory/inventory_config.hpp"
 #include "inventory/inventory_drag.hpp"
-#include "inventory/item_mass.hpp"
 #include "weapon_reload.hpp"
 #include "weapons.hpp"
 #include <cmath>
@@ -9,125 +8,137 @@
 #include <stdexcept>
 
 namespace {
-void require(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
-void liquidReload() {
-    const std::filesystem::path root(VIEWER_ITEM_ROOT);
-    auto inventory=viewer::loadPlayerInventory(root);
-    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
-    require(weapons.equip(5),"Could not equip the Molotov fixture");
-    weapons.trigger(true);
+void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+const std::filesystem::path root(VIEWER_ITEM_ROOT);
+struct Bottles {
+    viewer::PlayerInventory inventory = viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons{root/"storage/weapons", root/"inventory.toml", true};
     viewer::WeaponReload reload;
-    require(weapons.fireAttempt(0,inventory,reload)==viewer::WeaponFireResult::fired &&
-            inventory.find(loadoutId("molotov"))->liquidFillLitres()==0,"Throwing must spend the bottle's fuel");
-    require(inventory.setLiquidFill(loadoutId("molotovs_1"),.33f) && inventory.setLiquidFill(loadoutId("molotovs_2"),0),
-        "Could not prepare full and empty reserve bottles");
-    require(inventory.ammoCount("molotovs")==1,"Empty bottles must not count as fueled Molotov reserves");
-    const auto plan=viewer::planWeaponReload(weapons.equipped(),inventory);
-    require(plan && plan->source==loadoutId("molotovs_1"),"Reload selection must skip the faster-access empty bottle");
-    reload.cancel(weapons);
-    require(reload.begin(weapons,inventory,10) && reload.update(weapons,inventory,100)==1,
-        "Could not reload a partially filled reserve bottle");
-    require(!inventory.owns(loadoutId("molotovs_1")) && inventory.owns(loadoutId("molotovs_2")) &&
-            std::abs(inventory.find(loadoutId("molotov"))->liquidFillLitres()-.33f)<1e-6f && weapons.equipped().loaded==1,
-        "Reloading must move the actual fill and consume exactly one whole reserve bottle");
-    require(!viewer::planWeaponReload(weapons.equipped(),inventory),"A complete throwable slot must not reload twice");
+    const viewer::ItemId first = loadoutId("molotov"), front = loadoutId("molotovs_1"), top = loadoutId("molotovs_2");
+    Bottles() {
+        require(weapons.equip(5, first) && weapons.equipped().reserve == 2, "Expected three individual bottles");
+    }
+};
+
+void liquidReload() {
+    Bottles b;
+    auto& inventory = b.inventory;
+    auto& weapons = b.weapons;
+    require(inventory.setLiquidFill(b.front, .33f) && inventory.setLiquidFill(b.top, 0) &&
+            inventory.assignShortcut(9, b.first), "Could not prepare partial and empty reserves");
+    weapons.syncAmmo(inventory);
+    require(weapons.equipped().reserve == 1, "Empty bottles must not count as fueled Molotov reserves");
+    const auto mass = inventory.carriedMassKg();
     weapons.trigger(true);
-    require(weapons.fireAttempt(101,inventory,reload,[](float) { return false; })==viewer::WeaponFireResult::none &&
-            weapons.equipped().loaded==1 && inventory.find(loadoutId("molotov"))->liquidFillLitres()==.33f,
-        "A rejected launch must preserve both the round and its fuel");
+    require(weapons.fireAttempt(0, inventory, b.reload) == viewer::WeaponFireResult::fired &&
+            !inventory.owns(b.first) && !weapons.carriedWeapon(b.first) && b.reload.pending() &&
+            std::abs(mass - inventory.carriedMassKg() - .8f) < .0001f,
+            "An accepted throw must immediately spend the bottle and its fuel");
+    require(weapons.equipped().itemId == b.front && inventory.hotbar()[9] == b.front &&
+            b.reload.update(weapons, inventory, 10) == 1 && weapons.equipped().reserve == 0 &&
+            inventory.find(b.front)->liquidFillLitres() == .33f && inventory.owns(b.top) &&
+            std::abs(mass - inventory.carriedMassKg() - .8f) < .0001f,
+            "Retrieval must skip the faster empty bottle and preserve the partial bottle's identity and mass");
+    require(!viewer::planWeaponReload(weapons.equipped(), inventory), "An intact bottle must not reload twice");
+    weapons.trigger(true);
+    require(weapons.fireAttempt(11, inventory, b.reload, [](float, float) { return false; }) == viewer::WeaponFireResult::none &&
+            weapons.equipped().loaded == 1 && inventory.find(b.front)->liquidFillLitres() == .33f,
+            "A rejected launch must preserve both the bottle and its fuel");
     weapons.trigger(false);
     weapons.trigger(true);
-    require(weapons.fireAttempt(102,inventory,reload)==viewer::WeaponFireResult::fired &&
-            weapons.equipped().loaded==0 && inventory.find(loadoutId("molotov"))->liquidFillLitres()==0,
-        "A partially filled Molotov must still fire once");
+    const auto beforeLastThrow = inventory.carriedMassKg();
+    require(weapons.fireAttempt(12, inventory, b.reload) == viewer::WeaponFireResult::fired &&
+            !inventory.owns(b.front) && !weapons.carriedWeapon(b.front) && !b.reload.pending() &&
+            weapons.slot() == viewer::handlingSlot && !inventory.hotbar()[9].item &&
+            inventory.find(b.top)->liquidFillLitres() == 0 &&
+            std::abs(beforeLastThrow - inventory.carriedMassKg() - .4892f) < .0001f,
+            "The last fueled bottle must leave no shell and must not consume a poured-out bottle");
 }
-void reloadDuringMove(bool holdReserve) {
-    const std::filesystem::path root(VIEWER_ITEM_ROOT);
-    auto inventory = viewer::loadPlayerInventory(root);
-    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
-    require(weapons.equip(5), "Could not equip the Molotov");
-    weapons.trigger(true);
-    viewer::WeaponReload reload;
-    require(weapons.fireAttempt(0, inventory, reload) == viewer::WeaponFireResult::fired, "Could not throw the Molotov");
-    const auto source = loadoutId("molotovs_2"), spare = loadoutId("molotovs_1");
-    const auto top = inventory.placements().at(source);
-    const auto front = inventory.placements().at(spare);
-    require(inventory.setLiquidFill(source, .33f) && inventory.assignShortcut(9, source), "Could not prepare reserve");
-    const auto shell = viewer::itemMassKg(inventory.find(source)->withLiquidFill(0), 1);
+
+void reloadDuringMove(bool holdThrown) {
+    Bottles b;
+    auto& inventory = b.inventory;
+    auto& weapons = b.weapons;
+    const auto top = inventory.placements().at(b.top);
+    const auto front = inventory.placements().at(b.front);
+    require(weapons.equip(5, b.top) && inventory.setLiquidFill(b.top, .33f) &&
+            inventory.assignShortcut(9, b.top), "Could not prepare the selected bottle");
     const auto mass = inventory.carriedMassKg();
     viewer::InventoryDrag drag(inventory);
-    const auto picked = holdReserve ? source : loadoutId("pistol");
-    require(reload.pending() && drag.pickUp(picked), "Could not start overlapping move");
-    require(reload.update(weapons, inventory, reload.duration()) == 1 && !reload.pending() &&
-            weapons.equipped().loaded == 1 && inventory.find(loadoutId("molotov"))->liquidFillLitres() == .33f,
-            "Retrieval must transfer fuel on schedule while moving items");
-    require(drag.held() && drag.held()->item == picked && inventory.placeholders().count(source) &&
-            !inventory.owns(source) && !inventory.locationOf(source) && !inventory.shortcutItem(source) &&
-            !inventory.hotbar()[9].item && !inventory.consume(source, 1) && inventory.ammoCount("molotovs") == 1 &&
-            std::abs(inventory.carriedMassKg() - (mass - shell)) < .0001f,
-            "A consumed reserve retained ownership, a shortcut, mass or fuel");
-    if (holdReserve) {
+    const auto picked = holdThrown ? b.top : loadoutId("pistol");
+    require(drag.pickUp(picked), "Could not start overlapping move");
+    weapons.trigger(true);
+    require(weapons.fireAttempt(0, inventory, b.reload) == viewer::WeaponFireResult::fired && b.reload.pending() &&
+            b.reload.update(weapons, inventory, b.reload.duration()) == 1 && !b.reload.pending(),
+            "Retrieval must finish on schedule while moving items");
+    const auto next = weapons.equipped().itemId;
+    require(drag.held() && drag.held()->item == picked && inventory.placeholders().count(b.top) &&
+            !inventory.owns(b.top) && !inventory.locationOf(b.top) && !inventory.shortcutItem(b.top) &&
+            inventory.hotbar()[9] == next && !inventory.consumeGrenade(b.top) && weapons.equipped().reserve == 1 &&
+            std::abs(mass - inventory.carriedMassKg() - .4892f) < .0001f,
+            "The spent bottle must leave only a weightless frame while its shortcut follows the replacement");
+    if (holdThrown) {
         require(!drag.release() && !drag.canAssignShortcut(), "An empty frame cannot be discarded or bound");
         drag.rotate(-1);
-        require(drag.drop(front.storage, front.x, front.y).displaced == spare && drag.advance(10) &&
-                drag.held() && drag.held()->item == spare && inventory.placements().at(source).storage == front.storage,
+        require(drag.drop(front.storage, front.x, front.y).displaced == b.front && drag.advance(10) &&
+                drag.held() && drag.held()->item == b.front && inventory.placements().at(b.top).storage == front.storage,
                 "The empty frame must rotate and survive a swap until the chain finishes");
     } else {
-        require(inventory.itemsIn(top.storage).empty() && inventory.layout().at(top.storage).items.at(0).item == source,
+        require(inventory.itemsIn(top.storage).empty() && inventory.layout().at(top.storage).items.at(0).item == b.top,
                 "A stored placeholder must reserve space without appearing in storage queries");
     }
     drag.cancel();
-    require(!drag.held() && inventory.placeholders().empty() && !inventory.placements().count(source) &&
-            inventory.layout().at(top.storage).items.empty() && inventory.placements().at(spare).storage == front.storage &&
+    require(!drag.held() && inventory.placeholders().empty() && !inventory.placements().count(b.top) &&
+            inventory.layout().at(top.storage).items.empty() && inventory.placements().at(b.front).storage == front.storage &&
             inventory.placements().at(loadoutId("pistol")).storage == "body/hip_holster/holster" &&
-            weapons.equipped().loaded == 1 && inventory.ammoCount("molotovs") == 1,
-            "Cancelling a move must restore only surviving items and leave the reload complete");
+            weapons.equipped().itemId == next && weapons.equipped().loaded == 1 && weapons.equipped().reserve == 1,
+            "Cancelling a move must restore only surviving items and leave the retrieval complete");
 }
+
 void emptiedDuringReload() {
-    const std::filesystem::path root(VIEWER_ITEM_ROOT);
-    auto inventory=viewer::loadPlayerInventory(root);
-    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
-    require(weapons.equip(5),"Could not equip the Molotov fixture");
-    weapons.trigger(true);
-    viewer::WeaponReload reload;
-    require(weapons.fireAttempt(0,inventory,reload)==viewer::WeaponFireResult::fired,"Could not empty the throwable slot");
-    inventory.setLiquidFill(loadoutId("molotovs_2"),0);
-    reload.cancel(weapons);
-    require(reload.begin(weapons,inventory,10) && inventory.setLiquidFill(loadoutId("molotovs_1"),0),
-        "Could not prepare an emptied pending reserve");
-    require(reload.update(weapons,inventory,100)==0 && inventory.owns(loadoutId("molotovs_1")) && weapons.equipped().loaded==0,
-        "A reserve emptied before completion must not create fuel or consume its empty container");
+    Bottles b;
+    require(b.inventory.setLiquidFill(b.first, 0) && b.inventory.setLiquidFill(b.top, 0), "Could not drain bottles");
+    b.weapons.syncAmmo(b.inventory);
+    require(b.reload.begin(b.weapons, b.inventory, 10) && b.inventory.setLiquidFill(b.front, 0),
+            "Could not prepare an emptied pending reserve");
+    require(b.reload.update(b.weapons, b.inventory, 100) == 0 && b.inventory.owns(b.front) &&
+            b.weapons.equipped().itemId == b.first && !b.weapons.equipped().loaded && !b.weapons.equipped().reserve,
+            "A reserve emptied before completion must not create fuel or consume its empty container");
 }
+
 void drainedCarriedBottles() {
-    const std::filesystem::path root(VIEWER_ITEM_ROOT);
-    auto inventory=viewer::loadPlayerInventory(root);
-    viewer::Weapons weapons(root/"storage/weapons",root/"inventory.toml",true);
-    const auto spare=inventory.find(loadoutId("molotov"))->withId(101);
-    const auto pocket=inventory.placements().at(loadoutId("molotovs_2"));
-    require(inventory.consume(loadoutId("molotovs_2"),1) && inventory.insert(spare,0,pocket) &&
-            weapons.storeWeapon(spare,{5,1,3}) && weapons.equip(5) &&
-            inventory.setLiquidFill(spare.id(),0),"Could not drain the second carried Molotov");
+    Bottles b;
+    auto& inventory = b.inventory;
+    auto& weapons = b.weapons;
+    require(weapons.discardItem(b.top) && weapons.storeWeapon(*inventory.find(b.top), {5, 1, 3}) &&
+            inventory.setLiquidFill(b.top, 0), "Could not drain a stowed Molotov");
     weapons.syncAmmo(inventory);
-    require(weapons.equipped().loaded==1 && weapons.equip(5,spare.id()) &&
-            weapons.equipped().loaded==0 && weapons.equipped().readyAt==3,
-        "Draining a stowed bottle must unload only that instance and preserve its cooldown");
-    weapons.secondaryTrigger(true,4);
-    require(!weapons.fire(7),"An empty Molotov must not launch after charging");
-    weapons.secondaryTrigger(false,7);
-    viewer::WeaponReload reload;
-    require(inventory.setLiquidFill(loadoutId("molotovs_1"),.33f) && reload.begin(weapons,inventory,8) &&
-            reload.update(weapons,inventory,100)==1 && inventory.find(spare.id())->liquidFillLitres()==.33f &&
-            !inventory.owns(loadoutId("molotovs_1")) && weapons.equipped().loaded==1,
-        "A drained bottle must accept one partially filled reserve");
-    weapons.secondaryTrigger(true,101);
-    require(inventory.setLiquidFill(spare.id(),0),"Could not drain the selected bottle during a charge");
-    bool launched=false;
-    require(weapons.fireAttempt(104,inventory,reload,[&](float) { launched=true; return true; })==viewer::WeaponFireResult::empty &&
-            !launched && weapons.equipped().loaded==0 && !reload.begin(weapons,inventory,105),
-        "A charge must recheck the selected bottle before launch even between inventory updates");
+    require(weapons.equipped().loaded == 1 && weapons.equip(5, b.top) &&
+            !weapons.equipped().loaded && weapons.equipped().readyAt == 3 && weapons.equipped().reserve == 2,
+            "Draining a stowed bottle must unload only that instance and preserve its cooldown");
+    weapons.secondaryTrigger(true, 4);
+    require(weapons.fireAttempt(7, inventory, b.reload) == viewer::WeaponFireResult::none && inventory.owns(b.top),
+            "An already empty Molotov must never start a charge");
+    weapons.secondaryTrigger(false, 7);
+    require(inventory.setLiquidFill(b.front, .33f) && inventory.setLiquidFill(b.first, 0), "Could not prepare the spare");
+    const auto mass = inventory.carriedMassKg();
+    require(b.reload.begin(weapons, inventory, 8) && b.reload.update(weapons, inventory, 100) == 1 &&
+            weapons.equipped().itemId == b.front && inventory.find(b.front)->liquidFillLitres() == .33f &&
+            inventory.find(b.top)->liquidFillLitres() == 0 && inventory.carriedMassKg() == mass,
+            "Manual retrieval must draw the fueled bottle without losing either shell");
+    weapons.secondaryTrigger(true, 101);
+    require(inventory.setLiquidFill(b.front, 0), "Could not drain the selected bottle during a charge");
+    bool launched = false;
+    require(weapons.fireAttempt(104, inventory, b.reload, [&](float, float) { launched = true; return true; }) ==
+                viewer::WeaponFireResult::empty && !launched && weapons.equipped().loaded == 0 &&
+            !b.reload.begin(weapons, inventory, 105),
+            "A charge must recheck the selected bottle before launch even between inventory updates");
 }
 }
 int main() {
-    try { liquidReload(); reloadDuringMove(true); reloadDuringMove(false); emptiedDuringReload(); drainedCarriedBottles(); std::cout<<"Liquid bottle reload checks passed\n"; return 0; }
-    catch (const std::exception& error) { std::cerr<<error.what()<<'\n'; return 1; }
+    try {
+        liquidReload(); reloadDuringMove(true); reloadDuringMove(false); emptiedDuringReload(); drainedCarriedBottles();
+        std::cout << "Liquid bottle reload checks passed\n";
+        return 0;
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

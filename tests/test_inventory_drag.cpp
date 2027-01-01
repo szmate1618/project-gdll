@@ -101,7 +101,7 @@ void consumptionDuringPlacement() {
     const auto destination = inventory.placements().at(second);
     viewer::InventoryDrag drag(inventory);
     require(drag.pickUp(first) && drag.drop(destination.storage, destination.x, destination.y).result == viewer::InventoryDrop::Merge &&
-            drag.pending() && inventory.consume(source, 1) && drag.advance(10),
+            drag.pending() && inventory.consumeGrenade(source) && drag.advance(10),
             "A different supply being consumed interrupted an ammo merge");
     require(!drag.held() && !inventory.placements().count(source) && inventory.placeholders().empty(),
             "A completed merge left a consumed footprint behind");
@@ -109,7 +109,7 @@ void consumptionDuringPlacement() {
     drag.rotate(2);
     const auto top = "backpack/tactical_backpack/top_quick_access";
     require(drag.drop(top, 0, 0).result == viewer::InventoryDrop::Free && drag.pending() &&
-            inventory.consume(other, 1) && !drag.advance(.1) && inventory.placeholders().count(other) &&
+            inventory.consumeGrenade(other) && !drag.advance(.1) && inventory.placeholders().count(other) &&
             drag.advance(10) && !drag.held() && inventory.placeholders().empty() && inventory.layout().at(top).items.empty(),
             "A bottle consumed during placement must keep its timer and leave the destination empty");
 }

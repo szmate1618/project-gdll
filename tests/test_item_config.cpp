@@ -57,7 +57,7 @@ struct Fixture {
 void starterInventory() {
     const auto inventory = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
-    require(inventory.owned.size() == 46 && inventory.quantities.size() == 20,
+    require(inventory.owned.size() == 46 && inventory.quantities.size() == 18,
         "Starting ownership must include weapons, consumables, shelter items and crafting supplies");
     require(inventory.quantities.at(loadoutId("bandages")) == 4 && inventory.quantities.at(loadoutId("advanced_bandages")) == 2 &&
             inventory.quantities.at(loadoutId("painkillers")) == 3 && inventory.quantities.at(loadoutId("splints")) == 2,
@@ -162,7 +162,7 @@ void unitAndStackMasses() {
     const auto tape=viewer::loadItem(root/"storage/items","duct_tape");
     const auto wire=viewer::loadItem(root/"storage/items","wire_spool");
     const auto molotov=viewer::loadItem(root/"storage/weapons","molotov");
-    const auto bottles=viewer::loadItem(root/"storage/ammo","molotovs");
+    const auto bottles=viewer::loadPlayerInventory(root);
     require(std::abs(viewer::itemMassKg(rounds,60)-.72f)<1e-6f &&
             std::abs(viewer::itemMassKg(rounds,7)-.084f)<1e-6f,
         "Ammunition mass must sum individual cartridges for full and partial stacks");
@@ -172,7 +172,8 @@ void unitAndStackMasses() {
             std::abs(viewer::itemMassKg(wire,20000)-.4f)<1e-6f,
         "Metre stack mass must use displayed metres rather than raw millimetres");
     require(std::abs(viewer::itemMassKg(molotov,0)-.8f)<1e-6f &&
-            std::abs(viewer::itemMassKg(bottles,1)-.8f)<1e-6f && !bottles.inventory().stackable,
+            std::abs(viewer::itemMassKg(*bottles.find(loadoutId("molotovs_1")),0)-.8f)<1e-6f &&
+            !molotov.inventory().stackable && bottles.find(loadoutId("molotovs_2"))->gameplay().id == molotov.prototype(),
         "Equipped and spare Molotovs must use the same individual bottle mass");
     require(std::abs(viewer::itemMassKg(rounds,13)+viewer::itemMassKg(rounds,47)-viewer::itemMassKg(rounds,60))<1e-6f,
         "Splitting and merging a stack must conserve mass");

@@ -223,7 +223,7 @@ void readyAccessSnapshots(const viewer::PlayerInventory& catalog) {
     viewer::PlayerInventory owner(catalog.storage(),{}), replica(catalog.storage(),{});
     const auto& bottle = *catalog.find(loadoutId("molotovs_1"));
     const auto vest = "body/tactical_vest/lower_right";
-    require(owner.insert(bottle,1,{vest,0,0}) && owner.consume(bottle.id(),1),
+    require(owner.insert(bottle,0,{vest,0,0}) && owner.consumeGrenade(bottle.id()),
             "Could not deplete a ready bottle for replication");
     multiplayer::Snapshot snapshot;
     multiplayer::PlayerState player; player.id=1;

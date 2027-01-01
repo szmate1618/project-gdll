@@ -249,8 +249,8 @@ void drainedMolotovPickup() {
     bool launched=false;
     weapons.trigger(true);
     viewer::WeaponReload reload;
-    require(weapons.fireAttempt(1,inventory,reload,[&](float) { launched=true; return true; })==viewer::WeaponFireResult::empty &&
-            !launched && weapons.equipped().readyAt==0 && inventory.ammoCount("molotovs")==2,
+    require(weapons.fireAttempt(1,inventory,reload,[&](float, float) { launched=true; return true; })==viewer::WeaponFireResult::empty &&
+            !launched && weapons.equipped().readyAt==0 && weapons.equipped().reserve==2,
         "A dry throw must not launch, start cooldown or spend a reserve");
 }
 void drainedMolotovHandReturn() {

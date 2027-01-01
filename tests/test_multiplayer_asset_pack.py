@@ -86,7 +86,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.write(f"storage/weapons/{name}.inventory.toml", b"schema_version = 3\ntags = ['ranged']\n")
             self.write(f"storage/weapons/{name}.gameplay.toml", b"weapon gameplay\n")
             self.write(f"storage/weapons/{name}.acoustics.toml", b"weapon acoustics\n")
-        for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "molotovs"):
+        for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells"):
             self.write(f"storage/ammo/{name}.inventory.toml", b"schema_version = 3\ntags = ['ammo']\n")
             self.write(f"storage/ammo/{name}.acoustics.toml", b"ammo acoustics\n")
         self.write("storage/medical/bandage.acoustics.toml", b"medical impact acoustics\n")
@@ -760,7 +760,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
         for suffix in ("inventory.toml", "gameplay.toml", "acoustics.toml"):
             expected.update(f"storage/weapons/{name}.{suffix}" for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"))
         for suffix in ("inventory.toml", "acoustics.toml"):
-            expected.update(f"storage/ammo/{name}.{suffix}" for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "molotovs"))
+            expected.update(f"storage/ammo/{name}.{suffix}" for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells"))
         expected.update(f"assets/zombies/models/lod{level}/Zombie.glb" for level in range(1, 4))
         expected.update({"storage/medical/bandage.inventory.toml", "storage/medical/bandage.acoustics.toml"})
         expected.update({"storage/doodads/branch.acoustics.toml", "storage/props/crate.acoustics.toml"})

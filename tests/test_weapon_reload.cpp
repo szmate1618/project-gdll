@@ -194,14 +194,15 @@ void grenadeHandLoading() {
     const auto mass = items.carriedMassKg();
     const auto grenadeMass = viewer::itemMassKg(*items.find(selected), items.quantity(selected));
     gun.trigger(true);
-    require(gun.fireAttempt(0, items, reload, [](float) { return false; }) == viewer::WeaponFireResult::none &&
+    require(gun.fireAttempt(0, items, reload, [](float, float) { return false; }) == viewer::WeaponFireResult::none &&
             gun.equipped().itemId == selected && items.owns(selected) && !reload.pending() && gun.equipped().readyAt == 0,
             "Rejected throw spent an item or changed selection");
     viewer::InventoryDrag drag(items);
     require(drag.pickUp(selected), "Could not hold the equipped grenade");
     gun.trigger(false);
     gun.trigger(true);
-    require(gun.fireAttempt(0, items, reload) == viewer::WeaponFireResult::fired && reload.pending() &&
+    const auto launch = [grenadeMass](float, float massKg) { return massKg == grenadeMass; };
+    require(gun.fireAttempt(0, items, reload, launch) == viewer::WeaponFireResult::fired && reload.pending() &&
             !items.owns(selected) && !gun.carriedWeapon(selected) && items.placeholders().count(selected) &&
             !drag.release() && std::abs(mass - items.carriedMassKg() - grenadeMass) < .0001f,
             "An accepted throw must leave only a temporary empty frame during a move");
@@ -239,27 +240,33 @@ void sleepReplenishesThrowables() {
     const auto& spare = *catalog.find(loadoutId("he_grenade_2"));
     const auto& bottle = *catalog.find(loadoutId("molotovs_1"));
     require(items.insert(grenade, 0, {"body/vest/front", 0, 0}) &&
-            items.insert(catalog.find(loadoutId("molotov"))->withLiquidFill(0), 0, {"body/vest/front", 1, 0}) &&
+            items.insert(*catalog.find(loadoutId("molotov")), 0, {"body/vest/front", 1, 0}) &&
             items.insert(spare, 0, {"backpack/pack/main", 0, 0}) &&
-            items.insert(bottle.withLiquidFill(.45f), 1, {"backpack/pack/main", 1, 0}),
+            items.insert(bottle.withLiquidFill(.45f), 0, {"backpack/pack/main", 1, 0}),
             "Could not set up ready throwables");
     auto gun = weapons();
     gun.retainOnly(viewer::punchSlot, viewer::kickSlot);
-    gun.synchronizeOwnership(items, 4, 1, grenade.id(), {{loadoutId("molotov"),{5,0,0}}});
+    gun.synchronizeOwnership(items, 4, 1, grenade.id());
     viewer::WeaponReload reload;
     gun.trigger(true);
     require(gun.fireAttempt(0, items, reload) == viewer::WeaponFireResult::fired &&
             reload.update(gun, items, 100) == 1 && items.vacantSlots().size() == 1,
             "The thrown grenade should leave an available ready-access position");
+    require(gun.equip(5, loadoutId("molotov")), "Could not draw the ready bottle");
+    gun.trigger(true);
+    require(gun.fireAttempt(101, items, reload) == viewer::WeaponFireResult::fired &&
+            reload.update(gun, items, 110) == 1 && items.vacantSlots().size() == 2 && gun.equip(4),
+            "The thrown bottle should leave a second ready-access position");
     gun.replenishReadyAccess(items);
     require(gun.equipped().itemId == spare.id() && gun.state(4).loaded == 1 && gun.state(4).reserve == 0 &&
             !items.owns(grenade.id()) && items.placements().at(spare.id()).storage == "body/vest/front",
             "Rest must move the original backpack grenade intact into the vacated position");
-    require(gun.state(5).loaded == 1 && gun.state(5).reserve == 0 && !items.owns(bottle.id()) &&
-            items.find(loadoutId("molotov"))->liquidFillLitres() == .45f && items.vacantSlots().empty(),
-            "A ready Molotov must receive exactly the backpack bottle's actual fill");
+    require(gun.state(5).loaded == 1 && gun.state(5).reserve == 0 && !items.owns(loadoutId("molotov")) &&
+            gun.state(5).itemId == bottle.id() && items.find(bottle.id())->liquidFillLitres() == .45f &&
+            items.placements().at(bottle.id()).storage == "body/vest/front" && items.vacantSlots().empty(),
+            "Rest must move the original backpack bottle with its actual fill");
     gun.trigger(true);
-    require(gun.fireAttempt(101, items, reload) == viewer::WeaponFireResult::fired &&
+    require(gun.fireAttempt(111, items, reload) == viewer::WeaponFireResult::fired &&
             gun.slot() == viewer::punchSlot && !reload.pending() && gun.state(5).loaded == 1,
             "Throwing the final HE in campaign must leave fists ready even with a Molotov available");
 }

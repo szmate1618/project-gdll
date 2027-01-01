@@ -33,7 +33,7 @@ void definitionsAndQueries() {
     require(inventory.hasType("weapon") && !inventory.hasType("food"), "Type queries must use inventory component types");
     require(inventory.hasTag("long_gun") && !inventory.hasTag("gun"), "Category query must use exact tags");
     const auto rifles = inventory.findByTag("long_gun");
-    require(rifles.size() == 3 && inventory.findByType("weapon").size() == 12 && inventory.findByTag("food").empty(),
+    require(rifles.size() == 3 && inventory.findByType("weapon").size() == 14 && inventory.findByTag("food").empty(),
         "Item queries must return the matching owned items");
     for (const auto& found : rifles)
         require(found.item->hasTag("long_gun") && found.location.kind == viewer::InventoryLocationKind::Storage &&
@@ -158,7 +158,7 @@ void metreQuantities() {
 }
 void authoritativePlacements() {
     auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
-    require(inventory.consume(loadoutId("molotovs_2"),1),"Could not clear the top pocket placement fixture");
+    require(inventory.consumeGrenade(loadoutId("molotovs_2")),"Could not clear the top pocket placement fixture");
     inventory.consume(loadoutId("pistol_rounds_1"), 3);
     auto placements = inventory.placements();
     placements[loadoutId("pistol_rounds_1")] = {"backpack/tactical_backpack/top_quick_access", 0, 0};
@@ -201,9 +201,11 @@ void liquidFillState() {
     require(inventory.setLiquidFill(loadoutId("molotov"),original) &&
             !viewer::itemStacksCompatible(*inventory.find(loadoutId("molotovs_1")),*inventory.find(loadoutId("molotovs_2"))),
         "Individual reserve bottles must never merge into stacks");
-    require(inventory.ammoCount("molotovs")==2 && inventory.consume(loadoutId("molotovs_1"),1) &&
-            !inventory.owns(loadoutId("molotovs_1")) && inventory.ammoCount("molotovs")==1,
-        "Reloading a bottle must consume one whole reserve instance");
+    const auto spent = loadoutId("molotovs_1"), next = loadoutId("molotovs_2");
+    require(!inventory.consumeGrenade(spent, loadoutId("he_grenade")) &&
+            inventory.consumeGrenade(spent, next) && !inventory.owns(spent) && inventory.owns(next) &&
+            inventory.owns(loadoutId("molotov")) && !inventory.quantity(next),
+        "A bottle must be replaced only by another physical Molotov");
 }
 void heldSoakingMetadata() {
     auto inventory=viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);

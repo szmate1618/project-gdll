@@ -104,9 +104,10 @@ melee damage (full health is 1.0); an explicit zero disables damage. Omitting it
 uses the [blunt impact calculation](CRAFTED_SWINGS.md#blunt-impact-damage-and-explicit-overrides).
 Custom saves and multiplayer records retain this setting with component masses.
 
-Mutable magazine rounds and cooldowns remain in `Weapons`. Reserve ammunition
-is the quantity of matching ammo stacks in `PlayerInventory`; combat's reserve
-count is a display cache. Mutable storage locations also belong to that model. Changing one player's placement
+`Weapons` tracks magazine rounds and cooldowns and caches reserve counts for
+display. Firearm reserves sum the rounds in matching ammo stacks. HE grenade
+and Molotov reserves count other usable copies of the same type.
+`PlayerInventory` owns the storage locations. Changing one player's placement
 does not change an item's definition.
 
 ## Player model and queries
@@ -174,8 +175,8 @@ the server and includes them in inventory snapshots.
 
 `PlayerInventory::assignPickupShortcut()` binds a newly acquired firearm, melee
 weapon (including an item with a saved grip), HE grenade, Molotov or spray can
-to the first empty slot in 0–9 order. While one carried HE grenade has a
-shortcut, further HE pickups leave the other keys free. You can still bind
+to the first empty slot in 0–9 order. While a carried HE grenade or Molotov
+has a shortcut, further pickups of that type leave the other keys free. You can still bind
 additional copies yourself.
 Existing assignments stay in place. A full bar or a pickup that already has a
 shortcut leaves the bar unchanged. Reserve ammunition, ordinary supplies,
@@ -216,10 +217,9 @@ keeps advancing confirmed free-space drops and merges on that clock. A swap
 leaves another item in hand, so closing with an unfinished swap or an
 unplaced pickup cancels the chain. Right-click cancels while the page is open.
 
-Reloads finish on schedule during inventory moves. A consumed reserve leaves
-the player's inventory immediately and its shortcuts clear. For a Molotov,
-only the transferred fuel still counts toward carried weight. An empty frame
-keeps the reserve's ID, footprint and rotation under the cursor or in
+Reloads finish on schedule during inventory moves. Throwing a grenade or
+Molotov removes the whole item and its weight immediately. An empty frame
+keeps the spent item's ID, footprint and rotation under the cursor or in
 storage, including during a pending swap. It can be rotated, placed or
 swapped, but cannot be used, bound to a shortcut or dropped into the world.
 The last placement, release of a real item, or cancellation clears all frames
@@ -267,16 +267,15 @@ missing magazine rounds; if none can, choose the largest stack. One reload
 uses one stack and may partially fill the magazine. The duration snapshots
 `reload_time_seconds` from the weapon's gameplay file plus the selected stack's
 access time. Transfer occurs at completion; shooting, switching and discarding
-wait for it. Retrieval leaves counted stacks in place even at zero. Each
-Molotov reserve is an individual [bottle](#liquid-containers).
+wait for it. Retrieval leaves counted stacks in place even at zero.
 
-Each HE grenade occupies one cell and has its own ID. Equipping one selects
-that exact grenade. A successful throw removes its mass and ownership at
-launch. A rejected throw leaves it in place. If a move is still in progress,
+Each HE grenade occupies one cell and each [Molotov](#liquid-containers) occupies
+two. Equipping one selects that exact item. A successful throw removes the item
+and its mass at launch. A rejected throw leaves it in place. If a move is still in progress,
 the spent grenade leaves an empty frame until the move ends.
 
-The next stored HE grenade with the shortest access time becomes selected.
-The spent grenade's shortcut follows the selection. Its replacement stays in
+The game selects the usable copy of the same type with the shortest storage
+access time. The spent grenade's shortcut follows the selection. Its replacement stays in
 its own cell throughout retrieval, which takes storage access time plus the
 configured handling time. Both retrieval and cooldown must finish before the
 next throw. Without a stored replacement, the shortcut clears and the player
@@ -289,9 +288,9 @@ The Sleep drawer's **Replenish ready-access storage** checkbox starts checked.
 When the chosen duration ends, each opted-in sleeper draws supplies from the
 backpack's main grid and pockets. Guards and interrupted sleepers keep their
 current layout. This happens once on the final simulation tick, on the server
-in multiplayer. The operation refills empty Molotovs in body storage first,
-then moves intact HE grenades and other individual replacements into vacant
-positions and tops up eligible stacks. It leaves firearm magazines alone.
+in multiplayer. The operation moves intact HE grenades, fueled Molotovs and
+other individual replacements into vacant positions and tops up eligible
+stacks. It leaves firearm magazines alone.
 
 Each body compartment (`body/`, including the vest and belt) remembers the
 specific supply in each occupied footprint. Counted stacks retain their type
@@ -343,8 +342,9 @@ quantities and liquid contents, including a dragged item. This total drives
 
 `[model].mass_kg` is the mass of one item, or one displayed metre for a length
 stack. Current stack mass scales with count or length. Firearm mass is fixed
-independently of loaded rounds; the HE grenade and Molotov weapon definitions
-each describe one complete throwable. Catalog masses are gameplay estimates.
+independently of loaded rounds. HE grenade mass includes the complete grenade.
+A Molotov weighs 245 g empty and 800 g with 0.75 L of gasoline. Catalog masses
+are gameplay estimates.
 A mass-only `[model]` table keeps the existing generic or
 weapon visuals, while optional `[[model.parts]]` entries describe physical
 geometry and named part materials in the same descriptor. An explicitly supplied
@@ -499,15 +499,15 @@ sensor and cannot be consumed as a crafting part.
 
 ## Liquid containers
 
-`type = "liquid_container"` identifies a nonstackable container. Bottles used
-as Molotov weapons or reserve ammo retain their combat category and also carry
-a `[liquid_container]` definition. Each bottle is a separate item; the two
+`type = "liquid_container"` identifies a nonstackable container. Each Molotov
+is a separate weapon with a `[liquid_container]` definition. The two
 starter reserves occupy the utility pocket and top quick-access pocket.
 Pouring out the last fuel unloads that bottle, even if it is on the ground.
 An empty bottle remains a container and cannot be thrown as an incendiary or
-used as a reserve. Reloading moves the selected reserve's remaining fill into
-the equipped throwable and consumes that reserve instance. A successful throw
-spends all of the loaded bottle's fuel. A rejected throw preserves it.
+used as a reserve. Reloading an empty bottle draws another fueled bottle
+and leaves the empty one in storage. A throw launches the bottle at its
+current mass, including its remaining gasoline. A rejected throw preserves
+both the bottle and its contents.
 
 The gasoline can is a white hollow box with a raised rim. Its inner footprint
 is 0.25 × 0.205 m and its inner height is 0.40 m, giving exactly 20.5 litres.

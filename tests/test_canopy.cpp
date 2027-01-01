@@ -3,6 +3,7 @@
 #include "physics_grab.hpp"
 #include "object_interaction.hpp"
 #include "inventory/inventory_config.hpp"
+#include "inventory/item_mass.hpp"
 #include "camera.hpp"
 #include <box3d/box3d.h>
 #include <algorithm>
@@ -18,7 +19,8 @@ void topologyAndLifetime() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     auto world=std::make_shared<viewer::PhysicsWorld>();
     viewer::GroundItems items(world);
-    const auto id=items.add(viewer::loadItem(root/"storage/items","canopy"),0,{}, {0,2,0});
+    const auto canopy=viewer::loadItem(root/"storage/items","canopy");
+    const auto id=items.add(canopy,0,{}, {0,2,0});
     const auto poses=items.poses().at(0).panels;
     const auto counters=b3World_GetCounters(world->id());
     require(poses.size()==36 && counters.bodyCount==36 && counters.jointCount==60,
@@ -39,6 +41,18 @@ void topologyAndLifetime() {
     }
     require(std::abs(maximum.x-minimum.x-3)<1e-6f && std::abs(maximum.z-minimum.z-3)<1e-6f,
             "Unfolded canopy must measure three metres on both sides");
+    double totalMass = 0;
+    for (const auto body : bodies) totalMass += b3Body_GetMass(body);
+    require(std::abs(totalMass - viewer::itemMassKg(canopy, 0)) < 1e-5,
+            "The deployed panels must weigh the same as the stored canopy");
+    viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(), true);
+    const auto snapshot = items.poses();
+    replica.synchronize(snapshot);
+    replica.synchronize(snapshot);
+    const auto& rootBody = replica.collisionBodies();
+    require(rootBody.colliders(0).size() == 1 && rootBody.pose(0).halfExtents == poses[viewer::Canopy::rootPanel].halfExtents &&
+            std::abs(rootBody.mass(0) - viewer::Canopy::panelMass) < 1e-6f,
+            "Repeated snapshots must keep the deployed root panel's geometry and mass");
     for (int p=0; p<36; ++p) {
         std::array<b3JointId,4> joints{};
         const auto count=b3Body_GetJoints(bodies[p],joints.data(),4);

@@ -204,7 +204,8 @@ void sleepSupplies(const char* map) {
         auto& inventory = player.inventory;
         const auto ids = test::startingItems(scene.initialInventory, inventory);
         vestStacks.emplace(id, ids.at("pistol_rounds_1"));
-        require(inventory.consume(ids.at("molotovs_1"), 1) && inventory.consume(vestStacks.at(id), 60),
+        require(inventory.consumeGrenade(ids.at("molotovs_1")) && player.weapons.discardItem(ids.at("molotovs_1")) &&
+                inventory.consume(vestStacks.at(id), 60),
                 "Could not set up a depleted vest");
         auto placements = inventory.placements();
         placements.at(ids.at("pistol_rounds_2")) = {"backpack/tactical_backpack/front_utility", 1, 0};

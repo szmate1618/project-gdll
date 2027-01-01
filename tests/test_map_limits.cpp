@@ -100,7 +100,7 @@ void physics() {
             require(inside(), "Crafting bypassed the map wall");
         }
         Grenades grenades(simulation);
-        require(grenades.throwFrom({33,2,-8},{1,0,0},{},0,{5,8,45},world), "Test grenade failed to launch");
+        require(grenades.throwFrom({33,2,-8},{1,0,0},{},0,{5,8,45},.45f,world), "Test grenade failed to launch");
         VehicleLayer cars(simulation);
         cars.add({20,1,-7});
         const auto parked = cars.add({11,1,2});

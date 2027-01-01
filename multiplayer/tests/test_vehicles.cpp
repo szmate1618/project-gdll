@@ -1177,7 +1177,7 @@ void environmentalActivation(const Options& o) {
         server.vehicles->add({20,.8f,0});
         World world(server); const auto observer = world.join();
         if (blast) {
-            require(server.grenades->throwFrom({0,2.8f,5},{1,0,0},{},0,{.05f,8,.01f},*server.collision),
+            require(server.grenades->throwFrom({0,2.8f,5},{1,0,0},{},0,{.05f,8,.01f}, .45f,*server.collision),
                     "Arm authoritative vehicle blast fixture");
         } else {
             const float mass = server.vehicles->config(0).weightKg;

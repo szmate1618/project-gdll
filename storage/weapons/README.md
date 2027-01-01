@@ -151,7 +151,8 @@ When the key matches the prototype, its value may be the starting loaded
 round count. Named copies use an inline table, for example
 `he_grenade_2 = { item = "he_grenade", loaded = 1 }`. Each needs its own
 placement. An empty firearm remains owned. An HE grenade always has
-`loaded = 1` and leaves the inventory when thrown.
+`loaded = 1` and leaves the inventory when thrown. Each Molotov also has
+its own weapon entry and leaves the inventory on a successful throw.
 
 Ammo comes from named stack instances in the same configuration:
 
@@ -176,7 +177,8 @@ Reloading adds the selected ammo stack's current storage access time,
 including backpack obstruction/support. Choose fastest access first, then
 the smallest sufficient stack, or the largest insufficient stack. Transfer
 happens when the timer finishes and uses one stack per reload. Throwing an
-HE grenade automatically draws the most accessible remaining HE grenade.
+HE grenade or Molotov automatically draws the most accessible usable copy
+of the same type.
 
 `[hotbar]` maps slots `0`–`9` to owned items and registered skills.
 Omit a slot to leave it unassigned.
@@ -218,8 +220,10 @@ See [weapon switching](../../docs/INVENTORY.md#weapon-switching-and-theoretical-
 
 Molotov gameplay uses `kind = "molotov"` and `throw_speed`; impact ignition is
 fixed at ten rays in a 60° full cone, two metres of reach and ten seconds of
-client-side fire. It has no explosive fuse or blast radius. Bottle and spare
-1×2 stacks start in the backpack; ammo uses the separate `molotovs` type.
+client-side fire. It has no explosive fuse or blast radius. Each of the
+three 1×2 bottles starts in the backpack. Its 0.245 kg shell holds up to
+0.75 L of gasoline at 0.74 kg/L. The full bottle weighs 0.80 kg. Its
+inventory, ground and flight masses include only the fuel still present.
 
 ## Native melee tags
 

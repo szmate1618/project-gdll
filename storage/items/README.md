@@ -101,8 +101,8 @@ narrow handle stays empty.
 The Reference Axe (`reference_axe`) is the swing calibration fixture: a 0.6 kg
 wooden handle, 0.92 m long, and a 2.2 kg steel head centered 0.92 m from the
 handle butt. Total mass is 2.8 kg and overall height is 0.99 m. It starts in
-the backpack main grid; the bottle and spare Molotov stack occupy the front
-utility pocket. Retrieve the axe through Crafting, use Set grip at the handle
+the backpack main grid. Two Molotov bottles occupy the front utility pocket.
+Retrieve the axe through Crafting, use Set grip at the handle
 butt, then equip it with H. Its component geometry and omitted damage override
 use the [physical swing and contact model](../../docs/CRAFTED_SWINGS.md).
 The forward rim of the head has a 14 cm cutting line.

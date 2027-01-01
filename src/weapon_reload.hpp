@@ -14,8 +14,8 @@ struct WeaponReloadPlan {
 // Read-only eligibility/selection shared with immediate client sound prediction.
 std::optional<WeaponReloadPlan> planWeaponReload(const WeaponState& weapon, const PlayerInventory& inventory);
 
-// Lock one source and its access time. Ammo moves on completion. An HE
-// grenade is already a complete weapon, so only its draw takes time.
+// Lock one source and its access time. Ammo moves on completion. A grenade
+// or Molotov is already a complete weapon, so only its draw takes time.
 class WeaponReload {
 public:
     bool begin(Weapons& weapons, const PlayerInventory& inventory, double seconds);

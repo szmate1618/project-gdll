@@ -91,10 +91,10 @@ void applyInventoryQuantities(viewer::PlayerInventory& inventory, const PlayerSt
             continue;
         }
         if (!player.inventoryDragging || count) throw std::runtime_error("Invalid authoritative item consumption");
-        if (item->gameplay().isHEGrenade()) {
+        if (item->gameplay().grenade) {
             // A full layout (including shortcuts) waits until the move ends.
             const auto* next = inventory.find(player.equippedItem);
-            if (!inventory.consumeGrenade(id, next && next->gameplay().isHEGrenade() ? next->id() : 0))
+            if (!inventory.consumeGrenade(id, next && next->gameplay().id == item->gameplay().id ? next->id() : 0))
                 throw std::runtime_error("Invalid authoritative grenade consumption");
         } else if (!inventory.consume(id, 1)) throw std::runtime_error("Invalid authoritative item consumption");
     }
@@ -163,7 +163,7 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
         }
         catch (const std::exception&) { return false; }
         if (entry.quantity>static_cast<std::uint32_t>(item->inventory().maxStack) ||
-            (entry.quantity && (entry.crafted || item->gameplay().isHEGrenade()))) return false;
+            (entry.quantity && (entry.crafted || item->gameplay().grenade))) return false;
         if (entry.weapon && !validMagazine(*item, entry)) return false;
         contents.owned.emplace(entry.id,*item);
         contents.placements.emplace(entry.id, entry.placement);
