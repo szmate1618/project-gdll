@@ -21,6 +21,7 @@ struct ZombieLunge {
     glm::vec3 origin{0}, direction{0, 0, 1};
     float elapsed = 0, forwardTravel = 0, returnSpeed = 0;
     bool strikeStopped = false; // Hold contact pose until the forward phase ends.
+    float swingPitch = 0; // Radians down from the authored swipe, fixed at windup.
     double nextAttackSeconds = 0;
     std::uint32_t targetPlayer = 0;
     bool animated = false, nextRight = false;

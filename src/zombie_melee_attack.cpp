@@ -107,6 +107,7 @@ bool beginMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
     cycle.phase = ZombieLunge::Phase::windup;
     cycle.elapsed = 0;
     cycle.strikeStopped = false;
+    cycle.swingPitch = 0; // Door strikes retain the authored height.
     cycle.physicalHandValid = false;
     cycle.targetPlayer = 0;
     cycle.targetsDoor = false;
@@ -119,6 +120,14 @@ bool beginZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
                            const AnimatedModel& asset, const ZombiePlayer& player, double now) {
     if (!beginMeleeAttack(cycle, instance, asset, player.feet, now)) return false;
     cycle.targetPlayer = player.id;
+    // The clips already reach a standing player's upper body on level ground.
+    // Commit to the change in chest height now so a later duck can dodge it.
+    const auto offset = player.feet - glm::vec3(instance.restRoot[3]);
+    const float drop = .75f * (1.8f - player.height) - offset.y;
+    if (std::abs(drop) > .03f) {
+        const float reach = std::max(.85f, glm::length(glm::vec2(offset.x, offset.z)));
+        cycle.swingPitch = std::clamp(std::atan2(drop, reach), glm::radians(-20.f), glm::radians(40.f));
+    }
     return true;
 }
 

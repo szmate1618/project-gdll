@@ -12,6 +12,32 @@
 #include <stdexcept>
 
 namespace viewer {
+namespace {
+void aimSwing(RagdollPose& pose, const ZombieInstance& instance, float pitch, float phase) {
+    // Ease in before contact and return to the clip during recovery. The
+    // lateral axis is in world space, just like the spring target frames.
+    const float weight = glm::smoothstep(0.f, .25f, phase) * (1.f - glm::smoothstep(.55f, .9f, phase));
+    if (pitch == 0 || weight == 0) return;
+    using Part = RagdollPart;
+    const auto axis = glm::vec3(instance.restRoot[0]);
+    const auto lean = glm::rotate(glm::mat4(1), pitch * weight * .45f, axis);
+    const auto swipe = glm::rotate(glm::mat4(1), pitch * weight, axis);
+    const bool right = instance.attackClip == 2;
+    // Only the upper-body rotations drive the springs. Rotate each forearm
+    // with its upper arm to preserve the clip's elbow motion.
+    const auto rotate = [&](Part part, const glm::mat4& rotation) {
+        auto& frame = pose.bones[static_cast<std::size_t>(part)];
+        for (int i = 0; i < 3; ++i) frame[i] = rotation * frame[i];
+    };
+    rotate(Part::torso, lean);
+    rotate(Part::head, lean);
+    rotate(Part::upperArmLeft, right ? lean : swipe);
+    rotate(Part::lowerArmLeft, right ? lean : swipe);
+    rotate(Part::upperArmRight, right ? swipe : lean);
+    rotate(Part::lowerArmRight, right ? swipe : lean);
+}
+} // namespace
+
 void ZombieLayer::startLivingPose(std::size_t id) {
     auto& instance = instances.at(id);
     if (instance.attackRevision == std::numeric_limits<std::uint32_t>::max())
@@ -95,6 +121,7 @@ void ZombieLayer::updateActiveAttacks(float seconds) {
                 zombieAnimationBlendWeight(float(instance.attackSeconds)));
         RagdollPose reference, desired;
         if (!makeZombieRagdollPoses(target, asset, reference, desired)) continue;
+        aimSwing(desired, instance, behavior.lunge.swingPitch, float(instance.attackSeconds / clip->duration));
         if (!instance.activeRagdoll) {
             // Start from the displayed locomotion pose (or simulation pose on
             // a headless server), then ease the drive target into the windup.

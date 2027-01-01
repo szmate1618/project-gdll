@@ -3,6 +3,7 @@
 #include "physics_scene.hpp"
 #include "simulation_clock.hpp"
 #include "zombie_animation.hpp"
+#include "zombie_melee_attack.hpp"
 #include "interior_fixture.hpp"
 #include <box3d/box3d.h>
 #include <cmath>
@@ -76,6 +77,37 @@ void movingTargetsAndLifecycle() {
     for (int i = 0; i < 150; ++i) { f.step(); restarted |= z.activeRagdoll && z.attackRevision > 1; }
     require(restarted && f.hits > 1, "A living attacker could not resume repeated attacks");
 }
+void committedSwipeHeight() {
+    // Both players are crouched by contact. Only the second player was
+    // standing when the first swing started.
+    for (const int duckAt : {0, 10}) {
+        Fixture f;
+        const auto root = f.zombies.instances[0].restRoot;
+        for (int tick = 0; tick < 160; ++tick) {
+            if (tick == duckAt) {
+                f.player.height = 1.1f;
+                f.player.eyeHeight = 1.f;
+            }
+            f.step();
+            if (tick == 70)
+                require(f.hits == (duckAt ? 0 : 1), "A committed swing must allow a late duck");
+        }
+        require(f.hits == (duckAt ? 1 : 2), "The next hand must aim at the crouched player");
+        require(f.zombies.instances[0].restRoot == root, "A low swipe moved the zombie's feet");
+    }
+
+    Fixture f;
+    auto& z = f.zombies.instances[0];
+    const auto& model = f.zombies.assets[0];
+    viewer::ZombieLunge cycle;
+    f.player.feet.y = -.25f;
+    require(viewer::beginZombieMeleeAttack(cycle, z, model, f.player, 0) && cycle.swingPitch > 0,
+            "A player on a lower step should draw a downward swipe");
+    viewer::cancelZombieLunge(cycle, 0, &z);
+    require(viewer::beginZombieDoorAttack(cycle, z, model, {0, 0, .8f}, 2) && cycle.swingPitch == 0,
+            "A door strike must not inherit a previous player's height");
+}
+
 void enterFromLocomotionPose(bool published) {
     Fixture f;
     auto& asset = f.zombies.assets[0];
@@ -230,7 +262,7 @@ void preparedAssets(const std::filesystem::path& directory) {
 }
 int main(int argc, char** argv) {
     try { enterFromLocomotionPose(false); enterFromLocomotionPose(true);
-        movingTargetsAndLifecycle(); physicalObstacleAndDeath(); impulsesDeflectLivingArms();
+        movingTargetsAndLifecycle(); committedSwipeHeight(); physicalObstacleAndDeath(); impulsesDeflectLivingArms();
         staggerThenPursue(); shoveMovesSkinOnce(); lethalHitDuringStagger();
         if (argc > 1) preparedAssets(argv[1]);
         std::cout << "Living active ragdoll drives, physical contacts, damage, cancellation and death passed\n";

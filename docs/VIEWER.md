@@ -2848,11 +2848,19 @@ upper-body attack controller, not a balancing/walking controller. Dynamic arms
 and torso respond to scene geometry, doors, props and player fists. These are
 joint spring drives capped at **120 N·m for the torso, 45 N·m per shoulder,
 25 N·m per elbow and 15 N·m for the neck**. The cap bounds accumulated spring
-impulse per physics substep, including warm starts. Absolute animation pose
-targets, spring stiffness/damping and supported lower-body motion are unchanged;
-passive joint-limit and anchor reactions remain independent of the muscle caps.
+impulse per physics substep, including warm starts. Passive joint-limit and
+anchor reactions remain independent of the muscle caps.
 Other existing spring-held rigs retain unlimited spring torque. The living attack
 category imports nearby scene collision independently of the unchanged corpse floors.
+
+At windup a physical swipe locks its vertical aim using the player's current
+body height and the difference in floor height. A standing target on level
+ground keeps the original motion. For a lower target the torso leans forward
+and the striking shoulder pitches down, with the elbow still following the
+clip. The correction eases in before the damage window and out in recovery,
+with limits of 40 degrees down and 20 degrees up. Ducking after commitment
+can dodge a high swing. Staying crouched gives the next swing a lower target.
+Door strikes always use the original motion.
 
 Attacking, [staggered](#punch-physics) and [downed](#living-zombie-knockdowns)
 zombies use temporary physical rigs.
