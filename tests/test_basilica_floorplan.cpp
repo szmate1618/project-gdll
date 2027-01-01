@@ -6,6 +6,7 @@
 #include "house_navigation.hpp"
 #include "physics_world.hpp"
 #include "prepared_map.hpp"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -45,6 +46,26 @@ void check(const std::filesystem::path& path) {
     const auto nave = graph->roomAt(centre);
     require(nave && plan.rooms[*nave].label == "Nave" && graph->walkable(*nave, {centre.x, centre.z}) &&
             !graph->walkable(*nave, {bench.x, bench.z}), "Nave navigation must distinguish the central aisle from the pews");
+    require(!graph->clearFloorSegment(centre, bench), "A shortcut must never cross a pew");
+    const auto lower = std::find_if(plan.rooms.begin(), plan.rooms.end(),
+                                    [](const auto& room) { return room.label == "Lower church"; });
+    require(lower != plan.rooms.end(), "Missing lower church");
+    const auto hub = graph->nodes()[graph->roomCenterNode(lower - plan.rooms.begin())].point;
+    const auto primary = graph->route(hub, centre);
+    const auto onStair = [](const auto& p) { return p.stair.has_value(); };
+    const auto flight = std::find_if(primary.points.begin(), primary.points.end(), onStair);
+    require(flight != primary.points.end() && flight - primary.points.begin() >= 2, "Missing lower church stair approach");
+    const auto alternate = graph->route(hub, centre, &*flight);
+    const auto other = std::find_if(alternate.points.begin(), alternate.points.end(), onStair);
+    require(other != alternate.points.end() && other->stair != flight->stair,
+            "Investigators must be able to take the second stair when the first is blocked");
+    const auto landing = (flight - 2)->point;
+    auto nearby = graph->route(landing, centre);
+    graph->shortenApproach(nearby, landing);
+    const auto entry = std::find_if(nearby.points.begin(), nearby.points.end(), onStair);
+    require(entry != nearby.points.end() && std::none_of(nearby.points.begin(), entry, [&](const auto& p) {
+                return glm::distance(p.point, hub) < 1.f;
+            }), "An investigator beside the stairs must not backtrack into the lower church crowd");
     require(world.lineOfSight(centre + glm::vec3(0, .1f, 0), centre + glm::vec3(0, 5, 0)),
             "Organ loft floor must not extend across the nave");
     require(!world.lineOfSight(bench + glm::vec3(0, .1f, 0), bench + glm::vec3(0, 1, 0)),

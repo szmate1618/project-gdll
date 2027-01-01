@@ -66,8 +66,7 @@ bool ZombieHouseInvestigation::beginSearch(ZombieBehavior& behavior, const Zombi
 
     const auto policy = persistence(behavior.zombie);
     route.search = {now + policy.totalSeconds, now, facing(instance), std::nullopt, policy.rooms};
-    route.path = {room, {}};
-    route.next = 0;
+    route.replacePath({room, {}});
     route.pursuit = false;
     behavior.state = ZombieState::searching;
     return true;
@@ -109,8 +108,7 @@ bool ZombieHouseInvestigation::stepSearch(ZombieBehavior& behavior, ZombieInstan
     const auto heading = glm::dot(velocity, velocity) > .01f ? glm::normalize(velocity) : search.forward;
     const auto goal = nextRoom(*graph, center, search.previousCenter, feet, heading);
     if (!goal) return true;
-    route.path = graph->route(feet, *goal);
-    route.next = 0;
+    route.replacePath(graph->route(feet, *goal));
     search.previousCenter = center;
     --search.roomsLeft;
     return route.path.points.empty();
@@ -130,8 +128,7 @@ bool ZombieHouseInvestigation::followNoise(ZombieBehavior& behavior, glm::vec3 f
     if (route.pursuit || room != route.path.room) {
         auto path = graph->route(feet, sound);
         if (path.points.empty()) return false;
-        route.path = std::move(path);
-        route.next = 0;
+        route.replacePath(std::move(path));
         route.pursuit = false;
     }
     if (behavior.state == ZombieState::searching && route.next == route.path.points.size()) {

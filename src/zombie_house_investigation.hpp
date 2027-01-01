@@ -40,6 +40,12 @@ private:
         std::optional<std::size_t> previousCenter;
         unsigned roomsLeft = 0;
     };
+    struct Progress {
+        float bestDistance = -1;
+        float stalled = 0;
+        unsigned attempts = 0;
+        std::optional<glm::vec3> sidestep;
+    };
     struct Route {
         std::string house;
         std::uint64_t generation;
@@ -48,6 +54,14 @@ private:
         std::size_t next = 0;
         bool pursuit = false;
         Search search{};
+        bool planned = false;
+        Progress progress{};
+
+        void replacePath(HouseNavigationPath replacement);
+        void planInvestigation(const HouseNavigationGraph& graph, const ZombieBehavior& behavior,
+                               glm::vec3 feet, const CollisionWorld& world);
+        void recover(const HouseNavigationGraph& graph, const ZombieBehavior& behavior, glm::vec3 feet,
+                     glm::vec3 waypoint, const CollisionWorld& world);
     };
     struct Flight {
         std::size_t owner;

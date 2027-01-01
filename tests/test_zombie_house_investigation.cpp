@@ -283,6 +283,68 @@ void rememberedDoor() {
             "An observed crossing must lead to the far door anchor after losing sight");
 }
 
+void crowdedInvestigation() {
+    Scene scene;
+    const auto& plan = scene.floors.resident().begin()->second;
+    const auto& graph = *scene.floors.navigationGraph(plan.name);
+    // Find a straight stretch with space to pass on both sides.
+    glm::vec3 source{}, start{};
+    bool found = false;
+    for (const auto& node : graph.nodes()) {
+        if (node.kind != viewer::HouseNavigationGraph::Kind::RoomCenter || node.storey) continue;
+        for (const auto axis : {glm::vec3(1,0,0), glm::vec3(0,0,1)}) {
+            const auto across = glm::vec3(axis.z,0,-axis.x);
+            source = node.point + axis * 1.4f;
+            start = node.point - axis * 1.4f;
+            if (graph.clearFloorSegment(start, source) &&
+                graph.clearFloorSegment(start + across, source + across) &&
+                graph.clearFloorSegment(start - across, source - across)) {
+                found = true; break;
+            }
+        }
+        if (found) break;
+    }
+    require(found, "Expected open space for indoor passing");
+    const auto run = [&](std::size_t id, bool obstruct) {
+        viewer::ZombieHouseInvestigation routes;
+        routes.setFloorplans(&scene.floors);
+        viewer::ZombiePlayer hidden{{300, 0, 300}}; hidden.house = plan.name;
+        viewer::ZombieCrowd crowd;
+        crowd.reset(id + 2);
+        viewer::ZombieInstance actor;
+        actor.restRoot = glm::translate(glm::mat4(1), start);
+        viewer::ZombieBehavior behavior;
+        behavior.zombie = id;
+        behavior.state = viewer::ZombieState::investigating;
+        behavior.target = source;
+        const auto blocker = (source + start) * .5f;
+        if (obstruct) crowd.update(id + 1, blocker);
+        constexpr float dt = 1.f / 60;
+        for (int tick = 0; tick < 600; ++tick) {
+            routes.updatePlayers(hidden, nullptr);
+            crowd.beginStep(dt);
+            const auto before = glm::vec3(actor.restRoot[3]);
+            crowd.update(id, before);
+            require(routes.prepare(behavior, before), "Investigator lost the indoor route");
+            const bool arrived = routes.move(behavior, actor, dt, scene.world, crowd);
+            const auto feet = glm::vec3(actor.restRoot[3]);
+            require(behavior.target == source && glm::distance(feet, before) < .022f,
+                    "Approaching a search spot must preserve the evidence and walking speed");
+            require(!obstruct || glm::distance(feet, blocker) >= .599f, "Investigator passed through its neighbour");
+            if (arrived) {
+                require(graph.roomAt(feet) == graph.roomAt(source) && glm::distance(feet, source) < 3.f,
+                        "A distributed investigation must stay close to the sound in its room");
+                return feet;
+            }
+        }
+        throw std::runtime_error("Investigation stalled in open floor space");
+    };
+    require(glm::distance(run(0, true), source) < .1f, "A stationary neighbour must not block a reachable sound");
+    const auto first = run(1, false);
+    require(first == run(1, false) && glm::distance(first, source) > .6f && glm::distance(first, run(2, false)) > .6f,
+            "Investigators must choose distinct, repeatable nearby search positions");
+}
+
 void stairPursuit() {
     Scene scene;
     const auto& plan = scene.floors.resident().begin()->second;
@@ -396,7 +458,7 @@ void hearingEntersHouseRoute() {
 int main() {
     try {
         noiseChance(); rememberedDoor(); stairPursuit(); eligibilityAndEviction(); hearingEntersHouseRoute(); walkingRoute(false); walkingRoute(true);
-        searchPersistenceAndDirection(); searchingAfterSightLoss(); searchInterruptions();
+        searchPersistenceAndDirection(); searchingAfterSightLoss(); searchInterruptions(); crowdedInvestigation();
         std::cout << "Noise and graph-based house investigation tests passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

@@ -44,9 +44,17 @@ public:
     std::optional<std::size_t> roomAt(glm::vec3 point) const;
     bool walkable(std::size_t room, glm::vec2 point) const { return rooms_.at(room).geometry.walkable(point); }
     std::size_t roomCenterNode(std::size_t room) const { return rooms_.at(room).center; }
-    HouseNavigationPath route(glm::vec3 from, glm::vec3 sound) const;
+    // Prefer a different crossing on a retry, but retain the only usable route.
+    HouseNavigationPath route(glm::vec3 from, glm::vec3 sound,
+                              const HouseNavigationWaypoint* congested = nullptr) const;
+    bool clearFloorSegment(glm::vec3 from, glm::vec3 to) const;
+    // Connect actual feet to the first crossing and the last exit to a
+    // supported local destination without requiring a visit to a room hub.
+    void shortenApproach(HouseNavigationPath& path, glm::vec3 from) const;
+    bool finishInRoom(HouseNavigationPath& path, glm::vec3 from, glm::vec3 destination) const;
     // Empty when a direct approach is clear or no supported detour exists.
-    HouseNavigationPath pursuit(glm::vec3 from, glm::vec3 observed, glm::vec2 velocity) const;
+    HouseNavigationPath pursuit(glm::vec3 from, glm::vec3 observed, glm::vec2 velocity,
+                                const HouseNavigationWaypoint* congested = nullptr) const;
     // Every requested exterior door needs an approach, and every room must be
     // reachable from an exterior entrance through supported graph edges.
     bool reachesAllRooms(const std::vector<std::size_t>& exteriorDoors) const;

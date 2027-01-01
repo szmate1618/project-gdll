@@ -763,10 +763,20 @@ are released with their interiors and acquire a fresh generation when rebuilt.
 
 A zombie investigating a sound checks the player's cached house and its own
 footprint membership. If they share a house, its target belongs there and the
-graph is resident, it enters `houseInvestigating`. A shortest graph route
-leads to the center of the room containing the sound. An unreachable room
-leaves the investigator waiting. Missing or evicted graphs restore ordinary
-investigation.
+graph is resident, it enters `houseInvestigating`. The graph finds a route
+to the sound's room. Like pursuit, the approach can bypass the starting
+room's center when a body-clear path leads directly to the first doorway
+or stair landing. An unreachable room leaves the investigator waiting.
+Missing or evicted graphs restore ordinary investigation.
+
+The remembered sound and the walking destination are separate. One in six
+actor IDs aims for the source. Others try stable positions 1.1–2.7 m away,
+then tighter positions in small rooms. A spot must be in the same room,
+have support and standing clearance, and connect to the exit from the last
+crossing. The fallback is the sound or room center. Footsteps in the same
+room update the memory while preserving progress. Hearing a different room
+starts a new route. A search of a neighboring room spreads out around its
+center without revealing the player's current position.
 
 A pursuer inside the same resident building as its last sighting can use the
 graph to go around stair openings or change floors. An observed crossing
@@ -792,6 +802,14 @@ checks still apply. Open doors use passage queues. At raised street doors,
 a supported side ramp can guide the approach around the front edge. The
 [apartment replay](benchmarks/prefab-walk-2026-12-10.md#pursuit-follow-up)
 includes examples of the ramps, blocked entrances and stair turns.
+
+Zombies can round an intermediate floor waypoint within 75 cm when the
+next leg has body clearance. Door and stair crossings retain their precise
+anchors. On open floor, 0.75 s and 2 s without progress trigger attempts to
+pass on opposite sides. After 4 s a new route can take a detour of up to
+12 m around a congested crossing. Deliberate stair and doorway waits do
+not advance the timer. A blocked investigator within 80 cm of its spot
+can start scanning from there if it has a clear path inside the target room.
 
 ## Interior zombie encounters
 
