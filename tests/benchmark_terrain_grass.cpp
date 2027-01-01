@@ -107,13 +107,15 @@ int main(int argc, char** argv) {
         camera.setPosition(argc == 8 ? glm::vec3(std::stof(argv[3]),std::stof(argv[4]),std::stof(argv[5])) : glm::vec3(0,1.7f,0));
         camera.setOrientation(argc == 8 ? std::stof(argv[6]) : -90, argc == 8 ? std::stof(argv[7]) : -25);
         std::ofstream metadata(output / "metadata.txt");
-        metadata << "case=ground-detail-v2\nGPU=" << glGetString(GL_RENDERER) << "\nGL=" << glGetString(GL_VERSION)
+        metadata << "case=ground-detail-v3\nGPU=" << glGetString(GL_RENDERER) << "\nGL=" << glGetString(GL_VERSION)
                  << "\nresolution=1280x720\nrounds=4\nframes=64\nshadows=enabled\n"
                     "timing=asynchronous GL_TIME_ELAPSED, four-query ring; warmup and waits outside CPU timing\n"
-                    "scope=frozen scenery including grass tufts; excludes field refresh, simulation, trees, actors, audio and presentation\n"
+                    "scope=frozen scenery including directional grass; excludes field refresh, simulation, trees, actors, audio and presentation\n"
                  << "map=" << argv[1] << "\nmap_sha256=" << (synthetic ? "synthetic" : viewer::fileSha256(argv[1]))
                  << "\neye=" << camera.position().x << ' ' << camera.position().y << ' ' << camera.position().z
                  << "\nyaw=" << camera.yawDegrees() << "\npitch=" << camera.pitchDegrees()
+                 << "\ngrass_sha256=" << viewer::fileSha256(std::filesystem::path(VIEWER_SHADER_DIR).parent_path() /
+                                                             "assets/terrain/grass_views.png")
                  << "\nshader_sha256=" << viewer::fileSha256(std::filesystem::path(VIEWER_SHADER_DIR)/"basic.frag") << '\n';
         run(renderer,camera,output);
         viewer::Renderer::checkErrors("ground detail benchmark");

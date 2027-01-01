@@ -6,15 +6,10 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
-#include <cmath>
 #include <limits>
 #include <stdexcept>
-#include <string>
 
 namespace viewer {
-namespace {
-constexpr std::size_t maxCrateBases = 8;
-}
 
 void GroundDetail::uploadTexture(GroundSurface surface, const std::filesystem::path& directory) {
     const auto [size, pixels] = makeGroundTexture(surface, directory);
@@ -27,55 +22,22 @@ void GroundDetail::uploadTexture(GroundSurface surface, const std::filesystem::p
     glGenerateMipmap(GL_TEXTURE_2D);
 }
 
-void GroundDetail::initTufts(const std::filesystem::path& directory) {
-    constexpr int radius = 18; // Metres, also the outer edge of the shader fade.
-    constexpr int texelsPerMetre = int(resolution / side);
-    static_assert(texelsPerMetre * side == resolution && resolution % 2 == 0,
-                  "Whole-metre cells must align with the ground field texels");
-    static_assert(radius <= std::numeric_limits<GLbyte>::max());
-    tufts = createShaderProgram(directory/"grass_tuft.vert", directory/"basic.frag",
-        "#define TOWN_GEOMETRY 1\n#define ZOMBIE_WOUNDS 0\n#define GRASS_TUFTS 1"
-        "\n#define TUFT_RADIUS " + std::to_string(radius) +
-        "\n#define MAX_CRATE_BASES " + std::to_string(maxCrateBases) +
-        "\n#define FIELD_RESOLUTION " + std::to_string(resolution) +
-        "\n#define TEXELS_PER_METRE " + std::to_string(texelsPerMetre));
-    tuftUniforms = BasicShaderUniforms(tufts);
-    vergeSampler = glGetUniformLocation(tufts, "uVergeRoots");
-    crateCount = glGetUniformLocation(tufts, "uCrateCount");
-    crateBases = glGetUniformLocation(tufts, "uCrateBases[0]");
-    vergeProgram = createShaderProgram(directory/"ambient_occlusion.vert", directory/"verge_roots.frag");
-    vergeOrigin = glGetUniformLocation(vergeProgram, "uOrigin");
-
-    // Both the eye and the jittered root can be anywhere in their metre
-    // cells. Only omit cells whose closest points are already out of range.
-    std::vector<std::array<GLbyte, 2>> offsets;
-    for (int z = -radius; z <= radius; ++z) {
-        for (int x = -radius; x <= radius; ++x) {
-            const int dx = std::max(std::abs(x) - 1, 0);
-            const int dz = std::max(std::abs(z) - 1, 0);
-            if (dx*dx + dz*dz < radius*radius)
-                offsets.push_back({GLbyte(x), GLbyte(z)});
-        }
-    }
-    tuftCount = GLsizei(offsets.size());
-    glGenVertexArrays(1, &tuftVao);
-    glBindVertexArray(tuftVao);
-    glGenBuffers(1, &tuftBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, tuftBuffer);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(offsets.size() * sizeof(offsets[0])), offsets.data(), GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribIPointer(0, 2, GL_BYTE, sizeof(offsets[0]), nullptr);
-    glVertexAttribDivisor(0, 1);
-}
-
 void GroundDetail::init(const std::filesystem::path& directory) {
     capture = createShaderProgram(directory/"ground_field.vert", directory/"ground_field.frag");
     captureCenter = glGetUniformLocation(capture, "uGroundCenter");
     captureModel = glGetUniformLocation(capture, "uModel");
     captureKind = glGetUniformLocation(capture, "uKind");
-    captureTint = glGetUniformLocation(capture, "uBaseColor");
-    captureTextured = glGetUniformLocation(capture, "uHasTexture");
-    if (textures[static_cast<int>(GroundSurface::Grass)]) initTufts(directory);
+    if (textures[static_cast<int>(GroundSurface::Grass)]) {
+        const auto views = loadGrassViews(directory);
+        glGenTextures(1, &grassViews);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, grassViews);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_COMPRESSED_RG_RGTC2, views.side, views.side, views.count,
+                     0, GL_RG, GL_UNSIGNED_BYTE, views.pixels.data());
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    }
     glGenVertexArrays(1, &rootsVao);
     glGenBuffers(1, &rootsBuffer);
     glBindVertexArray(rootsVao);
@@ -110,20 +72,9 @@ void GroundDetail::init(const std::filesystem::path& directory) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, resolution, resolution, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     target(edgeFramebuffer, edges);
-    if (tufts) {
-        // Two RGBA texels per square metre, up to eight accepted root IDs.
-        static_assert(resolution == 8 * side, "Verge roots address an 8 by 8 cell");
-        glGenTextures(1, &vergeRoots);
-        glBindTexture(GL_TEXTURE_2D, vergeRoots);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8UI, 2*int(side), int(side), 0,
-                     GL_RGBA_INTEGER, GL_UNSIGNED_BYTE, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        target(vergeFramebuffer, vergeRoots);
-    }
 }
 
-void GroundDetail::updateEdges(glm::vec3 origin) {
+void GroundDetail::updateEdges() {
     // Inside the field capture's state guard. Never sample the draw target.
     glDisable(GL_BLEND);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, edgeFramebuffer);
@@ -154,37 +105,13 @@ void GroundDetail::updateEdges(glm::vec3 origin) {
     }
     glUseProgram(edgeProgram);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    if (nearbyTerrain && nearbyEdges) {
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, vergeFramebuffer);
-        glViewport(0, 0, 2*int(side), int(side));
-        glUseProgram(vergeProgram);
-        glUniform2i(vergeOrigin, int(origin.x)-int(side)/2, int(origin.z)-int(side)/2);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-    }
-}
-
-void GroundDetail::drawTufts(const std::vector<glm::vec4>& bases) const {
-    // Unlike the cached terrain field, boxes and loose covers can move each frame.
-    const auto count=static_cast<GLsizei>(std::min(bases.size(),maxCrateBases));
-    glUniform1i(crateCount,count);
-    if (count) glUniform4fv(crateBases,count,glm::value_ptr(bases.front()));
-    // Unit 5's buffer texture belongs to actors. Its 2D binding is free.
-    glUniform1i(vergeSampler, 5);
-    glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_2D, vergeRoots);
-    glActiveTexture(GL_TEXTURE0);
-    glBindVertexArray(tuftVao);
-    const int clumps = nearbyEdges ? 1 + 8 : 1;
-    glDrawArraysInstanced(GL_TRIANGLES, 0, 15 * clumps, tuftCount);
 }
 
 GroundDetail::~GroundDetail() {
     glDeleteTextures(GLsizei(textures.size()), textures.data());
     glDeleteTextures(1, &field);
     glDeleteTextures(1, &edges);
-    glDeleteTextures(1, &vergeRoots);
-    glDeleteFramebuffers(1, &vergeFramebuffer);
-    if (vergeProgram) glDeleteProgram(vergeProgram);
+    glDeleteTextures(1, &grassViews);
     glDeleteTextures(1, &gravel);
     glDeleteTextures(1, &foundation);
     glDeleteFramebuffers(1, &edgeFramebuffer);
@@ -192,11 +119,8 @@ GroundDetail::~GroundDetail() {
     if (patternProgram) glDeleteProgram(patternProgram);
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteVertexArrays(1, &rootsVao);
-    glDeleteVertexArrays(1, &tuftVao);
-    glDeleteBuffers(1, &tuftBuffer);
     glDeleteBuffers(1, &rootsBuffer);
     if (capture) glDeleteProgram(capture);
-    if (tufts) glDeleteProgram(tufts);
 }
 
 void GroundDetail::bindField(const BasicShaderUniforms& uniforms) const {
@@ -260,7 +184,6 @@ void Renderer::updateGroundField(glm::vec3 eye) {
     glUseProgram(map.capture);
     glUniform4f(map.captureCenter, center.x, center.y, center.z, 1.f/map.side);
     map.nearbyTerrain = false;
-    map.nearbyEdges = false;
     sceneVisibility_.query(buildings, shadowScene_);
     for (const auto index : shadowScene_) {
         const auto& draw = sceneDraws_[index];
@@ -269,15 +192,8 @@ void Renderer::updateGroundField(glm::vec3 eye) {
         }
         if (draw.terrain) {
             map.nearbyTerrain = true;
-            const auto& mat = material(model_, model_.meshes[draw.primitive].material);
-            const auto texture = static_cast<std::size_t>(mat.baseColorTexture);
-            const auto image = texture < model_.textures.size() ? model_.textures[texture] : 0;
             glUniform1i(map.captureKind, 0);
-            glUniform4fv(map.captureTint, 1, glm::value_ptr(mat.baseColor));
-            glUniform1i(map.captureTextured, image != 0);
-            glBindTexture(GL_TEXTURE_2D, image);
         } else if (draw.road || fixedExteriorBatchForDraw_[index] != noBuildingBatch) {
-            map.nearbyEdges = true;
             glUniform1i(map.captureKind, draw.road ? 1 : 2);
         } else if (draw.railway || draw.surface == GroundSurface::Water) glUniform1i(map.captureKind, 5);
         else continue;
@@ -322,7 +238,7 @@ void Renderer::updateGroundField(glm::vec3 eye) {
     }
     glBindTexture(GL_TEXTURE_2D, map.field);
     glGenerateMipmap(GL_TEXTURE_2D);
-    map.updateEdges(center);
+    map.updateEdges();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     if (scissor) glEnable(GL_SCISSOR_TEST);

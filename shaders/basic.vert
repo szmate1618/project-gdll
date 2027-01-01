@@ -166,7 +166,7 @@ uniform int uWallFinish;
 uniform float uWallFloor;
 out vec4 vWallPattern;
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(OPAQUE_TERRAIN) && !defined(TOWN_BUILDINGS)
+#if TOWN_GEOMETRY && !defined(OPAQUE_TERRAIN) && !defined(TOWN_BUILDINGS)
 #define WATER_SURFACE
 uniform int uGroundSurface;
 uniform float uWaterTime;

@@ -52,6 +52,7 @@ BasicShaderUniforms::BasicShaderUniforms(GLuint program) {
     groundSurfaceLocation_ = glGetUniformLocation(program, "uGroundSurface");
     waterTimeLocation_ = glGetUniformLocation(program, "uWaterTime");
     groundTextureLocation_ = glGetUniformLocation(program, "uGroundTexture");
+    grassViewsLocation_ = glGetUniformLocation(program, "uGrassViews");
     groundFieldLocation_ = glGetUniformLocation(program, "uGroundField");
     cosmeticDetailLocation_ = glGetUniformLocation(program, "uCosmeticDetail");
     groundEdgesLocation_ = glGetUniformLocation(program, "uGroundEdges");

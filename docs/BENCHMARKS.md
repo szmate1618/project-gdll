@@ -285,16 +285,16 @@ crowd depth, wider scenery captures and simpler wall shading on moving routes.
 ## Ground detail cost
 
 `benchmark_terrain_grass` compares all [ground detail](../assets/terrain/README.md)
-disabled/enabled using the same scene and camera. The `ground-detail-v2`
-case includes surface shading, road shoulders and grass tufts. Warmup excludes
+disabled/enabled using the same scene and camera. The `ground-detail-v3`
+case includes surface shading, road shoulders and directional grass. Warmup excludes
 the initial field capture, and the stationary camera never triggers a refresh.
 The benchmark alternates order across four rounds, measures 64 frames per
 mode after warmup, and collects asynchronous GPU queries with at most four
 renders in flight. CPU timing excludes query draining and presentation. It
 writes per-frame `samples.csv`, camera/GPU metadata and `off.ppm` / `on.ppm`.
 The synthetic view is a nearby green field. Map views include town geometry and
-shadows but omit trees, actors and simulation. The reported draw count
-includes the tuft batch when nearby terrain is present.
+shadows but omit trees, actors and simulation. The grass lookup runs in the
+terrain draw, so the two modes can have identical draw counts.
 
 ```bash
 cmake --build build --target benchmark_terrain_grass -j4
@@ -306,7 +306,7 @@ cmake --build build --target benchmark_terrain_grass -j4
 The [earlier Radeon 660M measurements](benchmarks/terrain-grass-2026-11-14.txt)
 cover the original grass texture alone.
 The [grass, cloud and particle measurements](benchmarks/portable-shaders-2026-12-20.md)
-isolate the tuft draw and compare complete frames with and without rain.
+isolate the former tuft draw and compare complete frames with and without rain.
 The [road edge and foundation comparison](benchmarks/road-edges-2026-12-27.md)
 measures baked gravel, moss and compacted grass placement with ambient
 occlusion off and on, including two fixed-step walks and the open crowd.

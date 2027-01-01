@@ -101,6 +101,35 @@ std::vector<float> road(GroundSurface surface, int size) {
 }
 } // namespace
 
+GrassViews loadGrassViews(const std::filesystem::path& directory) {
+    const auto image = directory.parent_path() / "assets/terrain/grass_views.png";
+    constexpr int side = GrassViews::side, columns = 4;
+    constexpr int width = side * columns, height = side * (GrassViews::count / columns);
+    int w = 0, h = 0, channels = 0;
+    if (!stbi_info(image.u8string().c_str(), &w, &h, &channels) || w != width || h != height || channels != 1)
+        throw std::runtime_error("Expected a 4x4 atlas of grayscale grass views: " + image.string());
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> atlas(
+        stbi_load(image.u8string().c_str(), &w, &h, &channels, 1), stbi_image_free);
+    if (!atlas) throw std::runtime_error("Cannot decode grass views: " + image.string());
+
+    // Split the atlas before generating mipmaps so opposite sides wrap
+    // within the same patch. The last pair blends back into layer zero.
+    GrassViews result;
+    result.pixels.resize(side * side * GrassViews::count);
+    const auto origin = [&](int view) {
+        return atlas.get() + side * ((view / columns) * width + view % columns);
+    };
+    for (int view = 0; view < GrassViews::count; ++view) {
+        const auto* first = origin(view);
+        const auto* next = origin((view + 1) % GrassViews::count);
+        for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+            const int i = y * width + x;
+            result.pixels[(view * side + y) * side + x] = {first[i], next[i]};
+        }
+    }
+    return result;
+}
+
 GroundTexture makeGroundTexture(GroundSurface surface, const std::filesystem::path& directory) {
     const bool terrain = surface == GroundSurface::Grass;
     const int size = terrain ? 1024 : 512;

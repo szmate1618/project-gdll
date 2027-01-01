@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "ground_detail.hpp"
 #include "application_paths.hpp"
 #include "inventory/item_config.hpp"
 #include "item_model_geometry.hpp"
@@ -293,24 +294,22 @@ void checkLooseLid() {
     renderer.resize(width,height);
     renderer.setShadows(false);
     renderer.setGroundItems(items,{});
-    // The first meadow cell has a tuft at its first texel. Fill the view with
-    // a loose wooden cover, then lift it without moving the camera.
+    // Fill the view with a loose wooden cover, then lift it without moving the camera.
     viewer::Camera camera;
     camera.setPosition({.0625f,.30f,.0625f}); camera.setOrientation(-90,-89);
-    const auto surface=[&](bool detail) {
-        renderer.setTerrainGrass(detail);
-        renderer.render(camera);
-        return depth();
-    };
-    const auto flat=surface(false), grass=surface(true);
-    require(flat!=grass,"Lid fixture needs visible grass");
+    const auto flat = capture(renderer,camera,false);
+    const auto ground = depth();
+    const auto grass = capture(renderer,camera,true);
+    require(flat != grass && depth() == ground, "Grass should change colour while retaining the terrain depth");
     const auto lid=viewer::loadItem(viewer::applicationResourceRoot()/"storage/items","supply_firearms_crate_lid");
     const auto bounds=viewer::itemModelBounds(lid.inventory().model);
     const auto id=items.add(lid,0,{},{.0625f,(bounds.maximum.y-bounds.minimum.y)*.5f,.0625f});
-    const auto covered=surface(false);
-    require(covered!=flat && surface(true)==covered,"Grass pierced the loose crate lid");
+    const auto covered = capture(renderer,camera,false);
+    const auto lidDepth = depth();
+    require(lidDepth != ground && covered == capture(renderer,camera,true) && depth() == lidDepth,
+            "Grass pierced the loose crate lid");
     items.erase(id);
-    require(surface(true)==grass,"Removing the lid left a bare patch");
+    require(capture(renderer,camera,true) == grass && depth() == ground, "Removing the lid left a bare patch");
     viewer::Renderer::checkErrors("loose lid grass coverage");
 }
 
@@ -346,7 +345,7 @@ void checkGround(const std::filesystem::path& output) {
     const auto flat = depth();
     if (!output.empty()) renderer.writeScreenshot(output / "materials-off.ppm");
     const auto on = capture(renderer,camera,true);
-    const auto raised = depth();
+    require(depth() == flat, "Grass and roadside detail must preserve terrain and paving depth");
     if (!output.empty()) renderer.writeScreenshot(output / "materials-on.ppm");
     for (float x : {-2.f,0.f,2.f})
         require(difference(off,on,camera,x) > 1., "Road surface lacks visible detail");
@@ -363,30 +362,27 @@ void checkGround(const std::filesystem::path& output) {
     require(mean(-5,1) < mean(5,1)*.86, "Trunk soil must darken more than a shrub footprint");
     require(mean(-2.94f,0)-mean(-2.94f,2) > mean(-1.f,0)-mean(-1.f,2)+5,
             "Dust should follow the outside shoulder, not the joint between road meshes");
-    std::size_t blades = 0;
-    for (int y=100; y<height-100; ++y) for (int x=0; x<width; ++x) {
-        if (flat[y*width+x] == raised[y*width+x]) continue;
-        require(x < column(-2.8f) || x > column(2.8f), "Grass geometry crossed onto a road");
-        ++blades;
-    }
-    require(blades > 100, "Missing three-dimensional grass blades");
     renderer.setCosmeticDetail(viewer::CosmeticDetail::Off,model);
     require(capture(renderer,camera,true) == off && depth() == flat, "Off must bypass all local ground treatment");
     renderer.setCosmeticDetail(viewer::CosmeticDetail::Low,model);
     const auto low = capture(renderer,camera,true);
     require(depth() == flat && difference(off,low,camera,-2) > 1., "Low needs road grain without extra grass");
     renderer.setCosmeticDetail(viewer::CosmeticDetail::Full,model);
-    require(capture(renderer,camera,true) == on && depth() == raised, "Full must restore ground detail in place");
-    // Sample the same roots from two different whole-metre field origins.
+    require(capture(renderer,camera,true) == on && depth() == flat, "Full must restore ground detail in place");
+    // Sample the same meadow from two different whole-metre field origins.
     // The second trip refreshes the field, then returns within its reuse range.
     camera.setPosition({-1.125f, 7, .375f});
-    renderer.render(camera);
-    const auto firstRoots = depth();
+    const auto firstMeadow = capture(renderer,camera,true);
     camera.setPosition({-8, 7, 0});
     renderer.render(camera);
     camera.setPosition({-1.125f, 7, .375f});
-    renderer.render(camera);
-    require(depth() == firstRoots, "Moving the ground field must not shift grass roots");
+    const auto revisit = capture(renderer,camera,true);
+    // Compare the open grass exactly. Filtered shoulder pixels can differ
+    // by one output level after subtracting another field origin.
+    for (float x : {-4.f, 4.f, 5.f})
+        require(difference(firstMeadow,revisit,camera,x) == 0, "Moving the ground field shifted the grass");
+    for (std::size_t i = 0; i < revisit.size(); ++i)
+        require(std::abs(int(revisit[i])-int(firstMeadow[i])) <= 1, "Local masks moved after a field refresh");
     camera.setPosition({-46,7,38});
     renderer.render(camera);
     camera.setPosition({0,7,0});
@@ -403,10 +399,10 @@ void checkGround(const std::filesystem::path& output) {
     cached.warmMaterials(camera, model);
     cached.setWorldShadingCache(true, model);
     cached.render(camera);
-    require(cached.sceneStats().world.filledGround && depth()==raised,
+    require(cached.sceneStats().world.filledGround && depth()==flat,
             "First ground material page changed scene depth");
     const auto paved = capture(cached,camera,true);
-    require(cached.sceneStats().world.filledGround && depth()==raised && difference(on,paved,camera,0)==0,
+    require(cached.sceneStats().world.filledGround && depth()==flat && difference(on,paved,camera,0)==0,
             "Asphalt page changed depth or crossed onto dirt");
     require(difference(on,paved,camera,-2) < 1., "Cached asphalt lost its fine grain");
     require(capture(cached,camera,true)==paved && !cached.sceneStats().world.filledGround,
@@ -437,9 +433,81 @@ void checkGround(const std::filesystem::path& output) {
     viewer::Renderer::checkErrors("road surfaces, soil and grass blades");
 }
 
-void checkVergeRoots() {
-    // Neutral ground has no meadow blades. Any geometry added here must
-    // belong to the two shoulders, never the road seam or the railway.
+// Replace only the directional sample in this fixture. Two identical
+// texels per row keep the default four-byte unpack alignment.
+using ProbeViews = std::array<glm::u8vec2, 2 * viewer::GrassViews::count>;
+void setGrassProbe(const ProbeViews& layers) {
+    glActiveTexture(GL_TEXTURE0 + viewer::GroundDetail::grassUnit);
+    GLint texture = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &texture);
+    require(texture != 0, "Missing grass view array");
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RG8, 2, 1, viewer::GrassViews::count, 0,
+                 GL_RG, GL_UNSIGNED_BYTE, layers.data());
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+// Changing just the brightness isolates blades from road dust and stone shading.
+std::vector<unsigned char> grassProbe(viewer::Renderer& renderer, const viewer::Camera& camera,
+                                      unsigned char value) {
+    ProbeViews layers;
+    layers.fill(glm::u8vec2(value));
+    setGrassProbe(layers);
+    return capture(renderer,camera,true);
+}
+
+void checkGrassDirections() {
+    const auto views = viewer::loadGrassViews(VIEWER_SHADER_DIR);
+    constexpr int area = viewer::GrassViews::side * viewer::GrassViews::side;
+    for (int view = 0; view < views.count; ++view) {
+        int changed = 0;
+        for (int pixel = 0; pixel < area; ++pixel) {
+            const auto pair = views.pixels[view*area + pixel];
+            const auto next = views.pixels[((view+1)%views.count)*area + pixel];
+            require(pair.g == next.r, "Broken interpolation across neighboring grass views");
+            changed += pair.r != pair.g;
+        }
+        require(changed > area/2, "Two grass directions use the same texture");
+    }
+
+    auto model = scene();
+    model.materials[0] = viewer::Material{};
+    model.materials[0].baseColor = {.08f,.18f,.05f,1};
+    viewer::Renderer renderer(model,VIEWER_SHADER_DIR);
+    // Odd dimensions put the same point on the ground at the centre of one pixel.
+    renderer.resize(width-1,height-1);
+    renderer.setTerrainMaterial(viewer::TerrainMaterial::Full);
+    renderer.setShadows(false);
+    renderer.setGroundFog(false);
+    renderer.setHaze(false);
+    const auto green = [&](float z) {
+        viewer::Camera camera;
+        camera.setPosition({-2.f,1.f,z});
+        renderer.render(camera.aimed(-camera.position()));
+        std::array<unsigned char,4> sample{};
+        glReadPixels(width/2-1,height/2-1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,sample.data());
+        return int(sample[1]);
+    };
+    green(0);
+    // East alone is bright. Crossing north of east must reach that same
+    // value through the last pair, without a jump at layer 15 -> 0.
+    ProbeViews layers;
+    layers.fill(glm::u8vec2(60));
+    layers[0].r = layers[1].r = layers[layers.size()-1].g = layers[layers.size()-2].g = 150;
+    setGrassProbe(layers);
+    for (const auto detail : {viewer::CosmeticDetail::Full, viewer::CosmeticDetail::Cached}) {
+        renderer.setCosmeticDetail(detail,model);
+        const int east = green(0);
+        require(std::abs(green(-.0001f)-east) <= 1 && std::abs(green(.0001f)-east) <= 1,
+                "Grass brightness jumped when crossing east");
+        const int between = green(-.35f), turned = green(-.9f);
+        require(east > between+5 && between > turned+5, "Grass did not blend between neighboring views");
+    }
+    viewer::Renderer::checkErrors("directional grass");
+}
+
+void checkVergeGrass() {
+    // Neutral ground gets blades only on the two outside shoulders.
     viewer::Model model;
     model.materials.resize(1);
     model.materials.front().baseColor = {.15f,.15f,.15f,1};
@@ -457,7 +525,9 @@ void checkVergeRoots() {
     capture(renderer,camera,false);
     const auto flat = depth();
     capture(renderer,camera,true);
-    const auto tufts = depth();
+    const auto dim = grassProbe(renderer,camera,60);
+    const auto light = grassProbe(renderer,camera,140);
+    require(depth() == flat, "Verge grass changed the depth buffer");
     const auto project = [&](float x) {
         return glm::project(glm::vec3(x,0,0),camera.view(),camera.projection(float(width)/height),
                             glm::vec4(0,0,width,height)).x;
@@ -465,16 +535,17 @@ void checkVergeRoots() {
     const float inner = project(1.7f)-width/2, outer = project(2.8f)-width/2;
     int left = 0, right = 0;
     for (int y=100; y<height-100; ++y) for (int x=0; x<width; ++x) {
-        if (flat[y*width+x] == tufts[y*width+x]) continue;
+        const auto i = 3*(y*width+x);
+        if (dim[i] == light[i]) continue;
         const int distance = std::abs(x-width/2);
         require(distance > inner && distance < outer, "Extra blades grew outside the verge");
         ++(x < width/2 ? left : right);
     }
     require(left > 50 && right > 50, "Missing verge grass on neutral ground");
-    viewer::Renderer::checkErrors("compacted verge roots");
+    viewer::Renderer::checkErrors("roadside grass coverage");
 }
 
-void checkFoundationRoots() {
+void checkFoundationGrass() {
     // Two opaque roofs above otherwise neutral soil. The left has pristine
     // paint and the right has almost no original finish left.
     viewer::Model model;
@@ -493,10 +564,12 @@ void checkFoundationRoots() {
     const auto plain = capture(renderer,camera,false);
     const auto flat = depth();
     const auto aged = capture(renderer,camera,true);
-    const auto plants = depth();
+    require(depth() == flat, "Foundation grass changed the depth buffer");
+    const auto dim = grassProbe(renderer,camera,60);
+    const auto light = grassProbe(renderer,camera,140);
     int left = 0, right = 0;
     for (int i=0; i<width*height; ++i)
-        if (flat[i] != plants[i]) ++(i%width < width/2 ? left : right);
+        if (dim[3*i] != light[3*i]) ++(i%width < width/2 ? left : right);
     require(left == 0 && right > 50, "Extra weeds should follow the worn roof footprint alone");
     require(difference(plain,aged,camera,-1.8f) == 0 && difference(plain,aged,camera,1.8f) > 1.,
             "The dirt border must follow the building finish");
@@ -773,8 +846,9 @@ int main(int argc, char** argv) {
         check(output);
         checkLooseLid();
         checkGround(output);
-        checkVergeRoots();
-        checkFoundationRoots();
+        checkGrassDirections();
+        checkVergeGrass();
+        checkFoundationGrass();
         checkDeferredTerrain();
         checkAdaptiveCoverage();
         checkScrubDepth(output);

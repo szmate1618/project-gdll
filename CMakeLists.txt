@@ -691,6 +691,12 @@ target_include_directories(prepare_vegetation SYSTEM PRIVATE "${gd_stb_SOURCE_DI
 target_link_libraries(prepare_vegetation PRIVATE viewer_trees ktx)
 viewer_warnings(prepare_vegetation)
 
+# Offline source artwork. The checked-in atlas ships on every platform.
+add_executable(bake_grass_views EXCLUDE_FROM_ALL tools/bake_grass_views.cpp)
+target_include_directories(bake_grass_views SYSTEM PRIVATE "${gd_stb_SOURCE_DIR}")
+target_link_libraries(bake_grass_views PRIVATE glm::glm)
+viewer_warnings(bake_grass_views)
+
 add_library(viewer_ground_textures STATIC src/ground_textures.cpp)
 target_include_directories(viewer_ground_textures SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 target_link_libraries(viewer_ground_textures PUBLIC viewer_model)

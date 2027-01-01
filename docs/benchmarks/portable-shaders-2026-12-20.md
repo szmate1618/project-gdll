@@ -14,7 +14,7 @@ clouds enabled. There was no repeatable whole-frame speedup.
 - [Grass](../../src/ground_detail.cpp) uses an ordered list of 1,149
   possible one-metre cells around the camera. The old square submitted
   1,600. Each has 15 vertices, so this saves 6,765 vertices per draw.
-  The [vertex shader](../../shaders/grass_tuft.vert) derives the texel
+  The vertex shader (`da337ccf:shaders/grass_tuft.vert`) derives the texel
   directly from the jitter bytes and the field dimensions. This relies
   on the whole-metre field origin and integral texels per metre.
 - [Rain](../../src/rain_renderer.cpp), splashes, tire spray and

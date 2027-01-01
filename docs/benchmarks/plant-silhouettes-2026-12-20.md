@@ -32,7 +32,7 @@ rows break down the same ten field views.
 | Sunflowers | 1 | 2.370 | 2.336 | −1.4% | 4/6 |
 | Row edges only, moving with wind | 6 | 2.678 | 2.696 | +0.7% | 14/36 |
 
-[Grass tufts](../../shaders/grass_tuft.vert) already use five opaque
+Grass tufts (`da337ccf:shaders/grass_tuft.vert`) already use five opaque
 triangles. An instanced list of signed byte offsets skipped the corners
 of the 40 × 40 grid, keeping 1,185 candidate cells instead of 1,600.
 The disk used the 18 m radius with 1.1 m of leeway per axis for jitter

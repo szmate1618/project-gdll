@@ -126,8 +126,8 @@ void SettingsView::refresh() {
     constexpr std::array<const char*, 4> finishes{"Off", "Low", "Cached", "Full"};
     constexpr std::array<const char*, 4> finishHelp{
         "Base surfaces, car colours and canopy shade. Damage and working lights stay visible.",
-        "Simple surfaces and sunlit treetops. No grass tufts, foundation stains or moving reflections.",
-        "Grouped leaves, detailed verges and car reflections. Reuse wall and ground shading in daylight.",
+        "Simple surfaces and sunlit treetops. No blade detail, foundation stains or moving reflections.",
+        "Grouped leaves, detailed grass, verges and car reflections. Reuse wall and ground shading in daylight.",
         "Dappled treetops, all surface details and car reflections. Shade walls and ground every frame."};
     const auto detail = static_cast<int>(settings_.graphics.cosmeticDetail);
     slider("graphics-cosmetic", detail);

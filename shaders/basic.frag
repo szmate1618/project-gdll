@@ -156,12 +156,11 @@ uniform int uWallFinish;
 in vec4 vWallPattern;
 #endif
 uniform float uWallFloor;
-uniform sampler2D uGroundField;
 uniform sampler2D uFoundation;
 #else
 const int uWallFinish = 0;
 #endif
-#if TOWN_GEOMETRY && !defined(GRASS_TUFTS) && !defined(TOWN_BUILDINGS) && !defined(VISIBILITY_RESOLVE) && !defined(CROP_SURFACE)
+#if TOWN_GEOMETRY && !defined(TOWN_BUILDINGS) && !defined(VISIBILITY_RESOLVE) && !defined(CROP_SURFACE)
 #define GROUND_SURFACES
 uniform int uGroundSurface; // 0 off, 1 grass, 2 asphalt, 3 dirt, 4 gravel, 5 water
 #if !defined(OPAQUE_TERRAIN) && !defined(SURFACE_RESOLVE)
@@ -178,6 +177,7 @@ uniform vec2 uScreenTexel;
 #endif
 #endif
 #if defined(GROUND_SURFACES) || defined(WALL_FINISHES)
+uniform sampler2D uGroundField;
 uniform vec4 uGroundCenter; // W is zero when ground detail is disabled.
 #endif
 #ifdef OPAQUE_TERRAIN
@@ -291,7 +291,7 @@ void storeSurface(vec3 albedo, vec3 normal, bool grass, bool prelit) {
 }
 #else
 layout(location = 0) out vec4 fragColor;
-#if defined(TREE_CARDS) || defined(GRASS_TUFTS)
+#if defined(TREE_CARDS)
 layout(location = 1) out float foliageDepth;
 #endif
 #endif
@@ -794,6 +794,48 @@ vec3 wallColor(vec3 paint, vec3 outward, float distanceFromEye) {
 
 #if defined(GROUND_SURFACES) && !defined(COSMETICS_OFF)
 #ifndef WORLD_BAKE
+// Keep the exclusion separate from the soil colour. A clean building
+// blocks grass just as a weathered one does, without a dark dirt border.
+float grassCover(vec2 uv, vec4 vicinity, float strength, float distanceFromEye) {
+    float verge = max(smoothstep(.01,.13,vicinity.r), smoothstep(.18,.65,vicinity.g));
+    float soil = smoothstep(.02,.42,max(vicinity.b,vicinity.a));
+    float blocked = smoothstep(.1,.9,textureLod(uGroundField, uv, 0.).g);
+    float fade = 1. - smoothstep(3.,21.,distanceFromEye);
+    return max(strength, .53*verge) * (1.-max(soil,blocked)) * fade;
+}
+
+// The 16 layers store neighboring views of the same four-metre patch.
+// Only blade relief is directional. Terrain colour and lighting stay live.
+uniform sampler2DArray uGrassViews;
+void grassRelief(inout vec3 color, float cover, vec2 dx, vec2 dy) {
+    if (cover <= .005) return;
+    vec3 delta = vWorldPosition - uEye;
+    float horizontal = dot(delta.xz, delta.xz);
+    // Match the bake's projection at grazing angles. Shorten the offset
+    // and fade directional detail underfoot, where azimuth is undefined.
+    vec2 ray = delta.xz * inversesqrt(max(.000001, max(horizontal, delta.y*delta.y/(2.45*2.45))));
+    vec2 uv = vWorldPosition.xz*.25 - ray*(.052*2.45*.25);
+    // A continuous ratio within each quadrant avoids a per-pixel atan.
+    float quadrant = 4.*ray.y / max(.00001, abs(ray.x) + abs(ray.y));
+    float angle = ray.x >= 0. ? quadrant : 8.-quadrant;
+    float layer = float(int(floor(angle)) & 15);
+
+    // Use the short screen derivative to preserve blades at a low angle.
+    // Both gradients precede the material page and mask branches.
+    float footprint = min(dot(dx,dx),dot(dy,dy));
+    // 128 texels per metre, biased half a mip sharper for the fine tips.
+    float mip = .5*log2(max(1., footprint*(128.*.70)*(128.*.70)));
+    vec2 pair = textureLod(uGrassViews, vec3(uv, layer), mip).rg;
+    // Subtract the atlas mean so a distant, filtered patch tends to neutral.
+    float relief = mix(pair.r, pair.g, fract(angle)) - .359;
+    // Keep broad olive and straw patches visible. Under the same sunlight
+    // fresh blades have stronger warm tips and cooler roots than dry grass.
+    float fresh = smoothstep(-.25,.25,(color.g-color.r)/max(.001,color.g));
+    float amount = cover * min(1.,9.*dot(ray,ray)) * (.64 + .32*fresh);
+    vec3 blade = 1. + vec3(2.02,1.82,1.36)*max(-.19,relief);
+    color *= mix(vec3(1.), blade*blade*vec3(.96,1.035,.95), amount);
+}
+
 // Keep the centimetre-scale stone relief out of the coarser material pages.
 // Only the two broad blend weights move with the local ground field.
 void edgeDetail(inout vec3 color, vec2 edges, vec4 fine, bool grass, float local, vec2 dx, vec2 dy) {
@@ -836,9 +878,55 @@ void edgeDetail(inout vec3 color, vec2 edges, vec4 fine, bool grass, float local
 
 // Keep grain and the small-scale slopes at the camera's pixel footprint.
 // The baked layer already contains the broader variation in the ground.
-void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, float strength, float variation) {
-    color *= 1.0 + strength * ((fine.r*2.0-1.0)*(grass ? .93 : .91) + variation);
+void groundGrain(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, float strength, float variation, float blades) {
+    float grain = grass ? .93 - .74*blades : .91;
+    color *= 1.0 + strength * ((fine.r*2.0-1.0)*grain + variation);
     normal = normalize(normal + vec3(fine.g-.5, 0.0, fine.b-.5)*(.53*strength));
+}
+
+// Live or page-bake path for the broad ground colours. The same
+// fine gravel and directional blades finish both live and cached pixels.
+void groundMaterial(inout vec3 color, inout vec3 normal, vec4 fine, bool grass, float strength,
+                    bool nearby, float local, vec2 mask, float blades) {
+    vec2 p = vWorldPosition.xz;
+    // Broad variation is band-limited at bake time. Roads can reuse the
+    // sub-metre pattern already packed with their grit.
+    float patchiness = grass ? textureLod(uGroundTexture, p/28.0, 2.0).a : fine.a;
+    if (grass) {
+        // Keep dry patches at landscape scale even on Low. The 1.4 m
+        // brush tile repeats too often to supply the meadow colour.
+        if (uCosmeticDetail == DETAIL_LOW) patchiness = mix(.5, patchiness, .68);
+        else {
+            float flecks = textureLod(uGroundTexture, mat2(.88,-.48,.48,.88)*p/5.5, 2.0).a;
+            patchiness = .34*patchiness + .66*flecks;
+        }
+        float dry = smoothstep(.46, .71, patchiness + .30*(fine.r-.5));
+        float value = dot(color,vec3(.21,.72,.07));
+        vec3 meadow = mix(vec3(.73,1.03,.65),vec3(1.34,1.10,.46),dry);
+        color = mix(color,meadow*(.54*value + .078 + .035*dry),.88*strength);
+    } else if (uGroundSurface == 2) {
+        color *= mix(vec3(1.0), vec3(.70,.79,.90), strength);
+    }
+#ifdef WORLD_BAKE
+    color *= 1.0 + strength * .21 * (patchiness - .5);
+#else
+    groundGrain(color, normal, fine, grass, strength, .21*(patchiness-.5), blades);
+#endif
+    if (nearby) {
+        if (grass) {
+            float soil = local * smoothstep(.04,.94,mask.y + .18*(fine.r-.5)*mask.y);
+            vec3 earth = vec3(.66,.44,.28)*color.g;
+            // Formerly bare brown satellite pixels get the same local
+            // soil grain as grass beneath dense vegetation.
+            earth *= 1. + (1.-strength)*(fine.r-.5)*1.6;
+            color = mix(color, earth, .8*soil);
+        }
+        // Filtered union coverage finds the outer shoulder, including where
+        // strips overlap at intersections. Break it up with grain and dust.
+        float edge = grass ? mask.x : 1.0-mask.x;
+        float dust = local * smoothstep(.012,.34,edge) * clamp(1.65*fine.a + fine.r - .55,0.0,1.0);
+        color = mix(color, vec3(.268,.179,.104) * (.52+fine.r), .75*dust);
+    }
 }
 
 void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, vec2 dx, vec2 dy) {
@@ -879,73 +967,40 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
         strength *= max(smoothstep(.02,.22,green),straw);
     }
     vec4 vicinity = vec4(0.);
+    float blades = 0.;
     bool nearby = uCosmeticDetail > DETAIL_LOW && distanceFromEye < 24.;
     if (nearby) {
         vec2 uv = (p - uGroundCenter.xz)*uGroundCenter.w + .5;
         vicinity = textureLod(uGroundEdges, uv, 0.);
+#ifndef WORLD_BAKE
+        if (grass) blades = grassCover(uv, vicinity, strength, distanceFromEye);
+#endif
     }
     vec2 mask = vicinity.ba;
     float local = 1. - smoothstep(16.,24.,distanceFromEye);
+    bool cached = false;
 #if defined(WORLD_GROUND) && !defined(WORLD_BAKE)
     if (!uUnlit && uAlphaMode == 0 && float(uGroundSurface) <= uGroundPage.w && distanceFromEye > 1.5 &&
         all(lessThan(abs(vPageUV - .5), vec2(.499)))) {
         // Layers 0..3 hold walls. Grass and asphalt have surface IDs 1 and 2.
         vec4 page = textureLod(uMaterialPages, vec3(vPageUV, float(3 + uGroundSurface)), 0.0);
         // Reject empty texels and roads on a different level at this XZ.
-        if (page.a > .001 && abs(16.0 * (page.a - .5) - (vWorldPosition.y - uGroundPage.y)) < .08) {
-            color = page.rgb * page.rgb;
-            if (!sampleEarly) fine = textureGrad(uGroundTexture, uvFine, dx, dy);
-            groundGrain(color, normal, fine, grass, strength, 0.0);
-            edgeDetail(color, vicinity.rg, fine, grass, local, worldDx, worldDy);
-            return;
-        }
+        cached = page.a > .001 && abs(16.0 * (page.a - .5) - (vWorldPosition.y - uGroundPage.y)) < .08;
+        if (cached) color = page.rgb * page.rgb;
     }
 #endif
     // The town draws terrain before its fitted overlays. Skip the
     // expensive detail lookups beneath continuous road coverage.
-    if (grass && (mask.x == 1.0 || (strength == 0.0 && vicinity == vec4(0.)))) return;
+    if (!cached && grass && (mask.x == 1.0 || (strength == 0.0 && vicinity == vec4(0.)))) return;
     if (!sampleEarly) fine = textureGrad(uGroundTexture, uvFine, dx, dy);
-    // Broad variation is band-limited at bake time. Roads can reuse the
-    // sub-metre pattern already packed with their grit.
-    float patchiness = grass ? textureLod(uGroundTexture, p/28.0, 2.0).a : fine.a;
-    if (grass) {
-        // Keep dry patches at landscape scale even on Low. The 1.4 m
-        // brush tile repeats too often to supply the meadow colour.
-        if (uCosmeticDetail == DETAIL_LOW) patchiness = mix(.5, patchiness, .68);
-        else {
-            float flecks = textureLod(uGroundTexture, mat2(.88,-.48,.48,.88)*p/5.5, 2.0).a;
-            patchiness = .34*patchiness + .66*flecks;
-        }
-        float dry = smoothstep(.46, .71, patchiness + .30*(fine.r-.5));
-        float value = dot(color,vec3(.21,.72,.07));
-        vec3 meadow = mix(vec3(.73,1.03,.65),vec3(1.34,1.10,.46),dry);
-        color = mix(color,meadow*(.54*value + .078 + .035*dry),.88*strength);
-    } else if (uGroundSurface == 2) {
-        color *= mix(vec3(1.0), vec3(.70,.79,.90), strength);
-    }
-#ifdef WORLD_BAKE
-    color *= 1.0 + strength * .21 * (patchiness - .5);
-#else
-    groundGrain(color, normal, fine, grass, strength, .21*(patchiness-.5));
-#endif
-    if (nearby) {
-        if (grass) {
-            float soil = local * smoothstep(.04,.94,mask.y + .18*(fine.r-.5)*mask.y);
-            vec3 earth = vec3(.66,.44,.28)*color.g;
-            // Formerly bare brown satellite pixels get the same local
-            // soil grain as grass beneath dense vegetation.
-            earth *= 1. + (1.-strength)*(fine.r-.5)*1.6;
-            color = mix(color, earth, .8*soil);
-        }
-        // Filtered union coverage finds the outer shoulder, including where
-        // strips overlap at intersections. Break it up with grain and dust.
-        float edge = grass ? mask.x : 1.0-mask.x;
-        float dust = local * smoothstep(.012,.34,edge) * clamp(1.65*fine.a + fine.r - .55,0.0,1.0);
-        color = mix(color, vec3(.268,.179,.104) * (.52+fine.r), .75*dust);
+    if (cached) groundGrain(color, normal, fine, grass, strength, 0.0, blades);
+    else groundMaterial(color, normal, fine, grass, strength, nearby, local, mask, blades);
 #ifndef WORLD_BAKE
+    if (nearby) {
         edgeDetail(color, vicinity.rg, fine, grass, local, worldDx, worldDy);
-#endif
+        grassRelief(color, blades, worldDx, worldDy);
     }
+#endif
 }
 #endif
 
@@ -1300,9 +1355,6 @@ void main() {
     // and shadow passes. Ordinary materials retain hardware face culling.
     if (uAlphaMode == 3 && !gl_FrontFacing && vColor.a < 0.5) discard;
 #endif
-#ifdef GRASS_TUFTS
-    vec4 color = vColor;
-#else
     vec4 color = uBaseColor * vColor;
 #ifdef SPRAY_PAINT
     if (vBrush.x < 0.) {
@@ -1339,7 +1391,6 @@ void main() {
     }
 #endif
     if (uHasTexture && uWallFinish == 0 && (!uShadowPass || uAlphaMode == 1)) color *= texture(uBaseTexture, vUV);
-#endif
 #ifdef CANOPY_COLOR
     // Issue the two independent reads together before the alpha discard.
     // Only the original mip controls visibility, including in shadow passes.
@@ -1410,7 +1461,7 @@ void main() {
 #endif
     }
 #endif
-#if !defined(GRASS_TUFTS) && !defined(VISIBILITY_RESOLVE) && !defined(SURFACE_RESOLVE) && !defined(WORLD_BAKE)
+#if !defined(VISIBILITY_RESOLVE) && !defined(SURFACE_RESOLVE) && !defined(WORLD_BAKE)
     if (!gl_FrontFacing) normal = -normal;
 #endif
 #ifdef VEHICLE_BODY
@@ -1455,8 +1506,7 @@ void main() {
 #ifdef SURFACE_WRITE
 #ifdef GROUND_SURFACES
 #ifndef COSMETICS_OFF
-    // Grass has a single detail texture. Delay its expensive lookups until
-    // we know which pixels survived the other opaque draws.
+    // Delay grass detail until we know which pixels survived the opaque draws.
     if (uGroundSurface > 1 && uGroundSurface < 5)
         groundDetail(color.rgb, normal, distanceFromEye, dFdx(vWorldPosition.xz), dFdy(vWorldPosition.xz));
 #endif
@@ -1608,7 +1658,7 @@ void main() {
                     1.055 * pow(linearColor, vec3(1.0 / 2.4)) - 0.055,
                     step(vec3(0.0031308), linearColor));
     fragColor = vec4(srgb, uAlphaMode == 2 ? color.a : 1.0);
-#if defined(TREE_CARDS) || defined(GRASS_TUFTS)
+#if defined(TREE_CARDS)
     // AO only enables this output on live cutouts. A later opaque draw
     // can still cover this fragment and replace the scene depth.
     foliageDepth = gl_FragCoord.z;

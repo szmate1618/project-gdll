@@ -9,6 +9,7 @@ for third-party code and licenses.
   [crowd collisions](#reusing-crowd-collision-lookups),
   [distant scenery](#dynamic-impostors-for-distant-scenery),
   [vehicle texture filtering](#vehicle-texture-filtering),
+  [directional grass](#directional-grass),
   [wound content rotations](#wound-content-rotations),
   [weapon sway](#weapon-sway),
   [procedural windows](#procedural-windows) and
@@ -145,6 +146,23 @@ The [refresh policy](../docs/DISTANT_SCENE_CACHE.md#texture-atlas) estimates
 displacement at both ends of the group's depth range. Its six-pixel trigger
 is a local heuristic. A newly exposed surface can still be missing.
 
+## Directional grass
+
+Kristin J. Dana, Bram van Ginneken, Shree K. Nayar and Jan J. Koenderink
+describe how a texture varies with viewing and lighting directions in
+[Reflectance and Texture of Real-World Surfaces](https://cave.cs.columbia.edu/old/publications/pdfs/Dana_TOG99.pdf)
+(1999). M. A. Shah, Jaakko Konttinen and Sumanta Pattanaik combine this
+idea with depth for [Real-time Rendering of Realistic-looking Grass](https://doi.org/10.1145/1101389.1101403)
+(2005).
+
+Our [offline baker](../tools/bake_grass_views.cpp) and
+[terrain shader](../shaders/basic.frag) adapt the project's static grass
+prototype. The prototype explored the view-dependent part of this idea.
+It generates the patch procedurally and pairs adjacent horizontal views
+in one filtered lookup. Lighting comes from the game and depth from the
+terrain. The papers provide background. No code or measured textures were
+taken from them.
+
 ## Vehicle texture filtering
 
 Carlo Tomasi and Roberto Manduchi's
@@ -250,7 +268,7 @@ These files are available at the indicated Git revisions. For example,
   [Instant Animated Grass](https://www.cg.tuwien.ac.at/research/publications/2007/Habel_2007_IAG/)
   (2007). The shader at `ddb7c7b:shaders/grass.glsl` composites implicit
   slices front to back and bends them with generated wind textures. The
-  current [grass renderer](../shaders/grass_tuft.vert) draws instanced tufts.
+  current [grass renderer](#directional-grass) blends precomputed views.
 - **Procedural grass heights.** Mark Jarzynski and Marc Olano evaluated
   Melissa E. O'Neill's [PCG](https://www.pcg-random.org/paper.html) in
   [Hash Functions for GPU Rendering](https://jcgt.org/published/0009/03/02/paper.pdf)
@@ -319,8 +337,8 @@ reused source code.
 
 - **Stable scheduling and placement.** The shifts and both multipliers in
   [zombie perception scheduling](../src/zombie_perception.cpp),
-  [ground effect placement](../src/ground_effect_grid.hpp) and
-  [grass placement](../shaders/grass_tuft.vert) match Christopher Wellons's
+  [ground effect placement](../src/ground_effect_grid.hpp) and the former
+  grass placement (`5f934d9e:shaders/grass_tuft.vert`) match Christopher Wellons's
   [`lowbias32` integer mixer](https://github.com/skeeto/hash-prospector#two-round-functions).
   Mixing actor IDs spreads checks across ticks. Mixing cell coordinates
   gives repeatable positions when a cell comes back into view.

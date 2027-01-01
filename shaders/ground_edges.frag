@@ -4,8 +4,8 @@ uniform sampler2D uGroundField;
 out vec4 edges;
 
 // The centre is snapped to metres and each sample is 12.5 cm apart.
-// Probe the full-resolution exclusion codes before filtering them. Tracks,
-// water and even the brightest grass must never seed a foundation.
+// Probe full-resolution wear before filtering. Tracks and water must
+// never seed a foundation.
 float foundationWear(vec2 offset) {
     float a = max(textureLod(uGroundField, uv + offset, 0.).g,
                   textureLod(uGroundField, uv - offset, 0.).g);

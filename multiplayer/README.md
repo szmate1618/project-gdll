@@ -601,7 +601,7 @@ lighting layer when present beside the matching pole manifest. See the
 [streetlight guide](../docs/VIEWER.md#optional-streetlights).
 
 **F12 → Graphics → Cosmetic detail** controls wall finishes, roadside gravel,
-grass tufts and vehicle wear and reflections. Cached (default) reuses nearby
+directional grass, vehicle wear and reflections. Cached (default) reuses nearby
 wall and ground shading in daylight. Full shades those surfaces directly.
 Low uses simpler textures and Off keeps base colours. Car paint choices and
 damage remain visible at every level. This [local setting](../docs/VIEWER.md#settings)

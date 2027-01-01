@@ -23,8 +23,9 @@ def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
     if not os.access(package / "GodolloCrashReporter", os.X_OK) or not (package / "licenses/crashpad-notices.txt").is_file():
         raise RuntimeError("Missing executable crash handler or notices")
-    if not (package / "assets/terrain/Grass004_1K-JPG_Color.jpg").is_file():
-        raise RuntimeError("Package is missing terrain grass detail")
+    for texture in ("Grass004_1K-JPG_Color.jpg", "grass_views.png"):
+        if not (package / "assets/terrain" / texture).is_file():
+            raise RuntimeError("Package is missing terrain grass detail: " + texture)
     for document, controls in {
         "briefing": ("briefing-reset", "briefing-recall", "briefing-return", "briefing-pool", "briefing-random",
                      "failure-debriefing", "briefing-report"),
@@ -199,8 +200,8 @@ def main():
                      "grip.vert", "grip.frag", "crop.vert", "scrub_depth.frag", "window.vert",
                      "ambient_occlusion.vert", "ambient_occlusion.frag", "ambient_occlusion_apply.frag",
                      "ambient_occlusion_depth.frag",
-                     "ground_field.vert", "ground_field.frag", "grass_tuft.vert",
-                     "surface_patterns.frag", "ground_edges.frag", "verge_roots.frag", "sun_depth.vert", "sun_depth.frag",
+                     "ground_field.vert", "ground_field.frag",
+                     "surface_patterns.frag", "ground_edges.frag", "sun_depth.vert", "sun_depth.frag",
                      "replay_nv12.frag", "replay_hud.frag"):
             if not (package / "shaders" / name).is_file():
                 raise RuntimeError("Package is missing a shader: " + name)

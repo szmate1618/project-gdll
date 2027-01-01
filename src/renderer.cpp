@@ -730,6 +730,7 @@ void Renderer::applyBasicSamplersAndVisibility() {
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(textureLocation_, 0);
     if (cosmeticDetailLocation_ >= 0) glUniform1i(cosmeticDetailLocation_, static_cast<int>(cosmeticDetail_));
+    if (grassViewsLocation_ >= 0) glUniform1i(grassViewsLocation_, GroundDetail::grassUnit);
     if (groundTextureLocation_ >= 0) glUniform1i(groundTextureLocation_, 6);
     if (forestViewRange_)
         glUniform3f(forestVisibilityLocation_, forestViewRange_->center.x,
@@ -823,7 +824,14 @@ void Renderer::renderFrame(const Camera& camera, double animationSeconds, const 
         }
     }
     if (gpuTrees_) gpuTrees_->beginFrame(occlusion != nullptr);
-    if (groundFieldEnabled()) updateGroundField(camera.position());
+    if (groundFieldEnabled()) {
+        updateGroundField(camera.position());
+        if (groundDetail_->grassViews) {
+            glActiveTexture(GL_TEXTURE0 + GroundDetail::grassUnit);
+            glBindTexture(GL_TEXTURE_2D_ARRAY, groundDetail_->grassViews);
+            glActiveTexture(GL_TEXTURE0);
+        }
+    }
     const bool firstVehicleUpload = vehicleAssets_.empty() && !vehicleAssetDirectory_.empty();
     prepareVehicleDraws(camera, projection);
     if (vehicleSource_ && vehicleNoise_) {
@@ -1370,15 +1378,6 @@ void Renderer::renderFrame(const Camera& camera, double animationSeconds, const 
             selectTownShader();
         }
         puddleMap.reset();
-        if (groundFieldEnabled() && groundDetail_->nearbyTerrain) {
-            if (!cameraItems) cameraItems=prepareDroppedWeapons(projectionView);
-            bindBasicProgram(groundDetail_->tufts, groundDetail_->tuftUniforms);
-            prepareCameraProgram();
-            glDisable(GL_CULL_FACE);
-            AmbientOcclusion::FoliagePass tufts(ambientOcclusion_.get());
-            groundDetail_->drawTufts(cameraItems->crateBases);
-            ++sceneStats_.drawCalls;
-        }
     }
     selectBasicShader();
     {

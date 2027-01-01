@@ -234,6 +234,6 @@ Other devices use sRGB RGBA8.
   shaders use one cutout band per strip. The forward renderer draws rows and
   canopies before the terrain to reject hidden fragments early.
   The optional surface buffer draws crops after resolve. Farm canopies stamp the
-  nearby soil mask and suppress grass tufts. The prototype casts no crop
+  nearby soil mask and suppress grass blades. The prototype casts no crop
   shadows. The moving tall-crop boundary can still show a straight edge or pop, and
   the overhead pattern repeats across large parcels.

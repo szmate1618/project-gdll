@@ -11,17 +11,17 @@ prints the OpenGL version, renderer, vendor, and GLSL version. The Python scene
 generator remains a separate program.
 
 The viewer and multiplayer client add [nearby ground detail](../assets/terrain/README.md)
-to existing maps. Green terrain gains fine grass, dry patches and sparse
-three-dimensional tufts. Asphalt gets grain and hairline cracks, while dirt
+to existing maps. Green terrain gains fine grass, dry patches and clusters
+of blades that change appearance with the viewing angle. Asphalt gets grain and hairline cracks, while dirt
 and gravel paths have separate textures. Subtle normal maps respond to lighting.
 Road shoulders collect dust, and soil darkens around tree trunks.
 
 Surface textures fade from 25 to 65 metres. In daylight the sky-lit ground
 gradually picks up a softer grass colour and cooler paths over this range.
-Soil and dust fade from 16 to 24 metres and tufts from 10 to 18 metres.
+Soil and dust fade from 16 to 24 metres. Blade contrast fades from 3 to 21 metres.
 Grass coverage is estimated from the original
 ground colour, so imagery can hide vegetation or mistake a green surface for
-grass. Tufts are decorative and cast no shadows. These effects leave collision,
+grass. The blades shade the terrain without changing its silhouette, collision,
 the minimap, saves and network state unchanged.
 
 New profiles use a single cached image for scenery beyond 1 km in both the
@@ -706,7 +706,7 @@ scenery remain separate settings.
 | --- | --- | --- | --- |
 | Off | Original leaf colours with canopy shade | Base colours, eaves and plinths | Original finishes and paint variants |
 | Low | Warm treetops and cool lower branches | Simple wall texture, grass colour and road grain | Faded paint, baked panel shading and dust |
-| Cached (default) | Low plus softly grouped leaves | Full weathering, gravel and grass tufts. Reuse nearby wall and ground shading in daylight | Detailed wear, moving highlights and glass reflections |
+| Cached (default) | Low plus softly grouped leaves | Full weathering, gravel and directional grass. Reuse nearby wall and ground shading in daylight | Detailed wear, moving highlights and glass reflections |
 | Full | Cached plus dappled light across the crown | Same effects with wall and ground materials evaluated directly each frame | Same as Cached |
 
 Cached may soften fine patterns on a wall or road. Select Full for close
@@ -754,9 +754,9 @@ The slider applies immediately in both applications.
 
 “Baked” refers to the shading already in the assets and materials. Cosmetic
 detail still controls finishes such as soil around tree roots. The slider
-requires no new map bake. Tree and crop cards and grass tufts neither cast
-nor receive live ambient occlusion. Their depth, canopy lighting and ordinary
-shadows are unchanged.
+requires no new map bake. Tree and crop cards neither cast nor receive
+live ambient occlusion. Grass receives the ground’s occlusion and lighting.
+Individual blades add no depth or shadow casters.
 
 Each live estimate uses four occlusion samples plus nearby depths for the
 surface normal. A depth-aware filter smooths the result at render resolution.

@@ -45,14 +45,14 @@ can follow the camera and fade at dusk. It needs no extra texture reads.
 The [cosmetic detail slider](../../docs/VIEWER.md#settings) enables the local
 field on Cached and Full. Low keeps road grain and grass strokes, with one
 broad sample for patches of dry grass. Off keeps the original ground colours.
-Switching to either lower setting skips field updates and tuft draws. Existing
+Both lower settings skip field updates and the directional grass lookup. Existing
 textures stay resident so switching back does not require a reload.
 
 [GroundDetail](../../src/ground_detail.cpp) captures a 64 m square around the
 camera into a 512×512 RGBA16 texture. It reuses the scene, ground chunk and tree
 indexes. The capture snaps to whole metres and refreshes when the eye moves
-more than 7 m on any axis. Its channels store relative terrain height, green
-brightness or a roof/railway/water exclusion, road coverage and soft trunk footprints.
+more than 7 m on any axis. Its channels store relative terrain height, roof wear or
+railway/water exclusion, road coverage and soft trunk or crop footprints.
 Overlapping roads combine into one mask so junctions have no internal dusty
 seams. Shrubs leave no trunk marks. The two coarser mip levels filter the
 mask for shoulders and soil.
@@ -73,25 +73,46 @@ value in opaque roof alpha so unpainted exteriors with default alpha 1 stay
 clean. Added grime is zero up to 20% wear and reaches full strength at 80%,
 with a smooth transition. The roof footprint carries this weight in the
 green channel from 0.95 to 1.0, above the water and railway code of 0.94.
-It scales the soil border and the chance of extra weeds. Even clean roofs
-exclude grass from their footprint. Roadside roots work independently.
+It scales the soil border and the amount of extra grass. Even clean roofs
+exclude grass from their footprint. Roadside growth works independently.
 
 On each field refresh [ground_edges.frag](../../shaders/ground_edges.frag)
 filters the road union and probes roof footprints once per field texel.
 The resulting RGBA8 texture packs shoulder proximity, building influence,
 road coverage and soil coverage. Tracks and water exclude grass without
-seeding moss. Extra ground detail fades between 16 and 24 m. The two
-pattern tiles, edge texture and root list add about 11.7 MiB including
-mipmaps, bringing a scene with all four ground materials to about 24 MiB.
+seeding moss. Soil and dust fade between 16 and 24 m.
 
-[Grass tufts](../../shaders/grass_tuft.vert) use one instanced draw with five
-opaque triangles per tuft. The original meadow candidate needs green ground.
-When the field contains roads or buildings, [verge_roots.frag](../../shaders/verge_roots.frag)
-checks 32 additional positions per square metre at refresh time. Only exposed
-soil within 37.5 cm along X or Z of a road or building can sprout extra
-clumps. Two RGBA8UI texels per square metre hold up to eight accepted root
-IDs. The vertex shader skips empty slots and shrinks blades near the 18 m
-cutoff. Samples are anchored to world cells at 12.5 cm spacing, so narrow
-boundaries and overhangs are approximate. The blades need no GPU readback,
-physics, replication or shadow casting.
+## Directional grass
+
+[The offline baker](../../tools/bake_grass_views.cpp) paints one four-metre
+square of bent blades, sparse seed heads and short undergrowth. It projects
+the same patch along 16 horizontal directions, starting at east (+X) and
+turning toward south (+Z). It wraps each stroke before testing height and
+averages 4 × 4 samples per pixel. The [grayscale atlas](grass_views.png)
+contains four rows of four 512 × 512 views. Both clients ship the atlas.
+To remake the artwork locally and inspect it before replacing the source PNG, run
+
+```bash
+cmake --build build --target bake_grass_views
+./build/bake_grass_views build/grass_views.png
+```
+
+[The loader](../../src/ground_textures.cpp) pairs each view with its next
+neighbour, wrapping from 15 to 0. [GroundDetail](../../src/ground_detail.cpp)
+uploads the pairs as a BC5 array with per-layer mipmaps. That costs about
+5.33 MiB on the GPU, including while Low or Off is selected. The terrain
+shader can then blend two angles from one filtered sample. It uses world
+coordinates so the patch stays put as the local field moves. The 5.2 cm
+reference plane and 2.45 horizontal metres per vertical metre are shared
+with the baker. Looking straight down fades out the directional component.
+
+[The shader](../../shaders/basic.frag) applies blade contrast to the local
+terrain colour after looking up any cached material. Dry patches keep their
+straw colour. A small amount of grass reaches the outer roadside and worn
+foundations even on neutral terrain. A separate exclusion mask keeps blades
+off tracks, water and building footprints without adding dirt. Contrast
+starts softening at 3 m and reaches zero at 21 m. Lighting, ambient occlusion
+and depth come from the ground. The blades have no separate geometry,
+animation, silhouettes, collision or shadow pass.
+
 See the [comparison benchmark](../../docs/BENCHMARKS.md#ground-detail-cost).
