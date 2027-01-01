@@ -492,7 +492,9 @@ void HouseNavigationGraph::clearDoorTurn(HouseNavigationPath& path, std::size_t 
     const auto from = points[anchor].point, to = points[anchor + 1].point;
     const auto& panel = doors.panel(*id);
     const auto hinge = xz(panel.hinge);
-    const auto center = xz(glm::vec3(doors.transform(*id) * glm::vec4(panel.center, 1)));
+    // The draw transform includes the map node. The physics body's local
+    // origin gives the panel center directly in world space.
+    const auto center = xz(doors.pointState(*id, glm::vec3(0)).point);
     const auto end = center * 2.f - hinge;
     const auto normal = glm::normalize(glm::vec2(end.y - hinge.y, hinge.x - end.x)) * panel.halfExtents.z;
     const std::vector<glm::vec2> leaf{hinge - normal, end - normal, end + normal, hinge + normal};
@@ -502,7 +504,16 @@ void HouseNavigationGraph::clearDoorTurn(HouseNavigationPath& path, std::size_t 
     // Local to this crossing. The next actor may find the panel elsewhere.
     auto space = rooms_[*room].geometry;
     space.blocked.push_back(leaf);
-    const auto detour = space.path(xz(from), xz(to));
+    auto start = xz(from);
+    if (!space.walkable(start)) {
+        // The moving panel can graze the anchor's clearance margin. Sample
+        // away from its face within the existing 7 cm arrival tolerance.
+        const auto away = glm::dot(start - center, normal) > 0 ? normal : -normal;
+        const auto offset = start + glm::normalize(away) * .06f;
+        if (!rooms_[*room].geometry.clearSegment(start, offset)) return;
+        start = offset;
+    }
+    const auto detour = space.path(start, xz(to));
     if (detour.size() <= 2) return;
     points.insert(points.begin() + anchor + 1, detour.size() - 2, HouseNavigationWaypoint{});
     for (std::size_t i = 1; i + 1 < detour.size(); ++i) points[anchor + i].point = detour[i];

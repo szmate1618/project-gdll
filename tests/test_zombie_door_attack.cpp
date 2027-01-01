@@ -1,5 +1,6 @@
 #include "zombie_active_attack_fixture.hpp"
 #include "zombie_doorway_fixture.hpp"
+#include "zombie_chase.hpp"
 #include "zombie_door_collision.hpp"
 #include "zombie_door_pressure.hpp"
 #include "zombie_animation.hpp"
@@ -18,7 +19,10 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 constexpr float dt = 1.f / 60;
@@ -156,6 +160,60 @@ void glancingContactStillTriggers() {
             "The glancing fixture must successfully slide sideways along the panel");
     require(zombie.attackClip != 0,
             "The prototype must swing on a door contact even when sliding made progress");
+}
+
+void partialOpeningAim() {
+    const auto asset = meleeAsset();
+    enum class Approach { pushOpen, pushBack, released, pastHinge };
+    // Measure the attack contact in meters from the hinge. The ordinary
+    // approach crosses the live panel a quarter of the way along its width.
+    const auto aim = [&](float width, float degrees, Approach approach = Approach::pushOpen) {
+        auto model = viewer::test::doorway(true, width);
+        auto panels = viewer::prepareDoorPanels(model);
+        require(panels.size() == 1, "The aim fixture needs a single panel");
+        panels.front().inward = degrees < 0;
+        viewer::DoorLayer doors(std::move(panels), std::make_shared<viewer::PhysicsWorld>());
+        viewer::CollisionWorld world(model, {}, &doors);
+        if (approach == Approach::released) doors.setRestraint(0, {.01f, true});
+        doors.setAngle(0, glm::radians(degrees));
+        const auto hinge = doors.panel(0).hinge;
+        const auto along = glm::normalize(doors.pointState(0, {}).point - hinge);
+        const auto outward = glm::cross(along, glm::vec3(0, 1, 0));
+        const auto opening = doors.panel(0).inward ? -outward : outward;
+        const auto direction = approach == Approach::pushBack ? -opening : opening;
+        const auto crossing = hinge + along * (.25f * width);
+        auto feet = crossing - direction * .55f;
+        if (approach == Approach::pastHinge) feet = hinge - along * .005f - direction * .40f;
+        feet.y = 0;
+        viewer::ZombieInstance actor;
+        actor.restRoot[3] = glm::vec4(feet, 1);
+        viewer::ZombieCrowd crowd;
+        crowd.reset(1);
+        std::optional<glm::vec3> contact;
+        for (int tick = 0; tick < 30 && !contact; ++tick) {
+            crowd.beginStep(dt);
+            crowd.update(0, glm::vec3(actor.restRoot[3]));
+            viewer::approachZombieDoor(actor, asset, crossing + direction, .02f, world, crowd, 0, contact);
+        }
+        require(contact.has_value(), "Expected an attack on the obstructing panel");
+        return glm::dot(*contact - hinge, along);
+    };
+    for (float angle : {-35.f, 35.f}) {
+        require(std::abs(aim(.90f, angle) - .63f) < .005f,
+                "A narrow door opening away from the zombie needs a strike toward the latch");
+        require(std::abs(aim(.90f, angle, Approach::pushBack) - .225f) < .005f,
+                "The opposite approach must retain the nearest face");
+        require(std::abs(aim(.90f, angle, Approach::released) - .225f) < .005f,
+                "Released panels must still follow the route crossing");
+    }
+    require(std::abs(aim(.90f, -70.f, Approach::pastHinge) - .63f) < .005f,
+            "An oblique crossing must keep its aim when the actor steps just past the hinge");
+    require(std::abs(aim(.90f, 14.f) - .225f) < .005f && std::abs(aim(.90f, 16.f) - .63f) < .005f,
+            "The aim should move away from the hinge as the door opens past 15 degrees");
+    require(std::abs(aim(1.19f, 35.f) - .833f) < .005f &&
+            std::abs(aim(1.20f, 35.f) - .30f) < .005f &&
+            std::abs(aim(1.25f, 35.f) - .3125f) < .005f,
+            "The two-body width and wider doorways must retain ordinary aim");
 }
 
 void physicalSwingsPushDoor() {
@@ -436,6 +494,7 @@ int main(int argc, char** argv) {
         repeatedDoorSwings(ZombieState::investigating, false);
         repeatedDoorSwings(ZombieState::investigating, true);
         glancingContactStillTriggers();
+        partialOpeningAim();
         physicalSwingsPushDoor();
         breakIn();
         if (argc > 1) {

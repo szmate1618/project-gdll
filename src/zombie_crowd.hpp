@@ -28,6 +28,12 @@ public:
     static constexpr float bodyHeight = 1.8f;
     static constexpr std::size_t neighborBudget = 64;
 
+    // Both door aim and the first turn use the two-body cutoff. See
+    // docs/FLOORPLANS.md#zombie-behavior-by-door-width before changing it.
+    static constexpr bool isSingleFileDoor(float panelHalfWidth) {
+        return panelHalfWidth < 2.f * bodyRadius;
+    }
+
     ZombieCrowd() = default;
     ZombieCrowd(const ZombieCrowd& other);
     ZombieCrowd& operator=(const ZombieCrowd& other);

@@ -49,13 +49,15 @@ void noiseChance() {
 }
 
 struct Scene {
-    viewer::Model model = house_fixture::house();
+    viewer::Model model;
     std::shared_ptr<viewer::PhysicsWorld> physics = std::make_shared<viewer::PhysicsWorld>();
     viewer::DoorLayer doors{viewer::prepareDoorPanels(model), physics};
     viewer::CollisionWorld world{model, {}, &doors};
     viewer::FloorplanLayer floors{model, doors, world};
-    Scene() {
-        doors.setAngle(1, .7f); floors.update({{0, 1.7f, 8}});
+    explicit Scene(const glm::mat4& transform = glm::mat4(1)) : model(house_fixture::house(transform)) {
+        doors.setAngle(1, .7f);
+        floors.update({glm::vec3(transform * glm::vec4(0, 1.7f, 8, 1))});
+        require(floors.residentCount() == 1, "Expected one house in the investigation fixture");
         for (std::size_t id = 0; id < doors.count(); ++id) if (doors.present(id))
             doors.setAngle(id, doors.panel(id).inward ? -1.5707963f : 1.5707963f);
     }
@@ -439,6 +441,43 @@ void turnAfterCrossing() {
     throw std::runtime_error("Expected a door opening onto a clear turn toward the hinge");
 }
 
+void turnInsideStreetDoor() {
+    // The street panel has a map-node transform, unlike runtime partitions.
+    const auto transform = glm::translate(glm::mat4(1), {40, 0, -70}) *
+                           glm::rotate(glm::mat4(1), .54f, glm::vec3(0, 1, 0));
+    Scene scene(transform);
+    const auto& plan = scene.floors.resident().begin()->second;
+    const auto& graph = *scene.floors.navigationGraph(plan.name);
+    constexpr std::size_t door = 1;
+    const auto& panel = scene.doors.panel(door);
+    auto sill = panel.center;
+    sill.y = plan.floorHeight(0) + .004f;
+    const auto exit = sill - panel.outward * .45f;
+    const auto goal = exit + glm::normalize(panel.hinge - panel.center) * 1.4f;
+    require(graph.clearFloorSegment(exit, goal), "Expected a clear floor behind the entrance");
+    scene.doors.setRestraint(door, {.01f, true});
+    for (float angle : {-90.f, -73.f}) {
+        // At 73 degrees the clearance margin just overlaps the exit anchor.
+        scene.doors.setAngle(door, glm::radians(angle));
+        viewer::HouseNavigationPath path{graph.roomAt(exit), {{sill, door}, {exit, {}}, {goal, {}}}};
+        graph.clearDoorTurn(path, 1, scene.doors);
+        require(path.points.size() > 3 && path.points.back().point == goal,
+                "The world-space street panel must divert the turn around its free end");
+    }
+
+    scene.doors.setAngle(door, glm::radians(-90.f));
+    auto layer = investigator(scene, sill + panel.outward * 2.f, goal);
+    auto& clock = viewer::SimulationClock::instance();
+    clock.reset();
+    const viewer::ZombiePlayer absent{{300, 0, 300}};
+    for (int tick = 0; tick < 420; ++tick) {
+        clock.advance(1. / 60);
+        layer.updateBehavior(1.f / 60, absent, scene.world);
+        if (glm::distance(glm::vec3(layer.instances[0].restRoot[3]), goal) < .12f) return;
+    }
+    throw std::runtime_error("An investigator cut the first turn through the open street panel");
+}
+
 void crowdedStreetEntrance() {
     Scene scene;
     viewer::ZombieHouseInvestigation routes;
@@ -580,7 +619,7 @@ void hearingEntersHouseRoute() {
 int main() {
     try {
         noiseChance(); rememberedDoor(); stairPursuit(); eligibilityAndEviction(); hearingEntersHouseRoute(); walkingRoute(false); walkingRoute(true);
-        streetInvestigation(); crowdedStreetEntrance(); turnAfterCrossing();
+        streetInvestigation(); crowdedStreetEntrance(); turnAfterCrossing(); turnInsideStreetDoor();
         searchPersistenceAndDirection(); searchingAfterSightLoss(); searchInterruptions(); crowdedInvestigation();
         std::cout << "Noise and graph-based house investigation tests passed\n";
         return 0;

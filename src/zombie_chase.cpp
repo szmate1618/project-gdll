@@ -113,13 +113,22 @@ bool approachZombieDoor(ZombieInstance& instance, const AnimatedModel& asset,
         const float gap = std::abs(from.z) - half.z;
         const float into = side * (from.z - to.z);
         const bool released = doors->restraint(door.door).broken;
-        if (gap <= 0 || gap > distance || std::abs(from.y) > half.y || (!released && std::abs(from.x) > half.x) ||
+        if (gap <= 0 || gap > distance || std::abs(from.y) > half.y ||
             into <= 0 || into + ZombieCrowd::bodyRadius < gap ||
             std::abs(glm::mix(from.x, to.x, std::min(1.f, gap / into))) > half.x) continue;
+        const bool pushingOpen = !released && ZombieCrowd::isSingleFileDoor(half.x) &&
+            (side > 0) == doors->panel(door.door).inward && std::abs(doors->angle(door.door)) > glm::radians(15.f);
+        if (!released && !pushingOpen && std::abs(from.x) > half.x) continue;
         const auto normal = door.rotation * glm::vec3(0, 0, side);
-        // Follow the obstruction along the route as a loose panel swings
-        // away. The closest point alone draws the attacker toward the hinge.
-        const auto point = released ? glm::mix(chest, destination, gap / into) : chest - normal * gap;
+        auto point = chest - normal * gap;
+        if (released) {
+            // Follow the obstruction along the route as the loose panel swings away.
+            point = glm::mix(chest, destination, gap / into);
+        } else if (pushingOpen) {
+            // The nearest point slides into the hinge as the door opens.
+            // Aim 70% across the live panel, leaving room for the swipe.
+            point = door.center + door.rotation * glm::vec3(.4f * half.x, from.y, side * half.z);
+        }
         const float reachDistance = glm::length(point - chest);
         if (reachDistance < 1e-5f || reachDistance > distance) continue;
         // Stop just short of the panel so world-coordinate rounding cannot

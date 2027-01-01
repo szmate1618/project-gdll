@@ -12,6 +12,14 @@ namespace viewer {
 namespace {
 glm::vec2 xz(glm::vec3 p) { return {p.x, p.z}; }
 
+bool firstTurnAfterSingleFileDoor(const HouseNavigationPath& path, std::size_t next, const DoorLayer& doors) {
+    // The exit anchor sits between the door and the first turn. Static
+    // floor clearance alone can cut that turn through the open panel.
+    if (next < 2) return false;
+    const auto door = path.points[next - 2].door;
+    return door && doors.present(*door) && ZombieCrowd::isSingleFileDoor(doors.panel(*door).halfExtents.x);
+}
+
 bool clearSpot(const HouseNavigationGraph& graph, std::size_t room, glm::vec3 candidate,
                const CollisionWorld& world) {
     if (!graph.walkable(room, xz(candidate)) || graph.roomAt(candidate) != room) return false;
@@ -156,6 +164,7 @@ bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& in
             (!next || (!points[next-1].door && !points[next-1].stair));
         const bool shortcut = interior && next + 1 < points.size() &&
             !points[next+1].door && !points[next+1].stair && remaining < .75f &&
+            !firstTurnAfterSingleFileDoor(route.path, next, floorplans_->doors()) &&
             graph->clearFloorSegment(start, points[next+1].point);
         const auto advance = [&] {
             if (door) graph->clearDoorTurn(route.path, next, floorplans_->doors());

@@ -844,6 +844,22 @@ pass on opposite sides. After 4 s a new route can take a detour of up to
 not advance the timer. A blocked investigator within 80 cm of its spot
 can start scanning from there if it has a clear path inside the target room.
 
+### Zombie behavior by door width
+
+A panel narrower than two zombie diameters (currently **1.20 m**) counts as
+single file. Zombies keep the first turn after that crossing because cutting
+the corner can take them back into the open panel. When an intact panel
+blocks the route, opens away from the zombie and is already past 15°, they
+aim 70% of the way from hinge to latch to avoid striking the hinge.
+
+Wider panels and those exactly at the cutoff keep the usual aiming and
+cornering rules. Applying both changes to wide doors stalled groups in the
+basilica. Recalibrate the cutoff, angle and aim point if body size, attack
+reach, door physics or queue spacing changes. Check narrow house and
+apartment doors in both directions and groups at wide entrances, with
+doors open and closed. Vary starting positions by a few centimeters and
+compare completed crossings as well as swing counts.
+
 ## Interior zombie encounters
 
 When a house or apartment block first becomes resident, a deterministic
