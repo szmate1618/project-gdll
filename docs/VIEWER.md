@@ -4140,8 +4140,11 @@ center seam and swings inward with the two leaves.
 
 A bullet shatters the entire pane it hits and stops there. Fast rigid bodies,
 axe and sword swings, and crafted tools can also break glass at a normal
-speed of at least 2.5 m/s and an impact energy of at least 8 J. Frames stay
-solid. Eight large fragments spread from the hit and settle on nearby surfaces,
+speed of at least 2.5 m/s and an impact energy of at least 8 J. Breaking a
+pane of a double window also removes its half of the center strip. The
+top, bottom and hinge-side rails stay solid.
+
+Eight large fragments spread from the hit and settle on nearby surfaces,
 including streamed upper floors. They are visual debris with no pickup or
 collision. Nearby debris is reconstructed from the impact when you return.
 The viewer keeps settled fragments for openings within 40 m of the camera.
@@ -5379,11 +5382,12 @@ There’s no need to press Space again. The controller checks overhead
 clearance and the landing before committing. You can look around during
 the move. Weapons lower while your hands are busy.
 
-For a double window, **open both halves fully** to climb straight through
-the middle from either side. A standard pair leaves about 1.10 m clear.
-If you open only one half, face the middle of that half. Breaking the glass
-alone leaves the closed frames too narrow to climb through. The player can
-shift up to 12 cm sideways to find a clear route and a safe landing.
+To climb through the middle of a double window from either side, **clear
+both halves**. You can open both fully, break both panes, or open one half
+and break the other. If you open only one half, face the middle of that
+half. Breaking just one pane of a standard pair leaves too little room to
+climb through. The player can shift up to 12 cm sideways to find a clear
+route and a safe landing.
 If something blocks the way mid-climb, wait for it to clear or hold **S**
 to back out, regardless of which way you're looking.
 
@@ -5510,8 +5514,9 @@ openings and flush brown doors and blue glass with 60% transparency. Within
 and panels together. Both scope views extend this range and retain frustum
 culling. Walking collision cuts the doorways out of the original wall triangles
 and queries the door panels at their current Box3D poses. Closed intact glass
-uses the solid wall. An open or broken leaf cuts only its own opening and
-retains collision on the moving frame and any intact glass. Player movement,
+uses the solid wall. An open or broken leaf cuts its own opening. When both
+halves are open or broken, they share one continuous wall cut. The remaining
+rails and any intact glass move with their hinges. Player movement,
 melee and rigid bodies share the cut wall triangles. Moving an already open
 sash leaves the cut unchanged. Beyond the building's current detail range the
 solid wall returns. Shots cannot break distant glass there. Returning restores

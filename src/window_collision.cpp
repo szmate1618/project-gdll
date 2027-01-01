@@ -18,17 +18,21 @@ std::optional<WindowHit> intersect(const WindowLayer& layer,std::uint32_t id,glm
     const float distance=glm::dot(plane-origin,leaf.outward)/dot;
     if (distance<0 || distance>reach) return {};
     const auto point=origin+distance*direction;
+    auto local=leaf.local(point);
     if (state.angle) {
-        if (!inside(leaf.local(point),glm::vec2(leaf.width,leaf.height)*.5f)) return {};
+        if (!inside(local,glm::vec2(leaf.width,leaf.height)*.5f)) return {};
     } else {
         // Use the same origin for both closed leaves so roundoff cannot
         // send a ray between their edges on a diagonal wall.
         const float x=glm::dot(point-w.center,w.right());
-        if (layer.building(id).paired && ((id&1) ? x<0 : x>0)) return {};
         if (!inside({x,point.y-w.center.y},w.halfAperture())) return {};
+        if (layer.building(id).paired) {
+            if ((id&1) ? x<0 : x>0) return {};
+            local.x=x+((id&1) ? -.5f : .5f)*leaf.width;
+        }
     }
-    const bool glass=inside(leaf.glassLocal(point),leaf.halfGlass());
-    if (glass && state.broken()) return {};
+    if (state.broken() && leaf.brokenGap.contains(local)) return {};
+    const bool glass=!state.broken() && inside(leaf.glassLocal(point),leaf.halfGlass());
     // Only the indoor handle can unlatch a fully closed leaf.
     if (grab && !state.angle && glm::dot(origin-w.center,w.outward())>=0) return {};
     return WindowHit{id,point,distance,glass};
@@ -44,10 +48,10 @@ std::vector<CollisionBox> WindowLayer::colliders(std::uint32_t id,std::uint16_t 
     if (!state(id).broken()) return {box};
     std::vector<CollisionBox> out;
     out.reserve(4);
-    for (const auto& rail:panel.rails()) {
-        const auto center=panel.point(.5f*(rail.left+rail.right),.5f*(rail.bottom+rail.top));
-        out.push_back({center,{.5f*(rail.right-rail.left),.5f*(rail.top-rail.bottom),box.halfExtents.z},box.rotation});
-    }
+    panel.visitBrokenRails([&](float left,float right,float bottom,float top) {
+        const auto center=panel.point(.5f*(left+right),.5f*(bottom+top));
+        out.push_back({center,{.5f*(right-left),.5f*(top-bottom),box.halfExtents.z},box.rotation});
+    });
     return out;
 }
 WindowLayer::WallCuts& WindowLayer::wallCuts(const WindowBuilding& b) const {

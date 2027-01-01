@@ -38,29 +38,29 @@ Primitive windowMesh(const WindowLayer& layer,const WindowBuilding& building) {
             const auto sash=layer.leaf(id);
             const float edge=sash.width*.5f;
             const float offset=building.paired?((id&1)?edge:-edge):0;
-            const auto panel=[&](float a,float b,float c,float d) {
-                quad(sash.center,sash.right,sash.outward,a,b,c,d,offset);
-            };
             const auto state=layer.state(id);
-            if (!state.broken()) panel(-edge,edge,-top,top);
-            else for (const auto& rail:sash.rails()) panel(rail.left,rail.right,rail.bottom,rail.top);
             // Give the exposed stiles the collision panel's thickness so
             // an open sash remains visible even when viewed edge-on.
-            const auto side=[&](float x,float height,float sign) {
+            const auto side=[&](float x,float low,float high,float sign) {
                 const auto index=std::uint32_t(mesh.vertices.size());
                 const auto depth=sash.outward*sash.box().halfExtents.z;
-                const auto bottom=sash.point(x,-height), upper=sash.point(x,height);
+                const auto bottom=sash.point(x,low), upper=sash.point(x,high);
                 const glm::vec2 uv(.04f,.5f);
                 for (auto v:{bottom-depth,bottom+depth,upper+depth,upper-depth})
                     mesh.vertices.push_back({v,sign*sash.right,uv});
                 mesh.indices.insert(mesh.indices.end(),{index,index+1,index+2,index,index+2,index+3});
             };
-            for (float sign:{-1.f,1.f}) {
-                if (state.angle) side(sign*edge,top,sign);
-                if (state.broken()) {
-                    const auto glass=sash.halfGlass();
-                    side(sash.glassOffset+sign*glass.x,glass.y,-sign);
-                }
+            const auto panel=[&](float a,float b,float c,float d) {
+                quad(sash.center,sash.right,sash.outward,a,b,c,d,offset);
+                if (state.angle && a==-edge) side(a,c,d,-1);
+                if (state.angle && b==edge) side(b,c,d,1);
+            };
+            if (!state.broken()) panel(-edge,edge,-top,top);
+            else {
+                sash.visitBrokenRails(panel);
+                const auto& gap=sash.brokenGap;
+                if (gap.left>-edge) side(gap.left,-gap.halfHeight,gap.halfHeight,1);
+                if (gap.right<edge) side(gap.right,-gap.halfHeight,gap.halfHeight,-1);
             }
         }
     }

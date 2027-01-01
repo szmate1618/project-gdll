@@ -1049,20 +1049,26 @@ void checkWindowLeaves(const std::filesystem::path& capture) {
         camera.setPosition({2.6f,1.56f,8.2f});
         camera.setOrientation(-90,-8);
     }
+    glass.setAngle(5,0);
+    require(world.shootWindow(camera.position(),right-camera.position(),1.732f,360),"shoot second closed pane");
+    draw(10);
+    const auto brokenCenter=pixel(camera,middle);
+    if (!capture.empty()) renderer.writeScreenshot(capture.string()+".broken-pair.ppm");
     glass.reset();
-    draw(7);
+    draw(11);
     require(pixel(camera,left)==a && pixel(camera,right)==b,"reset must discard dynamic window mesh");
     glass.setAngle(4,90);
     glass.setAngle(5,90);
-    draw(8);
+    draw(12);
     const auto clear=pixel(camera,middle);
     require(glm::length(clear-seam)>10 && glm::length(clear-pixel(camera,middle+glm::vec3(.08f,0,0)))<4,
             "Open leaves left a visible strip in the middle");
+    require(glm::length(clear-brokenCenter)<4,"Broken leaves left a visible strip in the middle");
     if (!capture.empty()) {
         renderer.writeScreenshot(capture.string()+".open-pair.ppm");
         camera.setPosition({2.6f,1.56f,4.1f});
         camera.setOrientation(90,-5);
-        draw(8);
+        draw(12);
         renderer.writeScreenshot(capture.string()+".open-inside.ppm");
     }
 }

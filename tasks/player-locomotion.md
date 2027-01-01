@@ -503,12 +503,15 @@ surfaces, including the uppermost box in a stack. Props must weigh at
 least 10 kg and move slower than 0.35 m/s at the contact. Losing a moving
 support during a climb releases the grip.
 
-Window climbs use the folded pose from covered truck boarding. When both
-leaves swing inward, the controller projects their free edges onto the sill
-and treats the space between them as one opening. A single open leaf or
-the remaining rails of a broken pane can also provide a route. The controller
-requires a span of at least 55 cm and narrows the default 60 cm torso box
-to 50 cm during a window climb.
+Window climbs use the folded pose from covered truck boarding. Breaking a
+pane removes its half of the center strip. When both leaves are open or
+broken, the controller projects the remaining edges onto the sill and treats
+the space between them as one opening. A closed broken leaf raises the sill
+by the height of its bottom rail. For both single and paired windows, the
+controller requires a span of at least 55 cm and narrows the default 60 cm
+torso box to 50 cm during a window climb. When starting against the sill,
+the player eases back just enough to keep the corners of the folded torso
+clear of the bottom rail.
 
 The player takes the straightest route first. If the route or landing is
 blocked, the controller tries nearby lines within 12 cm to either side.

@@ -194,15 +194,50 @@ void meetingStiles() {
         const auto leaf=w.leaf(id);
         const auto sign=id==4 ? 1.f : -1.f;
         const auto edge=leaf.point(sign*(.5f*leaf.width-.006f),0);
+        const auto sight=[&] { return h.world.lineOfSight(edge+.1f*leaf.outward,edge-.1f*leaf.outward); };
+        const auto contact=[&] {
+            return !h.world.contacts(CollisionBox{edge,glm::vec3(.004f),glm::quat(1,0,0,0)}).empty();
+        };
+        require(!sight() && contact(),"Opening did not move the solid meeting edge with the leaf");
         w.apply({id,9000,9000,128,128});
-        require(!h.world.lineOfSight(edge+.1f*leaf.outward,edge-.1f*leaf.outward) &&
-                !h.world.contacts(CollisionBox{edge,glm::vec3(.004f),glm::quat(1,0,0,0)}).empty(),
-                "Broken leaf lost the solid edge that moved with it");
+        require(sight() && !contact(),"Broken leaf retained its meeting edge");
     }
     require(h.world.lineOfSight(middle-normal,middle+normal),"Broken swung frames filled the center");
     w.setAngle(4,0);
     w.setAngle(5,0);
-    require(!h.world.lineOfSight(middle-normal,middle+normal),"Closing broken leaves lost the meeting rails");
+    require(h.world.lineOfSight(middle-normal,middle+normal),"Closing broken leaves restored the meeting rails");
+}
+void brokenPair() {
+    House h(true,glm::rotate(glm::mat4(1),.7f,{0,1,0}));
+    auto& w=*h.world.windows();
+    const auto& opening=w.opening(4);
+    const auto middle=opening.center, normal=opening.outward(), right=opening.right();
+    const auto clear=[&](glm::vec3 p) {
+        return h.world.lineOfSight(p+normal,p-normal) && !h.world.staticSurface(p-normal,p+normal) &&
+               !w.pick(p-normal,normal,1.5f,true);
+    };
+    const auto shoot=[&](unsigned id) {
+        require(h.world.shootWindow(w.leaf(id).center+normal,-normal,1.73f,60),"Could not break closed pane");
+    };
+    const auto capsuleBlocked=[&] {
+        return !h.world.contacts(middle-glm::vec3(0,.3f,0),.25f,.6f).empty();
+    };
+    shoot(5);
+    require(clear(middle+.02f*right) && !clear(middle-.02f*right) && !clear(w.leaf(4).center) && capsuleBlocked(),
+            "First break should remove just the struck side of the meeting frame");
+    shoot(4);
+    require(clear(middle) && clear(middle-.02f*right) && clear(middle+.02f*right),
+            "Broken pair retained a center ray or grip target");
+    require(!capsuleBlocked() &&
+            h.world.contacts(CollisionBox{middle,glm::vec3(.3f),glm::quat(1,0,0,0)}).empty(),
+            "Broken pair retained a center collider");
+    for (auto offset : {right,-right,glm::vec3(0,1,0),glm::vec3(0,-1,0)}) {
+        const auto frame=middle+.54f*offset;
+        const auto hit=w.pick(frame-normal,normal,1.5f,true);
+        require(hit && !hit->glass && !h.world.lineOfSight(frame+normal,frame-normal) &&
+                !h.world.contacts(CollisionBox{frame,glm::vec3(.005f),glm::quat(1,0,0,0)}).empty(),
+                "Breaking the meeting edges removed a perimeter rail");
+    }
 }
 void sharedWall() {
     // At a party wall the rear pane of the second house and the front
@@ -449,6 +484,8 @@ void saves() {
     WindowSave loaded(&copy,path,map);
     require(!copy.state(4).angle && copy.state(4).broken() && copy.state(4).breakAngle==3700 &&
             !copy.state(4).breakTick && copy.state(5).angle==6000,"reload settled shards and hinges");
+    const auto middle=copy.opening(4).center;
+    require(restored.world.lineOfSight(middle-inward,middle+inward),"Reload restored the broken center strip");
     w.reset();
     std::ofstream(map)<<"different map";
     bool rejected=false;
@@ -492,13 +529,16 @@ void physics() {
     w.setObservers({{point-inward}});
     require(launch(point)<5.5f,"Box3D opening restored on return");
     h.boxes.remove(0);
+    require(h.world.shootWindow(w.leaf(5).center-inward,inward,1.73f,60),"Break second closed pane");
+    require(launch(w.opening(4).center)<5.5f,"Box3D blocked the middle of a broken pair");
+    h.boxes.remove(0);
     w.setAngle(4,90);
     w.setAngle(5,90);
     require(launch(w.opening(4).center)<5.5f,"Box3D blocked the middle of an open pair");
 }
 }
 int main() try {
-    shots(); zombieWalls(); splitDraws(); cachedMasonry(); meetingStiles(); sharedWall(); inwardHinges(); handling(); debris(); independentFloors(); cachedDebris(); physics(); saves();
+    shots(); brokenPair(); zombieWalls(); splitDraws(); cachedMasonry(); meetingStiles(); sharedWall(); inwardHinges(); handling(); debris(); independentFloors(); cachedDebris(); physics(); saves();
     heavySwing<AxeCombat>(); heavySwing<SwordCombat>();
     return 0;
 } catch (const std::exception& e) {

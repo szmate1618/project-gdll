@@ -1,5 +1,6 @@
 #include "window_layer.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
@@ -127,15 +128,14 @@ WindowLeaf WindowLayer::leaf(std::uint32_t id,std::uint16_t angle) const {
     // The two meeting stiles each carry half of the center strip. Keep the
     // glass in its painted bounds by widening only the free edge of each leaf.
     const float extra=paired ? .35f*w.border() : 0.f;
+    const float rail=1.2f*w.border(), edge=.5f*width;
+    WindowGap gap{-edge+rail,edge-rail,half.y-rail};
+    if (paired) {
+        if (id&1) gap.left=-edge;
+        else gap.right=edge;
+    }
     return {hinge+sign*.5f*width*right,right,glm::cross(right,glm::vec3(0,1,0)),
-            width,2*half.y,1.2f*w.border(),-sign*.5f*extra};
-}
-std::array<WindowRail,4> WindowLeaf::rails() const {
-    const auto glass=halfGlass();
-    const float x=.5f*width, y=.5f*height;
-    const float left=glassOffset-glass.x, rightEdge=glassOffset+glass.x;
-    return {{{-x,left,-y,y},{rightEdge,x,-y,y},
-             {left,rightEdge,-y,-glass.y},{left,rightEdge,glass.y,y}}};
+            width,2*half.y,rail,-sign*.5f*extra,gap};
 }
 bool WindowLayer::detailed(const WindowBuilding& b,WindowView view) const {
     glm::mat4 projection(1);

@@ -23,6 +23,7 @@ constexpr float bedInset = .58f;
 // sash that projects into the opening even at full swing.
 constexpr float minWindowWidth = .55f, windowTuckWidth = .50f;
 constexpr float maxWindowShift = .12f;
+constexpr float sillClearance = .02f;
 constexpr float maxLandingChange = .18f;
 // Allow the height of a jump above the far side when catching a vault.
 constexpr float maxCatchDrop = .95f;
@@ -52,9 +53,14 @@ VaultSample sample(const PlayerVault& path, float t, float radius, float tuckHei
             // Tuck before shifting towards an inward-swinging sash.
             const auto axis = glm::normalize(path.crossingVector());
             const auto shift = travel - axis * glm::dot(travel,axis);
+            // A rounded shoulder can stand beside the end of a bottom rail
+            // that would catch the corner of the box as the torso folds.
+            const float distance = glm::dot(path.ledge-path.start,axis);
+            const float back = std::max(0.f,radius+sillClearance-distance);
+            feet -= axis * back * (glm::smoothstep(0.f,.10f,t) - slide);
             feet += shift * (glm::smoothstep(.17f,.33f,t) - slide);
         }
-        feet.y = glm::mix(glm::mix(path.start.y,path.ledge.y+.02f,lift),path.landing.y,lower);
+        feet.y = glm::mix(glm::mix(path.start.y,path.ledge.y+sillClearance,lift),path.landing.y,lower);
         const float base = path.style() == PlayerVault::Style::window ? 0.f : 1.f;
         return {feet,glm::mix(base,2.f,fold)};
     }
@@ -266,17 +272,25 @@ std::optional<WindowSill> windowSill(const WindowLayer& windows, vec3 feet, vec3
         if (distance < .28f || distance > range || glm::dot(axis,forward) < facingLimit) continue;
 
         const auto state = windows.state(id);
+        const auto partner = building.paired ? windows.state(id^1u) : WindowState{};
         const auto right = opening.right();
         auto center = opening.center;
         auto half = opening.halfAperture();
-        if (building.paired && state.angle && windows.state(id^1u).angle) {
+        if (partner.cutsWall()) {
             if (id&1) continue;
-            // Project the two free edges onto the sill. Unequal swings leave
-            // one continuous passage whose center can be off to either side.
-            const auto leftLeaf = windows.leaf(id);
-            const auto rightLeaf = windows.leaf(id+1);
-            const float left = glm::dot(leftLeaf.point(.5f*leftLeaf.width,0)-center,right);
-            const float end = glm::dot(rightLeaf.point(-.5f*rightLeaf.width,0)-center,right);
+            // Project the innermost surviving edge of each leaf onto the
+            // sill. A broken sash still has a bottom rail until fully aside.
+            const auto limit = [&](WindowState sash) {
+                const auto leaf = windows.leaf(sash.id,sash.angle);
+                const bool onRight = sash.id&1;
+                float x = (onRight ? -.5f : .5f)*leaf.width;
+                if (sash.broken() && sash.angle < 9000) {
+                    x = onRight ? leaf.brokenGap.right : leaf.brokenGap.left;
+                    half.y = std::min(half.y,leaf.brokenGap.halfHeight);
+                }
+                return glm::dot(leaf.point(x,0)-center,right);
+            };
+            const float left = limit(state), end = limit(partner);
             center += .5f*(left+end)*right;
             half.x = .5f*(end-left);
         } else {
@@ -285,8 +299,9 @@ std::optional<WindowSill> windowSill(const WindowLayer& windows, vec3 feet, vec3
                 center = leaf.center;
                 half = .5f*glm::vec2(leaf.width,leaf.height);
             } else if (state.broken()) {
-                center = leaf.glassPoint(0,0);
-                half = leaf.halfGlass();
+                const auto& gap = leaf.brokenGap;
+                center = leaf.point(.5f*(gap.left+gap.right),0);
+                half = {.5f*(gap.right-gap.left),gap.halfHeight};
             } else continue;
         }
         if (2 * half.x + .0001f < minWindowWidth) continue;

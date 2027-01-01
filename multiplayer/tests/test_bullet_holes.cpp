@@ -58,6 +58,11 @@ void surfaces() {
     windows.setAngle(5,90);
     const auto middle=world.tracePellet(seam-forward,forward,1.73f);
     check(middle.building && std::abs(middle.building->point.z-2)<.001f,"Shot stopped between two open leaves");
+    windows.setAngle(4,0);
+    windows.setAngle(5,0);
+    check(world.shootWindow(windows.leaf(5).center-forward,forward,1.73f,2),"Could not shatter other pane");
+    const auto broken=world.tracePellet(seam-forward,forward,1.73f);
+    check(broken.building && std::abs(broken.building->point.z-2)<.001f,"Shot stopped between two broken leaves");
     world.setRuntimeGeometry({});
     mesh.clear();
     appendBulletGeometry(world,*through.building,2,mesh);

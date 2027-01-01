@@ -4,11 +4,11 @@
 #include "collision_box.hpp"
 #include "door_collision.hpp"
 #include "model_visibility.hpp"
-#include <array>
 #include <cmath>
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace viewer {
 class CollisionWorld;
@@ -33,19 +33,30 @@ struct WindowBuilding {
     std::vector<std::uint32_t> modified;
     std::uint64_t cutRevision = 0;
 };
-struct WindowRail {
-    float left, right, bottom, top; // Metres in the leaf's local plane.
+struct WindowGap {
+    float left, right, halfHeight; // Clear span in metres in the leaf's local plane.
+    bool contains(glm::vec2 p) const {
+        return p.x>=left && p.x<=right && std::abs(p.y)<=halfHeight;
+    }
 };
 struct WindowLeaf {
     glm::vec3 center, right, outward;
     float width, height, rail;
     float glassOffset; // Along right, towards the hinge on a paired sash.
+    WindowGap brokenGap; // Includes the meeting stile, which breaks away with the glass.
     glm::vec3 point(float x, float y) const { return center + x*right + glm::vec3(0,y,0); }
     glm::vec2 local(glm::vec3 p) const { return {glm::dot(p-center,right),p.y-center.y}; }
     glm::vec3 glassPoint(float x, float y) const { return point(x+glassOffset,y); }
     glm::vec2 glassLocal(glm::vec3 p) const { return local(p)-glm::vec2(glassOffset,0); }
     glm::vec2 halfGlass() const { return {.5f*width-rail-std::abs(glassOffset),.5f*height-rail}; }
-    std::array<WindowRail,4> rails() const;
+    template<class Visit> void visitBrokenRails(Visit visit) const {
+        const float x=.5f*width, y=.5f*height;
+        const auto& gap=brokenGap;
+        if (gap.left>-x) visit(-x,gap.left,-y,y);
+        if (gap.right<x) visit(gap.right,x,-y,y);
+        visit(gap.left,gap.right,-y,-gap.halfHeight);
+        visit(gap.left,gap.right,gap.halfHeight,y);
+    }
     CollisionBox box() const;
 };
 struct WindowHit {

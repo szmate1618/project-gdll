@@ -345,20 +345,23 @@ void pairedWindows() {
         player.update(tick,input,world);
         return player;
     };
+    const auto crossPair = [&] {
+        for (float distance : {.31f,-.31f,.9f,-.9f}) {
+            for (float offset : {0.f,-.14f,.14f}) {
+                auto player = approach(distance,offset);
+                const auto path = player.movementState().vault;
+                require(path && path->style()==PlayerVault::Style::window &&
+                        std::abs(path->ledge.x-middle.x-offset)<.001f,"Did not use the clear line through the pair");
+                finish(player,world);
+                require((player.feet().z-middle.z)*distance<0 && player.stance()==PlayerStance::Standing,
+                        "Failed to cross the double window");
+            }
+        }
+    };
     glass.setAngle(5,90);
     require(!approach(.9f,0).movementState().vault,"Crossed a closed half at the seam");
     glass.setAngle(4,90);
-    for (float distance : {.31f,-.31f,.9f,-.9f}) {
-        for (float offset : {0.f,-.14f,.14f}) {
-            auto player = approach(distance,offset);
-            const auto path = player.movementState().vault;
-            require(path && path->style()==PlayerVault::Style::window &&
-                    std::abs(path->ledge.x-middle.x-offset)<.001f,"Did not use the clear line through the pair");
-            finish(player,world);
-            require((player.feet().z-middle.z)*distance<0 && player.stance()==PlayerStance::Standing,
-                    "Failed to cross the double window");
-        }
-    }
+    crossPair();
     blockedWindow(world);
     glass.setAngle(4,40);
     glass.setAngle(5,40);
@@ -382,9 +385,15 @@ void pairedWindows() {
     boxes.add({middle.x,.9f,middle.z-1.15f},{1.2f,1.8f,.2f});
     require(!approach(.9f,0).movementState().vault,"Accepted a blocked landing");
     world.setBoxes(nullptr);
-    glass.apply({4,0,0,128,128});
-    glass.apply({5,0,0,128,128});
-    require(!approach(.9f,0).movementState().vault,"Crossed two closed broken frames");
+    for (auto first : {4u,5u}) {
+        glass.reset();
+        glass.apply({first,0,0,128,128});
+        require(!approach(.9f,0).movementState().vault,"Climbed through the intact neighbor");
+        glass.setAngle(first^1u,90);
+        crossPair();
+        glass.apply({first^1u,0,0,128,128});
+        crossPair();
+    }
 }
 
 void narrowWindows() {
