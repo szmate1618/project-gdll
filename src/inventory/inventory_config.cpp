@@ -63,7 +63,6 @@ InventoryContents loadInventoryContents(const Path& root) {
             const auto id=name.substr(0,name.size()-suffix.size());
             definitions->emplace(id,loadItem(itemDirectory,id));
         }
-    result.definitions=std::move(definitions);
     for (const auto& [key, node] : *weapons) {
         const std::string id(key.str());
         if (id.empty() || !std::all_of(id.begin(), id.end(), [](char c) {
@@ -71,7 +70,9 @@ InventoryContents loadInventoryContents(const Path& root) {
         })) invalid(file, "invalid weapon ID " + id);
         const auto count = node.value<std::int64_t>();
         if (!node.is_integer() || !count || *count < 0) invalid(file, "invalid loaded round count for " + id);
-        result.owned.emplace(id, loadItem(root / "storage/weapons", id));
+        const auto item = loadItem(root / "storage/weapons", id);
+        definitions->emplace(id, item);
+        result.owned.emplace(id, item);
     }
     if (table.contains("equipment")) {
         const auto* equipment=table["equipment"].as_table();
@@ -86,9 +87,7 @@ InventoryContents loadInventoryContents(const Path& root) {
             if (id.empty() || !std::all_of(id.begin(),id.end(),[](char c) {
                 return (c>='a' && c<='z') || (c>='0' && c<='9') || c=='_';
             })) invalid(file,"invalid equipment ID "+id);
-            // Preserve authored grips, spray colors and the supply type used for replenishment.
-            auto instance=item.crafted() || item.sprayColor()!=noSprayColor || item.hasTag("replenishable") ?
-                item.renamed(id) : Item(id,item.inventory(),{},item.tags());
+            auto instance = item.renamed(id);
             if (entry->contains("fill_litres")) {
                 const auto fill=(*entry)["fill_litres"].value<double>();
                 if (!fill) invalid(file,"equipment."+id+".fill_litres must be a number");
@@ -116,7 +115,8 @@ InventoryContents loadInventoryContents(const Path& root) {
             const auto definition = loadItem(root / "storage" / category, definitionId);
             if (definition.inventory().type != category) invalid(file, std::string(category) + "." + id + " must reference a " + category + " item");
             const int quantity = stackQuantity(*stack, definition, file, std::string(category) + "." + id);
-            auto instance=Item(id, definition.inventory(), {}, definition.tags());
+            definitions->emplace(definitionId, definition);
+            auto instance = definition.renamed(id);
             if (stack->contains("fill_litres")) {
                 const auto fill=(*stack)["fill_litres"].value<double>();
                 if (!fill) invalid(file,std::string(category)+"."+id+".fill_litres must be a number");
@@ -178,6 +178,7 @@ InventoryContents loadInventoryContents(const Path& root) {
             result.hotbar[static_cast<std::size_t>(slot[0] - '0')] = *id;
         }
     }
+    result.definitions = std::move(definitions);
     return result;
 }
 PlayerInventory loadPlayerInventory(const Path& root) {

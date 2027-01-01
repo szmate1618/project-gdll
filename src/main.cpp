@@ -1808,7 +1808,7 @@ void inputSelfTest(GLFWwindow* window) {
         app.body->follow(app.rig.camera().position(), app.rig.camera().direction(), false);
     }
     // The starter bar has Kick on 7. Bind the Molotov for this weapon-only sweep.
-    if (!app.inventory.assignShortcut(7, "molotov")) throw std::runtime_error("Cannot bind the test Molotov");
+    if (!app.inventory.assignShortcut(7, app.weapons.state(5).itemId)) throw std::runtime_error("Cannot bind the test Molotov");
     for (int slot = 0; slot < static_cast<int>(viewer::weaponIds.size()); ++slot) {
         choose(slot + 2);
         if (app.weapons.slot() != static_cast<std::size_t>(slot))
@@ -2670,6 +2670,7 @@ int run(const Options& options) {
     for (std::size_t i=0; i<droppedModels.size(); ++i)
         droppedModels[i] = viewer::loadModel(std::filesystem::path(VIEWER_WEAPON_ASSETS)/(std::string(viewer::weaponIds[i])+".glb"));
     viewer::GroundItems groundItems(physics);
+    groundItems.instances().issueLoadout(app.inventory, app.weapons);
     collision.setItemBoxes(&groundItems.collisionBodies());
     groundItems.setModels(droppedModels);
     groundItems.calibrateStorage(app.inventory);

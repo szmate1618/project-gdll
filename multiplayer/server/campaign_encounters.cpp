@@ -10,7 +10,8 @@ namespace {
 glm::vec2 xz(glm::vec3 p) { return {p.x,p.z}; }
 }
 CampaignSession::CampaignSession(Scene& scene,const CampaignRun& run)
-    : scene_(scene), config_(campaignConfig()), run_(run.id), lastItemId_(run.lastItemId) {
+    : scene_(scene), config_(campaignConfig()), run_(run.id) {
+    scene_.groundItems->instances().resumeAfter(run.lastItemId);
     if (scene.zombies.instances.size()!=config_.slots)
         throw std::runtime_error("Campaign population does not match the scenario");
     if (!scene.zombies.navigation()) {

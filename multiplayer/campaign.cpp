@@ -182,8 +182,13 @@ void CampaignSaves::recordItems(CampaignRun& previous,std::uint64_t lastItemId) 
     previous=std::move(run);
 }
 CampaignRun CampaignSaves::checkpoint(const CampaignRun& previous,std::vector<std::uint8_t> state,
-                                       std::vector<std::uint8_t> baseline,bool advance) const {
+                                       std::vector<std::uint8_t> baseline,bool advance,
+                                       std::optional<std::uint64_t> lastItemId) const {
     auto run=current(previous);
+    if (lastItemId) {
+        if (*lastItemId < run.lastItemId) throw std::runtime_error("Cannot reuse campaign item IDs");
+        run.lastItemId = *lastItemId;
+    }
     if (advance && run.completed>=campaignMissionCount) throw std::runtime_error("Campaign already completed");
     // Both the retry and reset images must be readable before replacing a good save.
     decodeCheckpoint(state);

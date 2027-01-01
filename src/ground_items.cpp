@@ -53,21 +53,14 @@ bool previewSphere(const Item& item,glm::vec3 halfExtents) {
     const float radius=glm::length((bounds.maximum-bounds.minimum)*.5f);
     return glm::all(glm::lessThan(glm::abs(halfExtents-glm::vec3(radius)),glm::vec3(1e-5f)));
 }
-std::optional<std::string> insertGroundItem(const GroundItem& entry, PlayerInventory& inventory, Weapons& weapons,
+bool insertGroundItem(const GroundItem& entry, PlayerInventory& inventory, Weapons& weapons,
     const ItemPlacement& destination) {
-    if (entry.weapon.has_value() != (entry.item.inventory().type == "weapon")) return {};
-    std::string itemId = entry.item.id();
-    if (inventory.owns(itemId)) {
-        if (!entry.item.inventory().stackable && !entry.item.inventory().liquidContainer) return {};
-        itemId = "ground_" + std::to_string(entry.id);
-        while (inventory.owns(itemId)) itemId += "_";
-    }
-    if (!inventory.insert(entry.item.renamed(itemId), entry.quantity, destination)) return {};
-    const auto& acquired = *inventory.find(itemId);
-    if (entry.weapon && !weapons.storeWeapon(acquired, *entry.weapon)) return {};
-    inventory.assignPickupShortcut(acquired);
+    if (entry.weapon.has_value() != (entry.item.inventory().type == "weapon")) return false;
+    if (!inventory.insert(entry.item, entry.quantity, destination)) return false;
+    if (entry.weapon && !weapons.storeWeapon(entry.item, *entry.weapon)) return false;
+    inventory.assignPickupShortcut(entry.item);
     weapons.syncAmmo(inventory);
-    return itemId;
+    return true;
 }
 }
 GroundItems::GroundItems(std::shared_ptr<PhysicsWorld> world, bool replica)
@@ -122,7 +115,16 @@ glm::vec3 GroundItems::boxSize(const Item& item, std::optional<WeaponItem> weapo
     if (weapon) return sizes_.at(weapon->slot);
     return {.16f,.08f,.12f};
 }
-std::uint64_t GroundItems::add(const Item& item, int quantity, std::optional<WeaponItem> weapon,
+std::uint64_t GroundItems::add(const Item& definition, int quantity, std::optional<WeaponItem> weapon,
+    glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
+    return place(instances_.create(definition), quantity, weapon, center, velocity, rotation, angularVelocity);
+}
+std::uint64_t GroundItems::splitOne(const Item& stack, glm::vec3 center) {
+    const auto id = add(stack, 1, {}, center);
+    entries_.back().sourceStack = stack.id();
+    return id;
+}
+std::uint64_t GroundItems::place(const Item& item, int quantity, std::optional<WeaponItem> weapon,
     glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
     const auto id = nextId_++;
     spawn(id,item,quantity,weapon,center,velocity,rotation,angularVelocity);
@@ -188,9 +190,9 @@ std::uint64_t GroundItems::addDropped(const Item& item, int quantity, std::optio
             size=bounds.maximum-bounds.minimum;
         }
         if (const auto drop=cars->cabinDrop(seat->car,seat->seat,size))
-            return add(item,quantity,weapon,drop->center,cars->pointVelocity(seat->car,drop->center),drop->rotation);
+            return place(item,quantity,weapon,drop->center,cars->pointVelocity(seat->car,drop->center),drop->rotation);
     }
-    return add(item,quantity,weapon,center);
+    return place(item,quantity,weapon,center);
 }
 bool GroundItems::drop(PlayerInventory& inventory, InventoryDrag& drag, Weapons& weapons,
     glm::vec3 feet, glm::vec3 forward, const CollisionWorld& collision, const VehicleSeatRef* seat) {
@@ -241,7 +243,7 @@ bool GroundItems::takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons
     const ItemPlacement& destination, glm::vec3 reachOrigin, bool gripped, bool reserved) {
     if (pending(id) || (reserved_.count(id) && !reserved)) return false;
     const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const auto& entry) { return entry.id == id; });
-    if (found == entries_.end() || inventory.held() || weapons.reloading()) return false;
+    if (found == entries_.end() || inventory.owns(found->item.id()) || inventory.held() || weapons.reloading()) return false;
     const auto index = std::size_t(found - entries_.begin());
     if (found->item.hasTag("furniture") && itemMassKg(found->item, found->quantity) > ObjectInteraction::maximumLiftMass)
         return false;
@@ -376,7 +378,7 @@ bool GroundItems::discard(Weapons& weapons, PlayerInventory& inventory, const Ca
         if (!collision.lineOfSight(camera.position(),center)) return false;
         InventoryDrag drag(inventory);
         if (inventory.owns(item.id()) && !drag.pickUp(item.id())) return false;
-        const auto groundId = add(withoutWallMount(item),0,{},center,velocity+camera.direction()*4.f,glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));
+        const auto groundId = place(withoutWallMount(item),0,{},center,velocity+camera.direction()*4.f,glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));
         if (drag.held()) drag.release();
         inventory.rememberGroundShortcut(item.id(), groundId);
         if (spraySlot(weapons.slot())) weapons.syncAmmo(inventory);
@@ -392,7 +394,7 @@ bool GroundItems::discard(Weapons& weapons, PlayerInventory& inventory, const Ca
     if (!drag.pickUp(item->id())) return false;
     const auto& weapon = weapons.state(slot);
     const auto itemId = item->id();
-    const auto groundId = add(withoutWallMount(*item), 0, WeaponItem{slot, weapon.loaded, weapon.readyAt}, center, velocity + camera.direction() * 12.5f + glm::vec3(0,2,0),
+    const auto groundId = place(withoutWallMount(*item), 0, WeaponItem{slot, weapon.loaded, weapon.readyAt}, center, velocity + camera.direction() * 12.5f + glm::vec3(0,2,0),
         glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))), {0,14,0});
     weapons.discard(slot);
     drag.release();
@@ -456,7 +458,7 @@ bool GroundItems::equipCrafted(Weapons& weapons,PlayerInventory& inventory,const
         inventory.assignPickupShortcut(item);
     }
     if (old && old->id()!=item.id() && !inventory.owns(old->id())) {
-        const auto dropped = add(withoutWallMount(*old),0,{},camera.position()+camera.direction()*.8f);
+        const auto dropped = place(withoutWallMount(*old),0,{},camera.position()+camera.direction()*.8f);
         inventory.rememberGroundShortcut(old->id(), dropped);
     }
     weapons=std::move(candidate);
@@ -477,7 +479,7 @@ bool GroundItems::equipImpl(Weapons& weapons, PlayerInventory& inventory, const 
         if (!inReach(index, camera.position() - glm::vec3(0,1.65f,0))) return false;
     }
     const auto entry = entries_[index];
-    if (!entry.weapon || pending(entry.id) || (reserved_.count(entry.id) && !reserved) ||
+    if (!entry.weapon || inventory.owns(entry.item.id()) || pending(entry.id) || (reserved_.count(entry.id) && !reserved) ||
         (bodies_.prop(index).grabbed() && !held)) return false;
     auto candidateInventory = inventory;
     auto candidateWeapons = weapons;
@@ -493,11 +495,10 @@ bool GroundItems::equipImpl(Weapons& weapons, PlayerInventory& inventory, const 
         if (!outgoing.pickUp(item->id()) || !outgoing.release() || !candidateWeapons.discard(slot)) return false;
     }
     const auto destination = pickupPlacement(candidateInventory, entry.item, entry.quantity);
-    if (!destination) return false;
-    const auto acquiredId = insertGroundItem(entry, candidateInventory, candidateWeapons, *destination);
-    if (!acquiredId || !candidateWeapons.equip(entry.weapon->slot, *acquiredId)) return false;
+    if (!destination || !insertGroundItem(entry, candidateInventory, candidateWeapons, *destination) ||
+        !candidateWeapons.equip(entry.weapon->slot, entry.item.id())) return false;
     if (dropped) {
-        const auto id = add(dropped->item, dropped->quantity, dropped->weapon, center, velocity,
+        const auto id = place(dropped->item, dropped->quantity, dropped->weapon, center, velocity,
             glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))));
         candidateInventory.rememberGroundShortcut(dropped->item.id(), id);
     }

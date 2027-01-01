@@ -83,7 +83,7 @@ void freehandStorageAndOrdinaryEquipment() {
     require(fixture.hand.store(fixture.interaction,fixture.ground,fixture.weapons) && !fixture.interaction.grabbing() &&
             !source.valid() && fixture.imported().custom(),"Returning a freehand crate to the drawer must acquire it as an item");
     const auto broom=*fixture.catalog.find("broom");
-    fixture.ground.add(broom,0,{},fixture.camera.position()+fixture.camera.direction());
+    fixture.ground.place(broom,0,{},fixture.camera.position()+fixture.camera.direction());
     const auto selected=fixture.weapons.slot();
     require(fixture.ground.equip(fixture.weapons,fixture.inventory,fixture.camera,fixture.collision,{}) && fixture.inventory.owns("broom") &&
             !fixture.inventory.find("broom")->custom() && fixture.inventory.find("broom")->inventory().height==6 && fixture.weapons.slot()==selected,

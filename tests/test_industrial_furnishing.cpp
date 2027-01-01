@@ -147,7 +147,9 @@ void compactAndUpper() {
 }
 std::map<std::string,viewer::BoxPose> placements(const Fixture& fixture) {
     std::map<std::string,viewer::BoxPose> result;
-    for (const auto& pose : fixture.items.poses()) result.emplace(pose.entry.item.id(),pose.body);
+    // Compare each prototype in spawn order. Separate worlds issue distinct instance IDs.
+    for (const auto& pose : fixture.items.poses())
+        result.emplace(pose.entry.item.prototype() + "_" + std::to_string(pose.entry.id), pose.body);
     return result;
 }
 void repeatable() {

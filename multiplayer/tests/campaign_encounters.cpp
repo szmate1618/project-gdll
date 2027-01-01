@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -500,11 +501,12 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     session.prepare(0,8);
     std::vector<glm::vec2> starts;
     for (std::size_t slot=0; slot<maxPlayers; ++slot) {
-        const auto before=session.lastItemId();
+        std::set<std::string> before;
+        for (const auto& pose:scene.groundItems->poses()) before.insert(pose.entry.item.id());
         const auto start=session.spawn(slot,true).feet;
         int pistols=0,shotguns=0;
         for (const auto& pose:scene.groundItems->poses()) {
-            if (!pose.entry.weapon || std::stoull(pose.entry.item.id())<=before) continue;
+            if (!pose.entry.weapon || before.count(pose.entry.item.id())) continue;
             const auto distance=glm::distance(pose.body.center,start);
             if (pose.entry.item.prototype()=="pistol" && distance<125) ++pistols;
             if (pose.entry.item.prototype()=="shotgun" && distance<100) ++shotguns;

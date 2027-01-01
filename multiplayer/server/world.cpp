@@ -263,6 +263,7 @@ std::uint32_t World::join(const std::string& characterName,const std::string& li
     player.undergrowth = viewer::UndergrowthEmitter(id);
     player.deployed = !missionOptions_.enabled;
     try {
+        if (!campaign_) scene_.groundItems->instances().issueLoadout(player.inventory, player.weapons);
         if (campaign_) {
             for (const auto& [otherId,other]:players_)
                 if (id!=otherId && other.key()==player.key()) throw std::runtime_error("Operator already in use");

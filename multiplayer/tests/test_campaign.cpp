@@ -125,6 +125,7 @@ void saveManagement(const std::filesystem::path& base) {
     saves.recordItems(updated,42);
     rejects([&] { saves.checkpoint(stale,{},{},false); });
     rejects([&] { saves.recordItems(updated,41); });
+    rejects([&] { saves.checkpoint(updated,{},{},false,41); });
     require(saves.read(first.id).lastItemId==42 && saves.read(other.id).lastItemId==0,
             "An old save rewound item IDs or counters leaked between runs");
     updated=saves.complete(first.id,0);
@@ -450,7 +451,7 @@ void savedWeaponCooldowns(const Options& options,const std::filesystem::path& di
             const auto place=viewer::pickupPlacement(player.inventory,spare,0);
             require(place && player.inventory.insert(spare,0,*place) &&
                     weapons.storeWeapon(spare,{1,7,clock.seconds()+.05}),"Could not stow a cooling spare");
-            scene.groundItems->add(scene.initialInventory.definition("pistol")->renamed("dropped"),0,
+            scene.groundItems->place(scene.initialInventory.definition("pistol")->renamed("dropped"),0,
                 viewer::WeaponItem{0,6,clock.seconds()+.25},player.controller.feet()+glm::vec3(0,.3f,1));
             world.closeSession();
 
@@ -742,9 +743,11 @@ void furnishedStarts(const Options& options,const std::filesystem::path& directo
                 weapons.equipped().itemId==knife->id(),"Cannot switch back to the starting knife");
     }
     const auto saved=CampaignSaves(directory).read(run);
-    require(saved.lastItemId==issued.size(),"Each physical item should advance the run counter once");
-    for (std::size_t n=1;n<=issued.size();++n)
-        require(issued.count(std::to_string(n)),"Campaign IDs did not share one sequence");
+    require(saved.lastItemId==issued.size(),"Every starting item must advance the saved run counter once");
+    for (const auto& pose : scene.groundItems->poses()) if (pose.entry.item.hasTag("furniture"))
+        require(issued.insert(pose.entry.item.id()).second,"New furniture reused a campaign item ID");
+    const auto furnishedSerial=scene.groundItems->instances().lastSerial();
+    require(furnishedSerial==issued.size(),"Kits and furniture must use the same sequence");
 
     // All eight starts have saved return points. The departing guest must
     // not lock the last clear house or leave their replacement without a knife.
@@ -757,7 +760,7 @@ void furnishedStarts(const Options& options,const std::filesystem::path& directo
     const auto* knife=newcomer.weapons.craftedItem();
     require(newcomer.deployed && glm::distance(newcomer.controller.feet(),starts.at(last))<.06f &&
             viewer::isKnife(knife) && !issued.count(knife->id()) && newcomer.inventory.hotbar()[1]==knife->id() &&
-            scene.groundItems->count()==ground && CampaignSaves(directory).read(run).lastItemId==saved.lastItemId+1,
+            scene.groundItems->count()==ground && CampaignSaves(directory).read(run).lastItemId==furnishedSerial+1,
             "Reusing the last free house must issue just one new personal knife");
 
     // Both houses are now used and empty, but only the host plans to return
@@ -772,7 +775,7 @@ void furnishedStarts(const Options& options,const std::filesystem::path& directo
     require(world.players().at(late).deployed && world.players().at(host).deployed &&
             glm::distance(world.players().at(late).controller.feet(),starts.at(walker))<.06f &&
             glm::distance(world.players().at(host).controller.feet(),starts.at(host))<.06f &&
-            scene.groundItems->count()==ground && CampaignSaves(directory).read(run).lastItemId==saved.lastItemId+2,
+            scene.groundItems->count()==ground && CampaignSaves(directory).read(run).lastItemId==furnishedSerial+2,
             "A reusable house was available away from the host's return point");
 }
 void roundtrip(const Message& message) {
@@ -1685,7 +1688,8 @@ int main(int argc,char** argv) {
             };
             const auto priorGear=scene.groundItems->count();
             const auto starter=players.at(a).inventory.hotbar()[1];
-            const auto initialSerial=saves.read(run.id).lastItemId;
+            // Visiting the houses after deployment also issued furniture.
+            const auto initialSerial=scene.groundItems->instances().lastSerial();
             players.at(a).vitals.applyDamage(.12f,viewer::InjuryBodyPart::LeftForearm);
             const auto injury=players.at(a).vitals.health();
             retreat();
@@ -1712,10 +1716,11 @@ int main(int argc,char** argv) {
             change(b,"two");
             require(world.missionStatus(b).operatorId=="three","A player could reselect a dead operator");
             const auto priorDrops=scene.groundItems->count();
+            const auto beforeReplacement=scene.groundItems->instances().lastSerial();
             start();
             const auto retry=observed(world,b);
             require(retry.equippedCrafted && retry.equippedCrafted->prototype=="hunting_knife" &&
-                saves.read(run.id).lastItemId==initialSerial+1 && scene.groundItems->count()==priorDrops,
+                saves.read(run.id).lastItemId==beforeReplacement+1 && scene.groundItems->count()==priorDrops,
                 "A new operator needs a fresh knife without restocking an occupied house");
             require(retry.health==1 && !retry.damageEvents && retry.medical && retry.medical->injuries().empty() &&
                 retry.attributes.baseStats().healthRegeneration==viewer::PlayerAttributes::defaults.healthRegeneration,
@@ -1797,7 +1802,7 @@ int main(int argc,char** argv) {
             require(scene.groundItems->totalCount()==prior+dropsPerRun,"The retired shortcut collected supplies");
             roundtrip(world.snapshot(a));
             const auto previousCache=collectAndUseSupplies(world,a,players.at(a),scene,true);
-            const auto cacheSerial=saves.read(run.id).lastItemId;
+            const auto cacheSerial=scene.groundItems->instances().lastSerial();
             require(scene.groundItems->totalCount()==prior+dropsPerRun-6,"The server did not collect six individual firearms");
             checkLootedSnapshot(world.snapshot(a),a);
             auto& controller=players.at(a).controller;

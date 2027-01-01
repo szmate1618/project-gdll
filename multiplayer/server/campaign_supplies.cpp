@@ -132,7 +132,7 @@ void CampaignSession::prepareSupplies(bool resume) {
         const auto center=site.point(up*(size.y*.5f));
         for (const auto& contact:scene_.collision->contacts(viewer::CollisionBox{center,size*.5f,site.rotation}))
             if (!contact.terrain && contact.depth>0) throw std::runtime_error("Obstructed campaign crate");
-        items.add(crate,0,{},center,{},site.rotation);
+        items.place(crate,0,{},center,{},site.rotation);
 
         const auto lid=makeItem(prototype+"_lid");
         const auto lidSize=modelSize(lid);
@@ -141,14 +141,14 @@ void CampaignSession::prepareSupplies(bool resume) {
             const auto radius=[](glm::vec3 s) { return glm::length(glm::vec2(s.x,s.z))*.5f; };
             const float distance=radius(size)+radius(lidSize)+.1f;
             const auto ground=footing(p+glm::vec2(distance,sample(.4f)),sample(glm::pi<float>()));
-            items.add(lid,0,{},ground.point(up*(lidSize.y*.5f)),{},ground.rotation);
+            items.place(lid,0,{},ground.point(up*(lidSize.y*.5f)),{},ground.rotation);
         } else {
             // Above the last falling item, with one corner overhanging the rim.
             const float side=prototype==firearms ? 1.f : -1.f;
             const float releaseHeight=size.y+(prototype==firearms?.66f:.44f)+lidSize.y*.5f;
             const auto offset=glm::vec3(side*size.x*(.22f+sample(.04f)),releaseHeight,sample(size.z*.12f));
             const auto turn=glm::angleAxis(side*(.4f+sample(.15f)),up);
-            items.add(lid,0,{},site.point(offset),{},site.rotation*turn);
+            items.place(lid,0,{},site.point(offset),{},site.rotation*turn);
         }
     }
 
@@ -182,7 +182,7 @@ void CampaignSession::prepareSupplies(bool resume) {
         offset.y+=size.y;
         const auto position=site.point(offset);
         const auto rotation=site.rotation*glm::angleAxis(yaw,up)*glm::quat(glm::vec3(sample(.12f),0,sample(.12f)))*supply.rotation;
-        items.add(makeItem(supply.prototype).withTag(supplies_[i].tag),supply.quantity,supply.weapon,position,{},rotation);
+        items.place(makeItem(supply.prototype).withTag(supplies_[i].tag),supply.quantity,supply.weapon,position,{},rotation);
     }
 }
 } // namespace multiplayer

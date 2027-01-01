@@ -361,8 +361,7 @@ private:
 
     Candidate spawn(Candidate candidate) {
         const auto& definition = furnitureItem(candidate.kind);
-        auto instance = definition.renamed(definition.prototype()+"_"+std::to_string(identity_)+"_"+std::to_string(count_));
-        if (candidate.mounted) instance = instance.withTag("wall_mounted");
+        auto instance = candidate.mounted ? definition.withTag("wall_mounted") : definition;
         const auto bounds = collisionBoxBounds(candidate.box,.5f);
         scene_.ensureNear(bounds.first,bounds.second);
         items_.add(instance,0,{},candidate.box.center,{},candidate.box.rotation);

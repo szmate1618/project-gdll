@@ -193,10 +193,9 @@ bool InteriorPropPlacement::fits(Candidate& candidate,bool floorSupport,std::siz
 }
 InteriorPropPlacement::Candidate InteriorPropPlacement::spawn(Candidate candidate) {
     const auto& definition=furnitureItem(candidate.kind);
-    auto item=definition.renamed(definition.prototype()+"_"+std::to_string(identity_)+"_"+std::to_string(count_));
     const auto bounds=collisionBoxBounds(candidate.box,.5f);
     scene_.ensureNear(bounds.first,bounds.second);
-    items_.add(item,0,{},candidate.box.center,{},candidate.box.rotation);
+    items_.add(definition,0,{},candidate.box.center,{},candidate.box.rotation);
     candidate.reservation=occupied_.size(); occupied_.push_back(candidate.box); ++count_;
     return candidate;
 }

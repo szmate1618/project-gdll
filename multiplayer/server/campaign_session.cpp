@@ -4,7 +4,6 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace multiplayer {
 namespace {
@@ -18,7 +17,7 @@ void placeHouseGun(viewer::GroundItems& items,const viewer::Item& gun,const view
     const auto axes=glm::mat3_cast(tool.rotation);
     const auto rotation=glm::quat_cast(glm::mat3(axes[2],axes[0],axes[1]));
     const viewer::WeaponItem loaded{viewer::nativeWeaponSlot(gun).value(),gun.gameplay().magazineCapacity,0};
-    items.add(gun,0,loaded,center,{},rotation);
+    items.place(gun,0,loaded,center,{},rotation);
 }
 }
 viewer::Item CampaignSession::makeItem(const std::string& prototype) {
@@ -27,9 +26,7 @@ viewer::Item CampaignSession::makeItem(const std::string& prototype) {
     auto item=*definition;
     if (prototype=="hunting_knife") item=item.withCrafting(item.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})});
     if (prototype=="reference_axe") item=item.withCrafting(item.inventory().model,{viewer::modelYMeleeGrip()});
-    if (lastItemId_==std::numeric_limits<std::uint64_t>::max())
-        throw std::runtime_error("Campaign item IDs exhausted");
-    return item.renamed(std::to_string(++lastItemId_));
+    return scene_.groundItems->instances().create(item);
 }
 
 void CampaignSession::capture(CampaignCheckpoint& state) const {
@@ -127,8 +124,8 @@ CampaignSpawn CampaignSession::spawn(std::size_t slot,bool newOperator,const std
         if (config_.neighborWeapons)
             guns=std::array{makeItem("pistol"),makeItem("pistol"),makeItem("shotgun")};
         if (beforeIssue) beforeIssue();
-        scene_.groundItems->add(tool,0,{},house.tool.center,{},house.tool.rotation);
-        if (spray) scene_.groundItems->add(*spray,0,{},house.spray);
+        scene_.groundItems->place(tool,0,{},house.tool.center,{},house.tool.rotation);
+        if (spray) scene_.groundItems->place(*spray,0,{},house.spray);
         if (guns) {
             const auto& pair=gunHouses_.at(slot);
             for (std::size_t i=0;i<pair.size();++i)
@@ -140,9 +137,9 @@ CampaignSpawn CampaignSession::spawn(std::size_t slot,bool newOperator,const std
     } else if (mission_==2) {
         const auto gun=makeItem("submachine_gun"), rounds=makeItem("smg_rounds"), knife=makeItem("hunting_knife");
         if (beforeIssue) beforeIssue();
-        scene_.groundItems->add(gun,0,viewer::WeaponItem{1,30,0},feet+glm::vec3(0,.3f,.7f));
-        scene_.groundItems->add(rounds,60,{},feet+glm::vec3(.4f,.3f,.7f));
-        scene_.groundItems->add(knife,0,{},feet+glm::vec3(-.4f,.3f,.7f));
+        scene_.groundItems->place(gun,0,viewer::WeaponItem{1,30,0},feet+glm::vec3(0,.3f,.7f));
+        scene_.groundItems->place(rounds,60,{},feet+glm::vec3(.4f,.3f,.7f));
+        scene_.groundItems->place(knife,0,{},feet+glm::vec3(-.4f,.3f,.7f));
     }
     initializedStarts_.set(slot);
     return result;

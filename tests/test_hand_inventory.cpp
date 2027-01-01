@@ -224,7 +224,7 @@ int main() {
             craftHand.finishCraftingPlacement(craftInteraction,craftGround,craftWeapons);
             craftHand.update(0,craftCamera,craftInteraction,boxes,craftGround,craftWeapons,collision);
             require(!craftHand.active() && craftInteraction.grabbing() && craftGround.count() == 1 &&
-                    craftGround.poses()[0].entry.quantity == 1,
+                    craftGround.poses()[0].entry.quantity == 1 && craftGround.poses()[0].entry.item.id() != "nails",
                     "A same-frame drag release must immediately park exactly one nail");
             const auto parked = craftInteraction.heldProp()->center();
             for (int frame=0;frame<60;++frame) physics->step(1.f/60);
@@ -242,7 +242,7 @@ int main() {
             require(craftHand.store(craftInteraction,craftGround,craftWeapons) &&
                     craftInventory.quantity("nails") == quantity && craftGround.count() == 0,
                     "Returning an active single-nail preview must restore exactly one nail");
-            const auto broom = craftGround.add(*craftInventory.find("broom"),0,{},parked);
+            const auto broom = craftGround.place(*craftInventory.find("broom"),0,{},parked);
             require(craftInteraction.grip(craftCamera,boxes,*craftGround.prop(broom)), "Could not grip broom for rejected craft store");
             require(!fullHand.store(craftInteraction,craftGround,craftWeapons) && craftInteraction.grabbing(),
                     "A rejected crafting store must retain the suspended grip");
@@ -260,7 +260,7 @@ int main() {
             const auto model=starting.find("broom")->inventory().model;
             const viewer::ItemGrip grip{{.025f,.3f,-.015f},glm::angleAxis(.5f,glm::vec3(0,1,0))};
             const auto custom=starting.find("broom")->withCrafting(model,{grip}).renamed("crafted_world_pickup");
-            const auto id=customGround.add(custom,0,{},camera.position()+camera.direction()*.7f);
+            const auto id=customGround.place(custom,0,{},camera.position()+camera.direction()*.7f);
             require(customInteraction.grip(camera,boxes,*customGround.prop(id)),"Could not grip a world custom item");
             require(customHand.pickUp(customInteraction,customGround,customWeapons,camera,collision) &&
                     !customInteraction.grabbing() && customGround.count()==0 && customWeapons.slot()==viewer::craftedSlot &&

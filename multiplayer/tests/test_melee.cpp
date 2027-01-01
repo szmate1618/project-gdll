@@ -543,7 +543,7 @@ void thrustAuthority(const Options& options) {
         auto& player=const_cast<ServerPlayer&>(world.players().at(id));
         player.vitals.attributes().setUpperBodyMuscleMass(.5f);
         if (slot==viewer::craftedSlot) {
-            const auto* reference=player.inventory.find("reference_axe");
+            const auto* reference=player.inventory.definition("reference_axe");
             require(reference && player.weapons.equipCrafted(reference->withCrafting(
                 reference->inventory().model,{viewer::modelYMeleeGrip()}).renamed("thrust_fixture")),
                 "Thrust fixture must equip a gripped crafted item");
@@ -611,7 +611,7 @@ void thrustAuthority(const Options& options) {
     }
 }
 void equipPhysicalAxe(ServerPlayer& player) {
-    const auto* reference = player.inventory.find("reference_axe");
+    const auto* reference = player.inventory.definition("reference_axe");
     // Keep this gripped fixture distinct from the ungripped inventory prototype.
     require(reference && player.weapons.equipCrafted(
                 reference->withCrafting(reference->inventory().model, {viewer::modelYMeleeGrip()}).renamed("velocity_fixture_axe")),

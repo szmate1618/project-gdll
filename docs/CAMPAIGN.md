@@ -179,8 +179,10 @@ Broken windows keep their hinge angles and impact details. When you reopen
 a campaign or reset a mission, glass fragments are already settled on nearby
 surfaces. Fresh breaks still animate for players in the live session.
 
-The run header records `last_item_id`. The server issues consecutive
-numbers across all campaign kits and supplies, including crates and lids.
+The run header records the highest saved item serial in `last_item_id`.
+All new items share that sequence, including kits, supplies, furniture and
+crafted items. Each new server session also contributes a random world
+identifier to every [new item ID](INVENTORY.md#item-identity-and-replication).
 Each item keeps its prototype, so several hunting knives can share a model
 and still have separate shortcuts. Picking up, dropping or restoring an item
 preserves its ID. Resetting the mission restores the original items and leaves

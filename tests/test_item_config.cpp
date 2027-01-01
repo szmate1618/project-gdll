@@ -126,7 +126,7 @@ void ammoDefinitionsAndStacks() {
         fixture.inventory("[weapons]\n[equipment.roof]\nitem='canopy'\n");
         const auto contents=viewer::loadInventoryContents(fixture.root);
         const auto& item=contents.owned.at("roof");
-        require(item.inventory().type=="equipment" && item.prototype()=="roof" && item.gameplay().id.empty() &&
+        require(item.inventory().type=="equipment" && item.id()=="roof" && item.prototype()=="canopy" && item.gameplay().id.empty() &&
                 item.inventory().acoustics=="canopy" && !item.inventory().stackable,
                 "Equipment aliases must retain starting-instance identity and their shared physical definition");
         fixture.inventory("[weapons]\n[equipment.'bad/id']\nitem='canopy'\n");
@@ -137,7 +137,7 @@ void ammoDefinitionsAndStacks() {
         "[ammo.empty]\nitem='pistol_rounds'\nquantity=0\n");
     const auto inventory = viewer::loadInventoryContents(fixture.root);
     const auto& stack = inventory.owned.at("first");
-    require(stack.id() == "first" && stack.gameplay().id.empty() && stack.inventory().type == "ammo" &&
+    require(stack.id() == "first" && stack.prototype() == "pistol_rounds" && stack.gameplay().id.empty() && stack.inventory().type == "ammo" &&
         stack.inventory().ammoType == "pistol_rounds" && stack.inventory().stackable && stack.inventory().maxStack == 60,
         "Ammo stack must retain its unique ID, ammo type and stack limit without weapon gameplay");
     require(inventory.owned.at("empty").id() == "empty" && inventory.quantities.at("empty") == 0 &&

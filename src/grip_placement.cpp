@@ -11,7 +11,6 @@
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
-#include <chrono>
 #include <map>
 #include <limits>
 #include <set>
@@ -208,10 +207,10 @@ struct GripPlacement::Impl {
             const auto footprint=estimateItemFootprint(itemModelFootprintPoints(model),items.storageCellsPerMetre_);
             item=item.withFootprint(footprint.width,footprint.height);
         }
-        if (!base.crafted()) item=item.renamed("crafted_"+std::to_string(std::chrono::system_clock::now().time_since_epoch().count())+"_"+std::to_string(next++));
+        if (!base.crafted() || bodies.size()!=1) item=items.instances().create(item);
         // Validate and publish the durable definition before replacing any body.
         saveCraftedItem(saveDirectory/(item.id()+".toml"),item);
-        const auto id=items.add(item,0,{},origin+q*center,{},q);
+        const auto id=items.place(item,0,{},origin+q*center,{},q);
         world->parkCraftingProp(items.prop(id)->body());
         for (const auto old:groundIds) items.erase(old);
         for (const auto index:ordinary) boxes->retire(index);

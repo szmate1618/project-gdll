@@ -249,7 +249,7 @@ bool World::saveCampaign(bool advance) {
             disk.deployedCount=disk.issued=disk.collected=0;
         }
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,
-            encodeCheckpoint(disk),advance || won_ ? std::vector<std::uint8_t>{} : baseline_,advance);
+            encodeCheckpoint(disk),advance || won_ ? std::vector<std::uint8_t>{} : baseline_,advance,campaign_->lastItemId());
         if (savePending_) missionNotice_="Progress saved.";
         savePending_=campaignCompletionPending_=false;
         return true;
@@ -284,7 +284,7 @@ void World::closeSession() {
 void World::resetMission() {
     try {
         auto restored=restoreCheckpoint(baseline_);
-        campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,baseline_,{},false);
+        campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,baseline_,{},false,campaign_->lastItemId());
         checkpoint_=std::move(restored);
         held_=liveWorld_=false;
         retryHint_.clear();

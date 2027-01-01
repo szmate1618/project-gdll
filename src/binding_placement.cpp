@@ -81,7 +81,6 @@ struct BindingPlacement::Impl {
     std::map<BodyKey,BodyKey> owners; // One live pulling preview per movable body.
     std::vector<Connection> ties;
     std::vector<Marker> markers;
-    std::uint64_t nextMarker=1;
     std::vector<glm::vec3> lines;
 
     Impl(GroundItems& ground,std::shared_ptr<PhysicsWorld> simulation)
@@ -287,8 +286,7 @@ struct BindingPlacement::Impl {
             const auto outward=glm::normalize(vector(closest.normal));
             const auto point=vector(closest.point)+outward*(part.size.y*.5f);
             const auto q=markerRotation(outward);
-            const auto name="binding_"+std::to_string(nextMarker++);
-            const auto item=sourceItem.withModel(model).withTag("binding_marker").withFootprint(1,1).renamed(name);
+            const auto item=sourceItem.withModel(model).withTag("binding_marker").withFootprint(1,1);
             const auto marker=items.add(item,0,{},point,{},q);
             try {
                 const auto body=items.prop(marker)->body();

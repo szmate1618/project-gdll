@@ -97,7 +97,8 @@ void shelterAndHandling() {
     const auto target=fixture.canopy().panels.front().center;
     camera.setPosition(target+glm::vec3(0,.7f,0)); camera.setOrientation(-90,-89);
     require(fixture.items.pickUp(weapons,inventory,camera,fixture.collision),"G pickup must retrieve an articulated canopy through any panel");
-    require(inventory.owns("canopy") && fixture.items.count()==2,"Retrieval must remove all plates while preserving both stakes");
+    require(inventory.owns(pose.entry.item.id()) && fixture.items.count()==2,
+            "Retrieval must keep the draped canopy's ID, remove all plates and preserve both stakes");
 }
 void suspendedCanopyFollowsGrip() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);

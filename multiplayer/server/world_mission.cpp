@@ -94,6 +94,7 @@ void World::prepareMission() {
         if (!campaign_) {
             player.vitals={};
             player.weapons=scene_.initialWeapons; player.inventory=scene_.initialInventory;
+            scene_.groundItems->instances().issueLoadout(player.inventory, player.weapons);
         }
         player.weaponSwitch={}; player.weaponReload={};
         player.kick = {};

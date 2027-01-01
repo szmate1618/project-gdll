@@ -1,3 +1,4 @@
+#include "starting_items.hpp"
 #include "vehicle_access_fixture.hpp"
 #include "zombie_active_attack_fixture.hpp"
 #include "zombie_replication_fixture.hpp"
@@ -166,31 +167,32 @@ void landingInjuries(const Options& options) {
                 wound.bodyPart() == (fracture ? viewer::InjuryBodyPart::RightLowerLeg : viewer::InjuryBodyPart::RightAnkle) &&
                 wound.modifiers().swelling, "The owner must receive the correct landing injury");
 
+        const auto ids = test::startingItems(scene.initialInventory, player.inventory);
         Command treatment; treatment.sequence = 1;
         viewer::InventoryDragAction action;
         action.kind = viewer::InventoryDragActionKind::TreatInjury;
         action.injury = wound.id();
-        action.item = "splints";
+        action.item = ids.at("splints");
         treatment.inventoryActions.push_back(action);
         world.submit(id, Commands{{treatment}});
         world.step();
         const auto splinted = wire(world.snapshot(id)).players.front();
         require(splinted.movement.injuryMovement.speed > state.movement.injuryMovement.speed &&
-                splinted.movement.injuryMovement.speed < 1 && player.inventory.quantity("splints") == 1,
+                splinted.movement.injuryMovement.speed < 1 && player.inventory.quantity(ids.at("splints")) == 1,
                 "A splint alone should ease the limp without eliminating all penalties");
         ++treatment.sequence;
         treatment.inventoryActions.clear();
-        for (const auto* item : {"painkillers", "bandages", "splints"}) {
+        for (const auto& item : {ids.at("painkillers"), ids.at("bandages"), ids.at("splints")}) {
             action.item = item;
-            action.injury = action.item == "painkillers" ? 0 : wound.id();
+            action.injury = action.item == ids.at("painkillers") ? 0 : wound.id();
             treatment.inventoryActions.push_back(action);
         }
         world.submit(id, Commands{{treatment}});
         world.step();
         const auto after = wire(world.snapshot(id)).players.front();
         require(after.medical && after.medical->injuries().size() == 1 &&
-                player.inventory.quantity("splints") == 1 && player.inventory.quantity("painkillers") == 2 &&
-                player.inventory.quantity("bandages") == 4 && after.damageEvents == 1 &&
+                player.inventory.quantity(ids.at("splints")) == 1 && player.inventory.quantity(ids.at("painkillers")) == 2 &&
+                player.inventory.quantity(ids.at("bandages")) == 4 && after.damageEvents == 1 &&
                 after.movement.injuryMovement.speed > splinted.movement.injuryMovement.speed,
                 "Only effective treatments should consume supplies and relieve the limp");
         const auto& treated = after.medical->injuries().front();

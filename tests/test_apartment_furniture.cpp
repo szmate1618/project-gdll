@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <queue>
 #include <set>
 #include <stdexcept>
@@ -119,11 +118,6 @@ void demandAndPersistence(int storeys) {
     require(fixture.furnish({observerInside(fixture.plan(),*restored)})>0,"A mission reset must permit fresh contents in the observed flat");
 }
 
-std::map<std::string,viewer::BoxPose> capture(const Fixture& fixture) {
-    std::map<std::string,viewer::BoxPose> result;
-    for (const auto& pose : fixture.items.poses()) require(result.emplace(pose.entry.item.id(),pose.body).second,"Flat furniture IDs must remain unique");
-    return result;
-}
 void activationOrder() {
     Fixture first(8), second(8);
     const auto& low=first.plan().apartments.front();
@@ -131,13 +125,20 @@ void activationOrder() {
     const auto a=observerInside(first.plan(),low), b=observerInside(first.plan(),high);
     first.furnish({a}); first.furnish({b});
     second.furnish({b}); second.furnish({a});
-    const auto expected=capture(first), actual=capture(second);
+    const auto expected=first.items.poses();
+    auto actual=second.items.poses();
     require(expected.size()==actual.size() && !expected.empty(),"Opposite activation orders must furnish the same two flats");
-    for (const auto& [id,pose] : expected) {
-        const auto found=actual.find(id);
-        require(found!=actual.end() && glm::distance(pose.center,found->second.center)<.0001f &&
-            std::abs(glm::dot(pose.rotation,found->second.rotation))>.99999f,
-            "Per-flat seeds must preserve furniture poses and identities independently of activation order: "+id);
+    std::set<std::string> ids;
+    for (const auto& pose : expected) {
+        const auto found=std::find_if(actual.begin(),actual.end(),[&](const auto& candidate) {
+            return pose.entry.item.prototype()==candidate.entry.item.prototype() &&
+                glm::distance(pose.body.center,candidate.body.center)<.0001f &&
+                std::abs(glm::dot(pose.body.rotation,candidate.body.rotation))>.99999f;
+        });
+        require(found!=actual.end(),"Per-flat seeds must preserve furniture types and poses independently of activation order");
+        require(ids.insert(pose.entry.item.id()).second && ids.insert(found->entry.item.id()).second,
+                "Distinct physical furniture must have unique IDs even across worlds with the same seed");
+        actual.erase(found);
     }
 }
 

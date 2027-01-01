@@ -1,3 +1,4 @@
+#include "starting_items.hpp"
 #include "server/world.hpp"
 #include "client/snapshots.hpp"
 #include "sleep_plan.hpp"
@@ -197,13 +198,16 @@ void sleepSupplies(const char* map) {
     Scene scene(options); scene.dayNight = {12, 120};
     World world(scene);
     const auto sleeper = world.join(), optedOut = world.join(), guard = world.join();
+    std::map<std::uint32_t, std::string> vestStacks;
     for (auto id : {sleeper, optedOut, guard}) {
         auto& player = const_cast<ServerPlayer&>(world.players().at(id));
         auto& inventory = player.inventory;
-        require(inventory.consume("molotovs_1", 1) && inventory.consume("pistol_rounds_1", 60),
+        const auto ids = test::startingItems(scene.initialInventory, inventory);
+        vestStacks.emplace(id, ids.at("pistol_rounds_1"));
+        require(inventory.consume(ids.at("molotovs_1"), 1) && inventory.consume(vestStacks.at(id), 60),
                 "Could not set up a depleted vest");
         auto placements = inventory.placements();
-        placements.at("pistol_rounds_2") = {"backpack/tactical_backpack/front_utility", 1, 0};
+        placements.at(ids.at("pistol_rounds_2")) = {"backpack/tactical_backpack/front_utility", 1, 0};
         require(inventory.synchronizePlacements(placements), "Could not move reserve ammo to the backpack");
         player.weapons.syncAmmo(inventory);
     }
@@ -219,7 +223,7 @@ void sleepSupplies(const char* map) {
     submit(optedOut, Kind::Accept, revision, false);
     submit(guard, Kind::Guard, revision, true);
     for (int i = 0; i < 10; ++i) world.step();
-    require(world.snapshot(sleeper).sleepPlan.sleeping && world.players().at(sleeper).inventory.quantity("pistol_rounds_1") == 0,
+    require(world.snapshot(sleeper).sleepPlan.sleeping && world.players().at(sleeper).inventory.quantity(vestStacks.at(sleeper)) == 0,
             "A pending or incomplete sleep should not move supplies");
     for (int i = 0; i < 200 && world.simulationRate() > 1; ++i) world.step();
     require(world.snapshot(sleeper).sleepPlan.wakeReason == viewer::SleepWakeReason::Rested, "Sleep did not complete");
@@ -229,7 +233,7 @@ void sleepSupplies(const char* map) {
         auto replica = scene.initialInventory;
         require(owner != snapshot.players.end() && owner->inventoryState &&
                 applyInventory(replica, scene.initialInventory, *owner->inventoryState) &&
-                replica.quantity("pistol_rounds_1") == (id == sleeper ? 60 : 0) && replica.ammoCount("pistol_rounds") == 60,
+                replica.quantity(vestStacks.at(id)) == (id == sleeper ? 60 : 0) && replica.ammoCount("pistol_rounds") == 60,
                 "Only the opted-in sleeper should receive existing backpack supplies in the vest");
     }
 }
@@ -243,10 +247,13 @@ void sleepTreatment(const char* map) {
     auto& sleeper = const_cast<ServerPlayer&>(world.players().at(first));
     auto& guard = const_cast<ServerPlayer&>(world.players().at(second));
     auto& optedOut = const_cast<ServerPlayer&>(world.players().at(third));
+    const auto sleeperIds = test::startingItems(scene.initialInventory, sleeper.inventory);
+    const auto guardIds = test::startingItems(scene.initialInventory, guard.inventory);
+    const auto optedOutIds = test::startingItems(scene.initialInventory, optedOut.inventory);
     sleeper.vitals.applyDamage(.2f, viewer::InjuryBodyPart::LeftHand);
     sleeper.vitals.applyDamage(.2f, viewer::InjuryBodyPart::RightKnee);
     guard.vitals.applyDamage(.3f, viewer::InjuryBodyPart::RightHand);
-    guard.inventory.setQuantity("painkillers", 1);
+    guard.inventory.setQuantity(guardIds.at("painkillers"), 1);
     optedOut.vitals.applyDamage(.04f, viewer::InjuryBodyPart::LeftFoot);
     const auto send = [&](std::uint32_t id, unsigned seq, Kind kind, bool treat = true) {
         Command command; command.sequence = seq;
@@ -256,30 +263,30 @@ void sleepTreatment(const char* map) {
     };
     send(first, 1, Kind::Suggest);
     send(third, 1, Kind::Accept, false);
-    require(sleeper.inventory.quantity("bandages") == 4 && sleeper.inventory.quantity("painkillers") == 3,
+    require(sleeper.inventory.quantity(sleeperIds.at("bandages")) == 4 && sleeper.inventory.quantity(sleeperIds.at("painkillers")) == 3,
             "Proposing and waiting for another player consumed supplies");
     send(second, 1, Kind::Accept);
-    require(world.simulationRate() == 1 && sleeper.inventory.quantity("bandages") == 4 &&
-            guard.inventory.quantity("bandages") == 4 && sleeper.inventory.quantity("painkillers") == 3,
+    require(world.simulationRate() == 1 && sleeper.inventory.quantity(sleeperIds.at("bandages")) == 4 &&
+            guard.inventory.quantity(guardIds.at("bandages")) == 4 && sleeper.inventory.quantity(sleeperIds.at("painkillers")) == 3,
             "One blocked player should prevent all spending and sleep");
     send(second, 2, Kind::Guard);
-    require(world.snapshot(first).sleepPlan.asleep(first) && sleeper.inventory.quantity("bandages") == 2 &&
-            sleeper.inventory.quantity("painkillers") == 2 && sleeper.inventory.quantity("splints") == 2 &&
+    require(world.snapshot(first).sleepPlan.asleep(first) && sleeper.inventory.quantity(sleeperIds.at("bandages")) == 2 &&
+            sleeper.inventory.quantity(sleeperIds.at("painkillers")) == 2 && sleeper.inventory.quantity(sleeperIds.at("splints")) == 2 &&
             !sleeper.vitals.bleeding() && guard.vitals.bleeding() && optedOut.vitals.bleeding(),
             "Only the opted-in sleeper should receive dressings and one dose at sleep onset");
     send(second, 3, Kind::Accept);
-    require(world.snapshot(first).sleepPlan.guarding(second) && guard.inventory.quantity("bandages") == 4 &&
-            guard.inventory.quantity("painkillers") == 1 && !guard.vitals.healthState().painRelief(),
+    require(world.snapshot(first).sleepPlan.guarding(second) && guard.inventory.quantity(guardIds.at("bandages")) == 4 &&
+            guard.inventory.quantity(guardIds.at("painkillers")) == 1 && !guard.vitals.healthState().painRelief(),
             "A guard with too few doses must remain awake without spending any supplies");
-    guard.inventory.setQuantity("painkillers", 2);
+    guard.inventory.setQuantity(guardIds.at("painkillers"), 2);
     send(second, 4, Kind::Accept);
-    require(world.snapshot(first).sleepPlan.asleep(second) && guard.inventory.quantity("painkillers") == 0 &&
-            !guard.vitals.bleeding() && guard.inventory.quantity("splints") == 2 &&
+    require(world.snapshot(first).sleepPlan.asleep(second) && guard.inventory.quantity(guardIds.at("painkillers")) == 0 &&
+            !guard.vitals.bleeding() && guard.inventory.quantity(guardIds.at("splints")) == 2 &&
             guard.vitals.healthState().painkillerDoses().size() == 2,
             "A guard joining late should use only the necessary early supplies");
     send(first, 2, Kind::Cancel);
-    require(world.simulationRate() == 1 && sleeper.inventory.quantity("splints") == 2 &&
-            guard.inventory.quantity("splints") == 2 && sleeper.inventory.quantity("painkillers") == 2,
+    require(world.simulationRate() == 1 && sleeper.inventory.quantity(sleeperIds.at("splints")) == 2 &&
+            guard.inventory.quantity(guardIds.at("splints")) == 2 && sleeper.inventory.quantity(sleeperIds.at("painkillers")) == 2,
             "An interrupted sleep must keep initial care and skip wake-up care");
 
     send(first, 3, Kind::Suggest);
@@ -288,10 +295,10 @@ void sleepTreatment(const char* map) {
     require(world.simulationRate() > 1, "A still-active dose must allow sleep without a second dose");
     for (int i = 0; i < 200 && world.simulationRate() > 1; ++i) world.step();
     require(world.snapshot(first).sleepPlan.wakeReason == viewer::SleepWakeReason::Rested &&
-            sleeper.inventory.quantity("splints") == 0 && sleeper.inventory.quantity("painkillers") == 1 &&
+            sleeper.inventory.quantity(sleeperIds.at("splints")) == 0 && sleeper.inventory.quantity(sleeperIds.at("painkillers")) == 1 &&
             sleeper.vitals.healthState().painkillerDoses().size() == 2 &&
-            guard.inventory.quantity("splints") == 2 && optedOut.inventory.quantity("splints") == 2 &&
-            optedOut.inventory.quantity("painkillers") == 3,
+            guard.inventory.quantity(guardIds.at("splints")) == 2 && optedOut.inventory.quantity(optedOutIds.at("splints")) == 2 &&
+            optedOut.inventory.quantity(optedOutIds.at("painkillers")) == 3,
             "Only opted-in sleepers should receive splints and a single additional dose on waking");
 }
 void server(const char* map) {
@@ -300,7 +307,7 @@ void server(const char* map) {
     Scene scene(options); World world(scene);
     const auto first = world.join(), second = world.join();
     Command command; command.sequence = 1; command.sleepAction = viewer::SleepAction{viewer::SleepActionKind::Suggest, 0, 240};
-    for (const auto& [item, definition] : scene.initialInventory.items()) {
+    for (const auto& [item, definition] : world.players().at(first).inventory.items()) {
         (void)definition;
         command.inventoryActions.push_back({viewer::InventoryDragActionKind::PickUp,item,""});
     }

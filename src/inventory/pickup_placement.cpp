@@ -35,9 +35,6 @@ std::optional<ItemPlacement> pickupPlacement(const PlayerInventory& inventory, c
             if (rotation && item.inventory().width == item.inventory().height) break;
             auto rect = inventoryRectangle(item, {"", 0, 0, rotation});
             if (!inventoryRectangleFits(grid, rect)) continue;
-            // A foreign stack may share an ID with a carried stack until insertion.
-            // None of the carried items should be excluded from this score.
-            rect.item.clear();
             const double lowerBound = inventoryAccessRange(grid, rect.height).best;
             for (rect.x = 0; rect.x <= grid.width - rect.width && bestSeconds > lowerBound; ++rect.x) {
                 for (rect.y = 0; rect.y <= grid.height - rect.height; ++rect.y) {

@@ -1,3 +1,4 @@
+#include "starting_items.hpp"
 #include "server/world.hpp"
 #include "inventory_state.hpp"
 #include <box3d/box3d.h>
@@ -47,15 +48,17 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     auto& player=const_cast<ServerPlayer&>(world.players().at(id));
     // Three imported props need predictable free main-grid space independent
     // of the evolving starter equipment catalog.
+    const auto issued = test::startingItems(scene.initialInventory, player.inventory);
     viewer::InventoryDrag clearBackpack(player.inventory);
-    require(clearBackpack.pickUp("reference_axe") && clearBackpack.release(),"Could not clear acquisition fixture storage");
+    require(clearBackpack.pickUp(issued.at("reference_axe")) && clearBackpack.release(),"Could not clear acquisition fixture storage");
     for (int tick=0;tick<5;++tick) world.step();
-    const auto initialCount=player.inventory.items().size();
+    const auto initialItems=player.inventory.placements();
+    const auto initialCount=initialItems.size();
     // Gripped starter equipment also carries a custom model. Count only new imports.
     const auto importedItems=[&] {
         std::vector<std::string> result;
         for (const auto& [id,item]:player.inventory.items())
-            if (item.custom() && !scene.initialInventory.owns(id)) result.push_back(id);
+            if (item.custom() && !initialItems.count(id)) result.push_back(id);
         return result;
     };
     const auto selected=player.weapons.slot(); std::uint64_t sequence=0;
@@ -106,7 +109,7 @@ void authoritativeAcquisition(const std::filesystem::path& asset) {
     }
     auto replica=scene.initialInventory;
     require(applyInventory(replica,scene.initialInventory,*self.inventoryState),"A replica rejected the authoritative imported inventory");
-    const auto* sword=replica.find("arming_sword");
+    const auto* sword=replica.find(issued.at("arming_sword"));
     require(sword && sword->crafted() && sword->hasTag("sword") && !sword->inventory().meleeDamage &&
             sword->inventory().model.parts.size()==4 && sword->grips().size()==1,
         "The starter sword must keep its grip, physical parts and impact damage alongside imported props");

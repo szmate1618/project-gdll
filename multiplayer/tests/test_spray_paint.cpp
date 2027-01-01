@@ -79,7 +79,7 @@ void gameplay(const char* map) {
     start.setPosition(scene.spawnEye);
     for (const auto& color:sprayColors) {
         const auto found=std::find_if(poses.begin(),poses.end(),[&](const auto& pose) {
-            return pose.entry.item.id()==color.id && pose.entry.item.liquidFillLitres()==.4f;
+            return pose.entry.item.prototype()==color.id && pose.entry.item.liquidFillLitres()==.4f;
         });
         if (can.id()==color.id) {
             check(found==poses.end(),"Campaign paint leaked into free play");
@@ -90,7 +90,7 @@ void gameplay(const char* map) {
         auto equipped=scene.initialWeapons;
         const auto aim=start.aimed(found->body.center-start.position());
         if (!scene.groundItems->equip(equipped,pack,aim,*scene.collision,{}) ||
-            equipped.equipped().itemId!=color.id || !pack.owns(color.id))
+            equipped.equipped().itemId!=found->entry.item.id() || !pack.owns(found->entry.item.id()))
             throw std::runtime_error(std::string("Cannot equip starter ")+color.id+" at "+
                                      std::to_string(glm::distance(start.position(),found->body.center))+" m");
     }
@@ -132,14 +132,15 @@ void gameplay(const char* map) {
     const auto painter=world.join();
     const auto& player=world.players().at(painter);
     const auto origin=player.camera.position();
-    scene.groundItems->add(can,0,{},origin+glm::vec3(0,-1.5f,-1));
+    const auto body = scene.groundItems->add(can,0,{},origin+glm::vec3(0,-1.5f,-1));
+    const auto canId = scene.groundItems->rootBody(body)->item.id();
     Command pickup;
     pickup.sequence=1; pickup.preserveEquippedSlot=true;
     pickup.movement.yawDegrees=-90; pickup.pitch=-56.31f;
     pickup.inventoryActions={{InventoryDragActionKind::EquipGround,"",""}};
     world.submit(painter,Commands{{pickup}});
     for (int i=0;i<6;++i) world.step();
-    check(player.weapons.slot()==slot && player.inventory.owns(can.id()),"H failed to equip a ground can");
+    check(player.weapons.slot()==slot && player.inventory.owns(canId),"H failed to equip a ground can");
     const auto observer=world.join();
     Command command; command.slot=slot; command.left=true; command.pitch=-85;
     for (int i=2;i<=13;++i) {
@@ -154,11 +155,11 @@ void gameplay(const char* map) {
     const auto& state=own.players.front();
     check(state.spraying && state.shots==0 && state.inventoryState,"Nozzle state or gunfire counters");
     auto replica=catalog;
-    check(applyInventory(replica,catalog,*state.inventoryState) && replica.find(can.id())->liquidFillLitres()<.4f,
+    check(applyInventory(replica,catalog,*state.inventoryState) && replica.find(canId)->liquidFillLitres()<.4f,
           "Missing replicated paint consumption");
     auto replicaWeapons=scene.initialWeapons;
     applyCarriedWeapons(replicaWeapons,replica,state);
-    check(replicaWeapons.equipped().itemId==can.id() && replicaWeapons.slot()==slot,
+    check(replicaWeapons.equipped().itemId==canId && replicaWeapons.slot()==slot,
         "Client did not restore the equipped spray can");
     SprayPrediction preview;
     preview.advance(command,state,replica,*scene.collision,eye);

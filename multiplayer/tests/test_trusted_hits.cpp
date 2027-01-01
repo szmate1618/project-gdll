@@ -1,3 +1,4 @@
+#include "starting_items.hpp"
 #include "server/world.hpp"
 #include "box_layer.hpp"
 #include "simulation_clock.hpp"
@@ -159,7 +160,7 @@ void submergedShots(const Options& options) {
                 "Reported shot bypassed water protection");
         if (immersed) {
             const auto& player = world.players().at(id);
-            require(player.inventory.find("rags")->hasTag("soaked_water"),"Authority did not soak carried cloth");
+            require(player.inventory.find(test::startingItems(scene.initialInventory, player.inventory).at("rags"))->hasTag("soaked_water"),"Authority did not soak carried cloth");
         }
     }
 }

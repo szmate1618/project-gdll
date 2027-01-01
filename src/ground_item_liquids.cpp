@@ -105,7 +105,9 @@ void GroundItems::addStartingLiquids(const PlayerInventory& catalog,const Collis
     constexpr std::array freePlayCans{"spray_red","spray_yellow","spray_blue","spray_white","spray_black"};
     for (std::size_t i=0; i<freePlayCans.size(); ++i) {
         const auto* can=catalog.definition(freePlayCans[i]);
-        if (!can || catalog.owns(can->id())) continue;
+        if (!can || std::any_of(catalog.items().begin(), catalog.items().end(), [&](const auto& entry) {
+            return entry.second.prototype() == can->prototype();
+        })) continue;
         auto point=feet+forward*.92f-right*(.12f+.135f*i);
         const auto ground=collision.staticGroundAt(point.x,point.z,feet.y-.5f,feet.y+1);
         if (!ground) continue;

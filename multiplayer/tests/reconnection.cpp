@@ -86,6 +86,13 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
     };
     waitFor([&] { poll(0); return state.has_value(); }, "Player never spawned");
     const auto origin = state->movement.feet;
+    require(state->inventoryState.has_value(), "Missing starting inventory");
+    const auto& stacks = state->inventoryState->items;
+    const auto rounds = std::find_if(stacks.begin(), stacks.end(), [](const auto& item) {
+        return item.prototype == "pistol_rounds";
+    });
+    require(rounds != stacks.end(), "Missing pistol ammunition");
+    const auto stackId = rounds->id;
     for (unsigned batch = 0; batch < 4; ++batch) {
         Commands inputs;
         inputs.missionAttempt = attempt;
@@ -96,7 +103,7 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
             c.flashlight = false;
             if (c.sequence == 1) {
                 using Action = viewer::InventoryDragActionKind;
-                c.inventoryActions = {{Action::PickUp, "pistol_rounds_1", ""}, {Action::DropGround, "pistol_rounds_1", ""}};
+                c.inventoryActions = {{Action::PickUp, stackId, ""}, {Action::DropGround, stackId, ""}};
             }
         }
         require(network.send(link.handle(), inputs, true), "Could not move player or drop inventory");
@@ -114,11 +121,11 @@ void retainedPlayer(const ServerOptions& options, const std::string& fingerprint
     const auto& before = *committed;
     require(state->resolved == 0 && state->inventoryState &&
         std::any_of(state->inventoryState->items.begin(), state->inventoryState->items.end(),
-            [](const auto& item) { return item.id == "pistol_rounds_1"; }), "Client already observed the inventory drop");
+            [&](const auto& item) { return item.id == stackId; }), "Client already observed the inventory drop");
     require(glm::distance(origin, before.movement.feet) > .5f, "Player did not move away from spawn");
     require(before.inventoryState &&
         std::none_of(before.inventoryState->items.begin(), before.inventoryState->items.end(),
-            [](const auto& item) { return item.id == "pistol_rounds_1"; }), "Player did not drop the ammunition stack");
+            [&](const auto& item) { return item.id == stackId; }), "Player did not drop the ammunition stack");
     link.interrupt("Lost link", 0);
     Peer other(port, fingerprint);
     waitFor([&] { other.poll(); return !other.ended.empty(); }, "Unrelated join took the reserved slot");

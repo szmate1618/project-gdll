@@ -65,10 +65,8 @@ bool GroundItems::storeProp(const PhysicsProp& prop,PlayerInventory& inventory,W
             config.acoustics=geometry->acoustics.empty() ? "crate" : geometry->acoustics;
             auto tags=geometry->tags;
             if (std::find(tags.begin(),tags.end(),"crafting")==tags.end()) tags.emplace_back("crafting");
-            std::string id;
-            do { id="world_prop_"+std::to_string(nextItemId_++); }
-            while (inventory.owns(id) || std::any_of(entries_.begin(),entries_.end(),[&](const auto& entry) { return entry.item.id()==id; }));
-            item=Item(id,std::move(config),WeaponConfig{},std::move(tags)).withModel(std::move(model));
+            const Item definition("world_prop",std::move(config),WeaponConfig{},std::move(tags));
+            item = instances_.create(definition.withModel(std::move(model)));
         } catch (const std::invalid_argument&) { return false; }
           catch (const std::overflow_error&) { return false; }
         const auto destination = pickupPlacement(inventory, *item, 0);

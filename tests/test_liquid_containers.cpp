@@ -177,20 +177,21 @@ void storedFillRoundTrip() {
     const auto can=viewer::loadItem(root/"storage/items","gasoline_can").withLiquidFill(7.45f);
     const viewer::ItemPlacement placement{viewer::backpackStorageReference(storage.backpack->id),0,0,0};
     const auto id=ground.add(can,0,{}, {0,.5f,0});
+    const auto first = ground.rootBody(id)->item.id();
     require(ground.take(id,inventory,weapons,placement,{0,0,0}) &&
-        std::abs(inventory.find(can.id())->liquidFillLitres()-7.45f)<1e-5f,
+        std::abs(inventory.find(first)->liquidFillLitres()-7.45f)<1e-5f,
         "Storing a partially filled container must retain its per-instance liquid volume");
     const auto secondId=ground.add(can.withLiquidFill(2.3f),0,{}, {.5f,.5f,0});
+    const auto second = ground.rootBody(secondId)->item.id();
     auto secondPlacement=placement; secondPlacement.x=3;
     require(ground.take(secondId,inventory,weapons,secondPlacement,{0,0,0}) && inventory.items().size()==2,
         "Two containers of the same kind must be stored as separate nonstackable instances");
-    require(std::abs(inventory.find(can.id())->liquidFillLitres()-7.45f)<1e-5f &&
-        std::any_of(inventory.items().begin(),inventory.items().end(),[](const auto& entry) {
-            return entry.first!="gasoline_can" && std::abs(entry.second.liquidFillLitres()-2.3f)<1e-5f;
-        }),"Acquiring a second container must preserve both independent fill volumes");
+    require(std::abs(inventory.find(first)->liquidFillLitres()-7.45f)<1e-5f &&
+        first != second && inventory.find(second) && std::abs(inventory.find(second)->liquidFillLitres()-2.3f)<1e-5f,
+        "Acquiring a second container must preserve both independent fill volumes");
     viewer::InventoryDrag drag(inventory);
     viewer::CollisionWorld collision(viewer::Model{});
-    require(drag.pickUp(can.id()) && ground.drop(inventory,drag,weapons,{0,0,0},{0,0,-1},collision),
+    require(drag.pickUp(first) && ground.drop(inventory,drag,weapons,{0,0,0},{0,0,-1},collision),
         "Could not drop the stored liquid container");
     const auto pose=ground.poses().front();
     require(std::abs(pose.entry.item.liquidFillLitres()-7.45f)<1e-5f &&

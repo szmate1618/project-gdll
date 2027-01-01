@@ -78,7 +78,8 @@ void HandInventory::update(double dt, const Camera& camera, PlayerInteraction& i
         release(interaction, ground, weapons); return;
     }
     const auto weapon = weapons.carriedWeapon(item.id());
-    groundId_ = ground.add(item, singleNail_ ? 1 : inventory_.quantity(item.id()), weapon, center);
+    groundId_ = singleNail_ ? ground.splitOne(item, center)
+                            : ground.place(item, inventory_.quantity(item.id()), weapon, center);
     ground.reserve(*groundId_, true);
     const bool restoreMode = finishWhenRetrieved_ && !interaction.craftingMode();
     if (restoreMode) interaction.setCraftingMode(true,&ground);
@@ -141,9 +142,9 @@ bool HandInventory::store(PlayerInteraction& interaction, GroundItems& ground, W
     // Returning a split crafting supply (e.g. a parked nail) to the drawer
     // restores its source stack when possible, even after the preview ended.
     const auto* entry = interaction.craftingMode() ? ground.find(*prop) : nullptr;
-    const auto source = entry ? inventory_.placements().find(entry->item.id()) : inventory_.placements().end();
+    const auto source = entry ? inventory_.placements().find(entry->sourceStack) : inventory_.placements().end();
     const bool restoreStack = source != inventory_.placements().end() &&
-        canMergePickup(inventory_, entry->item, entry->quantity, entry->item.id());
+        canMergePickup(inventory_, entry->item, entry->quantity, entry->sourceStack);
     const bool stored = restoreStack
         ? ground.takeImpl(entry->id, inventory_, weapons, source->second, prop->center(), true)
         : ground.storeProp(*prop, inventory_, weapons, true);

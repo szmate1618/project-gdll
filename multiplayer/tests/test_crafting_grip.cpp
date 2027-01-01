@@ -186,27 +186,28 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
     cursor=player.camera.position()+glm::vec3(0,0,-1.2f);
     const auto second=scene.groundItems->add(broom,0,{},cursor);
     scene.physics->parkCraftingProp(bodyOf(scene.physics,*scene.groundItems->prop(second)));
-    const auto pistolPlacement=player.inventory.placements().at("pistol");
-    send(craft({{Action::HandPickUp,"pistol",""}},true));
+    const auto pistol = player.weapons.state(0).itemId;
+    const auto pistolPlacement=player.inventory.placements().at(pistol);
+    send(craft({{Action::HandPickUp,pistol,""}},true));
     require(player.handInventory.active() && player.handInventory.remaining()==0 &&
             player.interaction.heldProp() && scene.groundItems->count()==2,
             "Leaving a Crafting drawer must create its physical equippable preview immediately");
     send(craft({{Action::HandStore,"",""}}));
     require(!player.handInventory.active() && !player.inventory.held() &&
-            player.inventory.placements().at("pistol").storage==pistolPlacement.storage &&
+            player.inventory.placements().at(pistol).storage==pistolPlacement.storage &&
             scene.groundItems->count()==1,
             "Returning an immediate equippable preview must restore its reserved source without a ghost prop");
     // Ordinary handling retains its retrieval timer. Starting the permanent
     // tool must still cancel that pending reservation before it can publish.
     Command retrieve;
     retrieve.objectHandling=retrieve.left=true;
-    retrieve.inventoryActions={{Action::HandPickUp,"pistol",""}};
+    retrieve.inventoryActions={{Action::HandPickUp,pistol,""}};
     send(retrieve);
     require(player.handInventory.active() && player.handInventory.remaining()>0 && scene.groundItems->count()==1,
             "Ordinary object handling must still wait for authoritative inventory access");
     send(craft({{Action::SetGripBegin,"",""}},true));
     require(player.interaction.settingGrip() && !player.handInventory.active() && !player.inventory.held() &&
-            player.inventory.placements().at("pistol").storage==pistolPlacement.storage && scene.groundItems->count()==1,
+            player.inventory.placements().at(pistol).storage==pistolPlacement.storage && scene.groundItems->count()==1,
             "Starting Set grip must cancel an unfinished retrieval and restore its reserved source");
     send(craft({{Action::HandEndDrag,"",""}}));
     send();
@@ -214,7 +215,7 @@ void authoritativeGrip(const std::filesystem::path& map,const std::filesystem::p
             "A tool started during retrieval must still finish the actual edited object");
     const auto secondCustom=craftedGround(*scene.groundItems).entry.item.id();
     for (int tick=0;tick<120;++tick) send();
-    require(!player.handInventory.active() && !player.interaction.settingGrip() && player.inventory.owns("pistol") &&
+    require(!player.handInventory.active() && !player.interaction.settingGrip() && player.inventory.owns(pistol) &&
             scene.groundItems->count()==1 && craftedGround(*scene.groundItems).entry.item.id()==secondCustom,
             "The cancelled retrieval timer must not create a ghost prop or replace the saved assembly later");
     require(std::filesystem::exists(directory/(secondCustom+".toml")),"The second authored grip was not durably saved");

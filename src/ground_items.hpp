@@ -3,6 +3,7 @@
 #include "box_layer.hpp"
 #include "ground_item_state.hpp"
 #include "inventory/inventory_drag.hpp"
+#include "inventory/item_instances.hpp"
 #include "weapons.hpp"
 #include "grip_preview.hpp"
 #include "prop_item_geometry.hpp"
@@ -30,6 +31,7 @@ struct GroundItem {
     Item item;
     int quantity;
     std::optional<WeaponItem> weapon;
+    std::string sourceStack{}; // Local return target for a split crafting supply.
 };
 struct GroundItemPose {
     GroundItem entry;
@@ -62,7 +64,12 @@ public:
     // only after a complete candidate inventory transaction has succeeded.
     void registerPropSource(const void* owner,PropCapture capture,PropRemoval remove);
     void setWorldBoxes(BoxLayer& boxes);
-    std::uint64_t add(const Item& item, int quantity, std::optional<WeaponItem> weapon,
+    ItemInstances& instances() { return instances_; }
+    // add creates a new physical copy. place transfers an already issued item
+    // into the world. Both return the new body ID used for physics and reach.
+    std::uint64_t add(const Item& definition, int quantity, std::optional<WeaponItem> weapon,
+        glm::vec3 center, glm::vec3 velocity = {}, glm::quat rotation = {1,0,0,0}, glm::vec3 angularVelocity = {});
+    std::uint64_t place(const Item& item, int quantity, std::optional<WeaponItem> weapon,
         glm::vec3 center, glm::vec3 velocity = {}, glm::quat rotation = {1,0,0,0}, glm::vec3 angularVelocity = {});
     // Both inventory transfers and death drops use the occupied cabin when
     // available. The walking controller's feet can be below the vehicle floor.
@@ -133,6 +140,7 @@ private:
     friend class HandInventory;
     friend class GripPlacement;
     friend class InteriorObjects;
+    std::uint64_t splitOne(const Item& stack, glm::vec3 center);
     void spawn(std::uint64_t id, const Item& item, int quantity, std::optional<WeaponItem> weapon,
                glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity);
     void spawnSaved(const GroundItemPose& pose);
@@ -173,7 +181,7 @@ private:
     std::vector<PropSource> propSources_;
     float storageCellsPerMetre_=6.f/1.3f; // Starter broom scale before a native loadout is available.
     bool storageCalibrated_=false;
-    std::uint64_t nextItemId_=1;
+    ItemInstances instances_;
     std::unique_ptr<NailPlacement> nails_; // Destroy callbacks before entries/canopies/bodies_.
     std::unique_ptr<BindingPlacement> bindings_;
     std::optional<std::vector<glm::vec3>> bindingLinesOverride_;

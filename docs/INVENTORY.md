@@ -111,21 +111,25 @@ does not change an item's definition.
 
 `loadInventoryContents(root)` reads configuration data without creating GUI
 objects. `loadPlayerInventory(root)` also loads equipped storage and constructs
-a validated model. Every owned item must start in exactly one valid compartment.
+a validated loadout template. Every owned item must start in exactly one valid compartment.
+The keys in `inventory.toml` identify entries within that template. The host calls
+`ItemInstances::issueLoadout` for each new player, assigning fresh IDs to items
+and stacks and updating placements, magazines and hotbar references together.
 The standalone application and graphical multiplayer session own their model;
 `Hud` receives a borrowed reference. Closing or recreating GUI documents does
 not reload configuration or reset completed moves. Keep the model alive until
 the HUD and any placement transaction controllers have been destroyed.
 
 ```cpp
-auto inventory = viewer::loadPlayerInventory(resourceRoot);
-bool havePistol = inventory.owns("pistol");
+// In a live inventory, look up the exact copy by its runtime ID.
+const auto& pistolId = weapons.state(0).itemId;
+bool havePistol = inventory.owns(pistolId);
 bool haveLongGun = inventory.hasTag("long_gun");
 bool haveWeapon = inventory.hasType("weapon");
-const viewer::Item* pistol = inventory.find("pistol");
-auto location = inventory.locationOf("pistol");
+const viewer::Item* pistol = inventory.find(pistolId);
+auto location = inventory.locationOf(pistolId);
 auto longGuns = inventory.findByTag("long_gun");
-auto weapons = inventory.findByType("weapon");
+auto ownedWeapons = inventory.findByType("weapon");
 auto backpackItems = inventory.itemsIn("backpack/tactical_backpack/main");
 ```
 
@@ -233,7 +237,7 @@ Standalone endpoint times cannot simply be added because their bases may be shar
 
 Ammo descriptors in `storage/ammo/` define `type = "ammo"`, `ammo_type`,
 `stackable = true` and `max_stack`. Root `inventory.toml` declares each stack
-under `[ammo.<unique-instance-id>]`, with `item` naming its descriptor and
+under `[ammo.<loadout-key>]`, with `item` naming its descriptor and
 `quantity` between zero and its maximum. Each instance needs a placement.
 Multiple stacks may share a descriptor. Empty stacks stay owned, occupy their
 cell and remain movable. Dragging a compatible stack onto another merges up
@@ -297,7 +301,7 @@ negative, overflowing and submillimetre amounts are rejected. Omitting
 Narrow storage cells mark metre-based stacks with `m`; item details and the
 Inventory and Crafting drawers show the complete length, including decimals.
 
-Each stack starts under `[equipment.<instance-id>]`, referencing its descriptor
+Each stack starts under `[equipment.<loadout-key>]`, referencing its descriptor
 with `item` and providing `quantity`. Nonstackable equipment omits `quantity`.
 For example, `item = "duct_tape"` and `quantity = 10.0` start a ten-metre roll.
 Empty rolls remain owned and placed, following the existing ammo-stack policy.
@@ -362,15 +366,23 @@ limits for each shared plane. Completed ties belong to the world and survive
 returning the binding item to inventory. Active line pairs are replicated by
 multiplayer snapshots and disappear when a drag finishes or is cancelled.
 
-## Current prototype boundary
+## Item identity and replication
+
+The standalone game or multiplayer server assigns each new item or stack a
+serial number and a random 25-character world identifier. The serial increases
+across all players and world spawns. Independent sessions use different world
+identifiers, so their serials can overlap. Treat the full ID as opaque.
+`GroundItems::add` creates a new copy. `GroundItems::place` moves an existing
+copy to the ground and preserves its ID. The numeric body ID identifies only
+that stay on the ground. Splitting a stack gives the new piece its own ID.
+Merging a pickup into an existing stack keeps the receiving stack's ID.
 
 Each weapon has an inventory instance ID and shares a gameplay definition
 with other copies of its type. Shortcuts identify the exact copy, including
 gripped items such as campaign hunting knives. Each gun keeps its own magazine
 and cooldown through switches, ground transfers and owner snapshots. Spare
-rounds are shared by ammo type. The campaign assigns distinct IDs when placing
-supplies. Storage rejects a repeated non-stackable weapon ID. Acquired ammo
-with a colliding instance ID receives a new ID while retaining its catalog prototype.
+rounds are shared by ammo type. Picking up another player's weapon preserves
+its ID even when the recipient carries the same model.
 
 Multiplayer replays sequenced inventory
 pickup, rotation, placement and cancellation through the server's `InventoryDrag`.
@@ -435,7 +447,7 @@ left or at the 60-point relief cap consume nothing.
 
 ## General equipment
 
-`[equipment.<instance-id>]` in `inventory.toml` references an `item` definition
+`[equipment.<loadout-key>]` in `inventory.toml` references an `item` definition
 under `storage/items/`. These use inventory schema 3 with `type = "equipment"`,
 cell dimensions, tags and an acoustics sidecar, and have no weapon gameplay
 component or ammunition count. Each instance needs a placement. They are handled

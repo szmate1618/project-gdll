@@ -28,7 +28,7 @@ public:
     void prepare(std::uint32_t mission, std::size_t players,
                  const CampaignCheckpoint* prior = nullptr, bool live = false);
     void capture(CampaignCheckpoint& state) const;
-    std::uint64_t lastItemId() const { return lastItemId_; }
+    std::uint64_t lastItemId() const { return scene_.groundItems->instances().lastSerial(); }
     // Placement only moves the controller. Only a fresh deployment calls
     // spawn to issue personal equipment and populate the chosen start.
     bool restorePosition(viewer::FPSController& controller, glm::vec3 savedFeet,
@@ -92,7 +92,6 @@ private:
     std::size_t home_ = 0, team_ = 0, teamAtStart_ = 0;
     std::vector<Supply> supplies_;
     std::vector<glm::vec3> stops_; // Fixed map positions in driving order, ending at the fenced yard.
-    std::uint64_t lastItemId_;
     std::set<std::string> collected_;
     bool truckHome_ = false;
     std::size_t first_ = 0, garrison_ = 0, remaining_ = 0;

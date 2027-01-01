@@ -15,6 +15,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -182,6 +183,25 @@ void boundGroundWeapons() {
     require(switching.update(weapons, inventory, ready) && weapons.slot() == 0 && weapons.state(0).loaded == 12,
         "A switch accepted in reach must complete after walking away, preserving the bound magazine");
 }
+void itemInstanceSequence() {
+    const auto pistol = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT)/"storage/weapons", "pistol");
+    viewer::ItemInstances world, other;
+    std::string previous;
+    for (unsigned i = 1; i <= 105; ++i) {
+        const auto item = world.create(pistol);
+        require(item.id() > previous && item.prototype() == "pistol" && world.lastSerial() == i,
+            "Issued IDs must preserve creation order across decimal boundaries");
+        require(item.id() != other.create(pistol).id(), "Independent worlds reused the same instance ID");
+        previous = item.id();
+    }
+    world.resumeAfter(42);
+    require(world.lastSerial() == 105, "Restoring an earlier checkpoint rewound the item counter");
+    world.resumeAfter(std::numeric_limits<std::uint64_t>::max() - 1);
+    require(world.create(pistol).id() > previous, "Restored serial did not advance");
+    try { world.create(pistol); }
+    catch (const std::overflow_error&) { return; }
+    throw std::runtime_error("Item serial wrapped around");
+}
 void spareWeaponTransfers() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
     auto inventory = inventory_fixture::crowdedBackpack(root);
@@ -189,7 +209,7 @@ void spareWeaponTransfers() {
     viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
     viewer::CollisionWorld clear(viewer::Model{});
     const auto spare = inventory.find("pistol")->renamed("pistol_backup");
-    const auto id = ground.add(spare, 0, viewer::WeaponItem{0, 3, 42}, {0, .4f, -.7f});
+    const auto id = ground.place(spare, 0, viewer::WeaponItem{0, 3, 42}, {0, .4f, -.7f});
     const auto original = inventory.placements().at("pistol");
     const viewer::ItemPlacement pocket{"backpack/tactical_backpack/top_quick_access",0,0,0};
     require(!ground.take(id, inventory, weapons, original, {}) && ground.count() == 1 && inventory.hotbar()[7].empty() &&
@@ -245,11 +265,13 @@ void equipSecondMolotov() {
     camera.setOrientation(-90, 0);
     require(inventory.consume("molotovs_2", 1), "Could not free space for a second Molotov");
     const auto incoming = inventory.find("molotov")->withLiquidFill(.12f);
-    ground.add(incoming, 0, viewer::WeaponItem{5, 1, 4}, camera.position() + camera.direction());
+    const auto body = ground.add(incoming, 0, viewer::WeaponItem{5, 1, 4}, camera.position() + camera.direction());
+    const auto incomingId = ground.rootBody(body)->item.id();
+    require(incomingId != incoming.id(), "The second Molotov needs its own ID before pickup");
     require(ground.equip(weapons, inventory, camera, clear, {}), "Could not equip the second Molotov");
     const auto equipped = weapons.equipped().itemId;
     const auto* bottle = inventory.find(equipped);
-    require(bottle && equipped != incoming.id() && bottle->liquidFillLitres() == .12f && weapons.equipped().readyAt == 4,
+    require(bottle && equipped == incomingId && bottle->liquidFillLitres() == .12f && weapons.equipped().readyAt == 4,
             "H must equip the newly acquired bottle with its own fill and cooldown");
     weapons.trigger(true);
     require(weapons.fireAttempt(5, inventory) == viewer::WeaponFireResult::fired &&
@@ -273,18 +295,18 @@ void pickupShortcuts() {
     camera.setOrientation(-90, 0);
     const auto center = camera.position() + camera.direction();
     const auto take = [&](const viewer::Item& item, int x, std::optional<viewer::WeaponItem> weapon = {}) {
-        const auto id = ground.add(item, 0, weapon, center);
+        const auto id = ground.place(item, 0, weapon, center);
         return ground.take(id, inventory, weapons, {"backpack/tactical_backpack/main", x, 0}, center);
     };
     const auto& tool = *catalog.find("hunting_knife");
     require(take(tool, 0) && inventory.hotbar() == contents.hotbar, "An ungripped tool consumed a shortcut");
     for (const auto* ammo : {"he_grenades_1", "molotovs_1"}) {
-        ground.add(*catalog.find(ammo), 1, {}, center);
+        ground.place(*catalog.find(ammo), 1, {}, center);
         require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar() == contents.hotbar,
                 "Reserve ammunition consumed a shortcut");
     }
 
-    ground.add(*catalog.find("pistol"), 0, viewer::WeaponItem{0, 4, 0}, center);
+    ground.place(*catalog.find("pistol"), 0, viewer::WeaponItem{0, 4, 0}, center);
     require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar()[0] == "pistol" &&
             weapons.slot() == viewer::punchSlot, "G must bind the first empty key without drawing the pistol");
     const auto knife = tool.withCrafting(tool.inventory().model, {{}}).renamed("gripped_knife");
@@ -292,14 +314,14 @@ void pickupShortcuts() {
             viewer::actionShortcuts(inventory)[3].equipment == viewer::craftedSlot,
             "A gripped knife must take the next gap and resolve to its melee action");
     const auto can = viewer::loadItem(root/"storage/items", "spray_red").renamed("paint");
-    ground.add(can, 0, {}, center);
+    ground.place(can, 0, {}, center);
     require(ground.equip(weapons, inventory, camera, clear, {}) && inventory.hotbar()[5] == can.id() &&
             viewer::actionShortcuts(inventory)[5].equipment == viewer::firstSpraySlot + can.sprayColor(),
             "H must bind the exact can to its color's spray action");
     require(take(*catalog.find("he_grenade"), 1, viewer::WeaponItem{4, 1, 0}) &&
             inventory.hotbar()[6] == "he_grenade" && viewer::actionShortcuts(inventory)[6].equipment == 4,
             "An HE grenade must take the next free key and resolve to its throw action");
-    ground.add(*catalog.find("molotov"), 0, viewer::WeaponItem{5, 1, 0}, center);
+    ground.place(*catalog.find("molotov"), 0, viewer::WeaponItem{5, 1, 0}, center);
     require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar()[7] == "skill:punch" &&
             inventory.hotbar()[8] == "molotov" && viewer::actionShortcuts(inventory)[8].equipment == 5,
             "A Molotov must skip the occupied key and resolve to its own throw action");
@@ -390,7 +412,7 @@ void stackMergeConservesMass() {
 int main() {
     try {
         compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
-        spareWeaponTransfers(); equipSecondMolotov(); pickupShortcuts(); interruptedPistolDraw(); interruptedKnifeDraw();
+        itemInstanceSequence(); spareWeaponTransfers(); equipSecondMolotov(); pickupShortcuts(); interruptedPistolDraw(); interruptedKnifeDraw();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
@@ -421,13 +443,12 @@ int main() {
             "Pickup lost or duplicated ammo");
         require(!ground.take(id, inventory, weapons, placement, center), "A second pickup duplicated a removed item");
         const auto foreign = ground.add(*inventory.find("pistol_rounds_1"), 7, {}, {.5f,.5f,0});
+        const auto foreignId = ground.rootBody(foreign)->item.id();
         auto freePlacement = placement; freePlacement.storage = "backpack/tactical_backpack/main"; freePlacement.x = 3; freePlacement.y = 8;
-        require(ground.take(foreign, inventory, weapons, freePlacement, {0,0,0}), "A second player's same-ID ammo stack must be transferable");
-        require(inventory.ammoCount("pistol_rounds") == 127, "Renaming an acquired stack lost its quantity");
-        bool renamed = false;
-        for (const auto& [itemId, item] : inventory.items())
-            if (itemId.compare(0,7,"ground_") == 0) renamed = item.prototype() == "pistol_rounds_1" && inventory.quantity(itemId) == 7;
-        require(renamed, "Transferred ammo must retain its fingerprinted prototype");
+        require(ground.take(foreign, inventory, weapons, freePlacement, {0,0,0}), "A second player's stack must be transferable");
+        require(inventory.ammoCount("pistol_rounds") == 127 && inventory.quantity(foreignId) == 7 &&
+                inventory.find(foreignId)->prototype() == "pistol_rounds",
+                "Transferred ammo must retain its identity, quantity and fingerprinted prototype");
         const auto pistolPlacement = inventory.placements().at("pistol");
         const int loaded = weapons.state(0).loaded;
         require(drag.pickUp("pistol") && ground.drop(inventory, drag, weapons, {0,.05f,0}, {1,0,0}, collision), "Could not drop pistol");
@@ -456,25 +477,24 @@ int main() {
             viewer::GroundItems quick(physics);
             viewer::Camera camera; camera.setPosition({0,1.65f,0}); camera.setOrientation(-90,0);
             viewer::CollisionWorld clear(viewer::Model{});
-            quick.add(*quickInventory.find("pistol_rounds_1"), 7, {}, {0,1.65f,-1});
+            const auto ammo = quick.add(*quickInventory.find("pistol_rounds_1"), 7, {}, {0,1.65f,-1});
+            const auto stackId = quick.rootBody(ammo)->item.id();
             require(quick.pickUp(quickWeapons, quickInventory, camera, clear), "Quick pickup must acquire nearby ammo");
             require(quickInventory.ammoCount("pistol_rounds") == 127 && quickWeapons.slot() == 0,
                 "Quick pickup must preserve quantity and the selected weapon");
-            bool belt = false;
-            for (const auto& [itemId, item] : quickInventory.items())
-                if (itemId.compare(0,7,"ground_") == 0)
-                    belt = quickInventory.placements().at(itemId).storage.find("body/utility_belt/") == 0;
-            require(belt, "Quick pickup must choose a free belt cell over the slower backpack");
-            quick.add(*quickInventory.find("pistol"), 0, viewer::WeaponItem{0,3,4}, {0,1.65f,-1});
+            require(quickInventory.placements().at(stackId).storage.find("body/utility_belt/") == 0,
+                "Quick pickup must choose a free belt cell over the slower backpack");
+            const auto gun = quick.add(*quickInventory.find("pistol"), 0, viewer::WeaponItem{0,3,4}, {0,1.65f,-1});
+            const auto gunId = quick.rootBody(gun)->item.id();
             require(quick.equip(quickWeapons, quickInventory, camera, clear, {}), "Equip pickup must swap an already-owned selected weapon type");
             require(quickWeapons.slot() == 0 && quickWeapons.state(0).loaded == 3 && quickWeapons.state(0).readyAt == 4 &&
-                quickInventory.placements().at("pistol").storage == "body/hip_holster/holster" && quick.count() == 1,
+                quickWeapons.equipped().itemId == gunId && quickInventory.placements().at(gunId).storage == "body/hip_holster/holster" && quick.count() == 1,
                 "Equip swap must reuse the vacated holster and preserve the incoming magazine");
             const auto outgoing = quick.poses()[0].entry;
-            require(outgoing.weapon && outgoing.weapon->slot == 0 && outgoing.weapon->loaded == 12,
+            require(outgoing.item.id() == "pistol" && gunId != "pistol" && outgoing.weapon && outgoing.weapon->slot == 0 && outgoing.weapon->loaded == 12,
                 "Equip swap must leave the former weapon and its magazine on the ground");
             quick.erase(outgoing.id);
-            quick.add(*quickInventory.find("submachine_gun"), 0, viewer::WeaponItem{1,7,0}, {0,1.65f,-1});
+            quick.place(*quickInventory.find("submachine_gun"), 0, viewer::WeaponItem{1,7,0}, {0,1.65f,-1});
             require(!quick.equip(quickWeapons, quickInventory, camera, clear, {}) && quickWeapons.slot() == 0 &&
                 quickWeapons.state(0).loaded == 3 && quick.count() == 1,
                 "A rejected duplicate weapon must leave the selected weapon and ground ownership unchanged");

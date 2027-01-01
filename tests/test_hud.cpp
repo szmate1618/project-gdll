@@ -1878,29 +1878,29 @@ int main(int argc, char** argv) {
             require(actions.size()==3 && actions[0].kind==viewer::InventoryDragActionKind::PickUp &&
                 actions[1].kind==viewer::InventoryDragActionKind::DropGround && actions[2].kind==viewer::InventoryDragActionKind::TakeGround,
                 "Ground transfers must expose the authoritative operations in order");
-            const auto spare = ground.add(inventory.find("pistol")->renamed("second_pistol"), 0,
-                                          viewer::WeaponItem{0, 3, 0}, {.5f, .3f, 0});
+            const auto spare = ground.add(*inventory.find("pistol"), 0, viewer::WeaponItem{0, 3, 0}, {.5f, .3f, 0});
+            const auto spareId = ground.rootBody(spare)->item.id();
             draw();
             click(914, 385);
             click(pistol.x, pistol.y);
-            require(ground.count() == 1 && !inventory.owns("second_pistol") && hud.takeInventoryActions().empty(),
+            require(ground.count() == 1 && !inventory.owns(spareId) && hud.takeInventoryActions().empty(),
                     "An occupied holster must reject a second pistol without losing the pickup");
             const auto acquired = click(610, 173);
             const auto pickup = hud.takeInventoryActions();
-            require(ground.count() == 0 && inventory.owns("second_pistol") && inventory.owns("pistol") &&
+            require(ground.count() == 0 && inventory.owns(spareId) && inventory.owns("pistol") &&
                     pickup.size() == 1 && pickup[0].kind == viewer::InventoryDragActionKind::TakeGround &&
                     pickup[0].ground == spare && pickup[0].storage == "backpack/tactical_backpack/top_quick_access",
                     "An empty pocket must accept a second pistol and identify its ground body");
             auto* shortcut = inventoryPage->GetElementById("hotbar-slots")->GetChild(7);
-            require(inventory.hotbar()[7] == "second_pistol" && shortcut->IsClassSet("item") &&
+            require(inventory.hotbar()[7] == spareId && shortcut->IsClassSet("item") &&
                     shortcut->GetInnerRML().find("Pistol") != std::string::npos,
                     "The free hotbar slot must show the newly acquired pistol immediately");
             if (argc > 1) capture((std::string(argv[1]) + "-auto-pickup.ppm").c_str(), acquired, 1280, 720);
             click(610, 173);
             hud.shortcutKey(7);
             draw();
-            require(!inventory.held() && inventory.hotbar()[7] == "second_pistol" && inventory.hotbar()[2] == "pistol" &&
-                    inventory.placements().at("second_pistol").storage == pickup[0].storage,
+            require(!inventory.held() && inventory.hotbar()[7] == spareId && inventory.hotbar()[2] == "pistol" &&
+                    inventory.placements().at(spareId).storage == pickup[0].storage,
                     "Assigning a spare pistol must preserve its pocket and the original shortcut");
             for (int i=0; i<180; ++i) ground.add(*inventory.find("pistol_rounds_1"), 1+i%60, {}, {.5f,0,0});
             ground.add(*inventory.find("pistol_rounds_1"),60,{}, {5,0,0});
@@ -2092,7 +2092,8 @@ int main(int argc, char** argv) {
             config.model.parts.push_back({"body",viewer::ItemModelShape::Box,"wood",{}, {.28f,.16f,.19f}, {.73f,.07f,.41f}});
             const auto crate = viewer::Item("preview_crate",config,{}, {"wood"}).withModel(config.model);
             const auto id = ground.add(crate,0,{}, {.5f,.3f,0});
-            ground.add(crate.renamed("far_preview_crate"),0,{}, {20,.3f,0});
+            const auto crateId = ground.rootBody(id)->item.id();
+            ground.add(crate,0,{}, {20,.3f,0});
             viewer::Hud hud(VIEWER_HUD_DIR,inventory);
             hud.setGroundItems(ground,weapons,collision);
             state.screen=viewer::HudScreen::Inventory; state.feet={0,0,0};
@@ -2109,7 +2110,7 @@ int main(int argc, char** argv) {
                 return nullptr;
             };
             auto* image=imageFor("data-preview-ground",std::to_string(id));
-            require(image && !image->GetAttribute<Rml::String>("src","").empty() && !inventory.owns(crate.id()),
+            require(image && !image->GetAttribute<Rml::String>("src","").empty() && !inventory.owns(crateId),
                 "Opening Inventory must generate a reachable custom ground item's image before acquisition");
             const auto source=image->GetAttribute<Rml::String>("src","");
             const auto low=image->GetParentNode()->GetAbsoluteOffset(Rml::BoxArea::Content);
@@ -2124,7 +2125,7 @@ int main(int argc, char** argv) {
             require(ground.take(id,inventory,weapons,{"backpack/tactical_backpack/main",0,6,90},state.feet),
                 "Could not acquire generated preview fixture");
             hud.refreshInventoryLayout(); draw();
-            auto* stored=imageFor("data-preview-item",crate.id());
+            auto* stored=imageFor("data-preview-item",crateId);
             require(stored && stored->GetAttribute<Rml::String>("src","")==source,
                 "Moving a generated item from ground to storage must reuse its appearance image");
             // Check rendered pixels independently of CSS transform declarations.

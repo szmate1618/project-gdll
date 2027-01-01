@@ -2,6 +2,7 @@
 #include "scene.hpp"
 #include "campaign_config.hpp"
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace multiplayer {
@@ -30,7 +31,8 @@ public:
     CampaignRun complete(const std::string& id, std::uint32_t mission) const;
     void recordItems(CampaignRun& previous, std::uint64_t lastItemId) const;
     CampaignRun checkpoint(const CampaignRun& previous, std::vector<std::uint8_t> state,
-                           std::vector<std::uint8_t> baseline, bool advance) const;
+                           std::vector<std::uint8_t> baseline, bool advance,
+                           std::optional<std::uint64_t> lastItemId = {}) const;
 private:
     CampaignRun current(const CampaignRun& previous) const;
     void write(const CampaignRun& run) const;

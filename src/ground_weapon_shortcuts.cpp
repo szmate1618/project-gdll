@@ -21,7 +21,15 @@ bool GroundItems::shortcutReach(std::size_t index, const Camera& camera, const C
 std::optional<GroundWeaponShortcut> GroundItems::shortcutWeapon(std::size_t slot, const PlayerInventory& inventory,
     const Camera& camera, const CollisionWorld& collision, const std::string& item) const {
     if ((slot >= weaponIds.size() && slot != craftedSlot && !spraySlot(slot)) || inventory.held()) return {};
-    const std::string id = slot < weaponIds.size() && item.empty() ? weaponIds[slot] : item;
+    std::string id = item;
+    if (slot < weaponIds.size() && id.empty()) {
+        // A slot-only request can retrieve a single bound copy unambiguously.
+        for (const auto& [key, bound] : inventory.shortcutItems()) {
+            if (!inventory.shortcutGround(key) || nativeWeaponSlot(bound) != slot) continue;
+            if (!id.empty()) return {};
+            id = key;
+        }
+    }
     if (std::find(inventory.hotbar().begin(), inventory.hotbar().end(), id) == inventory.hotbar().end()) return {};
     const auto boundGround = inventory.shortcutGround(id);
     if (!boundGround) return {};
