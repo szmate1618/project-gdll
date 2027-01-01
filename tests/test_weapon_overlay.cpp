@@ -357,14 +357,22 @@ int main(int argc, char** argv) {
             throw std::runtime_error("The Arming Sword and hand must hold their contact pose until recovery");
         const auto blade = viewer::loadItem(items,"hunting_knife");
         const auto knife = blade.withCrafting(blade.inventory().model,{viewer::modelYMeleeGrip({0,-.06f,0})}).withId(101);
-        const auto guard = viewer::swordMotion({},viewer::MeleeGuard::Knife);
+        const auto stance = viewer::meleeGuard(viewer::craftedSlot,&knife);
+        const auto guard = viewer::swordMotion({},stance);
         const auto knifePose = viewer::animatedWeaponPose(viewer::swordRestPose(),guard);
+        if (knifePose[0].z > -.95f || std::abs(knifePose[0].x) > .001f || knifePose[1].y < .95f)
+            throw std::runtime_error("The resting hunting knife must point up with its cutting edge forward");
         const auto knifeGrip = viewer::weaponHands(viewer::craftedSlot,knifePose,0,&knife);
         if (!knifeGrip.right || knifeGrip.left || knifeGrip.right->back.z < .88f ||
             std::abs(glm::dot(knifeGrip.right->back,knifeGrip.right->axis)) > .001f)
             throw std::runtime_error("Knife wrist should trail the handle toward the forearm");
         withHands(viewer::craftedSlot,guard,"knife",&knife);
-        withHands(viewer::craftedSlot,viewer::swordMotion({{1,0},.36f,-1,viewer::MeleeAttack::Thrust},viewer::MeleeGuard::Knife),"knife-stab",&knife);
+        const auto stab = viewer::swordMotion({{1,0},.36f,-1,viewer::MeleeAttack::Thrust},stance);
+        const auto stabPose = viewer::animatedWeaponPose(viewer::swordRestPose(),stab);
+        const auto stabGrip = viewer::weaponHands(viewer::craftedSlot,stabPose,0,&knife);
+        if (!stabGrip.right || stabGrip.right->axis.z > -.99f || stabGrip.right->back.y < .95f)
+            throw std::runtime_error("Knife grip must roll back into alignment for a straight stab");
+        withHands(viewer::craftedSlot,stab,"knife-stab",&knife);
         withHands(2,motion.pose(2,10.36),"held-pumped");
         const auto rotated = glm::rotate(glm::mat4(1), glm::radians(90.f), glm::vec3(0,1,0));
         const auto start = viewer::weaponHands(2,rotated,0);

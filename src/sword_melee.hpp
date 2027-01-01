@@ -61,7 +61,7 @@ private:
     float nextThrustPlaybackRate_ = 1;
 };
 glm::mat4 swordRestPose();
-enum class MeleeGuard { Sword, Knife, Axe };
+enum class MeleeGuard { Sword, Knife, Axe, HuntingKnife };
 WeaponMotionPose swordMotion(const SwordPose& pose, MeleeGuard guard = MeleeGuard::Sword);
 glm::mat4 swordTransform(const SwordPose& pose);
 // Continue a sampled authoritative pose, retaining its solid-contact clamp.

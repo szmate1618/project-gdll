@@ -19,10 +19,13 @@ class PlayerInventory;
 struct PlayerExertion;
 class WeaponReload;
 inline constexpr std::array<const char*, 7> weaponIds{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov", "stake"};
+inline bool isHuntingKnife(const Item* item) {
+    return item && item->prototype() == "hunting_knife";
+}
 inline bool isKnife(const Item* item) {
     if (!item) return false;
     const auto& id = item->prototype();
-    return id == "hunting_knife" || id == "knife" || id == "paring_knife" || id == "utility_knife";
+    return isHuntingKnife(item) || id == "knife" || id == "paring_knife" || id == "utility_knife";
 }
 std::optional<std::size_t> nativeWeaponSlot(const Item& item);
 constexpr std::size_t stakeSlot = 6;
@@ -38,6 +41,7 @@ inline bool spraySlot(std::size_t slot) { return slot>=firstSpraySlot && slot<eq
 inline bool unarmedSlot(std::size_t slot) { return slot == punchSlot || slot == kickSlot; }
 inline MeleeGuard meleeGuard(std::size_t slot, const Item* item = nullptr) {
     if (slot == axeSlot) return MeleeGuard::Axe;
+    if (isHuntingKnife(item)) return MeleeGuard::HuntingKnife;
     return isKnife(item) ? MeleeGuard::Knife : MeleeGuard::Sword;
 }
 inline bool directionalMeleeSlot(std::size_t slot) { return slot == swordSlot || slot == axeSlot || slot == craftedSlot; }

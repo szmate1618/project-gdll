@@ -70,13 +70,13 @@ glm::mat4 swordRestPose() {
 WeaponMotionPose swordMotion(const SwordPose& pose, MeleeGuard stance) {
     WeaponMotionPose motion;
     const auto rest = swordRestPose();
-    // A short handle can sit within bent-arm reach. Keep the blade upright
-    // and blend into the common contact path before the damaging interval.
-    // The axe cuts along local +X. Turn that edge forward at rest while
-    // preserving the exact swept collider orientation throughout contact.
-    const auto guard = stance == MeleeGuard::Axe ? glm::rotate(rest,glm::radians(90.f),glm::vec3(0,1,0)) :
-        stance == MeleeGuard::Knife ? glm::translate(glm::mat4(1),{.21f,-.19f,-.60f}) *
-        glm::rotate(glm::mat4(1),glm::radians(11.f),glm::vec3(1,0,0)) : rest;
+    auto guard = rest;
+    if (stance == MeleeGuard::Knife || stance == MeleeGuard::HuntingKnife)
+        guard = glm::rotate(glm::translate(glm::mat4(1),{.21f,-.19f,-.60f}),glm::radians(11.f),glm::vec3(1,0,0));
+    // Turn the +X cutting edge forward around the handle. The guard blends
+    // into the shared attack path before the damaging interval.
+    if (stance == MeleeGuard::Axe || stance == MeleeGuard::HuntingKnife)
+        guard = glm::rotate(guard,glm::radians(90.f),glm::vec3(0,1,0));
     if (pose.elapsed < 0) {
         if (stance != MeleeGuard::Sword) motion.localTransform = glm::inverse(rest)*guard;
         return motion;
