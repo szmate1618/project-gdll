@@ -53,6 +53,29 @@ void cornerCandidates(const std::vector<glm::vec2>& polygon, std::vector<glm::ve
 }
 }
 
+HouseNavigationObstacle::HouseNavigationObstacle(float floor, const std::vector<glm::vec2>& footprint)
+    : floor_(floor), low_(std::numeric_limits<float>::max()), high_(std::numeric_limits<float>::lowest()),
+      footprint_(footprint) {
+    for (const auto p : footprint_) {
+        low_ = glm::min(low_, p);
+        high_ = glm::max(high_, p);
+    }
+    low_ -= clearance;
+    high_ += clearance;
+}
+
+bool HouseNavigationObstacle::blocks(glm::vec3 from, glm::vec3 to) const {
+    if (std::abs(from.y - floor_) > .25f || std::abs(to.y - floor_) > .25f) return false;
+    const glm::vec2 a(from.x, from.z), b(to.x, to.z);
+    if (glm::any(glm::lessThan(glm::max(a, b), low_)) || glm::any(glm::greaterThan(glm::min(a, b), high_)))
+        return false;
+    // Unlike a room-local path, neither endpoint has passed walkable().
+    return anyEdge(footprint_, [&](auto c, auto d) {
+        return blocksWalk(a, b, c, d) || pointDistance(a, c, d) < clearance * clearance ||
+               pointDistance(b, c, d) < clearance * clearance;
+    }) || house_polygon::contains(footprint_, a);
+}
+
 bool HouseNavigationRoom::walkable(glm::vec2 point) const {
     if (space) {
         if (std::none_of(space->regions.begin(),space->regions.end(),[&](const auto& region) { return house_polygon::contains(region,point); })) return false;

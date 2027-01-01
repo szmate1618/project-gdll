@@ -19,6 +19,8 @@ struct HouseNavigationWaypoint {
 struct HouseNavigationPath {
     std::optional<std::size_t> room;
     std::vector<HouseNavigationWaypoint> points;
+    // Recheck the direct approach on fresh sightings, even for a stationary target.
+    bool checkFixtures = false;
 };
 
 // One static graph per resident floorplan. Edges within concave rooms include
@@ -48,6 +50,7 @@ public:
     HouseNavigationPath route(glm::vec3 from, glm::vec3 sound,
                               const HouseNavigationWaypoint* congested = nullptr) const;
     bool clearFloorSegment(glm::vec3 from, glm::vec3 to) const;
+    bool fixtureBlocksApproach(glm::vec3 from, glm::vec3 observed) const;
     // Connect actual feet to the first crossing and the last exit to a
     // supported local destination without requiring a visit to a room hub.
     void shortenApproach(HouseNavigationPath& path, glm::vec3 from) const;
@@ -70,6 +73,7 @@ private:
     std::vector<std::vector<Edge>> edges_;
     std::vector<Room> rooms_;
     std::vector<Ramp> ramps_;
+    std::vector<HouseNavigationObstacle> fixtures_;
     std::uint64_t generation_;
 };
 

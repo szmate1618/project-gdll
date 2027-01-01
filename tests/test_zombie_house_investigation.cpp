@@ -358,6 +358,9 @@ void stairPursuit() {
     const auto* graph = scene.floors.navigationGraph(plan.name);
     const auto up = graph->pursuit(start, sighting, velocity);
     const auto down = graph->pursuit(landing, sighting, -velocity);
+    const glm::vec3 acrossOpening(start.x, landing.y, start.z);
+    require(!graph->fixtureBlocksApproach(landing, acrossOpening),
+            "The landing must keep its stair guidance when the approach crosses a floor opening");
     const auto flight = [](const auto& path) {
         for (const auto& p : path.points) if (p.stair) return p.stair;
         return std::optional<std::size_t>{};

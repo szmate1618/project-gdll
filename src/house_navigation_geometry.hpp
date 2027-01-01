@@ -8,6 +8,18 @@
 namespace viewer {
 class CollisionWorld;
 
+// A fixed walking obstruction, independent of room boundaries and door panels.
+// The padded bounds reject distant footprints before testing their edges.
+class HouseNavigationObstacle {
+public:
+    HouseNavigationObstacle(float floor, const std::vector<glm::vec2>& footprint);
+    bool blocks(glm::vec3 from, glm::vec3 to) const;
+private:
+    float floor_;
+    glm::vec2 low_, high_;
+    std::vector<glm::vec2> footprint_;
+};
+
 // Static same-storey walking space. Ramp footprints and incoming floor openings
 // are excluded; ramp endpoints are reached through separate landing anchors.
 struct HouseNavigationRoom {

@@ -746,7 +746,8 @@ and each bottom connects to its corresponding top. Apartment common-space
 openings use shared portal nodes without a physical panel ID. Same-level edge
 paths keep body clearance around concave boundaries, ramps and floor cutouts;
 ramp edges follow the actual centerline. Complex wing seams share continuous
-floor spaces while retaining logical room identities and real door nodes.
+floor spaces and the fixed obstacles of all adjoining sections while retaining
+logical room identities and real door nodes.
 
 When a complex, shop, industrial or utility layout passes its connectivity
 check, the resident graph reuses the layout's immutable walking spaces and
@@ -778,12 +779,21 @@ room update the memory while preserving progress. Hearing a different room
 starts a new route. A search of a neighboring room spreads out around its
 center without revealing the player's current position.
 
-A pursuer inside the same resident building as its last sighting can use the
-graph to go around stair openings or change floors. An observed crossing
-can carry it to the far door anchor or the next stair landing in the observed
-direction. This also applies to a moving partial sighting. Each actor keeps
-the original observation. The route has no access to the hidden player's
-position. New observations and rebuilt graphs refresh the route.
+A pursuer looking across rooms on the same floor normally uses direct movement
+and local doorway guidance. When the straight approach would pass through or
+within 35 cm of a mapped fixture, the pursuer can use the graph to go around it.
+This lets a zombie see over a pew and still take the aisle. The graph checks
+the floor height and padded bounds before testing the obstacle edges. Each
+fresh sighting rechecks the approach as the zombie moves, so it can return to
+direct pursuit even when the player stands still. These checks use floorplan
+geometry and add no sight rays.
+
+The graph also guides pursuit around stair openings and between floors.
+An observed crossing can carry it to the far door anchor or the next stair
+landing in the observed direction. This also applies to a moving partial
+sighting. Each actor keeps the original observation. The route has no access
+to the hidden player's position. New observations and rebuilt graphs refresh
+the route.
 
 On arrival without sight, an active indoor zombie can [search the room and
 its neighbors](VIEWER.md#zombie-crowd). Search uses the existing room-center

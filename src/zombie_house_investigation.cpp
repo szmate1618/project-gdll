@@ -26,15 +26,22 @@ bool ZombieHouseInvestigation::preparePursuit(const ZombieBehavior& behavior, gl
     if (!floorplans_ || !floorplans_->residentCount()) { erase(behavior.zombie); return false; }
     const auto found = routes_.find(behavior.zombie);
     if (found != routes_.end()) {
-        const auto& route = found->second;
+        auto& route = found->second;
         const auto* graph = floorplans_->navigationGraph(route.house);
         // Reuse the approach between nearby observations. On sight loss
         // finish the exact last crossing, even if it was less than 50 cm away.
         const bool approaching = behavior.sight != ZombieSight::none &&
             route.next + 1 < route.path.points.size() && glm::distance(behavior.target, route.target) < .5f;
         if (route.pursuit && graph && graph->generation() == route.generation &&
-            (behavior.target == route.target || approaching))
-            return !route.path.points.empty();
+            (behavior.target == route.target || approaching)) {
+            const bool guided = !route.path.points.empty();
+            if (!route.path.checkFixtures || behavior.sight == ZombieSight::none ||
+                route.approachCheckedSeconds == behavior.targetObservedSeconds) return guided;
+            // Rounding a fixture can open the direct approach even when the
+            // player hasn't moved. Replan only when that answer changes.
+            route.approachCheckedSeconds = behavior.targetObservedSeconds;
+            if (graph->fixtureBlocksApproach(feet, behavior.target) == guided) return guided;
+        }
         routes_.erase(found);
     }
     const auto& footprints = floorplans_->footprints();
@@ -44,7 +51,8 @@ bool ZombieHouseInvestigation::preparePursuit(const ZombieBehavior& behavior, gl
     if (!graph) return false;
     auto path = graph->pursuit(feet, behavior.target, behavior.targetVelocity);
     const bool guided = !path.points.empty();
-    routes_.emplace(behavior.zombie, Route{*house, graph->generation(), behavior.target, std::move(path), 0, true});
+    routes_.emplace(behavior.zombie, Route{*house, graph->generation(), behavior.target, std::move(path),
+                                          0, true, behavior.targetObservedSeconds});
     return guided;
 }
 

@@ -54,6 +54,21 @@ void check(const glm::mat4& transform) {
         viewer::Model floor;floor.materials.resize(1);
         interior_fixture::quad(floor,{0,.01f,0},{0,.01f,6},{6,.01f,6},{6,.01f,0},"terrain",transform);
         viewer::CollisionWorld support(floor);
+        auto furnished = plan;
+        furnished.floor = transform[3].y;
+        furnished.rooms[0].fixtures = {rectangle(1.6f,2,2.4f,4)};
+        const viewer::HouseNavigationGraph open(furnished, std::vector<viewer::DoorPanel>{}, support);
+        const auto feet = [&](float x, float z) { return glm::vec3(transform * glm::vec4(x,.01f,z,1)); };
+        const auto across = open.pursuit(feet(1,3), feet(5,3), {});
+        require(across.points.size() > 2 && !open.walkable(2,point(2,3)),
+                "Pursuit across open seams must see furniture in the starting section");
+        require(open.fixtureBlocksApproach(feet(1,1.66f), feet(5,1.66f)) &&
+                !open.fixtureBlocksApproach(feet(1,1.64f), feet(5,1.64f)) &&
+                open.fixtureBlocksApproach(feet(2,1), feet(2,1.66f)),
+                "The direct approach needs body clearance at corners and at the end of the segment");
+        const glm::vec3 upstairs(0,3,0);
+        require(!open.fixtureBlocksApproach(feet(1,3)+upstairs, feet(5,3)+upstairs),
+                "Furniture on another floor must not divert pursuit");
         plan.rooms={room(rectangle(0,0,.2f,6)),room(rectangle(.2f,0,6,6))};
         plan.passages={{0,1,point(.2f,0),point(.2f,6)}};
         spaces=viewer::prepareHouseNavigationSpaces(plan);

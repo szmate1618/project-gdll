@@ -53,6 +53,7 @@ private:
         HouseNavigationPath path;
         std::size_t next = 0;
         bool pursuit = false;
+        double approachCheckedSeconds = 0;
         Search search{};
         bool planned = false;
         Progress progress{};

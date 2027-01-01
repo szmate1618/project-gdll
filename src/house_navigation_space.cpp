@@ -51,6 +51,8 @@ HouseNavigationSpaces prepareHouseNavigationSpaces(const HouseFloorplan& plan) {
         if (openings[room].empty()) continue;
         auto& space=spaces[root(room)]; if (!space) space=std::make_shared<HouseNavigationSpace>();
         const auto& polygon=plan.rooms[room].polygon; space->regions.push_back(polygon);
+        // A path through an open seam can cross fixtures in any member room.
+        for (const auto& fixture : plan.rooms[room].fixtures) space->blocked.push_back(fixture);
         for (std::size_t edge=0;edge<polygon.size();++edge) {
             const auto a=polygon[edge],b=polygon[(edge+1)%polygon.size()],delta=b-a;
             const float length=glm::length(delta); if (length<.0001f) continue;

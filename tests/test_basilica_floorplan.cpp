@@ -6,6 +6,7 @@
 #include "house_navigation.hpp"
 #include "physics_world.hpp"
 #include "prepared_map.hpp"
+#include "zombie_house_investigation.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -14,6 +15,40 @@
 namespace {
 void require(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
+}
+void checkPewPursuit(const viewer::HouseNavigationGraph& graph, const viewer::FloorplanLayer& layer,
+                     const viewer::CollisionWorld& world, glm::vec3 side, glm::vec3 aisle, glm::vec3 sanctuary) {
+    const auto eye = glm::vec3(0, 1.6f, 0);
+    require(graph.roomAt(side) != graph.roomAt(sanctuary) && world.lineOfSight(side + eye, sanctuary + eye),
+            "The player must be visible over the pews in the next room");
+    const auto detour = graph.pursuit(side, sanctuary, {});
+    require(!detour.points.empty() && glm::distance(detour.points.back().point, sanctuary) < .02f,
+            "Pursuit over a bank of pews must reach the sighting via the aisle");
+    auto from = side;
+    for (const auto& step : detour.points) {
+        require(!graph.fixtureBlocksApproach(from, step.point), "Every leg of the detour must clear the pews");
+        from = step.point;
+    }
+    require(!graph.pursuit(sanctuary, side, {}).points.empty(),
+            "A pew in the destination room must also interrupt the approach");
+    require(graph.pursuit(aisle, sanctuary, {}).points.empty(),
+            "The same room's pews must not divert a clear chase along the central aisle");
+
+    viewer::ZombieHouseInvestigation pursuit;
+    pursuit.setFloorplans(&layer);
+    viewer::ZombieBehavior actor;
+    actor.state = viewer::ZombieState::chasing;
+    actor.sight = viewer::ZombieSight::full;
+    actor.target = sanctuary;
+    require(pursuit.prepare(actor, side), "The pursuer must start on the detour");
+    actor.sight = viewer::ZombieSight::none;
+    require(pursuit.prepare(actor, aisle), "Loss of sight must preserve the route to the last observation");
+    actor.sight = viewer::ZombieSight::full;
+    actor.targetObservedSeconds = .2;
+    require(!pursuit.prepare(actor, aisle), "A fresh sighting along the aisle must restore direct pursuit");
+    actor.targetObservedSeconds = .4;
+    require(pursuit.prepare(actor, side) && actor.target == sanctuary,
+            "A pursuer displaced behind a pew must reconsider its cached direct approach to a stationary player");
 }
 void check(const std::filesystem::path& path) {
     const std::string name = "building_relation_4124682_0";
@@ -47,6 +82,7 @@ void check(const std::filesystem::path& path) {
     require(nave && plan.rooms[*nave].label == "Nave" && graph->walkable(*nave, {centre.x, centre.z}) &&
             !graph->walkable(*nave, {bench.x, bench.z}), "Nave navigation must distinguish the central aisle from the pews");
     require(!graph->clearFloorSegment(centre, bench), "A shortcut must never cross a pew");
+    checkPewPursuit(*graph, layer, world, point(3, 15, 2), point(0, 15, 2), point(0, 26.3f, 2));
     const auto lower = std::find_if(plan.rooms.begin(), plan.rooms.end(),
                                     [](const auto& room) { return room.label == "Lower church"; });
     require(lower != plan.rooms.end(), "Missing lower church");

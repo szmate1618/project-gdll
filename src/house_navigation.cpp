@@ -70,9 +70,11 @@ void HouseNavigationGraph::build(const HouseFloorplan& plan, const CollisionWorl
     for (std::size_t room = 0; room < rooms_.size(); ++room) {
         auto& geometry = rooms_[room].geometry;
         geometry.polygon = plan.rooms[room].polygon; geometry.floor = plan.roomFloor(plan.rooms[room]);
-        geometry.blocked = plan.rooms[room].fixtures;
+        for (const auto& fixture : plan.rooms[room].fixtures) fixtures_.emplace_back(geometry.floor, fixture);
         geometry.space = spaces.at(room);
-        if (!geometry.space) for (const auto& stair : plan.stairs) {
+        if (geometry.space) continue;
+        geometry.blocked = plan.rooms[room].fixtures;
+        for (const auto& stair : plan.stairs) {
             if (std::abs(stair.bottom.y - geometry.floor) < .08f) geometry.blocked.push_back(stair.ramp);
             if (std::abs(stair.top.y - geometry.floor) < .08f) geometry.blocked.push_back(stair.opening);
         }
@@ -327,6 +329,11 @@ HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound,
     return result;
 }
 
+bool HouseNavigationGraph::fixtureBlocksApproach(glm::vec3 from, glm::vec3 observed) const {
+    return std::any_of(fixtures_.begin(), fixtures_.end(),
+                       [&](const auto& fixture) { return fixture.blocks(from, observed); });
+}
+
 HouseNavigationPath HouseNavigationGraph::pursuit(glm::vec3 from, glm::vec3 observed, glm::vec2 velocity,
                                                  const HouseNavigationWaypoint* congested) const {
     const auto sighting = observed;
@@ -362,22 +369,30 @@ HouseNavigationPath HouseNavigationGraph::pursuit(glm::vec3 from, glm::vec3 obse
     if (!goal) return {};
     const auto& geometry = rooms_[*goal].geometry;
     if (std::abs(geometry.floor - observed.y) > .4f) return {};
+    const bool sameFloor = observed == sighting && std::abs(from.y - observed.y) < .25f;
     if (std::abs(from.y - geometry.floor) < .25f && geometry.walkable(xz(from))) {
-        if (observed == sighting && geometry.clearSegment(xz(from), xz(observed))) return {};
+        if (observed == sighting && geometry.clearSegment(xz(from), xz(observed)))
+            return {goal, {}, sameFloor && !fixtures_.empty()};
         const auto local = geometry.path(xz(from), xz(observed));
         if (!local.empty()) {
-            HouseNavigationPath result{goal, {}};
+            HouseNavigationPath result{goal, {}, sameFloor && fixtureBlocksApproach(from, observed)};
             for (const auto point : local) result.points.push_back({point, {}});
             return result;
         }
     }
-    // A clear sight line through an open panel already has local doorway
-    // guidance. Routing via remote room centers can send the actor away.
-    if (observed == sighting && std::abs(from.y - observed.y) < .25f) return {};
+    // Keep doorway and stair guidance for ordinary crossings. Only a fixed
+    // fixture across the approach warrants a new same-floor graph route.
+    if (sameFloor) {
+        if (fixtures_.empty()) return {};
+        if (!fixtureBlocksApproach(from, observed)) return {goal, {}, true};
+        const auto start = roomAt(from);
+        if (!start || start == goal) return {};
+    }
     auto result = route(from, observed, congested);
     if (result.points.empty()) return {};
     shortenApproach(result, from);
     finishInRoom(result, from, observed);
+    result.checkFixtures = sameFloor;
     return result;
 }
 
