@@ -606,15 +606,41 @@ listener. An originating player never receives its own predicted actions.
 Clients deduplicate event IDs, suppress pre-join history, and discard events more
 than 18 ticks (0.3 s) old in the newest accepted snapshot. A receive backlog is
 coalesced before playback. Remote shot sound, recoil and flash share one
-deduplicated receipt on the buffered player playback timeline. Loss beyond that
-short history drops a sound rather
-than replaying a burst. Explosion sounds reuse grenade IDs/ages; door slams use
-the existing angle/speed tracker. These are presentation cues, independent of
-AI noise and perception.
+deduplicated receipt on the buffered player playback timeline. Sounds expire
+when packet loss outlasts that short history. Door slams use the existing
+angle/speed tracker. These are presentation cues, independent of AI noise
+and perception.
 
 Use matching builds of the [multiplayer client and server](../multiplayer/README.md).
 World audio uses positional distance attenuation. The car radio estimates
 cabin isolation from panel state alone. Walls and room acoustics have no effect.
+
+### Grenade explosions across mission attempts
+
+[Restarting a scenario](../multiplayer/server/world_mission.cpp) recreates the
+grenade system and starts its IDs at 1. If the client remembered ID 5 across
+attempts, it would silence explosions 1 through 5 on the retry.
+
+[RemoteSoundCues](../multiplayer/client/sound_cues.cpp) therefore tracks the
+highest explosion ID seen **per mission attempt**. It rejects older snapshots
+before checking `missionAttempt`. When the attempt changes, the client clears
+that maximum so a fresh blast in the first retry snapshot can play. It keeps
+the history of ordinary sounds because their IDs span the session. This costs
+one extra 32-bit client field and a few comparisons, with no extra network traffic.
+
+A campaign can resume the same field with a recent explosion still visible.
+On the first snapshot of a new campaign attempt, the client converts blast
+age to ticks and skips blasts that already existed at the last accepted tick.
+This works because the [server](../multiplayer/server/world.cpp) advances
+blast ages and server ticks together through briefing, even while the campaign
+calendar pauses. Revisit this check if blast ages ever use campaign time.
+
+Keeping only the highest ID assumes explosions arrive in throw order.
+The [grenade system](../src/grenades.cpp) assigns IDs at launch, and all HE grenades
+currently share a [three-second fuse](../storage/weapons/he_grenade.gameplay.toml).
+With different fuses, grenade 2 could detonate first and silence grenade 1
+in a later snapshot. If detonation order can change, track individual IDs
+for the lifetime of the replicated explosion history instead.
 
 ## Checks and code
 

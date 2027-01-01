@@ -1,20 +1,28 @@
 #include "sound_cues.hpp"
 #include "weapon_audio.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace multiplayer {
 std::vector<viewer::AudioCue> RemoteSoundCues::receive(const Snapshot& snapshot, std::uint32_t self,
         std::vector<SoundEvent>* shots, double playbackSeconds) {
     if (shots) shots->clear();
     std::vector<viewer::AudioCue> cues;
+    if (snapshot.tick < latestTick_) return cues;
+    const auto elapsedTicks = snapshot.tick - latestTick_;
+    latestTick_ = snapshot.tick;
+    // Scenario retries can reuse grenade IDs. Ordinary sound IDs span the session.
+    const bool newAttempt = snapshot.missionAttempt != explosionAttempt_;
+    if (newAttempt) {
+        explosionAttempt_ = snapshot.missionAttempt;
+        lastExplosion_ = 0;
+    }
     if (!initialized_) {
         initialized_ = true;
-        joinedTick_ = latestTick_ = snapshot.tick;
+        joinedTick_ = snapshot.tick;
         for (const auto& explosion : snapshot.explosions) lastExplosion_ = std::max(lastExplosion_, explosion.id);
         return cues;
     }
-    if (snapshot.tick < latestTick_) return cues;
-    latestTick_ = snapshot.tick;
     for (auto it = seen_.begin(); it != seen_.end();) {
         if (snapshot.tick > it->second && snapshot.tick - it->second > soundHistoryTicks) it = seen_.erase(it);
         else ++it;
@@ -54,6 +62,10 @@ std::vector<viewer::AudioCue> RemoteSoundCues::receive(const Snapshot& snapshot,
     }
     for (const auto& explosion : snapshot.explosions) {
         if (explosion.id <= lastExplosion_) continue;
+        // A campaign can resume the same field. Its blast ages advance with
+        // server ticks through briefing, so skip blasts present at our last tick.
+        if (newAttempt && snapshot.campaignTick &&
+            std::round(explosion.age / tickSeconds) >= static_cast<double>(elapsedTicks)) continue;
         if (explosion.age <= .3f) cues.push_back({viewer::AudioEffect::explosion, explosion.position, 1, 1, std::nullopt, 1});
     }
     for (const auto& explosion : snapshot.explosions) lastExplosion_ = std::max(lastExplosion_, explosion.id);

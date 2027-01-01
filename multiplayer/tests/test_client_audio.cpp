@@ -77,7 +77,7 @@ int main(int argc, char** argv) {
         audio.setCarRadios({}, 6);
         require(!audio.stats().playingRadios && audio.stats().playingStreams == 1,
                 "Stopping a car radio must leave wind playing");
-        multiplayer::Snapshot initial; initial.tick = 100;
+        multiplayer::Snapshot initial; initial.tick = 100; initial.missionAttempt = 1;
         auto& self = initial.players.emplace_back(); self.id = 1; self.loaded = 2; self.reserve = 120;
         self.movement.feet = scene.spawnEye - glm::vec3(0, 1.7f, 0); self.movement.grounded = true;
         multiplayer::RemoteSoundCues remoteEvents;
@@ -206,6 +206,21 @@ int main(int argc, char** argv) {
         require(audio.stats().impactGenerations == afterImpact.impactGenerations &&
                 audio.stats().impactCacheHits == afterImpact.impactCacheHits,
                 "Repeated authoritative impact triggered playback again");
+
+        // The first snapshot received on retry can already contain a fresh blast
+        // alongside the previous attempt's short history of ordinary sounds.
+        auto retry = next; retry.tick += 3; ++retry.missionAttempt;
+        retry.explosions = {{1, camera.position(), 0}};
+        receive(retry);
+        receive(next); // Late packet from the previous attempt.
+        receive(retry);
+        audio.update(camera, scene, snapshots, 1, .016f, 12.25);
+        const auto afterRetry = audio.stats();
+        require(afterRetry.effects == afterImpact.effects + 1 &&
+                afterRetry.impactGenerations == afterImpact.impactGenerations &&
+                afterRetry.impactCacheHits == afterImpact.impactCacheHits,
+                "Retry must play the new explosion once and keep the old impact silent");
+
         const auto effects = audio.stats().effects;
         multiplayer::PlayerState previous;
         previous.medical.emplace();

@@ -2,6 +2,7 @@
 #include "server/world.hpp"
 #include "client/weapon_feedback.hpp"
 #include "client/sound_cues.hpp"
+#include "simulation_clock.hpp"
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -84,6 +85,22 @@ void playback() {
     require(splashes.size()==1 && splashes.front().effect==viewer::AudioEffect::splash &&
             splashes.front().position==glm::vec3(1,2,3) && client.receive(decoded,1).empty() &&
             decoded.bloodMist.front().age > 2, "Splash echoed, repeated, or lost its associated water effects");
+}
+void campaignExplosions() {
+    RemoteSoundCues client;
+    Snapshot frame;
+    frame.tick = 100; frame.campaignTick = 80; frame.missionAttempt = 1;
+    client.receive(frame, 1);
+    frame.tick = 103; frame.campaignTick = 83;
+    frame.explosions = {{1, {}, 0}};
+    require(client.receive(frame, 1).size() == 1, "Missing initial campaign explosion");
+
+    // A quick return to the same field can retain the first blast while another detonates.
+    frame.tick = 109; frame.campaignTick = 84; frame.missionAttempt = 2;
+    frame.explosions = {{1, {}, .1f}, {2, {2, 0, 0}, 0}};
+    const auto cues = client.receive(frame, 1);
+    require(cues.size() == 1 && cues.front().position == glm::vec3(2, 0, 0) && client.receive(frame, 1).empty(),
+            "Resuming a live campaign must play only the new explosion");
 }
 void impactPlayback() {
     {
@@ -278,6 +295,34 @@ void feedbackExclusions(const viewer::Weapons& definitions, const viewer::Player
     require(scoped.sounds == std::vector<viewer::AudioEffect>{viewer::AudioEffect::sniper} && scoped.firearmSlot == 3,
             "Sniper shot lost its own firearm slot or sound");
 }
+void scenarioExplosions(const Options& options) {
+    Scene scene(options);
+    MissionOptions mission;
+    mission.enabled = true;
+    World world(scene, mission);
+    const auto player = world.join();
+    RemoteSoundCues client;
+    for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+        const auto revision = world.missionStatus(player).revision;
+        world.missionControl(player, {MissionAction::Ready, revision, true});
+        world.missionControl(player, {MissionAction::Start, revision});
+        world.step();
+        const auto start = world.snapshot(player);
+        require(start.missionAttempt == attempt && start.explosions.empty(), "Scenario did not start cleanly");
+        client.receive(start, player);
+
+        require(scene.grenades->throwFrom(scene.spawnEye, {1, 0, 0}, {}, viewer::SimulationClock::instance().seconds(),
+                                          {.01f, 1, 10}, *scene.collision), "Could not throw the scenario grenade");
+        world.step();
+        const auto blast = world.snapshot(player);
+        require(blast.explosions.size() == 1 && blast.explosions.front().id == 1, "Expected the first grenade of the attempt");
+        const auto cues = client.receive(blast, player);
+        require(cues.size() == 1 && cues.front().effect == viewer::AudioEffect::explosion,
+                "The first explosion must sound on every scenario attempt");
+        require(client.receive(blast, player).empty(), "Repeated snapshot replayed the scenario explosion");
+        world.missionControl(player, {MissionAction::Abandon, blast.missionRevision});
+    }
+}
 void authority(const Options& options) {
     Scene scene(options);
     World world(scene);
@@ -301,11 +346,12 @@ void authority(const Options& options) {
 int main(int argc, char** argv) {
     try {
         require(argc == 2, "Expected test map");
-        events(); playback(); impactPlayback(); remoteShotPlayback();
+        events(); playback(); campaignExplosions(); impactPlayback(); remoteShotPlayback();
         Options options; options.map = argv[1]; options.trees = options.forests = options.cars = false; options.zombieCount = 0;
         Scene scene(options); prediction(scene.initialWeapons, scene.initialInventory);
         feedbackExclusions(scene.initialWeapons, scene.initialInventory);
         authority(options);
+        scenarioExplosions(options);
         std::cout << "Sound wire, bounded history, filtering, deduplication and immediate prediction passed\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

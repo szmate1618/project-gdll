@@ -15,7 +15,7 @@ public:
 private:
     bool initialized_ = false;
     std::uint64_t joinedTick_ = 0, latestTick_ = 0;
-    std::uint32_t lastExplosion_ = 0;
+    std::uint32_t explosionAttempt_ = 0, lastExplosion_ = 0;
     std::map<std::uint64_t, std::uint64_t> seen_;
 };
 } // namespace multiplayer
