@@ -71,8 +71,7 @@ std::vector<SupplyItem> supplyItems() {
     const auto flat=across*glm::angleAxis(glm::half_pi<float>(),glm::vec3(1,0,0));
     for (int i=0;i<2;++i) add(0,"submachine_gun","SMG",gun,0,viewer::WeaponItem{1,30,0});
     for (int i=0;i<4;++i) add(0,"pistol","pistol",gun,0,viewer::WeaponItem{0,12,0});
-    add(2,"he_grenade","grenade",{1,0,0,0},0,viewer::WeaponItem{4,1,0});
-    add(2,"he_grenades","grenade stack",{1,0,0,0},5);
+    for (int i=0;i<6;++i) add(2,"he_grenade","grenade",{1,0,0,0},0,viewer::WeaponItem{4,1,0});
     for (int i=0;i<2;++i) add(2,"hunting_knife","knife",flat);
     for (int i=0;i<6;++i) add(1,i<4?"smg_rounds":"pistol_rounds",i<4?"SMG ammo":"pistol ammo",flat,60);
 
@@ -86,7 +85,7 @@ std::vector<SupplyItem> supplyItems() {
     add(6,"advanced_bandage","advanced bandages",upright,4);
     add(6,"splint","splints",upright,2);
     for (int i=0;i<2;++i) add(7,"submachine_gun","SMG",gun,0,viewer::WeaponItem{1,30,0});
-    add(8,"he_grenades","grenade stack",upright,5);
+    for (int i=0;i<5;++i) add(8,"he_grenade","grenade",upright,0,viewer::WeaponItem{4,1,0});
     add(8,"advanced_bandage","advanced bandages",upright,6);
     if (result.size()!=campaignSupplyCount) throw std::logic_error("Campaign supply count mismatch");
     return result;
@@ -167,17 +166,20 @@ void CampaignSession::prepareSupplies(bool resume) {
             yaw=(yaw<0 ? 0.f : glm::pi<float>())+sample(.26f);
         } else if (sites[rack].prototype==firearms) {
             offset={(n%2 ? 1.f : -1.f)*size.x*(.21f+sample(.06f)),.37f+(n-2)/2*.11f,sample(size.z*.22f)};
+        } else if (rack==2 || rack==8) {
+            // Drop individual grenades in two rows after the knives or
+            // bandages, below the release height of the yard crate lid.
+            if (supply.weapon)
+                offset={.20f*(n%3-1),.31f,n<3 ? -.11f : .11f};
+            else
+                offset={sample(size.x*.18f),rack==2 && n==7 ? .18f : .07f,sample(size.z*.10f)};
         } else if (rack>=3) {
             // Separate stacks across the bottom so the dressing packs and
             // splints land flat without falling on the smaller items.
             offset={(n ? 1.f : -1.f)*size.x*.20f,.09f+sample(.02f),sample(.025f)};
             yaw=sample(.15f);
-        } else if (rack==1) {
-            offset={sample(size.x*.37f),.05f+n*.045f,sample(size.z*.32f)};
         } else {
-            // Let the knives land flat before the bulkier grenades fall on top.
-            constexpr float heights[]={.34f,.49f,.07f,.18f};
-            offset={sample(size.x*.22f),heights[n],sample(size.z*.11f)};
+            offset={sample(size.x*.37f),.05f+n*.045f,sample(size.z*.32f)};
         }
         offset.y+=size.y;
         const auto position=site.point(offset);

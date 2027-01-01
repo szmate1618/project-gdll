@@ -14,8 +14,8 @@ struct WeaponReloadPlan {
 // Read-only eligibility/selection shared with immediate client sound prediction.
 std::optional<WeaponReloadPlan> planWeaponReload(const WeaponState& weapon, const PlayerInventory& inventory);
 
-// One reload uses one stored ammo stack. Its source, transfer quantity and
-// access time are selected when the operation starts; ammo moves on completion.
+// Lock one source and its access time. Ammo moves on completion. An HE
+// grenade is already a complete weapon, so only its draw takes time.
 class WeaponReload {
 public:
     bool begin(Weapons& weapons, const PlayerInventory& inventory, double seconds);
@@ -25,6 +25,8 @@ public:
     double remaining(double seconds) const;
     double duration() const { return pending_ ? pending_->duration : 0; }
 private:
+    friend class Weapons;
+    void replaceThrownGrenade(Weapons& weapons, PlayerInventory& inventory, double seconds);
     struct Pending {
         std::size_t slot;
         ItemId source{};

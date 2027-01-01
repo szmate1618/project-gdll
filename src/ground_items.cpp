@@ -132,6 +132,9 @@ std::uint64_t GroundItems::place(const Item& item, int quantity, std::optional<W
 void GroundItems::spawn(std::uint64_t id, const Item& item, int quantity, std::optional<WeaponItem> weapon,
     glm::vec3 center, glm::vec3 velocity, glm::quat rotation, glm::vec3 angularVelocity) {
     if (!item.id()) throw std::invalid_argument("Ground items require an instance ID");
+    if (item.gameplay().isHEGrenade() && (quantity || !weapon || weapon->slot != nativeWeaponSlot(item) ||
+        !item.gameplay().validLoad(weapon->loaded)))
+        throw std::invalid_argument("Expected a single intact HE grenade");
     BoxSpawnMotion motion;
     motion.velocity = velocity;
     motion.rotation = rotation;
@@ -397,6 +400,7 @@ bool GroundItems::discard(Weapons& weapons, PlayerInventory& inventory, const Ca
         glm::normalize(glm::quat_cast(glm::mat3(glm::inverse(camera.view())))), {0,14,0});
     weapons.discard(slot);
     drag.release();
+    weapons.syncAmmo(inventory);
     inventory.rememberGroundShortcut(itemId, groundId);
     return true;
 }

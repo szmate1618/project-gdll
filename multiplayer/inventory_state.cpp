@@ -35,7 +35,7 @@ bool sameCrafting(const viewer::Item& item,const viewer::CraftedItemData& data) 
 bool validMagazine(const viewer::Item& item, const InventoryEntryState& entry) {
     const auto& magazine = *entry.weapon;
     return !entry.quantity && viewer::nativeWeaponSlot(item) == magazine.slot &&
-        magazine.loaded >= 0 && magazine.loaded <= item.gameplay().magazineCapacity &&
+        item.gameplay().validLoad(magazine.loaded) &&
         std::isfinite(magazine.readyAt) && magazine.readyAt >= 0;
 }
 }
@@ -88,9 +88,15 @@ void applyInventoryQuantities(viewer::PlayerInventory& inventory, const PlayerSt
         if (item->inventory().stackable) {
             if (!inventory.setQuantity(id, static_cast<int>(count)))
                 throw std::runtime_error("Invalid authoritative stack quantity");
-        } else if (!player.inventoryDragging || count || !inventory.consume(id, 1)) {
-            throw std::runtime_error("Invalid authoritative item consumption");
+            continue;
         }
+        if (!player.inventoryDragging || count) throw std::runtime_error("Invalid authoritative item consumption");
+        if (item->gameplay().isHEGrenade()) {
+            // A full layout (including shortcuts) waits until the move ends.
+            const auto* next = inventory.find(player.equippedItem);
+            if (!inventory.consumeGrenade(id, next && next->gameplay().isHEGrenade() ? next->id() : 0))
+                throw std::runtime_error("Invalid authoritative grenade consumption");
+        } else if (!inventory.consume(id, 1)) throw std::runtime_error("Invalid authoritative item consumption");
     }
 }
 void applyCarriedWeapons(viewer::Weapons& weapons, const viewer::PlayerInventory& inventory, const PlayerState& player) {
@@ -156,7 +162,8 @@ bool applyInventory(viewer::PlayerInventory& inventory, const viewer::PlayerInve
             if (entry.tagState) *item=item->withTagState(*entry.tagState);
         }
         catch (const std::exception&) { return false; }
-        if (entry.quantity>static_cast<std::uint32_t>(item->inventory().maxStack) || (entry.crafted && entry.quantity!=0)) return false;
+        if (entry.quantity>static_cast<std::uint32_t>(item->inventory().maxStack) ||
+            (entry.quantity && (entry.crafted || item->gameplay().isHEGrenade()))) return false;
         if (entry.weapon && !validMagazine(*item, entry)) return false;
         contents.owned.emplace(entry.id,*item);
         contents.placements.emplace(entry.id, entry.placement);

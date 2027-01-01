@@ -1,6 +1,8 @@
 #include "loadout_ids.hpp"
 #include "weapon_reload.hpp"
 #include "inventory/player_inventory.hpp"
+#include "inventory/inventory_drag.hpp"
+#include "inventory/item_instances.hpp"
 #include "inventory/inventory_config.hpp"
 #include "camera.hpp"
 #include "collision_world.hpp"
@@ -178,19 +180,50 @@ void backpackAccess() {
 }
 void grenadeHandLoading() {
     auto gun = weapons();
-    require(gun.equip(4) && gun.equipped().loaded == 1 && gun.equipped().config.magazineCapacity == 1,
-        "Only one grenade may be held ready");
-    constexpr viewer::ItemId nearby = 1, farther = 2, wrongType = 3;
-    auto ammo = inventory({{nearby, 1, .2, "he_grenades"}, {farther, 4, 2, "he_grenades"},
-        {wrongType, 20, 0, "pistol_rounds"}});
-    fire(gun, 1);
-    require(gun.equipped().loaded == 0, "Throwing must empty the grenade hand");
+    auto items = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
+    viewer::ItemInstances instances;
+    instances.issueLoadout(items, gun);
+    const auto selected = items.itemsIn("body/tactical_vest/lower_right").back().item->id();
+    const auto first = items.hotbar()[6].item;
+    require(selected != first && gun.equip(4, selected) && gun.equipped().itemId == selected &&
+            gun.equipped().loaded == 1 && gun.equipped().reserve == 5 && items.assignShortcut(9, selected),
+            "Selecting a particular grenade must draw that physical copy");
     viewer::WeaponReload reload;
-    require(reload.begin(gun, ammo, 0), "The successful throw workflow must start loading the next matching grenade");
-    near(reload.duration(), gun.equipped().config.reloadTimeSeconds + .2,
-        "Grenade loading must use the most accessible matching grenade stack");
-    require(reload.update(gun, ammo, 100) == 1 && gun.equipped().loaded == 1 && ammo.quantity(nearby) == 0 &&
-        ammo.quantity(farther) == 4 && ammo.owns(nearby), "Grenade autoload must consume one reserve grenade and retain its empty stack");
+    require(!reload.begin(gun, items, 0), "Manual reload cannot create or merge HE grenades");
+    const auto mass = items.carriedMassKg();
+    gun.trigger(true);
+    require(gun.fireAttempt(0, items, reload, [](float) { return false; }) == viewer::WeaponFireResult::none &&
+            gun.equipped().itemId == selected && items.owns(selected) && !reload.pending() && gun.equipped().readyAt == 0,
+            "Rejected throw spent an item or changed selection");
+    viewer::InventoryDrag drag(items);
+    require(drag.pickUp(selected), "Could not hold the equipped grenade");
+    gun.trigger(false);
+    gun.trigger(true);
+    require(gun.fireAttempt(0, items, reload) == viewer::WeaponFireResult::fired && reload.pending() &&
+            !items.owns(selected) && !gun.carriedWeapon(selected) && items.placeholders().count(selected) &&
+            !drag.release() && std::abs(items.carriedMassKg() - mass + .4f) < .0001f,
+            "An accepted throw must leave only a temporary empty frame during a move");
+    const auto next = gun.equipped().itemId;
+    const auto location = items.placements().at(next);
+    require(location.storage.find("body/utility_belt/") == 0 && items.hotbar()[9] == next && items.hotbar()[6] == first &&
+            gun.equipped().loaded == 1 && gun.equipped().reserve == 4 && items.owns(next),
+            "Retrieval must choose an accessible intact grenade and preserve unrelated bindings");
+    near(reload.duration(), gun.equipped().config.reloadTimeSeconds + .6, "Grenade retrieval must include storage access");
+    require(!gun.equip(4, first) && reload.update(gun, items, .5) == 0 && !gun.discardItem(next),
+            "Retrieval must lock the replacement until it completes");
+    require(drag.drop(location.storage, location.x, location.y).displaced == next && drag.advance(10) &&
+            reload.update(gun, items, 10) == 1 && gun.equipped().itemId == next && items.owns(next),
+            "Moving the replacement during retrieval changed its identity");
+    drag.cancel();
+    require(items.placeholders().empty() && !items.owns(selected) && !items.placements().count(selected) &&
+            items.placements().at(next).storage == location.storage && !reload.begin(gun, items, 10),
+            "Cancelling the drag must restore only surviving grenades");
+    gun.trigger(true);
+    require(gun.fireAttempt(11, items, reload) == viewer::WeaponFireResult::fired, "Second grenade did not launch");
+    reload.cancel(gun);
+    gun.trigger(true);
+    require(gun.fireAttempt(11.1, items, reload) == viewer::WeaponFireResult::none && gun.equipped().reserve == 3 &&
+            !items.owns(next), "Cancelling retrieval must not skip the delay or restore the thrown grenade");
 }
 void sleepReplenishesThrowables() {
     const auto catalog = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
@@ -200,28 +233,33 @@ void sleepReplenishesThrowables() {
     pack.id = "pack";
     pack.grid = {3, 2, 1};
     viewer::PlayerInventory items(storage, {});
-    constexpr viewer::ItemId packGrenades = 1;
-    const auto& reserves = *catalog.find(loadoutId("he_grenades_1"));
+    const auto& grenade = *catalog.find(loadoutId("he_grenade"));
+    const auto& spare = *catalog.find(loadoutId("he_grenade_2"));
     const auto& bottle = *catalog.find(loadoutId("molotovs_1"));
-    require(items.insert(*catalog.find(loadoutId("he_grenade")), 0, {"body/vest/front", 0, 0}) &&
-            items.insert(reserves, 0, {"body/vest/front", 0, 1}) &&
+    require(items.insert(grenade, 0, {"body/vest/front", 0, 0}) &&
             items.insert(catalog.find(loadoutId("molotov"))->withLiquidFill(0), 0, {"body/vest/front", 1, 0}) &&
-            items.insert(reserves.withId(packGrenades), 4, {"backpack/pack/main", 0, 0}) &&
+            items.insert(spare, 0, {"backpack/pack/main", 0, 0}) &&
             items.insert(bottle.withLiquidFill(.45f), 1, {"backpack/pack/main", 1, 0}),
             "Could not set up ready throwables");
     auto gun = weapons();
-    gun.synchronizeOwnership(items, 4, 0, loadoutId("he_grenade"), {{loadoutId("he_grenade"),{4,0,0}}, {loadoutId("molotov"),{5,0,0}}});
+    gun.retainOnly(viewer::punchSlot, viewer::kickSlot);
+    gun.synchronizeOwnership(items, 4, 1, grenade.id(), {{loadoutId("molotov"),{5,0,0}}});
+    viewer::WeaponReload reload;
+    gun.trigger(true);
+    require(gun.fireAttempt(0, items, reload) == viewer::WeaponFireResult::fired &&
+            reload.update(gun, items, 100) == 1 && items.vacantSlots().size() == 1,
+            "The thrown grenade should leave an available ready-access position");
     gun.replenishReadyAccess(items);
-    require(gun.slot() == 4 && gun.state(4).loaded == 1 && gun.state(4).reserve == 3 &&
-            items.quantity(reserves.id()) == 3 && items.quantity(packGrenades) == 0,
-            "Rest must load a ready HE grenade before topping up its separate reserve stack");
+    require(gun.equipped().itemId == spare.id() && gun.state(4).loaded == 1 && gun.state(4).reserve == 0 &&
+            !items.owns(grenade.id()) && items.placements().at(spare.id()).storage == "body/vest/front",
+            "Rest must move the original backpack grenade intact into the vacated position");
     require(gun.state(5).loaded == 1 && gun.state(5).reserve == 0 && !items.owns(bottle.id()) &&
             items.find(loadoutId("molotov"))->liquidFillLitres() == .45f && items.vacantSlots().empty(),
             "A ready Molotov must receive exactly the backpack bottle's actual fill");
-    fire(gun, 1);
-    gun.replenishReadyAccess(items);
-    require(!gun.state(4).loaded && items.quantity(reserves.id()) == 3,
-            "Replenishment may not take ammo from another ready position");
+    gun.trigger(true);
+    require(gun.fireAttempt(101, items, reload) == viewer::WeaponFireResult::fired &&
+            gun.slot() == viewer::punchSlot && !reload.pending() && gun.state(5).loaded == 1,
+            "Throwing the final HE in campaign must leave fists ready even with a Molotov available");
 }
 void reloadingCannotCreateDroppedCopies() {
     auto gun = weapons();

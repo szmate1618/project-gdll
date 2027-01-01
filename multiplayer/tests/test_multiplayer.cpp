@@ -2027,15 +2027,33 @@ void serverGrenades(const std::filesystem::path& asset) {
     require(state.grenades.empty() && state.players[0].loaded == 1 && state.players[0].reserve == 5 &&
             !state.players[0].reloadRemaining && !state.players[0].weaponCoolingDown && !world.players().at(id).shots,
             "A rejected launch committed a shot or consumed a grenade");
+    const auto spent = state.players[0].equippedItem;
     config.throwSpeed = speed;
+    auto localInventory = world.players().at(id).inventory;
+    viewer::InventoryDrag local(localInventory);
+    require(local.pickUp(spent), "Could not move the selected HE grenade");
     throwInput.sequence = 3; throwInput.left = false;
+    throwInput.inventoryActions = {{viewer::InventoryDragActionKind::PickUp, spent, ""}};
     world.submit(id, Commands{{throwInput}}); world.step();
     throwInput.sequence = 4; throwInput.left = true;
+    throwInput.inventoryActions.clear();
     world.submit(id, Commands{{throwInput}}); world.step();
     state = world.snapshot(id);
-    require(state.grenades.size() == 1 && state.players[0].loaded == 0 && state.players[0].reserve == 5 &&
+    require(state.grenades.size() == 1 && state.players[0].loaded == 1 && state.players[0].reserve == 4 &&
+            state.players[0].equippedItem != spent && !world.players().at(id).inventory.owns(spent) &&
             state.players[0].reloadRemaining > 0 && state.players[0].weaponCoolingDown && world.players().at(id).shots == 1,
             "Server must consume the held grenade and start retrieving another inventory grenade");
+    const auto packet = encode(state);
+    const auto owner = std::get<Snapshot>(decode(packet.data(), packet.size())).players.front();
+    applyInventoryQuantities(localInventory, owner);
+    applyInventoryQuantities(localInventory, owner);
+    require(owner.inventoryDragging && !owner.inventoryState && localInventory.placeholders().count(spent) &&
+            !localInventory.owns(spent) && localInventory.hotbar()[6] == owner.equippedItem && localInventory.owns(owner.equippedItem),
+            "Repeated server updates must retire the spent grenade once and keep the replacement shortcut");
+    local.cancel();
+    throwInput.sequence = 5;
+    throwInput.inventoryActions = {{viewer::InventoryDragActionKind::Cancel, spent, ""}};
+    world.submit(id, Commands{{throwInput}});
     bool exploded = false;
     for (int i = 0; i < 200; ++i) {
         world.step(); state = world.snapshot(id);
@@ -2044,7 +2062,10 @@ void serverGrenades(const std::filesystem::path& asset) {
     require(exploded && state.grenades.empty() && !state.players[0].weaponCoolingDown && world.players().at(id).shots == 1,
             "Server must detonate the grenade once without repeating a held throw");
     require(state.players[0].loaded == 1 && state.players[0].reserve == 4 &&
-            world.players().at(id).inventory.ammoCount("he_grenades") == 4,
+            world.players().at(id).inventory.hotbar()[6] == state.players[0].equippedItem &&
+            !world.players().at(id).weapons.carriedWeapon(spent) && state.players[0].inventoryState &&
+            world.players().at(id).inventory.placeholders().empty() && !localInventory.owns(spent) &&
+            applyInventory(localInventory, scene.initialInventory, *state.players[0].inventoryState),
             "Grenade autoreload must retrieve exactly one matching grenade from inventory");
     Snapshots snapshots;
     Snapshot event; event.tick = 1; event.explosions.push_back({1, {2, 3, 4}, .05f});

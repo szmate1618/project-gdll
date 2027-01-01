@@ -57,7 +57,7 @@ struct Fixture {
 void starterInventory() {
     const auto inventory = viewer::loadInventoryContents(VIEWER_ITEM_ROOT);
     const std::array<const char*, 6> expected{"pistol", "submachine_gun", "shotgun", "sniper", "he_grenade", "molotov"};
-    require(inventory.owned.size() == 42 && inventory.quantities.size() == 21,
+    require(inventory.owned.size() == 46 && inventory.quantities.size() == 20,
         "Starting ownership must include weapons, consumables, shelter items and crafting supplies");
     require(inventory.quantities.at(loadoutId("bandages")) == 4 && inventory.quantities.at(loadoutId("advanced_bandages")) == 2 &&
             inventory.quantities.at(loadoutId("painkillers")) == 3 && inventory.quantities.at(loadoutId("splints")) == 2,
@@ -318,6 +318,14 @@ void invalidInventory() {
     }
     fixture.inventory("[weapons]\npistol=-1\n");
     fixture.rejects("inventory.toml", "round count");
+    fixture.inventory("[weapons]\nbackup={item='he_grenade', loaded=0}\n");
+    fixture.rejects("inventory.toml", "round count");
+    fixture.inventory("[weapons]\nbackup={item='he_grenade', loaded=1, quantity=5}\n");
+    fixture.rejects("inventory.toml", "quantity");
+    fixture.inventory("[weapons]\nbackup={item='../pistol', loaded=1}\n");
+    fixture.rejects("inventory.toml", "weapon");
+    fixture.inventory("[weapons]\nbackup={item='pistol', loaded=1}\n[ammo.backup]\nitem='pistol_rounds'\nquantity=1\n");
+    fixture.rejects("inventory.toml", "duplicate owned item ID");
     fixture.inventory("[weapons]\n'../pistol'=1\n");
     fixture.rejects("inventory.toml", "weapon ID");
     for (const auto* text : {

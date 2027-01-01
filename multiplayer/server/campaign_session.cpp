@@ -34,7 +34,8 @@ void CampaignSession::capture(CampaignCheckpoint& state) const {
     state.firstActor=first_;
     state.issued=initializedStarts_.to_ulong();
     state.collected=0;
-    for (std::size_t i=0;i<supplies_.size();++i) if (collected_.count(supplies_[i].tag)) state.collected|=1u<<i;
+    for (std::size_t i=0;i<supplies_.size();++i)
+        if (collected_.count(supplies_[i].tag)) state.collected |= std::uint64_t{1} << i;
     state.actors.clear();
     for (std::size_t id=0;id<scene_.zombies.instances.size();++id) {
         const auto& actor=scene_.zombies.instances[id];
@@ -101,7 +102,8 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     if (!resume) spawnGroups(players,first_+(mission==0 ? maxPlayers*config_.perHouse : garrison_));
     else {
         initializedStarts_=prior->issued;
-        for (std::size_t i=0;i<supplies_.size();++i) if (prior->collected&(1u<<i)) collected_.insert(supplies_[i].tag);
+        for (std::size_t i=0;i<supplies_.size();++i)
+            if (prior->collected & (std::uint64_t{1} << i)) collected_.insert(supplies_[i].tag);
         if (mission==2) updateGarrison();
     }
 }

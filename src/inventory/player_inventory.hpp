@@ -62,6 +62,7 @@ public:
     bool setLiquidFill(ItemId id, float litres);
     bool setItemTags(const Item& source); // Instance tags only; valid while held as well as stored.
     bool consume(ItemId id, int amount);
+    bool consumeGrenade(ItemId id, ItemId replacement = {});
     int ammoCount(std::string_view ammoType) const;
     // All owned equippable items, including a dragged item, stack quantities and liquids.
     float carriedMassKg() const;
@@ -100,6 +101,7 @@ public:
     const InventoryLayout& layout() const { return layout_; }
     const auto& held() const { return held_; }
 private:
+    void removeConsumedItem(ItemId id, ItemId replacement = {});
     friend class InventoryDrag;
     bool validShortcut(const Shortcut& reference) const;
     void rebuild();

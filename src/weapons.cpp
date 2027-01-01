@@ -1,4 +1,5 @@
 #include "weapons.hpp"
+#include "weapon_reload.hpp"
 #include "inventory/loadout_keys.hpp"
 #include "player_kick.hpp"
 #include "throw_charge.hpp"
@@ -121,28 +122,36 @@ Weapons::Weapons(const std::filesystem::path& definitions, const std::filesystem
         total += quantity;
     }
     std::set<std::string> ammoTypes;
-    bool foundEquipped = false;
     for (std::size_t i = 0; i < ids.size(); ++i) {
         auto& weapon = weapons_[i];
         weapon.config = loadWeaponConfig(definitions / (std::string(ids[i]) + ".gameplay.toml"), ids[i]);
         if (!ammoTypes.insert(weapon.config.ammoType).second)
             throw std::runtime_error("Prototype weapons require separate ammo_type values");
+        if (weapon.config.isHEGrenade() && initialAmmo.count(weapon.config.ammoType))
+            throw std::runtime_error(inventory.string() + ": HE grenades must be individual weapons");
         weapon.reserve = initialAmmo[weapon.config.ammoType];
-        weapon.owned = guns->contains(ids[i]);
-        if (weapon.owned) {
-            weapon.itemId = keys.at(ids[i]);
-            weapon.loaded = count(*guns, ids[i], inventory);
-        }
-        if (weapon.loaded > weapon.config.magazineCapacity)
-            throw std::runtime_error(inventory.string() + ": loaded rounds exceed " + weapon.config.id + " capacity");
-        if (selected == ids[i] && weapon.owned) { slot_ = i; foundEquipped = true; }
     }
     for (const auto& [key, value] : *guns) {
-        (void)value;
-        if (std::none_of(ids.begin(), ids.end(), [&](const char* id) { return key.str() == id; }))
-            throw std::runtime_error(inventory.string() + ": unknown weapon " + std::string(key.str()));
+        const std::string name(key.str());
+        const auto entry = loadoutWeapon(name, value);
+        const auto found = std::find(ids.begin(), ids.end(), entry.prototype);
+        if (found == ids.end()) throw std::runtime_error(inventory.string() + ": unknown weapon " + entry.prototype);
+        const auto slot = static_cast<std::size_t>(found - ids.begin());
+        auto& weapon = weapons_[slot];
+        if (!weapon.config.validLoad(entry.loaded))
+            throw std::runtime_error(inventory.string() + ": invalid loaded rounds for " + name);
+        if (weapon.owned) {
+            spares_.emplace(keys.at(name), WeaponItem{slot, entry.loaded, 0});
+            if (weapon.config.isHEGrenade()) ++weapon.reserve;
+        } else {
+            weapon.owned = true;
+            weapon.itemId = keys.at(name);
+            weapon.loaded = entry.loaded;
+        }
     }
-    if (!foundEquipped) throw std::runtime_error(inventory.string() + ": equipped must name an owned weapon");
+    const auto chosen = guns->contains(selected) ? carriedWeapon(keys.at(selected)) : std::nullopt;
+    if (!chosen || !equip(chosen->slot, keys.at(selected)))
+        throw std::runtime_error(inventory.string() + ": equipped must name an owned weapon");
     setMeleeStrength(meleeStrength_);
 }
 
@@ -308,17 +317,32 @@ bool Weapons::fire(double seconds) {
     return fireAttempt(seconds) == WeaponFireResult::fired;
 }
 WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool()>& accept) {
-    return fireAttempt(seconds, [&](float) { return !accept || accept(); });
+    if (equipped().config.isHEGrenade()) {
+        cancelTrigger();
+        return WeaponFireResult::none;
+    }
+    return tryFire(seconds, [&](float) { return !accept || accept(); });
 }
-WeaponFireResult Weapons::fireAttempt(double seconds, PlayerInventory& inventory, const std::function<bool(float)>& accept) {
+WeaponFireResult Weapons::fireAttempt(double seconds, PlayerInventory& inventory, WeaponReload& reload,
+                                     const std::function<bool(float)>& accept) {
     auto& weapon = weapons_[slot_];
-    if (!isMolotov(weapon.config)) return fireAttempt(seconds, accept);
-    unloadDrainedBottle(inventory, weapon.itemId, weapon.loaded);
-    const auto result = fireAttempt(seconds, accept);
-    if (result == WeaponFireResult::fired) inventory.setLiquidFill(weapon.itemId, 0);
+    if (weapon.config.isHEGrenade()) {
+        const auto* item = inventory.find(weapon.itemId);
+        if (!item || !item->gameplay().isHEGrenade()) {
+            cancelTrigger();
+            return WeaponFireResult::none;
+        }
+    } else if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, weapon.itemId, weapon.loaded);
+    const auto result = tryFire(seconds, accept);
+    if (result != WeaponFireResult::fired) return result;
+    if (weapon.config.isHEGrenade()) reload.replaceThrownGrenade(*this, inventory, seconds);
+    else if (isMolotov(weapon.config)) {
+        inventory.setLiquidFill(weapon.itemId, 0);
+        reload.begin(*this, inventory, seconds);
+    }
     return result;
 }
-WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool(float)>& accept) {
+WeaponFireResult Weapons::tryFire(double seconds, const std::function<bool(float)>& accept) {
     auto& weapon = weapons_[slot_];
     if (grenadeChargeAt_ && std::isfinite(seconds) && seconds - *grenadeChargeAt_ >= throwChargeSeconds) {
         pendingGrenadePower_ = 1;
@@ -337,7 +361,7 @@ WeaponFireResult Weapons::fireAttempt(double seconds, const std::function<bool(f
         return WeaponFireResult::empty;
     }
     if (accept && !accept(throwPower)) return WeaponFireResult::none;
-    weapon.loaded -= weapon.config.ammoPerShot;
+    if (!weapon.config.isHEGrenade()) weapon.loaded -= weapon.config.ammoPerShot;
     weapon.readyAt = seconds + weapon.config.shotIntervalSeconds;
     grenadeThrowPower_ = throwPower;
     emptyClicked_ = false;
@@ -354,7 +378,8 @@ void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t
         const auto slot = nativeWeaponSlot(item);
         if (!slot) continue;
         const auto found = magazines.find(id);
-        const auto magazine = found == magazines.end() ? WeaponItem{*slot, weapons_[*slot].loaded, 0} : found->second;
+        const auto magazine = found == magazines.end() ?
+            WeaponItem{*slot, item.gameplay().isHEGrenade() ? 1 : weapons_[*slot].loaded, 0} : found->second;
         if (!storeWeapon(item, magazine)) throw std::invalid_argument("Invalid inventory weapon " + std::to_string(id));
     }
     if (spraySlot(equipped)) {
@@ -363,6 +388,8 @@ void Weapons::synchronizeOwnership(const PlayerInventory& inventory, std::size_t
             throw std::invalid_argument("Invalid equipped spray can");
     } else if (equipped < weapons_.size() && weapons_[equipped].owned) {
         if (!equip(equipped, equippedItem)) throw std::invalid_argument("Invalid equipped inventory instance");
+        if (weapons_[equipped].config.isHEGrenade() && loaded != 1)
+            throw std::invalid_argument("Invalid equipped HE grenade");
         if (equipped < weaponIds.size())
             weapons_[equipped].loaded = std::clamp(loaded, 0, weapons_[equipped].config.magazineCapacity);
     }
@@ -381,11 +408,14 @@ void Weapons::syncAmmo(const PlayerInventory& inventory) {
     }
     for (std::size_t i = 0; i < ids.size(); ++i) {
         auto& weapon = weapons_[i];
-        weapon.reserve = inventory.ammoCount(weapon.config.ammoType);
+        weapon.reserve = weapon.config.isHEGrenade() ? 0 : inventory.ammoCount(weapon.config.ammoType);
         if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, weapon.itemId, weapon.loaded);
     }
-    for (auto& [id, spare] : spares_)
-        if (isMolotov(weapons_[spare.slot].config)) unloadDrainedBottle(inventory, id, spare.loaded);
+    for (auto& [id, spare] : spares_) {
+        auto& weapon = weapons_[spare.slot];
+        if (weapon.config.isHEGrenade()) ++weapon.reserve;
+        else if (isMolotov(weapon.config)) unloadDrainedBottle(inventory, id, spare.loaded);
+    }
     if (craftedItem_) if (const auto* stored=inventory.find(craftedItem_->id())) {
         bool changed=stored->tags()!=craftedItem_->tags();
         const auto& parts=stored->inventory().model.parts;
@@ -445,7 +475,7 @@ std::optional<WeaponItem> Weapons::discardItem(ItemId id) {
 bool Weapons::storeWeapon(const Item& item, WeaponItem magazine) {
     const auto slot = nativeWeaponSlot(item);
     if (reloading_ || !item.id() || !slot || *slot != magazine.slot || carriedWeapon(item.id()) ||
-        magazine.loaded < 0 || magazine.loaded > weapons_[*slot].config.magazineCapacity ||
+        !weapons_[*slot].config.validLoad(magazine.loaded) ||
         !std::isfinite(magazine.readyAt) || magazine.readyAt < 0) return false;
     auto& weapon = weapons_[*slot];
     if (isMolotov(weapon.config) && item.liquidFillLitres() <= 0) magazine.loaded = 0;

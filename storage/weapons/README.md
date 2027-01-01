@@ -123,13 +123,10 @@ fit without overlapping. Touching edges are allowed. Missing/stale placements,
 unequipped compartments, disallowed item tags, invalid coordinates, oversized items and overlaps
 produce configuration errors rather than clipping or silently moving items.
 
-The starter pistol is 2×1 in the hip holster, and the grenade is in the chest
-pouch. Left and right shoulder slings are also equipped, each with a vertical
-2×5 grid. They fit the 5×2 sniper after a 90° wheel rotation while held; the
-current weapon placements stay in the backpack, holster and pouch. The SMG, shotgun and sniper are in the tactical backpack. Those three
-weapons need 24 cells, so the starter loadout now equips the existing 8×10
-backpack instead of the 20-cell sling bag. The 4×5 sling-bag definition remains
-available in the catalog.
+The starter pistol is 2×1 in the hip holster. Two individual HE grenades
+occupy the lower right vest pouch and four more fill the utility belt.
+The SMG and shotgun occupy the shoulder slings. The sniper starts vertically
+in the tactical backpack.
 
 The UI draws each occupied footprint as a labeled/tinted rectangle on the
 compartment grid; tiny body-storage items also have a name below the grid.
@@ -149,11 +146,12 @@ are not implemented.
 
 ## Ownership and action hotbar
 
-The existing `[weapons]` table in root `inventory.toml` is the ownership source:
-a key means that weapon is owned, and its value is its starting loaded round
-count. Zero rounds still means an owned weapon. This is not an item footprint
-or a count of firearm instances. Grenades use a single loaded grenade.
-There is no second list of owned weapons to keep synchronized.
+Each key in `[weapons]` in root `inventory.toml` names a separate instance.
+When the key matches the prototype, its value may be the starting loaded
+round count. Named copies use an inline table, for example
+`he_grenade_2 = { item = "he_grenade", loaded = 1 }`. Each needs its own
+placement. An empty firearm remains owned. An HE grenade always has
+`loaded = 1` and leaves the inventory when thrown.
 
 Ammo comes from named stack instances in the same configuration:
 
@@ -177,8 +175,8 @@ Each weapon gameplay file defines nonnegative `reload_time_seconds`.
 Reloading adds the selected ammo stack's current storage access time,
 including backpack obstruction/support. Choose fastest access first, then
 the smallest sufficient stack, or the largest insufficient stack. Transfer
-happens when the timer finishes and uses one stack per reload. Throwing a
-grenade automatically retrieves another of the same ammo type.
+happens when the timer finishes and uses one stack per reload. Throwing an
+HE grenade automatically draws the most accessible remaining HE grenade.
 
 `[hotbar]` maps slots `0`–`9` to owned items and registered skills.
 Omit a slot to leave it unassigned.

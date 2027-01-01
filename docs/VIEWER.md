@@ -309,7 +309,7 @@ The gameplay hotbar selector marks the selected slot with a small coral bar.
 [storage/loadout.toml](../storage/loadout.toml) and the equipment/backpack catalogs
 in that folder. The player starts with an 8×10 tactical backpack, a hip holster,
 a tactical vest with six 1×2 pouches in two rows of three, a utility belt with
-four empty 1×1 slots and two shoulder slings with vertical 2×5 grids.
+four 1×1 slots holding grenades and two shoulder slings with vertical 2×5 grids.
 The SMG starts vertically in the right sling and the shotgun vertically
 in the left. The 4×5 sling bag remains
 available in the catalog. Body Storage shows the player from the front, with
@@ -418,8 +418,9 @@ Their positions come from that configuration. Item descriptors carry N×M grid
 footprints separately from gameplay settings in `storage/weapons/*.gameplay.toml`.
 Ownership and shortcuts are loaded with the player inventory at startup.
 Picking up a firearm, melee weapon, HE grenade, Molotov or spray can assigns
-it to the first empty slot from **0** through **9**. Each copy gets its own
-shortcut. A full bar still lets you pick up the item. Existing assignments
+it to the first empty slot from **0** through **9**. Additional HE grenades
+need no extra shortcut while a carried one has a binding. You can still
+bind each copy yourself. A full bar lets you pick up the item. Existing assignments
 stay in place. Reserve ammunition leaves the bar unchanged.
 On Inventory or Skills, drag an item or skill onto a hotbar slot, or select it
 and press **0–9**, to assign it instantly. The item keeps its storage position
@@ -4891,13 +4892,12 @@ the time held: release to throw, or hold for two seconds to throw automatically
 at the same power as left click. Continuing to hold cannot throw another grenade;
 release before charging again. Switching actions, opening a menu, or losing
 focus cancels the charge. The fuse starts only when the grenade leaves the hand.
-The starting inventory supplies six grenades.
-One grenade starts loaded and five occupy an ammo stack. After a throw, the
-held model disappears while the next matching grenade is automatically
-retrieved, paying its reload time plus storage access. It returns after both
-retrieval and the configured cooldown; an empty inventory keeps the hand empty.
-Switching weapons or reloading does
-not bypass the cooldown. Multiplayer follows the server-confirmed readiness.
+The starting inventory has two individual HE grenades in the vest and four
+on the belt. Each throw consumes the selected grenade. Its shortcut follows
+the most accessible remaining grenade. The held model returns once both
+retrieval (handling plus storage access) and cooldown finish. After the last
+throw the player returns to Object handling. Multiplayer follows the
+server-confirmed selection and readiness.
 The original mesh is a medium grey octagonal column with red stripes near both
 ends, shared between the held and thrown model. Grenades use the same Box3D
 world, streamed town colliders, and live doors/boxes/ragdolls as interior props.

@@ -29,7 +29,7 @@ The file `<id>.inventory.toml` contains the display name, tags and
 stack properties. Its `id` identifies the item. The `ammo_type` matches the
 weapon gameplay file and the item referenced in `inventory.toml`. Ammo items omit `weapon`
 and have no gameplay file; firing behavior stays in the weapon definition.
-Each unit represents one round, shell or grenade, rather than a magazine or box.
+Each unit represents one round, shell or Molotov bottle.
 
 `width` and `height` retain the existing integer range of 1–16 inventory cells.
 They describe the entire stack's footprint, independent of its current quantity.
@@ -69,7 +69,6 @@ changes their current mass. The other mass-only tables retain generic ammo model
 | `smg_rounds` | 0.012 kg |
 | `shotgun_shells` | 0.045 kg |
 | `sniper_rounds` | 0.025 kg |
-| `he_grenades` | 0.40 kg |
 | `molotovs` | 0.80 kg |
 
 Firearm mass is fixed independently of its loaded round count. A loaded HE
@@ -84,7 +83,6 @@ it is counted once.
 | `smg_rounds` | Submachine gun | 60 | `ammo, smg_ammo` |
 | `shotgun_shells` | Shotgun | 24 | `ammo, shotgun_ammo` |
 | `sniper_rounds` | Sniper | 30 | `ammo, sniper_ammo` |
-| `he_grenades` | HE grenade | 6 | `ammo, grenade_ammo, explosive` |
 | `molotovs` | Molotov cocktail | 1 (nonstackable bottle) | `ammo, grenade_ammo, incendiary` |
 
 The required `tags` array contains unique, nonempty strings made from
@@ -92,6 +90,6 @@ lowercase letters, digits and underscores. `ammo` is the
 common category; the other tags distinguish ammo families. Ammo does not carry
 `handgun` or `long_gun`, so weapon-only holsters and slings do not accept it.
 
-`he_grenades` describes reserve grenades for the existing `he_grenade` weapon
-definition. `molotovs` similarly supplies the `molotov` weapon. Their reserve
-quantities and starting placements are configured in root `inventory.toml`.
+`molotovs` supplies the `molotov` weapon. Each HE grenade uses the
+[`he_grenade` weapon](../weapons/he_grenade.inventory.toml) with its own
+placement in root `inventory.toml`.

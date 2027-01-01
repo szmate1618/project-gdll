@@ -43,7 +43,7 @@ GroundItemPose restoreGroundItem(const PlayerInventory& catalog, const GroundIte
         (item.hasTag("canopy") ? entry.panels.size()!=Canopy::panelCount : !entry.panels.empty()) ||
         (entry.crafted && entry.quantity!=0) ||
         (entry.slot != 255 && (entry.slot>=weaponIds.size() || item.prototype() != weaponIds.at(entry.slot) ||
-            entry.loaded > static_cast<std::uint32_t>(item.gameplay().magazineCapacity))))
+            entry.quantity || !item.gameplay().validLoad(static_cast<int>(entry.loaded)))))
         throw std::runtime_error("Invalid ground item definition");
     std::optional<WeaponItem> weapon;
     if (entry.slot != 255) weapon = WeaponItem{entry.slot, static_cast<int>(entry.loaded), entry.readyAt};

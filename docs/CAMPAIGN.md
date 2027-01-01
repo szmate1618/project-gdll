@@ -144,11 +144,11 @@ completion. A new run has no played time until launched. The server uses
 stable library and character IDs to keep operator records separate across
 players and runs. Clients never receive save paths.
 
-Only checkpoint version 9 is supported. It stores numeric item IDs. Earlier
+Only checkpoint version 10 is supported. It stores numeric item IDs. Earlier
 runs are skipped with their files left intact. A saved world must match the current
 scene fingerprint, including protocol, map, resources and campaign definition.
 Start a new run after changing these inputs. Checkpoints retain operator health
-and equipment, living enemies, fallen operators, issued kits, all 28 pickup
+and equipment, living enemies, fallen operators, issued kits, all 36 pickup
 bits, doors, windows, furniture, ground items and vehicles. Wound damage keeps
 simulation precision so a reload preserves the boundary between life and death.
 A pause saves positions and each seated survivor's vehicle, seat and driving
@@ -231,7 +231,9 @@ Follow the channel west on the village side of the tracks and meet
 just south of the bridge. Reaching the circle together is enough.
 
 Survivors keep **Punch** on **0** and **Kick** on **7**. Guns, gripped
-melee weapons, spray cans and HE grenades take the first free shortcut when picked up.
+melee weapons, spray cans and the first HE grenade take the first free shortcut when picked up.
+Each HE grenade is a separate item. Its shortcut follows the next grenade after
+a throw. Throwing the last one clears that shortcut and returns you to fists.
 If the bar is full, the weapon stays in inventory until you assign a key.
 Drag it to a slot in Inventory to change the key. In gameplay, press its
 number and left-click to equip it. After the draw finishes, click again to
@@ -261,7 +263,7 @@ The four supply markers stay at the original locations even if the crates
 move or are emptied. The truck marker follows the vehicle. Move a loose lid
 aside with Object handling. Aim at an item and press **G** to stow it or
 use the **F1** ground grid. Get out of the truck to take the yard supplies.
-The HUD counts each of the 28 items or stacks once on pickup, even if it
+The HUD counts each of the 36 items or stacks once on pickup, even if it
 later changes hands, merges with another stack or gets used.
 
 ### 3. Clear the Basilica

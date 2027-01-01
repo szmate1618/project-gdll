@@ -174,7 +174,9 @@ the server and includes them in inventory snapshots.
 
 `PlayerInventory::assignPickupShortcut()` binds a newly acquired firearm, melee
 weapon (including an item with a saved grip), HE grenade, Molotov or spray can
-to the first empty slot in 0–9 order. Each copy can have its own shortcut.
+to the first empty slot in 0–9 order. While one carried HE grenade has a
+shortcut, further HE pickups leave the other keys free. You can still bind
+additional copies yourself.
 Existing assignments stay in place. A full bar or a pickup that already has a
 shortcut leaves the bar unchanged. Reserve ammunition, ordinary supplies,
 snapshot loads and moves within storage never trigger automatic assignment.
@@ -268,14 +270,18 @@ access time. Transfer occurs at completion; shooting, switching and discarding
 wait for it. Retrieval leaves counted stacks in place even at zero. Each
 Molotov reserve is an individual [bottle](#liquid-containers).
 
-Grenades have one loaded grenade. A successful throw automatically starts the
-same retrieval process for another grenade of the matching `ammo_type`.
-The grenade item's inventory cell and quantity details show its loaded count
-(zero or one); ownership alone does not mean a grenade remains. Spare stacks
-display their separate remaining quantities.
-Both its shot cooldown and retrieval must complete before the next throw.
-Multiplayer owns the quantities and reload timer on the server and publishes
-them to the client HUD.
+Each HE grenade occupies one cell and has its own ID. Equipping one selects
+that exact grenade. A successful throw removes its mass and ownership at
+launch. A rejected throw leaves it in place. If a move is still in progress,
+the spent grenade leaves an empty frame until the move ends.
+
+The next stored HE grenade with the shortest access time becomes selected.
+The spent grenade's shortcut follows the selection. Its replacement stays in
+its own cell throughout retrieval, which takes storage access time plus the
+configured handling time. Both retrieval and cooldown must finish before the
+next throw. Without a stored replacement, the shortcut clears and the player
+returns to Object handling in free play or fists in the campaign. The server
+owns this selection and timing in multiplayer.
 
 ## Ready-access storage
 
@@ -283,13 +289,13 @@ The Sleep drawer's **Replenish ready-access storage** checkbox starts checked.
 When the chosen duration ends, each opted-in sleeper draws supplies from the
 backpack's main grid and pockets. Guards and interrupted sleepers keep their
 current layout. This happens once on the final simulation tick, on the server
-in multiplayer. The operation readies empty HE grenades and Molotovs in body
-storage first, then replaces spent individual items and tops up eligible
-stacks. It leaves firearm magazines alone.
+in multiplayer. The operation refills empty Molotovs in body storage first,
+then moves intact HE grenades and other individual replacements into vacant
+positions and tops up eligible stacks. It leaves firearm magazines alone.
 
 Each body compartment (`body/`, including the vest and belt) remembers the
 specific supply in each occupied footprint. Counted stacks retain their type
-even at zero. Using an individual bottle or throwing a stone leaves a hidden
+even at zero. Using a bottle or throwing an HE grenade or stone leaves a hidden
 reservation with its position, size, rotation and supply type. An automatic
 pickup may use that space only for a matching item that fits. A failed refill
 keeps the reservation. Moving or dropping an item deliberately frees its old

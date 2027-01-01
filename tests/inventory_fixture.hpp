@@ -17,6 +17,7 @@ inline viewer::InventoryContents contents(const std::filesystem::path& root) {
     auto result = viewer::loadInventoryContents(root);
     // These swap tests intentionally keep the original fixed set of items.
     for (const auto* key : {"molotov","molotovs_1","molotovs_2","bandages","painkillers","splints","advanced_bandages",
+                          "he_grenade_3","he_grenade_4","he_grenade_5","he_grenade_6",
                           "stake","canopy","support_stake","support_stake_2",
                           "duct_tape","wire_spool","rags","nails","broom","reference_axe","arming_sword","cleaver","knife",
                           "screwdriver","hammer","paring_knife","utility_knife","hunting_knife","machete"}) {
@@ -38,7 +39,7 @@ inline viewer::InventoryContents contents(const std::filesystem::path& root) {
     result.placements.at(loadoutId("shotgun_shells_1")) = {pack, 7, 7};
     result.placements.at(loadoutId("shotgun_shells_2")) = {pack, 7, 8};
     result.placements.at(loadoutId("sniper_rounds_1")) = {"backpack/tactical_backpack/right_side", 0, 0};
-    result.placements.at(loadoutId("he_grenades_1")) = {"backpack/tactical_backpack/right_side", 0, 1};
+    result.placements.at(loadoutId("he_grenade_2")) = {"backpack/tactical_backpack/right_side", 0, 1};
     return result;
 }
 

@@ -98,7 +98,7 @@ void gameplay(const char* map) {
     const auto slot=firstSpraySlot+can.sprayColor();
     auto inventory=catalog;
     auto weapons=scene.initialWeapons;
-    const ItemPlacement pocket{"body/utility_belt/outer_left",0,0};
+    const ItemPlacement pocket{"backpack/tactical_backpack/main",3,8};
     check(inventory.insert(can,0,pocket) && inventory.assignShortcut(9,can.id()) &&
           actionShortcuts(inventory)[9].equipment==slot,"Cannot assign the can");
     WeaponSwitch selection;

@@ -61,7 +61,6 @@ Model ItemPreviewModels::model(const Item& item) {
     const auto& config = item.inventory().model;
     if (!config.parts.empty() || !config.mesh.empty()) return buildItemModel(config);
     auto id = item.gameplay().id;
-    if (item.inventory().ammoType == "he_grenades") id = "he_grenade";
     if (item.inventory().ammoType == "molotovs") id = "molotov";
     if (item.hasTag("stake")) id = "stake";
     if (id.empty()) throw std::runtime_error("Item has no preview model: "+item.prototype());

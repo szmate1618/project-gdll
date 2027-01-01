@@ -274,10 +274,37 @@ void equipSecondMolotov() {
     const auto* bottle = inventory.find(equipped);
     require(bottle && equipped == incomingId && bottle->liquidFillLitres() == .12f && weapons.equipped().readyAt == 4,
             "H must equip the newly acquired bottle with its own fill and cooldown");
+    viewer::WeaponReload reload;
     weapons.trigger(true);
-    require(weapons.fireAttempt(5, inventory) == viewer::WeaponFireResult::fired &&
+    require(weapons.fireAttempt(5, inventory, reload) == viewer::WeaponFireResult::fired &&
             inventory.find(equipped)->liquidFillLitres() == 0 && inventory.find(loadoutId("molotov"))->liquidFillLitres() == .75f,
             "Throwing the second Molotov must leave the original bottle full");
+}
+void individualGrenadeTransfers() {
+    const std::filesystem::path root(VIEWER_ITEM_ROOT);
+    auto inventory = viewer::loadPlayerInventory(root);
+    viewer::Weapons weapons(root/"storage/weapons", root/"inventory.toml", true);
+    viewer::GroundItems ground(std::make_shared<viewer::PhysicsWorld>());
+    viewer::CollisionWorld clear(viewer::Model{});
+    viewer::Camera camera;
+    camera.setPosition({0, 1.65f, 0});
+    const auto id = loadoutId("he_grenade_5");
+    const auto pocket = inventory.placements().at(id);
+    const auto grenade = *inventory.find(id);
+    viewer::WeaponSwitch draw;
+    require(weapons.equip(4) && draw.begin(weapons, inventory, 4, 0, id) &&
+            draw.update(weapons, inventory, 10) && weapons.equipped().itemId == id,
+            "Switching between HE grenades must select the requested copy");
+    require(ground.discard(weapons, inventory, camera, clear, {}) && !inventory.owns(id) &&
+            !weapons.carriedWeapon(id) && weapons.state(4).reserve == 4 && ground.count() == 1,
+            "Discarding one unprimed grenade must leave five carried");
+    const auto dropped = ground.poses().front();
+    require(dropped.entry.item.id() == id && dropped.entry.weapon && dropped.entry.weapon->loaded == 1 &&
+            !dropped.entry.quantity && !weapons.storeWeapon(grenade, {4,0,0}) && !inventory.insert(grenade, 2, pocket),
+            "An HE grenade cannot have an empty magazine or a stack count");
+    require(ground.take(dropped.entry.id, inventory, weapons, pocket, dropped.body.center) && !ground.count() &&
+            inventory.owns(id) && weapons.carriedWeapon(id) && weapons.state(4).reserve == 5,
+            "Picking up a discarded grenade must restore the same physical item");
 }
 void pickupShortcuts() {
     const std::filesystem::path root(VIEWER_ITEM_ROOT);
@@ -301,11 +328,9 @@ void pickupShortcuts() {
     };
     const auto& tool = *catalog.find(loadoutId("hunting_knife"));
     require(take(tool, 0) && inventory.hotbar() == contents.hotbar, "An ungripped tool consumed a shortcut");
-    for (const auto* ammo : {"he_grenades_1", "molotovs_1"}) {
-        ground.place(*catalog.find(loadoutId(ammo)), 1, {}, center);
-        require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar() == contents.hotbar,
-                "Reserve ammunition consumed a shortcut");
-    }
+    ground.place(*catalog.find(loadoutId("molotovs_1")), 1, {}, center);
+    require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar() == contents.hotbar,
+            "Reserve ammunition consumed a shortcut");
 
     ground.place(*catalog.find(loadoutId("pistol")), 0, viewer::WeaponItem{0, 4, 0}, center);
     require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar()[0] == loadoutId("pistol") &&
@@ -322,6 +347,10 @@ void pickupShortcuts() {
     require(take(*catalog.find(loadoutId("he_grenade")), 1, viewer::WeaponItem{4, 1, 0}) &&
             inventory.hotbar()[6] == loadoutId("he_grenade") && viewer::actionShortcuts(inventory)[6].equipment == 4,
             "An HE grenade must take the next free key and resolve to its throw action");
+    const auto bindings = inventory.hotbar();
+    require(take(*catalog.find(loadoutId("he_grenade_2")), 7, viewer::WeaponItem{4, 1, 0}) &&
+            inventory.hotbar() == bindings && weapons.carriedWeapon(loadoutId("he_grenade_2")),
+            "An additional grenade needs its own ID without using another automatic shortcut");
     ground.place(*catalog.find(loadoutId("molotov")), 0, viewer::WeaponItem{5, 1, 0}, center);
     require(ground.pickUp(weapons, inventory, camera, clear) && inventory.hotbar()[7] == viewer::Shortcut::forSkill("punch") &&
             inventory.hotbar()[8] == loadoutId("molotov") && viewer::actionShortcuts(inventory)[8].equipment == 5,
@@ -413,7 +442,8 @@ void stackMergeConservesMass() {
 int main() {
     try {
         compoundQueries(); replicatedMassChanges(); stackPhysicsMasses(); stackMergeConservesMass(); boundGroundWeapons();
-        itemInstanceSequence(); spareWeaponTransfers(); equipSecondMolotov(); pickupShortcuts(); interruptedPistolDraw(); interruptedKnifeDraw();
+        itemInstanceSequence(); spareWeaponTransfers(); equipSecondMolotov(); individualGrenadeTransfers();
+        pickupShortcuts(); interruptedPistolDraw(); interruptedKnifeDraw();
         const std::filesystem::path root(VIEWER_ITEM_ROOT);
         auto inventory = viewer::loadPlayerInventory(root);
         viewer::Weapons weapons(root / "storage/weapons", root / "inventory.toml", true);
@@ -480,6 +510,10 @@ int main() {
         {
             auto quickInventory = viewer::loadPlayerInventory(root);
             viewer::Weapons quickWeapons(root / "storage/weapons", root / "inventory.toml", true);
+            viewer::InventoryDrag clearBelt(quickInventory);
+            const auto grenade = loadoutId("he_grenade_3");
+            require(clearBelt.pickUp(grenade) && clearBelt.release() && quickWeapons.discardItem(grenade),
+                    "Could not free the quick pickup belt cell");
             viewer::GroundItems quick(physics);
             viewer::Camera camera; camera.setPosition({0,1.65f,0}); camera.setOrientation(-90,0);
             viewer::CollisionWorld clear(viewer::Model{});

@@ -6,6 +6,8 @@ import tomllib
 def check_inventory_package(package):
     source = Path(__file__).resolve().parents[2] / "storage"
     installed = package / "storage"
+    if (package / "inventory.toml").read_bytes() != (source.parent / "inventory.toml").read_bytes():
+        raise RuntimeError("Packaged starting items or placements differ from the current loadout")
     if any(installed.rglob("*.tags.txt")):
         raise RuntimeError("Package contains retired item tag files")
     for directory in ("weapons", "ammo", "medical", "items"):

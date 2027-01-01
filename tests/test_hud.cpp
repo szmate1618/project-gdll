@@ -309,7 +309,7 @@ int main(int argc, char** argv) {
             require(tuned != noRadio && off != noRadio && tuned != off, "Station and radio switch need distinct readouts");
             clear(); hud.draw(state, 1280, 720); checkState();
             require(first == pixels(1280, 720), "Radio display stayed visible on foot");
-            state.missionObjective="Return truck   /   1/2 home   /   12/28 optional supplies";
+            state.missionObjective="Return truck   /   1/2 home   /   12/36 optional supplies";
             state.missionHint="Park by the southeast gate. Collect the fenced yard supplies on foot.";
             clear(); hud.draw(state,1280,720); checkState();
             require(first!=pixels(1280,720),"Mission progress and supply hint are missing");
@@ -937,16 +937,23 @@ int main(int argc, char** argv) {
                     require(!inventory.held(), "Vest pickup cancellation must restore its item");
                 }
             }
-            // Move a stack from the vest through every belt slot and back.
+            // Exchange a stack with each individual belt grenade and back.
             const auto stack = loadoutId("pistol_rounds_1");
             const auto transfer = [&](const std::string& destination) {
                 const auto source = inventory.placements().at(stack);
+                const auto displaced = inventory.layout().at(destination).items.front().item;
                 click(bodyCell(source.storage, source.x, source.y));
                 click(bodyCell(destination));
                 page.seconds += 2;
                 draw();
-                require(!inventory.held() && inventory.placements().at(stack).storage == destination,
+                require(inventory.held() && inventory.held()->item == displaced &&
+                        inventory.placements().at(stack).storage == destination,
                         "Belt transfer must reach the clicked compartment");
+                click(bodyCell(source.storage, source.x, source.y));
+                page.seconds += 2;
+                draw();
+                require(!inventory.held() && inventory.placements().at(displaced).storage == source.storage,
+                        "Belt swap must move the exact displaced grenade into the old cell");
             };
             const auto& belt = inventory.storage().equipment.at(4);
             for (const auto& slot : belt.slots)
@@ -1359,12 +1366,13 @@ int main(int argc, char** argv) {
             }
             require(hudInventory.synchronizeContents(medicalContents), "Medical tag fixture must synchronize");
             clear(); hud.draw(state, 1280, 720); checkState();
-            require(healthElement("health-medical-count")->GetInnerRML() == "11 ITEMS" &&
+            const auto medicalCount = medicalContents.quantities.size();
+            require(healthElement("health-medical-count")->GetInnerRML() == std::to_string(medicalCount) + " ITEMS" &&
                     healthElement("health-medical-items")->GetInnerRML().find("Submachine gun") == std::string::npos,
                     "Medical list must include only tagged owned items");
             Rml::ElementList supplies;
             healthElement("health-medical-items")->GetElementsByClassName(supplies, "item-preview");
-            require(supplies.size() == 11, "Every medical supply row must show an item preview");
+            require(supplies.size() == medicalCount, "Every medical supply row must show an item preview");
             auto* medicalScroll = healthElement("health-medical-scroll");
             require(medicalScroll->GetScrollHeight() > medicalScroll->GetClientHeight(),
                     "Medical supplies must overflow into a scrollable list");
@@ -1373,7 +1381,8 @@ int main(int argc, char** argv) {
             require(medicalScroll->GetScrollTop() > 0, "Mouse wheel must scroll medical supplies");
             require(hudInventory.consume(loadoutId("pistol_rounds_1"), hudInventory.quantity(loadoutId("pistol_rounds_1"))), "Fixture consumption failed");
             clear(); hud.draw(state, 1280, 720); checkState();
-            require(healthElement("health-medical-count")->GetInnerRML() == "10 ITEMS" && medicalScroll->GetScrollTop() > 0,
+            require(healthElement("health-medical-count")->GetInnerRML() == std::to_string(medicalCount - 1) + " ITEMS" &&
+                    medicalScroll->GetScrollTop() > 0,
                     "Consumed stacks must disappear while retaining a scrolled list");
             const auto* firstMedicalRow = healthElement("health-medical-items")->GetChild(0);
             clear(); hud.draw(state, 1280, 720); checkState();
@@ -1889,19 +1898,22 @@ int main(int argc, char** argv) {
                     inventoryPage->GetElementById("inventory-quantity")->GetInnerRML() == expected;
             };
             require(grenadeCountIs("1"), "A loaded grenade must show one in its cell and details");
-            require(weapons.equip(4), "Could not equip HUD grenade fixture");
+            weapons.synchronizeOwnership(inventory, 4, 1, loadoutId("he_grenade"));
+            viewer::WeaponReload reload;
             weapons.trigger(true);
-            require(weapons.fire(0), "Could not throw HUD grenade fixture");
+            require(weapons.fireAttempt(0, inventory, reload) == viewer::WeaponFireResult::fired,
+                    "Could not throw HUD grenade fixture");
             weapons.trigger(false);
             draw(); // The pointer stays on the grenade while gameplay consumes it.
-            require(grenadeCountIs("0") && inventory.owns(loadoutId("he_grenade")) && inventory.quantity(loadoutId("he_grenades_1")) == 5,
-                "An empty grenade action must show zero independently of ownership and spare grenades");
+            require(!inventoryPage->GetElementById("quantity-" + std::to_string(loadoutId("he_grenade"))) &&
+                    inventory.hotbar()[6] == loadoutId("he_grenade_2"),
+                    "The spent grenade's cell must clear and its shortcut must follow the spare");
             if (argc > 1) capture((std::string(argv[1]) + "-grenade-empty.ppm").c_str(), pixels(1280,720), 1280,720);
-            viewer::WeaponReload reload;
-            require(reload.begin(weapons, inventory, 1) && reload.update(weapons, inventory, 100) == 1,
+            require(reload.pending() && reload.update(weapons, inventory, 100) == 1,
                 "Could not reload HUD grenade fixture");
             draw();
-            require(grenadeCountIs("1"), "Retrieving a spare grenade must restore the displayed count");
+            const auto* spareBadge = inventoryPage->GetElementById("quantity-" + std::to_string(loadoutId("he_grenade_2")));
+            require(spareBadge && spareBadge->GetInnerRML() == "1", "The spare must remain in its own cell");
             require(weapons.equip(0), "Could not restore HUD pistol fixture");
             click(pistol.x,pistol.y); move(940,400); draw();
             require(inventory.held() && ground.count() == 0, "Moving a clicked item must not drop it before the next click");

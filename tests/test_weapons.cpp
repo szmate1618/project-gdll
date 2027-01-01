@@ -1,4 +1,6 @@
 #include "weapons.hpp"
+#include "weapon_reload.hpp"
+#include "inventory/inventory_config.hpp"
 #include "crafted_swing.hpp"
 #include "melee_grip.hpp"
 #include "swing_movement.hpp"
@@ -55,59 +57,73 @@ void swingMovementLoad() {
     require(weapons.equip(0) && weapons.swingMovementScale(viewer::SwordPose{{1, 0}, .2f}) == 1,
             "A different equipment slot must not inherit a stale directional movement limit");
 }
+struct GrenadeHand {
+    viewer::Weapons& weapons;
+    viewer::PlayerInventory inventory = viewer::loadPlayerInventory(std::filesystem::path(VIEWER_INVENTORY).parent_path());
+    viewer::WeaponReload reload{};
+    bool fire(double seconds) {
+        reload.update(weapons, inventory, seconds);
+        return weapons.fireAttempt(seconds, inventory, reload) == viewer::WeaponFireResult::fired;
+    }
+};
 void chargedGrenades() {
     for (const auto duration : {0.0, .1, .2, .5, 1.0, 2.0, 3.0}) {
         viewer::Weapons weapons(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
+        GrenadeHand weaponsHand{weapons};
         weapons.equip(4);
-        const int loaded = weapons.equipped().loaded;
+        const auto initial = weapons.equipped().itemId;
         weapons.secondaryTrigger(true, 0);
-        require(!weapons.fire(0), "Right press must charge without consuming a grenade");
-        require(weapons.equipped().loaded == loaded, "Charging must preserve ammo");
+        require(!weaponsHand.fire(0), "Right press must charge without consuming a grenade");
+        require(weaponsHand.inventory.owns(initial), "Charging must preserve ammo");
         weapons.secondaryTrigger(false, duration);
-        require(weapons.fire(duration), "Right release must drop or throw one grenade");
+        require(weaponsHand.fire(duration), "Right release must drop or throw one grenade");
         const float expected = duration <= .2 ? 0.f : float(std::min(duration / 2, 1.0));
         require(std::abs(weapons.grenadeThrowPower() - expected) < .0001f, "Charge must scale linearly and cap at full power");
-        require(weapons.equipped().loaded == loaded - 1 && !weapons.fire(10), "Release must consume exactly one grenade");
+        require(!weaponsHand.inventory.owns(initial) && weapons.equipped().reserve == 4 && !weaponsHand.fire(10), "Release must consume exactly one grenade");
     }
     viewer::Weapons weapons(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
+    GrenadeHand weaponsHand{weapons};
     weapons.equip(4);
     weapons.secondaryTrigger(true, 0);
-    require(!weapons.fire(1.999) && weapons.fire(2), "Holding must throw automatically at two seconds");
-    require(weapons.grenadeThrowPower() == 1 && !weapons.fire(10), "Maximum charge must match primary power and never repeat");
+    require(!weaponsHand.fire(1.999) && weaponsHand.fire(2), "Holding must throw automatically at two seconds");
+    require(weapons.grenadeThrowPower() == 1 && !weaponsHand.fire(10), "Maximum charge must match primary power and never repeat");
     weapons.secondaryTrigger(false, 10);
-    require(!weapons.fire(10), "Release after automatic throw must not throw again");
+    require(!weaponsHand.fire(10), "Release after automatic throw must not throw again");
 
     for (const bool switchWeapon : {false, true}) {
         viewer::Weapons cancelled(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
+        GrenadeHand cancelledHand{cancelled};
         cancelled.equip(4);
         cancelled.secondaryTrigger(true, 0);
         if (switchWeapon) { cancelled.equip(0); cancelled.equip(4); }
         else cancelled.cancelTrigger();
         cancelled.secondaryTrigger(true, 3);
-        require(!cancelled.fire(3), "Cancellation must not restart an already held charge");
+        require(!cancelledHand.fire(3), "Cancellation must not restart an already held charge");
         cancelled.secondaryTrigger(false, 3);
-        require(!cancelled.fire(3), "Cancellation must discard the charge without throwing");
+        require(!cancelledHand.fire(3), "Cancellation must discard the charge without throwing");
         cancelled.secondaryTrigger(true, 4);
         cancelled.secondaryTrigger(false, 5);
-        require(cancelled.fire(5) && cancelled.grenadeThrowPower() == .5f, "A fresh click must rearm after cancellation");
+        require(cancelledHand.fire(5) && cancelled.grenadeThrowPower() == .5f, "A fresh click must rearm after cancellation");
     }
     viewer::Weapons primary(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
+    GrenadeHand primaryHand{primary};
     primary.equip(4); primary.secondaryTrigger(true, 0); click(primary);
-    require(primary.fire(.5) && primary.grenadeThrowPower() == 1, "Primary click must keep full power while charging");
+    require(primaryHand.fire(.5) && primary.grenadeThrowPower() == 1, "Primary click must keep full power while charging");
     primary.secondaryTrigger(false, 1);
-    require(!primary.fire(10), "Primary throw must consume the pending secondary charge");
+    require(!primaryHand.fire(10), "Primary throw must consume the pending secondary charge");
     primary.equip(0); primary.secondaryTrigger(true, 20); primary.secondaryTrigger(false, 21);
-    require(!primary.fire(21), "Unscoped firearms must ignore secondary trigger");
+    require(!primaryHand.fire(21), "Unscoped firearms must ignore secondary trigger");
 
     viewer::Weapons selecting(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
+    GrenadeHand selectingHand{selecting};
     selecting.equip(4);
     selecting.secondaryTrigger(true, 0);
     selecting.trigger(true);
     selecting.cancelPrimaryTrigger();
-    require(!selecting.fire(1), "Opening selection must discard a queued primary throw without interrupting the charge");
+    require(!selectingHand.fire(1), "Opening selection must discard a queued primary throw without interrupting the charge");
     selecting.secondaryTrigger(false, 1);
     selecting.cancelPrimaryTrigger();
-    require(selecting.fire(1) && selecting.grenadeThrowPower() == .5f,
+    require(selectingHand.fire(1) && selecting.grenadeThrowPower() == .5f,
             "Opening or browsing selection must preserve a charged secondary release");
 }
 void firing() {
@@ -400,28 +416,31 @@ int main() {
     try {
         firing(); pelletPattern(); dryFire(); punchesNeedNoAmmo(); physicalActionAcceptance(); chargedGrenades(); swingMovementLoad();
         viewer::Weapons grenades(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY);
-        require(grenades.equip(4) && grenades.equipped().config.grenade.has_value(), "Key 5 must equip HE grenades");
+        require(grenades.equip(4) && grenades.equipped().config.isHEGrenade(), "HE grenade slot must be available");
         const auto visibleAt = [&](double seconds) {
             const auto& held = grenades.equipped();
             return viewer::weaponViewVisible(held.config, held.loaded, seconds < held.readyAt);
         };
         require(visibleAt(0), "A loaded, ready grenade must appear in the hand");
-        const auto rounds = grenades.equipped().loaded;
+        GrenadeHand hand{grenades};
+        const auto rounds = grenades.equipped().reserve + 1;
         click(grenades);
-        require(grenades.fire(0) && grenades.equipped().loaded == rounds - 1, "Throw consumes exactly one grenade");
+        require(hand.fire(0) && grenades.equipped().reserve == rounds - 2, "Throw consumes exactly one grenade");
         const auto readyAt = grenades.equipped().readyAt;
-        require(!visibleAt(0) && !visibleAt(readyAt - .001), "The held grenade must remain hidden throughout cooldown");
-        grenades.equip(0);
-        require(viewer::weaponViewVisible(grenades.equipped().config, 0, true), "Firearm models remain visible while cooling down or empty");
-        grenades.equip(4);
-        require(!visibleAt(.1) && !visibleAt(readyAt), "An empty grenade hand requires another inventory grenade");
-        require(!grenades.fire(10) && viewer::weaponShotDirections(grenades.equipped().config, {0, 0, -1}).empty(),
+        require(!visibleAt(0) && !visibleAt(readyAt - .001), "The held grenade must remain hidden throughout retrieval");
+        require(!hand.fire(10) && visibleAt(10) && viewer::weaponShotDirections(grenades.equipped().config, {0, 0, -1}).empty(),
                 "Holding throw cannot repeat or create hitscan bullets");
+        require(grenades.equip(0) && viewer::weaponViewVisible(grenades.equipped().config, 0, true),
+                "Firearm models remain visible while cooling down or empty");
+        require(grenades.equip(4), "Could not return to the spare grenade");
         for (int i = 1; i < rounds; ++i) {
             click(grenades);
-            require(grenades.fire(10 + i), "A new click after cooldown throws another grenade");
+            require(hand.fire(10 + i), "A new click after cooldown throws another grenade");
+            hand.reload.update(grenades, hand.inventory, 10 + i + 1);
         }
-        require(!visibleAt(100), "After the last grenade, the hand must stay empty beyond cooldown");
+        require(grenades.slot() == viewer::handlingSlot && !grenades.state(4).owned && !grenades.equip(4) &&
+                !hand.reload.pending() && hand.inventory.hotbar()[6].empty(),
+                "After the last grenade the hand and grenade shortcut must clear");
         fixtures(std::filesystem::current_path() / "weapon-test-fixtures");
         std::cout << "Weapon configuration, inventory, firing, and pellet tests passed\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

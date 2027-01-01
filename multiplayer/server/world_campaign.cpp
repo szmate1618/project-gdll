@@ -246,7 +246,8 @@ bool World::saveCampaign(bool advance) {
         rebaseWeaponCooldowns(disk,scene_.initialWeapons,viewer::SimulationClock::instance().seconds(),0);
         if (advance || won_ || (!missionRunning_ && !held_)) {
             disk.positions.clear();
-            disk.deployedCount=disk.issued=disk.collected=0;
+            disk.deployedCount=disk.issued=0;
+            disk.collected=0;
         }
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,
             encodeCheckpoint(disk),advance || won_ ? std::vector<std::uint8_t>{} : baseline_,advance,campaign_->lastItemId());
@@ -273,7 +274,8 @@ void World::finishField(const std::string& reason,FieldEnd end) {
     saveCampaign(campaignCompletionPending_);
     if (won_) {
         checkpoint_.positions.clear();
-        checkpoint_.deployedCount=checkpoint_.issued=checkpoint_.collected=0;
+        checkpoint_.deployedCount=checkpoint_.issued=0;
+        checkpoint_.collected=0;
         won_=false;
     }
 }

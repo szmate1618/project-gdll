@@ -910,7 +910,8 @@ void World::step(Clock::time_point wallTime) {
             if (const auto hiss=player.spray.update(player.weapons,player.inventory,*scene_.collision,
                     scene_.paint,player.camera.position(),player.camera.direction(),tickSeconds/inputs))
                 noises.push_back(*hiss);
-            if (canThrow && player.weapons.fireAttempt(now, player.inventory, [&](float throwPower) {
+            const auto firingSlot = player.weapons.slot();
+            if (canThrow && player.weapons.fireAttempt(now, player.inventory, player.weaponReload, [&](float throwPower) {
                     if (player.weapons.slot() == viewer::kickSlot) {
                         if (!consumed || !canKick) return false;
                         return player.kick.start(player.controller, player.controller.movementState(), now,
@@ -937,16 +938,14 @@ void World::step(Clock::time_point wallTime) {
                                                     *scene_.collision, style, player.vitals.healthState(), std::uint32_t(command.sequence));
                 }) == viewer::WeaponFireResult::fired) {
                 ++player.shots;
-                if (player.weapons.slot() == viewer::punchSlot) {
+                if (firingSlot == viewer::punchSlot) {
                     player.punchSequence = command.sequence;
                     player.punchTick = tick_;
                 }
-                if (player.weapons.slot() < 4)
+                if (firingSlot < 4)
                     sounds_.emit(tick_, SoundKind::shot, id, shotMuzzlePosition(player, command),
-                                 static_cast<std::uint8_t>(player.weapons.slot()));
-                if (config.grenade) {
-                    player.weaponReload.begin(player.weapons, player.inventory, now);
-                } else if (!viewer::unarmedSlot(player.weapons.slot()))
+                                 static_cast<std::uint8_t>(firingSlot));
+                if (!config.grenade && !viewer::unarmedSlot(firingSlot))
                     shots.push_back({player.camera.position(), viewer::weaponShotDirections(config,
                         viewer::inaccurateShotDirection(player.camera.direction(), command.firearmShot->aimOffsetDegrees)),
                         config.caliber, *command.firearmShot, id});

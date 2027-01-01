@@ -1,5 +1,5 @@
-# Starting inventory. [weapons] values are loaded rounds; omit a weapon to
-# remove ownership. Each [ammo.<stack ID>] is a placed ammo item with a quantity.
+# Starting weapons specify loaded rounds, or a prototype and rounds for named
+# copies. Each [ammo.<stack ID>] is a placed ammo item with a quantity.
 equipped = "pistol"
 
 [weapons]
@@ -8,6 +8,11 @@ submachine_gun = 30
 sniper = 5
 shotgun = 6
 he_grenade = 1
+he_grenade_2 = { item = "he_grenade", loaded = 1 }
+he_grenade_3 = { item = "he_grenade", loaded = 1 }
+he_grenade_4 = { item = "he_grenade", loaded = 1 }
+he_grenade_5 = { item = "he_grenade", loaded = 1 }
+he_grenade_6 = { item = "he_grenade", loaded = 1 }
 molotov = 1
 stake = 0
 
@@ -50,10 +55,6 @@ quantity = 24
 [ammo.sniper_rounds_1]
 item = "sniper_rounds"
 quantity = 30
-
-[ammo.he_grenades_1]
-item = "he_grenades"
-quantity = 5
 
 [ammo.molotovs_1]
 item = "molotovs"
@@ -229,10 +230,30 @@ storage = "body/tactical_vest/lower_right"
 x = 0
 y = 0
 
-[placements.he_grenades_1]
+[placements.he_grenade_2]
 storage = "body/tactical_vest/lower_right"
 x = 0
 y = 1
+
+[placements.he_grenade_3]
+storage = "body/utility_belt/outer_left"
+x = 0
+y = 0
+
+[placements.he_grenade_4]
+storage = "body/utility_belt/inner_left"
+x = 0
+y = 0
+
+[placements.he_grenade_5]
+storage = "body/utility_belt/inner_right"
+x = 0
+y = 0
+
+[placements.he_grenade_6]
+storage = "body/utility_belt/outer_right"
+x = 0
+y = 0
 
 [placements.molotov]
 storage = "backpack/tactical_backpack/front_utility"

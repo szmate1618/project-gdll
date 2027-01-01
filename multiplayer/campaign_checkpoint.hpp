@@ -4,8 +4,9 @@
 
 
 namespace multiplayer {
-// The truck cache has 16 supplies. The six other crates each have two.
-inline constexpr std::size_t campaignSupplyCount = 16 + 6*2;
+// Individual pickups at the truck, trail fork, bend and fenced yard.
+inline constexpr std::size_t campaignSupplyCount = 20 + 4 + 4 + 8;
+static_assert(campaignSupplyCount < 64, "Campaign pickup mask exhausted");
 // These records are host-only. Each saved character belongs to one local library.
 struct CampaignOperator {
     viewer::PlayerHealth health;
@@ -37,13 +38,14 @@ struct CampaignCheckpoint {
     std::vector<std::string> furnishedBuildings, furnishedApartments;
     // A held mission reuses its original scaling, issued kits and objective IDs.
     // A completed mission carries equipment and environmental changes forward.
-    std::uint32_t deployedCount = 0, firstActor = 0, issued = 0, collected = 0;
+    std::uint32_t deployedCount = 0, firstActor = 0, issued = 0;
+    std::uint64_t collected = 0;
     std::vector<CampaignActor> actors;
     std::vector<OperatorBody> fallen;
     std::map<std::string,CampaignPosition> positions;
     std::string fingerprint;
 };
-inline constexpr std::uint32_t checkpointVersion = 9;
+inline constexpr std::uint32_t checkpointVersion = 10;
 inline constexpr std::size_t checkpointLimit = 15*1024*1024;
 std::vector<std::uint8_t> encodeCheckpoint(const CampaignCheckpoint& checkpoint);
 CampaignCheckpoint decodeCheckpoint(const std::vector<std::uint8_t>& encoded);

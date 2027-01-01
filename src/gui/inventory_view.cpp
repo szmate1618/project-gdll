@@ -38,6 +38,7 @@ std::string quantityBadge(const ItemInventoryConfig& item, int quantity) {
     return item.quantityUnit == "m" ? "m" : formatItemQuantity(item, quantity);
 }
 std::string grenadeQuantity(const Item& item, const Weapons* weapons, const GroundItem* ground = nullptr) {
+    if (item.gameplay().isHEGrenade()) return "1";
     if (ground) return ground->weapon ? std::to_string(ground->weapon->loaded) : "—";
     if (weapons) if (const auto weapon = weapons->carriedWeapon(item.id())) return std::to_string(weapon->loaded);
     return "—"; // No combat state available; ownership alone does not imply a live grenade.
@@ -64,7 +65,8 @@ std::string gridMarkup(const InventoryContainer& container, double cell, FindIte
             result += itemPreviewMarkup(rectangle.item, rotation, ground);
             if (item->inventory().stackable || item->inventory().liquidContainer || item->gameplay().grenade)
                 result += "<span class='storage-item-quantity' id='quantity-" + std::string(ground ? "ground-" : "") + std::to_string(rectangle.item) + "'>" +
-                    (item->gameplay().grenade && !ground ? "—" : quantityBadge(item->inventory(), quantity(rectangle.item))) + "</span>";
+                    (item->gameplay().grenade && !ground ? grenadeQuantity(*item, nullptr) :
+                        quantityBadge(item->inventory(), quantity(rectangle.item))) + "</span>";
         }
         result += "</div>";
     }

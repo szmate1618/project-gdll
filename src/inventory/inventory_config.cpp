@@ -73,10 +73,13 @@ InventoryContents loadInventoryContents(const Path& root) {
         if (id.empty() || !std::all_of(id.begin(), id.end(), [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
         })) invalid(file, "invalid weapon ID " + id);
-        const auto count = node.value<std::int64_t>();
-        if (!node.is_integer() || !count || *count < 0) invalid(file, "invalid loaded round count for " + id);
-        const auto item = loadItem(root / "storage/weapons", id);
-        definitions->emplace(id, item);
+        const auto weapon = loadoutWeapon(id, node);
+        auto found = definitions->find(weapon.prototype);
+        if (found == definitions->end())
+            found = definitions->emplace(weapon.prototype, loadItem(root / "storage/weapons", weapon.prototype)).first;
+        const auto& item = found->second;
+        if (item.inventory().type != "weapon" || !item.gameplay().validLoad(weapon.loaded))
+            invalid(file, "invalid weapon or loaded round count for " + id);
         const auto keyId = keys.at(id);
         result.owned.emplace(keyId, item.withId(keyId));
     }

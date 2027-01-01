@@ -43,6 +43,10 @@ const Item* PlayerInventory::shortcutItem(ItemId id) const {
 void PlayerInventory::assignPickupShortcut(const Item& item) {
     if (!item.id() || held_ || (item.inventory().type != "weapon" && !item.crafted() && item.sprayColor() == noSprayColor)) return;
     auto& slots = contents_.hotbar;
+    // Keep one automatic HE binding. Players can still bind specific copies.
+    if (item.gameplay().isHEGrenade())
+        for (const auto& shortcut : slots)
+            if (const auto* other = find(shortcut.item); other && other->gameplay().isHEGrenade()) return;
     auto slot = std::find(slots.begin(), slots.end(), item.id());
     if (slot == slots.end()) slot = std::find(slots.begin(), slots.end(), Shortcut{});
     if (slot == slots.end()) return;
@@ -103,19 +107,32 @@ bool PlayerInventory::consume(ItemId id, int amount) {
     found->second -= amount;
     if (amount>0 && found->second==0 && !find(id)->inventory().stackable) {
         contents_.quantities.erase(found);
-        for (auto& shortcut:contents_.hotbar) if (shortcut==id) shortcut = {};
-        if (held_) {
-            // The drag still needs this footprint, even for an unrelated
-            // pickup: cancellation restores the entire original layout.
-            placeholders_.insert(contents_.owned.extract(id));
-        } else {
-            rememberUse(*find(id), contents_.placements.at(id));
-            contents_.owned.erase(id);
-            contents_.placements.erase(id);
-            rebuild();
-        }
+        removeConsumedItem(id);
     }
     return true;
+}
+bool PlayerInventory::consumeGrenade(ItemId id, ItemId replacement) {
+    const auto* item = find(id);
+    if (!item || !item->gameplay().isHEGrenade() || id == replacement) return false;
+    if (replacement) {
+        const auto* next = find(replacement);
+        if (!next || !next->gameplay().isHEGrenade()) return false;
+    }
+    removeConsumedItem(id, replacement);
+    return true;
+}
+void PlayerInventory::removeConsumedItem(ItemId id, ItemId replacement) {
+    for (auto& shortcut : contents_.hotbar) if (shortcut == id) shortcut = replacement;
+    if (held_) {
+        // Cancellation restores the entire original layout. Even an unrelated
+        // pickup still needs this footprint until the move ends.
+        placeholders_.insert(contents_.owned.extract(id));
+    } else {
+        rememberUse(*find(id), contents_.placements.at(id));
+        contents_.owned.erase(id);
+        contents_.placements.erase(id);
+        rebuild();
+    }
 }
 bool PlayerInventory::setLiquidFill(ItemId id, float litres) {
     const auto found=contents_.owned.find(id);
@@ -175,7 +192,7 @@ bool PlayerInventory::synchronizeContents(InventoryContents contents) {
     } catch (const std::exception&) { return false; }
 }
 bool PlayerInventory::insert(const Item& item, int quantity, const ItemPlacement& placement) {
-    if (held_ || !item.id() || owns(item.id())) return false;
+    if (held_ || !item.id() || owns(item.id()) || (item.gameplay().isHEGrenade() && quantity)) return false;
     auto candidate = contents_;
     candidate.owned.emplace(item.id(), item);
     candidate.placements.emplace(item.id(), placement);

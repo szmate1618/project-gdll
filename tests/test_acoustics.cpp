@@ -87,8 +87,10 @@ void groundItemDrops(const std::filesystem::path& storage) {
         }
         // Weapon IDs must match their gameplay definitions. Stacks and
         // furnishings retain their acoustic ID across inventory renames.
-        const auto id=items.add(item.inventory().type=="weapon" ? item : item.withId(102),
-                                1,{}, {0,.65f+halfHeight,0});
+        std::optional<viewer::WeaponItem> weapon;
+        if (const auto slot=viewer::nativeWeaponSlot(item))
+            weapon=viewer::WeaponItem{*slot,item.gameplay().magazineCapacity,0};
+        const auto id=items.add(weapon ? item : item.withId(102),weapon ? 0 : 1,weapon,{0,.65f+halfHeight,0});
         if (fillLitres)
             require(items.setLiquidFill(id,*fillLitres),"Changing the fill must rebuild the bottle colliders");
         for (int step=0;step<60;++step) {
@@ -124,11 +126,8 @@ void groundItemDrops(const std::filesystem::path& storage) {
     for (const auto* name:{"pistol_rounds","smg_rounds","sniper_rounds","shotgun_shells"})
         require(drop(viewer::loadItem(storage/"ammo",name)).material==AcousticMaterial::brass,
                 "Dropped ammunition should use cartridge sounds");
-    const auto reserve=drop(viewer::loadItem(storage/"ammo","he_grenades"));
-    const auto equipped=drop(viewer::loadItem(storage/"weapons","he_grenade"));
-    require(reserve.material==AcousticMaterial::metal && reserve.material==equipped.material &&
-            reserve.size==equipped.size && reserve.hollowness==equipped.hollowness && reserve.gain==equipped.gain,
-            "A single reserve grenade should sound like the equipped grenade");
+    require(drop(viewer::loadItem(storage/"weapons","he_grenade")).material==AcousticMaterial::metal,
+            "An HE grenade must have a metallic impact");
     require(drop(viewer::furnitureItem(FurnitureKind::Television)).material==AcousticMaterial::electronics &&
             drop(viewer::furnitureItem(FurnitureKind::Refrigerator)).material==AcousticMaterial::appliance,
             "Electronics and heavy appliances need distinct impact recordings");

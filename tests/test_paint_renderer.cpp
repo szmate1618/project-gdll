@@ -124,7 +124,7 @@ void checkPaint(const std::filesystem::path& root,const std::filesystem::path& m
         WeaponOverlay overlay(root/"shaders",models);
         auto inventory=loadPlayerInventory(root);
         const auto can=inventory.definition("spray_beige")->withLiquidFill(.357f);
-        require(inventory.insert(can,0,{"body/utility_belt/outer_left",0,0}),"Missing pocket for can preview");
+        require(inventory.insert(can,0,{"backpack/tactical_backpack/main",3,8}),"Missing pocket for can preview");
         Hud hud(root/"ui",inventory,models);
         HudState state;
         state.slot=firstSpraySlot+can.sprayColor(); state.mode="ITEM"; state.equipment=sprayLabel(can);

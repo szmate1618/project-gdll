@@ -27,6 +27,10 @@ struct WeaponConfig {
     ShotCaliber caliber = ShotCaliber::low; // Base damage per bullet/pellet: low 1, high 2.
     glm::vec3 muzzlePosition{0}; // Model-local meters: X right, Y up, muzzle -Z.
     std::optional<GrenadeConfig> grenade; // A thrown body instead of hitscan.
+    bool isHEGrenade() const { return grenade && grenade->kind == GrenadeKind::he; }
+    bool validLoad(int rounds) const {
+        return isHEGrenade() ? rounds == 1 : rounds >= 0 && rounds <= magazineCapacity;
+    }
 };
 
 // Shared by combat startup and inventory item definitions. No runtime weapon state.

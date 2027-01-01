@@ -104,14 +104,14 @@ pouches in two rows of three: `upper_left`, `upper_center`, `upper_right`,
 0.65 seconds and accepts any item that fits. References use
 `body/tactical_vest/<pouch-id>`. The chest pouch remains available in the catalog.
 
-All twelve vest cells start occupied: two pistol-ammo stacks, five SMG-ammo
-stacks, two shotgun-shell stacks, one sniper-ammo stack, one grenade stack, and
-the ready grenade. The pistol remains in the holster on the player's right hip,
+The twelve vest cells hold two pistol-ammo stacks, five SMG-ammo
+stacks, two shotgun-shell stacks, one sniper-ammo stack and two individual
+HE grenades. The pistol remains in the holster on the player's right hip,
 below the vest.
 
 ## Utility belt
 
-The starter `utility_belt` has four empty **1×1** slots at the waist. Each
+The starter `utility_belt` carries one HE grenade in each of four **1×1** slots at the waist. Each
 accepts any item that fits and takes 0.60 seconds to access. From the wearer's
 left to right the slots are `outer_left`, `inner_left`, `inner_right` and
 `outer_right`. Use `body/utility_belt/<slot-id>` for placements.

@@ -1,4 +1,5 @@
 #include "loadout_ids.hpp"
+#include "weapon_reload.hpp"
 #include "ground_items.hpp"
 #include "collision_world.hpp"
 #include "inventory/inventory_config.hpp"
@@ -247,7 +248,8 @@ void drainedMolotovPickup() {
         "Picking up and re-equipping an empty Molotov must keep it unloaded");
     bool launched=false;
     weapons.trigger(true);
-    require(weapons.fireAttempt(1,inventory,[&](float) { launched=true; return true; })==viewer::WeaponFireResult::empty &&
+    viewer::WeaponReload reload;
+    require(weapons.fireAttempt(1,inventory,reload,[&](float) { launched=true; return true; })==viewer::WeaponFireResult::empty &&
             !launched && weapons.equipped().readyAt==0 && inventory.ammoCount("molotovs")==2,
         "A dry throw must not launch, start cooldown or spend a reserve");
 }

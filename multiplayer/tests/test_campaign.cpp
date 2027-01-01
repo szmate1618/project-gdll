@@ -40,7 +40,7 @@ template<class F> void rejects(F action) {
 }
 void checkpointSupplies() {
     CampaignCheckpoint state;
-    state.collected=1u<<27;
+    state.collected=std::uint64_t{1}<<35;
     auto encoded=encodeCheckpoint(state);
     require(decodeCheckpoint(encoded).collected==state.collected,"Lost the last yard pickup");
     for (unsigned version=1;version<=checkpointVersion+1;++version) {
@@ -49,7 +49,7 @@ void checkpointSupplies() {
         invalid[0]=version;
         rejects([&] { decodeCheckpoint(invalid); });
     }
-    state.collected=1u<<28;
+    state.collected=std::uint64_t{1}<<36;
     rejects([&] { encodeCheckpoint(state); });
 }
 void checkpointWindows() {
@@ -147,7 +147,7 @@ void saveManagement(const std::filesystem::path& base) {
     const auto old=saves.create("Other group");
     CampaignCheckpoint field,reset;
     field.fingerprint=reset.fingerprint="fixture";
-    field.collected=1u<<27;
+    field.collected=std::uint64_t{1}<<35;
     reset.collected=3;
     saves.checkpoint(old,encodeCheckpoint(field),encodeCheckpoint(reset),false);
     const auto roundTrip=saves.rename(old.id,"Renamed while held");
@@ -1001,7 +1001,8 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
             throw std::runtime_error("Could not collect " + std::to_string(entry.item.id()));
         const auto& type = entry.item.prototype();
         copies[type].push_back(entry.item.id());
-        const bool weapon = type == "pistol" || type == "submachine_gun" || type == "he_grenade" || type == "hunting_knife";
+        const bool weapon = type == "pistol" || type == "submachine_gun" || type == "hunting_knife" ||
+            (type == "he_grenade" && copies[type].size() == 1);
         if (weapon && nextKey < freeKeys.size()) expectedHotbar[freeKeys[nextKey++]] = entry.item.id();
         require(inventory.hotbar() == expectedHotbar && player.inventory.hotbar() == expectedHotbar,
                 "The server and snapshot must bind weapons in pickup order until the hotbar fills");
@@ -1020,10 +1021,10 @@ SupplyCopies collectAndUseSupplies(World& world, std::uint32_t id, ServerPlayer&
     // Keep the remaining pistols unbound for the rejected draw below.
     for (int key : {8, 9}) shortcuts.inventoryActions.push_back({Kind::AssignShortcut, 0, "", key});
     const auto initial = send(shortcuts);
-    require(initial.slot == viewer::punchSlot && inventory.items().size() == 17 && inventory.owns(starter) &&
-            inventory.findByType("weapon").size() == 7 && inventory.findByTag("crafted").size() == 3 &&
+    require(initial.slot == viewer::punchSlot && inventory.items().size() == 21 && inventory.owns(starter) &&
+            inventory.findByType("weapon").size() == 12 && inventory.findByTag("crafted").size() == 3 &&
             inventory.ammoCount("pistol_rounds") == 120 && inventory.ammoCount("smg_rounds") == 240 &&
-            weapons.state(4).loaded == 1 && inventory.quantity(copies.at("he_grenades").at(0)) == 5,
+            copies.at("he_grenade").size() == 6 && weapons.state(4).loaded == 1 && weapons.state(4).reserve == 5,
             "One survivor must retain the entire supply cache without auto-equipping a gun");
 
     auto invalid = initial.inventoryState.value();
@@ -1764,15 +1765,18 @@ int main(int argc,char** argv) {
                     "The next mission changed the time saved at victory");
             const auto supplySpawn=players.at(a).controller.feet();
             require(scene.vehicles->count()==1 && scene.vehicles->config(0).id=="japanese_kei_truck_1990s","Supply mission did not create kei truck");
-            constexpr auto dropsPerRun=9+9+28;
-            require(scene.groundItems->totalCount()==prior+dropsPerRun,"Supply mission needs nine crates, lids and 28 supplies");
+            constexpr auto dropsPerRun=9+9+36;
+            require(scene.groundItems->totalCount()==prior+dropsPerRun,"Supply mission needs nine crates, lids and 36 supplies");
             viewer::GroundItems replica(std::make_shared<viewer::PhysicsWorld>(),true);
             Snapshot cache;
             cache.groundItems=captureGround(*scene.groundItems,world.missionStatus(a).target);
             const auto packet=encode(cache);
             applyGround(replica,scene.initialInventory,std::get<Snapshot>(decode(packet.data(),packet.size())).groundItems);
             const auto received=replica.poses();
-            require(received.size()==22,"Replica lost supply items");
+            require(received.size()==26 && std::count_if(received.begin(),received.end(),[](const auto& pose) {
+                const auto& entry=pose.entry;
+                return entry.item.gameplay().isHEGrenade() && entry.weapon && entry.weapon->loaded==1 && !entry.quantity;
+            })==6,"Replica lost a supply item or merged individual grenades");
             for (const std::string crate:{"supply_firearms_crate","supply_ammo_crate","supply_gear_crate"}) {
                 for (bool lid:{false,true}) {
                     const auto id=lid ? crate+"_lid" : crate;
@@ -1836,13 +1840,13 @@ int main(int argc,char** argv) {
             const auto& smg=supplies.at("submachine_gun").at(0);
             auto truck=scene.vehicles->pose(0);
             const auto hq=supply.extraction;
-            require(hq!=extract && world.missionStatus(a).objective.find("16/28")!=std::string::npos,
+            require(hq!=extract && world.missionStatus(a).objective.find("20/36")!=std::string::npos,
                 "The truck needs its own destination and an optional tally");
             // Have the second operator keep a medical stack for the Basilica.
             auto& friendPlayer=players.at(b);
             const auto yard=scene.groundItems->poses();
             for (const auto& pose:yard) {
-                if (!pose.entry.item.hasTag("campaign_supply_27")) continue;
+                if (!pose.entry.item.hasTag("campaign_supply_35")) continue;
                 // Supplies can settle off-center, putting the approach inside the loose lid.
                 friendPlayer.controller.teleport(besideCrate(scene,supplyCrate(yard,pose.body.center).body.center));
                 const auto place=viewer::pickupPlacement(friendPlayer.inventory,pose.entry.item,pose.entry.quantity);
@@ -1850,7 +1854,7 @@ int main(int argc,char** argv) {
                     *place,friendPlayer.controller.feet()),"Could not take dressing packs from the fenced yard");
             }
             world.step();
-            require(world.missionStatus(a).objective.find("17/28")!=std::string::npos,
+            require(world.missionStatus(a).objective.find("21/36")!=std::string::npos,
                 "The mission did not credit another operator's yard pickup");
             const auto displacement=hq+glm::vec3(0,1,0)-truck.chassis.center;
             truck.chassis.center+=displacement;
@@ -1864,7 +1868,7 @@ int main(int argc,char** argv) {
             send(a,MissionAction::KeepPlaying);
             const auto before=scene.groundItems->count();
             const auto carried=players.at(a).inventory.items().size();
-            require(carried==16 && players.at(a).weapons.slot()==1,"Death fixture needs an equipped SMG");
+            require(carried==20 && players.at(a).weapons.slot()==1,"Death fixture needs an equipped SMG");
             // Temporary hand mode can hold a physical preview while a gun is
             // equipped. The preview still reserves its original inventory slot.
             auto& survivor=players.at(a);

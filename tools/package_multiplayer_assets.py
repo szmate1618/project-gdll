@@ -268,7 +268,7 @@ def collect_assets(root, map_path, zombies, *, dogs=None, trees=True, forests=Tr
     for name in ("pistol", "submachine_gun", "sniper", "shotgun", "he_grenade", "molotov", "stake"):
         for suffix in ("gameplay.toml", "inventory.toml"):
             assets.add(storage_root / "weapons" / f"{name}.{suffix}")
-    for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "he_grenades", "molotovs"):
+    for name in ("pistol_rounds", "smg_rounds", "sniper_rounds", "shotgun_shells", "molotovs"):
         assets.add(storage_root / "ammo" / f"{name}.inventory.toml")
     definitions = set(storage_root.rglob("*.acoustics.toml"))
     for directory in ("weapons", "ammo", "medical", "items"):

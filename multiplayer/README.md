@@ -1196,8 +1196,9 @@ actions, opening menus or releasing input cancels grips and charges.
 fastest compatible spot across body and backpack storage. **H** picks up and
 equips a weapon, dropping the current weapon. Both keys equip items with saved
 grips. Firearms, melee weapons, HE grenades, Molotovs and spray cans take the
-first free hotbar slot from **0** through **9**. Existing shortcuts stay in
-place. Failed transfers preserve both items. Outside
+first free hotbar slot from **0** through **9**. Extra HE grenades leave
+the remaining keys free while a carried grenade has a shortcut.
+Failed transfers preserve both items. Outside
 Object handling, **F** discards the equipped weapon.
 
 In free play, aim at a [spray can](../docs/VIEWER.md#spray-paint) beside the
@@ -1239,7 +1240,7 @@ group starts resting. On natural completion it checks remaining injuries for
 splints and at most one additional dose. Guards joining sleep later get their
 own check at that point.
 
-Live snapshots and campaign checkpoint version 9 preserve the strength and
+Live snapshots and campaign checkpoint version 10 preserve the strength and
 remaining duration of each active dose independently.
 
 Once everyone agrees, sleepers see a black screen with the remaining time
@@ -1472,7 +1473,8 @@ palms to the displayed weapon, including recoil and shotgun pump travel.
 Use matching clients, servers and weapon settings.
 
 The starter HE grenade is on **6**. Equip it and left click to throw it.
-The server controls its 3-second fuse, shared prop physics, 8 m occluded blast
+The server consumes the exact equipped item on launch and retrieves the next
+accessible grenade by ID. It controls the 3-second fuse, shared prop physics, 3 m occluded blast
 and outward impulses.
 Clients interpolate thrown bodies and show the short explosion point light;
 the flashlight toggle does not disable that light. Grenade settings and starting

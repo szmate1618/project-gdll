@@ -42,12 +42,14 @@ void placements() {
             "Each 1x2 vest pouch must start completely full");
         for (const auto& item : pouch.items)
             require(item.width == 1 && item.height == 1 &&
-                (inventory.owned.at(item.item).inventory().type == "ammo" || item.item == loadoutId("he_grenade")),
+                (inventory.owned.at(item.item).inventory().type == "ammo" || inventory.owned.at(item.item).gameplay().isHEGrenade()),
                 "Vest must contain only ammo stacks and grenades");
     }
-    for (const auto& slot : storage.equipment.at(4).slots)
-        require(layout.at(viewer::bodyStorageReference("utility_belt", slot.id)).items.empty(),
-            "Utility belt slots must start empty");
+    for (const auto& slot : storage.equipment.at(4).slots) {
+        const auto& belt = layout.at(viewer::bodyStorageReference("utility_belt", slot.id));
+        require(belt.items.size() == 1 && inventory.owned.at(belt.items.front().item).gameplay().isHEGrenade(),
+            "Every belt cell must carry a separate grenade");
+    }
     const auto& backpack = layout.at("backpack/tactical_backpack/main");
     const auto sniper = std::find_if(backpack.items.begin(),backpack.items.end(),[](const auto& item) { return item.item==loadoutId("sniper"); });
     require(sniper!=backpack.items.end() &&

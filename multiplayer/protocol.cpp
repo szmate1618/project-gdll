@@ -1716,7 +1716,8 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
     w.text(state.fingerprint,64);
     campaignTime(w,state.elapsedTicks);
     w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
-    if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers || state.collected>=1u<<campaignSupplyCount)
+    if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers ||
+        state.collected >= (std::uint64_t{1} << campaignSupplyCount))
         throw std::runtime_error("Invalid campaign deployment");
     w.list(state.actors,maxOutdoorZombies,[&](CampaignActor& actor) {
         w.integer(actor.id); w.bodyPart(actor.placement); w.number(actor.health);

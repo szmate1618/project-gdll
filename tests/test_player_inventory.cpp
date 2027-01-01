@@ -33,7 +33,7 @@ void definitionsAndQueries() {
     require(inventory.hasType("weapon") && !inventory.hasType("food"), "Type queries must use inventory component types");
     require(inventory.hasTag("long_gun") && !inventory.hasTag("gun"), "Category query must use exact tags");
     const auto rifles = inventory.findByTag("long_gun");
-    require(rifles.size() == 3 && inventory.findByType("weapon").size() == 7 && inventory.findByTag("food").empty(),
+    require(rifles.size() == 3 && inventory.findByType("weapon").size() == 12 && inventory.findByTag("food").empty(),
         "Item queries must return the matching owned items");
     for (const auto& found : rifles)
         require(found.item->hasTag("long_gun") && found.location.kind == viewer::InventoryLocationKind::Storage &&
@@ -77,7 +77,14 @@ void ammoQuantities() {
     auto inventory = viewer::loadPlayerInventory(VIEWER_ITEM_ROOT);
     require(inventory.ammoCount("pistol_rounds") == 120 && inventory.ammoCount("smg_rounds") == 300 &&
         inventory.ammoCount("shotgun_shells") == 48 && inventory.ammoCount("sniper_rounds") == 30 &&
-        inventory.ammoCount("he_grenades") == 5, "Starting reserves must come from the configured ammo stacks");
+        inventory.ammoCount("he_grenades") == 0, "Only ammunition belongs in the stack totals");
+    int grenades = 0;
+    for (const auto& [id, item] : inventory.items()) if (item.gameplay().isHEGrenade()) {
+        require(id && item.id() == id && !item.inventory().stackable && !inventory.setQuantity(id, 1),
+            "An HE grenade must be an individually placed weapon");
+        ++grenades;
+    }
+    require(grenades == 6, "The starting loadout must still carry six HE grenades");
     const auto start = *inventory.locationOf(loadoutId("pistol_rounds_1"))->placement;
     require(!inventory.consume(99999, 1) && !inventory.consume(loadoutId("pistol"), 1) &&
         !inventory.consume(loadoutId("pistol_rounds_1"), -1) && !inventory.consume(loadoutId("pistol_rounds_1"), 61),

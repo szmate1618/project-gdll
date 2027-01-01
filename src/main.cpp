@@ -1375,7 +1375,7 @@ bool updateWeapons(AppState& app, double seconds) {
         return false; // Fists do not create muzzle lights or firearm recoil.
     }
     if (viewer::spraySlot(app.weapons.slot())) return false;
-    const auto result = app.weapons.fireAttempt(seconds, app.inventory, [&](float power) {
+    const auto result = app.weapons.fireAttempt(seconds, app.inventory, app.weaponReload, [&](float power) {
         return !config.grenade || app.grenades->throwFrom(app.rig.camera().position(), app.rig.camera().direction(),
             app.playerVelocity, seconds, *config.grenade, app.world, power);
     });
@@ -1384,9 +1384,7 @@ bool updateWeapons(AppState& app, double seconds) {
     const float sway = viewer::sniperSwayScale(glm::length(glm::vec2(app.playerVelocity.x, app.playerVelocity.z)),
         app.rig.player().movementState().posture, app.rig.player().config());
     const auto aim = app.weaponMotion.aimCamera(app.firingCamera(), app.weapons.slot(), seconds, !app.driver.occupied(), sway);
-    if (config.grenade) {
-        app.weaponReload.begin(app.weapons, app.inventory, seconds);
-    } else if (app.audio) app.audio->shot(app.weapons.slot());
+    if (!config.grenade && app.audio) app.audio->shot(app.weapons.slot());
     if (!config.grenade) {
         const auto origin = aim.position();
         const auto sight = app.firearmSight();
@@ -1886,13 +1884,15 @@ void inputSelfTest(GLFWwindow* window) {
         viewer::Grenades thrown(grenadePhysics);
         shot.grenades = &thrown;
         shot.weapons.equip(4);
-        const auto grenadeCount = shot.weapons.equipped().loaded;
+        const auto grenadeId = shot.weapons.equipped().itemId;
         shot.weapons.trigger(true);
-        if (updateWeapons(shot, 0) || thrown.poses().size() != 1 || shot.weapons.equipped().loaded != grenadeCount - 1 ||
+        if (updateWeapons(shot, 0) || thrown.poses().size() != 1 || shot.inventory.owns(grenadeId) ||
+            shot.weapons.equipped().itemId == grenadeId || !shot.weaponReload.pending() ||
             zombies.behaviorStats().hearingCandidates != hearingCandidates + 1)
             throw std::runtime_error("Grenade click must spawn a body and consume one grenade without a muzzle flash");
         updateWeapons(shot, 10);
         if (thrown.poses().size() != 1) throw std::runtime_error("Holding left click repeated a grenade throw");
+        shot.inventory = viewer::loadPlayerInventory(std::filesystem::path(VIEWER_INVENTORY).parent_path());
         shot.weapons = viewer::Weapons(VIEWER_WEAPON_CONFIGS, VIEWER_INVENTORY, true);
         shot.weaponReload = {};
         shot.weapons.equip(4);

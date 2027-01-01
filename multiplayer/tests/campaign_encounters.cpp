@@ -344,7 +344,7 @@ std::vector<glm::vec3> checkCrates(Scene& scene,const MissionStatus& status) {
         centers.insert(centers.end(),group.begin(),group.end());
     }
     int covered=0,beside=0;
-    constexpr std::array counts{6,6,4,2,2,2,2,2,2};
+    constexpr std::array counts{6,6,8,2,2,2,2,2,6};
     for (std::size_t i=0;i<centers.size();++i) {
         const auto crate=std::find_if(poses.begin(),poses.end(),[&](const auto& pose) {
             return pose.entry.item.inventory().model.parts.size()==5 && pose.body.center==centers[i];
@@ -539,8 +539,8 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     check(living(scene)==23 && traveling(scene)==19,"All supply patrols must depart at deployment");
     truckSupport(scene);
     survivor.feet=session.spawn(0,false).feet;
-    check(scene.groundItems->count()==46 && scene.groundItems->nearby(survivor.feet).empty() &&
-        status().objective.find("0/28 optional")!=std::string::npos,"Expected 28 optional supplies outside the start");
+    check(scene.groundItems->count()==54 && scene.groundItems->nearby(survivor.feet).empty() &&
+        status().objective.find("0/36 optional")!=std::string::npos,"Expected 36 optional supplies outside the start");
     check(location(status(),"Kei truck")==scene.vehicles->pose(0).chassis.center &&
         location(status(),"Supply cache")==session.target(),"Incorrect truck or supply cache marker");
     retryTruck(session,*scene.vehicles);
@@ -585,7 +585,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             partial.ground=captureAllGround(*scene.groundItems);
             partial=decodeCheckpoint(encodeCheckpoint(partial));
             session.prepare(1,1,&partial);
-            check(status().objective.find("26/28")!=std::string::npos &&
+            check(status().objective.find("30/36")!=std::string::npos &&
                 location(status(),"Fenced yard")==location(initial,"Fenced yard"),
                 "Restoring later pickups lost a high progress bit or moved a map marker");
         }
@@ -593,7 +593,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             CampaignCheckpoint held;
             session.capture(held);
             held.ground=captureAllGround(*scene.groundItems);
-            check(held.collected==63 && held.ground.size()==40,"Incorrect saved firearm tags or crate count");
+            check(held.collected==63 && held.ground.size()==48,"Incorrect saved firearm tags or crate count");
             const auto ammo=centers[3];
             const auto shifted=ammo+glm::vec3(15,0,0);
             std::uint64_t moved=0;
@@ -603,7 +603,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
                     moved=entry.id;
                 }
             session.prepare(1,1,&held);
-            check(scene.groundItems->count()==40,"Reload duplicated a crate or its contents");
+            check(scene.groundItems->count()==48,"Reload duplicated a crate or its contents");
             const auto box=scene.groundItems->rootBody(moved);
             check(box && glm::distance(box->pose.center,shifted)<.01f &&
                 location(status(),"Trail fork")==location(initial,"Trail fork"),"Map marker followed a moved crate");
@@ -613,7 +613,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
                 return entry.prototype.find("_crate_lid")!=std::string::npos;
             }),held.ground.end());
             session.prepare(1,1,&held);
-            check(scene.groundItems->count()==31 && scene.groundItems->rootBody(moved) &&
+            check(scene.groundItems->count()==39 && scene.groundItems->rootBody(moved) &&
                   glm::distance(scene.groundItems->rootBody(moved)->pose.center,shifted)<.01f,
                   "Restoring catalog crates replaced removed lids or moved the cache");
             // Missing containers must not change the remaining items or allocate new IDs.
@@ -635,11 +635,12 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         }
     }
     // Both half-stacks of shells fit in a single slot but count separately.
-    check(inventory.items().size()==27 && scene.groundItems->count()==18 && status().objective.find("28/28")!=std::string::npos,
+    check(inventory.items().size()==35 && scene.groundItems->count()==18 && status().objective.find("36/36")!=std::string::npos,
         "Individual pickups failed to count all supplies");
     CampaignCheckpoint complete;
     session.capture(complete);
-    check(decodeCheckpoint(encodeCheckpoint(complete)).collected==0x0fffffffu &&
+    check(decodeCheckpoint(encodeCheckpoint(complete)).collected==0xfffffffffull &&
+        weapons.state(4).reserve==10 &&
         inventory.ammoCount("shotgun_shells")==24 && inventory.findByType("medical").size()==5,
         "Saved progress or extra medical and shotgun supplies did not survive pickup");
     check(status().hint.find("back to field HQ")!=std::string::npos,

@@ -46,7 +46,7 @@ inline bool directionalMeleeSlot(std::size_t slot) { return slot == swordSlot ||
 struct WeaponState {
     WeaponConfig config;
     bool owned = false;
-    int loaded = 0, reserve = 0; // reserve is a display cache of inventory ammo stacks.
+    int loaded = 0, reserve = 0; // Display cache of ammo or other intact HE grenades.
     double readyAt = 0;
     ItemId itemId{}; // Selected inventory instance for this type. Empty for skills.
 };
@@ -123,10 +123,9 @@ public:
     // runs only for an eligible trigger and must not change this Weapons object.
     // A rejected semi-automatic press is consumed, not queued.
     WeaponFireResult fireAttempt(double seconds, const std::function<bool()>& accept = {});
-    // The proposed throw fraction is available before committing the shot.
-    WeaponFireResult fireAttempt(double seconds, const std::function<bool(float)>& accept);
-    // Live throws check the exact bottle and spend its fuel only on acceptance.
-    WeaponFireResult fireAttempt(double seconds, PlayerInventory& inventory,
+    // Live throws spend the exact grenade or bottle fuel only on acceptance,
+    // then start timed retrieval from the same inventory.
+    WeaponFireResult fireAttempt(double seconds, PlayerInventory& inventory, WeaponReload& reload,
                                  const std::function<bool(float)>& accept = {});
     void synchronizeOwnership(const PlayerInventory& inventory, std::size_t equipped, int loaded,
         ItemId equippedItem = {}, const std::map<ItemId, WeaponItem>& magazines = {});
@@ -143,6 +142,7 @@ public:
     std::string status() const;
 private:
     friend class WeaponReload;
+    WeaponFireResult tryFire(double seconds, const std::function<bool(float)>& accept);
     void updateCraftedRates();
     std::array<WeaponState, equipmentSlotCount> weapons_;
     // Each native slot keeps one selected magazine. Only additional copies
