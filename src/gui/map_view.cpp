@@ -116,7 +116,7 @@ protected:
         if (const auto preview = view->preview()) line(view->screenAt(points.back()), view->screenAt(*preview), true, route);
         if (players && marks && checkpoints) appendMapMarkers(mesh, *this, *players, *marks, *checkpoints, [&](glm::dvec2 world, double yaw) {
             return view->marker(world, yaw);
-        }, scale, false, selected ? *selected : 0);
+        }, scale, &*region, selected ? *selected : 0);
         for (std::size_t i = 0; i < points.size(); ++i) {
             const auto p = view->screenAt(points[i]);
             const bool last = view->measuring() && i+1 == points.size() && points.size() >= 2;
@@ -182,7 +182,7 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
                 if (!view_.measuring()) for (const auto& mark : marks_) {
                     if (!mark.player) continue;
                     const auto marker = view_.marker({mark.position.x,mark.position.z}, -90);
-                    if (marker && glm::length(marker->position-pointer()) <= 14*density) {
+                    if (marker && glm::distance(mapMarkCenter(marker->position, *view_.imageRegion(), density), pointer()) <= 14*density) {
                         selectedMark_ = mark.id; pressedControl_ = "mark"; break;
                     }
                 }
@@ -227,7 +227,8 @@ void MapViewUi::process(const std::vector<HudPointerEvent>& events, int width, i
     auto* tooltip = document_.GetElementById("map-player-label");
     std::string hovered;
     for (const auto& player : players_) if (const auto marker = view_.marker(player.position,player.yawDegrees))
-        if (glm::length(marker->position-pointer()) < 15*density) hovered = player.label + (marker->atEdge ? " (OFFSCREEN)" : "");
+        if (glm::distance(mapPlayerCenter(*marker, *view_.imageRegion(), density), pointer()) < 15*density)
+            hovered = player.label + (marker->atEdge ? " (OFFSCREEN)" : "");
     for (const auto& location : objectives_) {
         const auto p=view_.screenAt({location.position.x,location.position.z});
         if (glm::distance(p,pointer())<10*density) hovered=location.label;

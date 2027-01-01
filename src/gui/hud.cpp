@@ -111,7 +111,7 @@ protected:
         Rml::Mesh mesh;
         appendMapMarkers(mesh, *this, players, marks, checkpoints, [&](glm::dvec2 world, double yaw) {
             return minimapMarker(world, yaw, center, {offset.x, offset.y}, {size.x, size.y}, density);
-        }, density, true);
+        }, density);
         if (!mesh.indices.empty()) {
             auto geometry = GetRenderManager()->MakeGeometry(std::move(mesh)); geometry.Render({0,0});
         }

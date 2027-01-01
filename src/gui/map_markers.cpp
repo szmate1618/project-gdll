@@ -2,10 +2,29 @@
 #include <glm/gtc/constants.hpp>
 
 namespace viewer {
+namespace {
+constexpr double mapTip = 13, mapTail = 7, mapHalfWidth = 7;
+}
+
+glm::dvec2 mapPlayerCenter(const MapView::Marker& marker, const MapView::ImageRegion& region, double scale) {
+    // Only shift by the part of the rotated outline that would be clipped.
+    const auto d = marker.direction, n = glm::dvec2(-d.y,d.x);
+    const auto tip = d * mapTip, base = -d * mapTail, wing = glm::abs(n) * mapHalfWidth;
+    const auto low = region.offset - glm::min(tip, base - wing) * scale;
+    const auto high = region.offset + region.size - glm::max(tip, base + wing) * scale;
+    return glm::clamp(marker.position, low, glm::max(low, high));
+}
+
+glm::dvec2 mapMarkCenter(glm::dvec2 position, const MapView::ImageRegion& region, double scale) {
+    const auto margin = glm::min(glm::dvec2(9 * scale), region.size * .5);
+    return glm::clamp(position, region.offset + margin, region.offset + region.size - margin);
+}
+
 void appendMapMarkers(Rml::Mesh& mesh, Rml::Element& element, const std::vector<MapPlayer>& players,
         const std::vector<MapMark>& marks, const std::vector<glm::dvec2>& checkpoints,
         const MapMarkerProjection& project,
-        double scale, bool minimap, std::uint64_t selected) {
+        double scale, const MapView::ImageRegion* fullMap, std::uint64_t selected) {
+    const bool minimap = !fullMap;
     const auto outline = Rml::Colourb(35,37,39).ToPremultiplied();
     const auto triangle = [&](glm::dvec2 a, glm::dvec2 b, glm::dvec2 c, Rml::ColourbPremultiplied color) {
         const int first = static_cast<int>(mesh.vertices.size());
@@ -35,7 +54,8 @@ void appendMapMarkers(Rml::Mesh& mesh, Rml::Element& element, const std::vector<
         const auto marker = project(player.position, player.yawDegrees);
         if (!marker) continue;
         const auto color = element.GetProperty<Rml::Colourb>(player.local ? "map-self-color" : "map-player-color").ToPremultiplied();
-        const auto p = marker->position, d = marker->direction, n = glm::dvec2(-d.y,d.x);
+        const auto p = fullMap ? mapPlayerCenter(*marker, *fullMap, scale) : marker->position;
+        const auto d = marker->direction, n = glm::dvec2(-d.y,d.x);
         if (minimap && marker->atEdge) {
             for (int i = 0; i < 16; ++i) {
                 const double a = i*glm::two_pi<double>()/16, b = (i+1)*glm::two_pi<double>()/16;
@@ -45,8 +65,9 @@ void appendMapMarkers(Rml::Mesh& mesh, Rml::Element& element, const std::vector<
             }
         } else {
             const double radius = (minimap ? .6 : 1)*scale;
-            triangle(p+d*11.*radius,p-d*7.*radius+n*7.*radius,p-d*7.*radius-n*7.*radius,outline);
-            triangle(p+d*8.*radius,p-d*5.*radius+n*4.5*radius,p-d*5.*radius-n*4.5*radius,color);
+            const auto base = p-d*mapTail*radius, wing = n*mapHalfWidth*radius;
+            triangle(p+d*(minimap ? 11. : mapTip)*radius,base+wing,base-wing,outline);
+            triangle(p+d*(minimap ? 8. : 10.)*radius,p-d*5.*radius+n*4.5*radius,p-d*5.*radius-n*4.5*radius,color);
             if (!minimap && marker->atEdge)
                 triangle(p+d*4.*scale,p-d*3.*scale+n*2.*scale,p-d*3.*scale-n*2.*scale,outline);
         }
@@ -54,7 +75,7 @@ void appendMapMarkers(Rml::Mesh& mesh, Rml::Element& element, const std::vector<
     for (const auto& mark : marks) {
         const auto marker = project({mark.position.x, mark.position.z}, -90);
         if (!marker) continue;
-        const auto p = marker->position;
+        const auto p = fullMap ? mapMarkCenter(marker->position, *fullMap, scale) : marker->position;
         const auto color = element.GetProperty<Rml::Colourb>(mark.id == selected ? "map-selected-mark-color" : "map-mark-color").ToPremultiplied();
         const double radius = (minimap ? 4 : 7)*scale;
         for (const auto d : {glm::dvec2(radius,radius), glm::dvec2(radius,-radius)}) {

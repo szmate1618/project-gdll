@@ -9,11 +9,9 @@
 #include <limits>
 
 namespace viewer {
-namespace {
-float yaw(const BoxPose& box) {
-    const auto f = box.rotation * glm::vec3(0, 0, -1);
+float vehicleYawDegrees(const BoxPose& chassis) {
+    const auto f = chassis.rotation * glm::vec3(0, 0, -1);
     return glm::degrees(std::atan2(f.z, f.x));
-}
 }
 glm::vec3 vehicleSeat(const BoxPose& box) { return box.center + box.rotation * VehicleConfig{}.seats[0].eyePosition; }
 std::optional<VehicleSeatRef> vehicleEntry(const VehicleLayer& cars, glm::vec3 eye, const CollisionWorld& world,
@@ -289,7 +287,7 @@ void VehiclePlayer::followCar(std::optional<std::size_t> car, const VehicleLayer
     access_.climb = climb;
     access_.strike = strike;
     if (changed) {
-        lastYaw_ = yaw(cars.pose(*car).chassis);
+        lastYaw_ = vehicleYawDegrees(cars.pose(*car).chassis);
         camera.setPosition(access_.eye(cars,{*car,seat}));
         if (climb && !climb->exiting && climb->route == VehicleRoute::normal) {
             turnYaw_ = std::remainder(lastYaw_ - camera.yawDegrees(),360.f);
@@ -354,7 +352,7 @@ void VehiclePlayer::updateLean(float dt, float requested, const VehicleLayer& ca
 void VehiclePlayer::updateCamera(const VehicleLayer& cars, Camera& camera, const CollisionWorld& world) {
     if (!car_) return;
     const auto box = cars.pose(*car_).chassis;
-    const float current = yaw(box);
+    const float current = vehicleYawDegrees(box);
     const auto fraction = climbing() && !access_.climb->exiting && access_.climb->route == VehicleRoute::normal ?
         glm::smoothstep(.38f,1.f,access_.climb->progress) : 1.f;
     const auto turn = fraction - turned_;

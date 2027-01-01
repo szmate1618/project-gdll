@@ -39,7 +39,7 @@ struct HudState {
     glm::vec3 feet{0}, forward{0,0,-1}; // Ground inventory query/drop frame.
     glm::vec3 position{0}; // Runtime metres: X east, Y up, Z south.
     float yawDegrees = -90; // Camera yaw; -90 is north, 0 is east.
-    std::optional<float> vehicleMapHeading; // Chassis yaw while orbiting. The compass still follows the camera.
+    std::optional<float> vehicleMapHeading; // Chassis yaw while driving or orbiting. The compass follows the camera.
     std::optional<bool> carRadio; // Shared cabin switch, independent of local mute.
     float speedMetersPerSecond = 0; // Horizontal travel speed; displayed in km/h.
     std::string movement = "FREE FLY", mode = "ITEM";

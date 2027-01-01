@@ -15,6 +15,34 @@ void near(glm::dvec2 actual, glm::dvec2 expected, const char* message, double to
     require(glm::length(actual-expected) < tolerance,message);
 }
 void click(viewer::MapView& view, glm::dvec2 screen) { view.move(screen); view.press(); view.release(); }
+void markerEdges() {
+    viewer::MapView view;
+    view.setSource(viewer::findMinimapSource(minimapFixture()));
+    view.setViewport({10,20},{400,400});
+    // The 400 x 300 m image is letterboxed. The right edge is at X = 200 m.
+    const auto visible = [&](glm::dvec2 point) {
+        const auto north = view.marker(point,-90), west = view.marker(point,180);
+        require(north && west && !north->atEdge && !west->atEdge, "Visible player labeled offscreen");
+        near(north->position, view.screenAt(point), "Marker projection lost the player's position");
+        near(north->direction,{0,-1},"Near-border north heading was replaced by a bearing");
+        near(west->direction,{-1,0},"Near-border marker ignored a turn to the west");
+    };
+    visible({192,0});
+    visible({200,0});
+    visible({-200,-150});
+    visible({200,150});
+    const auto below = view.marker({0,150.01},-90);
+    require(below && below->atEdge, "Letterbox area counted as visible terrain");
+    near(below->direction,{0,1},"Offscreen player must point south even when facing north");
+
+    view.setViewport({10,20},{400,300},2);
+    view.zoomAt({210,170},1);
+    view.centerOn({-20,0}); // The visible east boundary is now X = 140 m.
+    visible({139,0});
+    const auto outside = view.marker({141,0},180);
+    require(outside && outside->atEdge, "Zoomed map lost its offscreen indicator");
+    near(outside->direction,{1,0},"Offscreen player must point east even when facing west");
+}
 void fenceOpenings() {
     const auto gaps = [](viewer::MapBoundary panels) {
         viewer::Model model;
@@ -48,6 +76,7 @@ void fenceOpenings() {
 int main() {
     try {
         fenceOpenings();
+        markerEdges();
         auto model = minimapFixture();
         model.draws.front().name = "water_surface_pond";
         for (float start : {0.f,13.f}) {

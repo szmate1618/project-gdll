@@ -55,19 +55,24 @@ glm::dvec2 MapView::screenAt(glm::dvec2 world) const {
 std::optional<MapView::Marker> MapView::marker(glm::dvec2 world, double yaw) const {
     const auto region = imageRegion();
     if (!region || !std::isfinite(world.x) || !std::isfinite(world.y) || !std::isfinite(yaw)) return {};
-    const auto margin = glm::min(glm::dvec2(13 * density_), region->size * .25);
-    const auto low = region->offset + margin, high = region->offset + region->size - margin;
     auto position = screenAt(world);
-    const double angle = glm::radians(yaw);
-    auto direction = screenAt(world + glm::dvec2(std::cos(angle), std::sin(angle))) - position;
-    const bool edge = !contains(position, low, high - low);
+    // Test the actual image, including its boundary. Space for the arrow is
+    // a drawing concern and must never turn a visible heading into a bearing.
+    const glm::dvec2 epsilon(1e-7); // Subpixel roundoff at projected corners.
+    const bool edge = !contains(position, region->offset - epsilon, region->size + 2. * epsilon);
+    glm::dvec2 direction;
     if (edge) {
+        const auto margin = glm::min(glm::dvec2(13 * density_), region->size * .25);
+        const auto low = region->offset + margin, high = region->offset + region->size - margin;
         const auto middle = (low + high) * .5;
         direction = position - middle;
         double t = 1;
         for (int i = 0; i < 2; ++i)
             if (std::abs(direction[i]) > 1e-12) t = std::min(t, (direction[i] > 0 ? high[i] - middle[i] : low[i] - middle[i]) / direction[i]);
         position = middle + direction * t;
+    } else {
+        const double angle = glm::radians(yaw);
+        direction = screenAt(world + glm::dvec2(std::cos(angle), std::sin(angle))) - position;
     }
     const double magnitude = glm::length(direction);
     if (magnitude < 1e-12) return {};

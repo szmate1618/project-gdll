@@ -566,6 +566,17 @@ int main(int argc, char** argv) {
                     "Nearest-filtered minimap must retain a sharp texel boundary without blending");
             require(isColor(colorAt(map, 1280, 720, 1150, 35), {234,15,4}),
                     "300 m window must stay within the terrain's north edge");
+            state.vehicleMapHeading = state.yawDegrees;
+            state.yawDegrees = 0;
+            clear(); hud.draw(state,1280,720); checkState();
+            const auto lookingEast = pixels(1280,720);
+            require(gameplay->GetElementById("heading")->GetInnerRML() == "90°",
+                    "Driver compass must follow the camera");
+            for (int y=76; y<92; ++y) for (int x=1192; x<1208; ++x)
+                require(colorAt(map,1280,720,x,y) == colorAt(lookingEast,1280,720,x,y),
+                        "Driver minimap marker followed a sideways glance");
+            state.yawDegrees = *state.vehicleMapHeading;
+            state.vehicleMapHeading.reset();
             state.position.x = 180;
             clear(); hud.draw(state, 1280, 720); checkState();
             const auto moved = pixels(1280, 720);
@@ -713,6 +724,38 @@ int main(int argc, char** argv) {
             require(mapPage, "Map page missing for mark deletion");
             auto* mapElement = mapPage->GetElementById("satellite-overview");
             const auto mapOffset = mapElement->GetAbsoluteOffset(Rml::BoxArea::Content), mapSize = mapElement->GetBox().GetSize(Rml::BoxArea::Content);
+            {
+                // Eight pixels inside the east edge, the player's heading and
+                // the car's nose must both remain readable against the border.
+                const int right = int(mapOffset.x + mapSize.x), y = int(mapOffset.y + mapSize.y*.5f);
+                const auto green = [&](const auto& frame, int x, int row) {
+                    return isColor(colorAt(frame,1280,720,x,row),{89,196,156});
+                };
+                auto* label = mapPage->GetElementById("map-player-label");
+                mapState.position.x = 193.75f;
+                move(right-8,y); draw();
+                const auto north = pixels(1280,720);
+                require(label->GetInnerRML() == "YOU" && green(north,right-8,y-7) && green(north,right-8,y),
+                        "North-facing player inside the map needs a filled triangle and an onscreen label");
+                mapState.vehicleMapHeading = 180;
+                draw();
+                const auto west = pixels(1280,720);
+                require(green(west,right-15,y) && !green(west,right-8,y-7),
+                        "A westbound driver's triangle must point away from the east edge");
+                mapState.position.x = 200;
+                mapState.vehicleMapHeading = 0;
+                draw();
+                const auto east = pixels(1280,720);
+                require(green(east,right-6,y) && green(east,right-13,y),
+                        "An outward-facing driver at the boundary lost the tip or center of the triangle");
+                mapState.position.x = 201;
+                draw();
+                require(label->GetInnerRML() == "YOU (OFFSCREEN)" && !green(pixels(1280,720),right-13,y),
+                        "Only an offscreen player should have a hollow edge arrow");
+                mapState.position.x = 0;
+                mapState.vehicleMapHeading.reset();
+                move(0,0);
+            }
             const auto toggle = [&](const char* id) {
                 auto* input = mapPage->GetElementById(id);
                 const auto p = input->GetAbsoluteOffset(Rml::BoxArea::Border);
@@ -1602,10 +1645,10 @@ int main(int argc, char** argv) {
             state.vehicleMapHeading = originalYaw;
             state.yawDegrees += 90;
             clear(); hud.draw(state,1280,720); checkState();
-            require(fullMap == pixels(1280,720),"Orbiting the car rotated the full map marker");
+            require(fullMap == pixels(1280,720),"Looking around while driving rotated the full map marker");
             state.vehicleMapHeading.reset();
             clear(); hud.draw(state,1280,720); checkState();
-            require(fullMap != pixels(1280,720),"First-person map marker ignored camera yaw");
+            require(fullMap != pixels(1280,720),"On-foot map marker ignored camera yaw");
             state.yawDegrees = originalYaw;
             require(!isColor(colorAt(fullMap,1280,720,400,205),{220,30,20}) &&
                     !isColor(colorAt(fullMap,1280,720,870,615),{220,210,20}),

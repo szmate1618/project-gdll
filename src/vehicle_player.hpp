@@ -10,6 +10,8 @@ class PhysicsScene;
 bool placeVehicleNear(VehicleLayer& cars, const CollisionWorld& world,
                       glm::vec3 preferredEye, glm::vec3 minimum, glm::vec3 maximum, std::size_t type = 0);
 void prepareVehicleScene(const VehicleLayer& cars, PhysicsScene& scene);
+// Horizontal heading of the car's nose in camera degrees (-90 north, 0 east).
+float vehicleYawDegrees(const BoxPose& chassis);
 glm::vec3 vehicleSeat(const BoxPose& chassis); // Default prototype driver seat.
 std::optional<VehicleSeatRef> vehicleEntry(const VehicleLayer& cars, glm::vec3 eye, const CollisionWorld& world,
     const std::function<bool(std::size_t, std::size_t)>& available = {});
@@ -32,7 +34,10 @@ public:
     std::size_t seat() const { return seat_; }
     bool thirdPerson() const { return thirdPerson_; }
     std::optional<std::size_t> cabinCar() const { return access_.inCabin(seat_) ? car_ : std::nullopt; }
-    std::optional<float> mapHeading() const { return thirdPerson_ && car_ ? std::optional<float>(lastYaw_) : std::nullopt; }
+    std::optional<float> mapHeading() const {
+        if (occupied() && (access_.driving || thirdPerson_)) return lastYaw_;
+        return {};
+    }
     // Only first-person occupants use the cabin waterline instead of the lake.
     std::optional<float> cameraWaterDepth(const VehicleLayer& cars) const;
     std::string exitPrompt(const VehicleLayer& cars, const Camera& view, const CollisionWorld& world) const;

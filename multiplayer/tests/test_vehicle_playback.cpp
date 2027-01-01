@@ -402,7 +402,7 @@ void occupantSnapshots(const Options& options) {
     Snapshots playback;
     Snapshot first; first.tick = 60;
     first.vehicles = {car(0, 0), car(1, 10)};
-    PlayerState driver; driver.id = 1; driver.vehicle = 0; driver.seat = 0;
+    PlayerState driver; driver.id = 1; driver.vehicle = 0; driver.seat = 0; driver.driving = true;
     PlayerState remote; remote.id = 2; remote.vehicle = 1; remote.seat = 0;
     first.players = {driver, remote};
     playback.push(first, 0, .05);
@@ -415,7 +415,7 @@ void occupantSnapshots(const Options& options) {
     near(scene.vehicles->pose(0).chassis.center.x, .6f, "Local driver prediction omitted incoming transit");
     near(scene.vehicles->pose(1).chassis.center.x, 10.6f, "Remote car prediction omitted incoming transit");
     viewer::VehiclePlayer occupied; viewer::Camera camera;
-    occupied.followCar(0, *scene.vehicles, camera);
+    occupied.followCar(driver.vehicle, *scene.vehicles, camera, driver.seat, {}, driver.driving);
     camera.setOrientation(25, 7);
     playback.apply(scene, .075);
     occupied.updateCamera(*scene.vehicles, camera, *scene.collision);
@@ -424,8 +424,10 @@ void occupantSnapshots(const Options& options) {
         "Driver camera did not follow the predicted chassis");
     near(camera.yawDegrees(), 25 - glm::degrees(.025f), "Predicted turn lost the driver's relative mouse yaw");
     near(camera.pitchDegrees(), 7, "Orientation prediction overwrote local mouse pitch");
+    near(occupied.mapHeading().value(), -90 - glm::degrees(.125f),
+         "First-person driver marker must follow the predicted turn independently of mouse look");
 
-    auto passenger = moved; passenger.tick = 66; passenger.players[0].seat = 1;
+    auto passenger = moved; passenger.tick = 66; passenger.players[0].seat = 1; passenger.players[0].driving = false;
     passenger.vehicles = {car(0, .6f)};
     passenger.vehicles[0].velocity = {6, 0, 0};
     passenger.vehicles[0].chassis.rotation = glm::angleAxis(.1f, glm::vec3(0, 1, 0));
@@ -442,6 +444,7 @@ void occupantSnapshots(const Options& options) {
         "Passenger camera did not follow its predicted seat");
     near(camera.yawDegrees(), 25 - glm::degrees(.025f), "Predicted passenger turn lost relative mouse yaw");
     near(camera.pitchDegrees(), 7, "Predicted passenger turn overwrote mouse pitch");
+    require(!occupied.mapHeading(), "First-person passenger kept the driver's map heading");
     auto exited = passenger; exited.tick = 69;
     exited.players[0].vehicle = noVehicle; exited.players[0].seat = noVehicleSeat;
     exited.vehicles.clear();

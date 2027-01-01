@@ -6,10 +6,13 @@
 
 namespace viewer {
 using MapMarkerProjection = std::function<std::optional<MapView::Marker>(glm::dvec2, double)>;
+// Keep the full-map symbols inside the image. Hit testing uses the same centers.
+glm::dvec2 mapPlayerCenter(const MapView::Marker& marker, const MapView::ImageRegion& region, double scale);
+glm::dvec2 mapMarkCenter(glm::dvec2 position, const MapView::ImageRegion& region, double scale);
 // All vertices are absolute framebuffer pixels. Border players become dots on
-// the minimap; persistent marks remain X symbols in both map presentations.
+// the minimap (no full-map region). Persistent marks remain X symbols on both.
 void appendMapMarkers(Rml::Mesh& mesh, Rml::Element& element, const std::vector<MapPlayer>& players,
     const std::vector<MapMark>& marks, const std::vector<glm::dvec2>& checkpoints,
     const MapMarkerProjection& project,
-    double scale, bool minimap, std::uint64_t selected = 0);
+    double scale, const MapView::ImageRegion* fullMap = nullptr, std::uint64_t selected = 0);
 }

@@ -2048,7 +2048,9 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                 for (const auto& player : snapshots.players()) {
                     if (player.id == self) continue;
                     const auto position = player.movement.feet;
-                    hudState.mapPlayers.push_back({{position.x, position.z}, player.yaw,
+                    const float heading = player.driving ?
+                        viewer::vehicleYawDegrees(scene.vehicles->pose(player.vehicle).chassis) : player.yaw;
+                    hudState.mapPlayers.push_back({{position.x, position.z}, heading,
                         "PLAYER " + std::to_string(player.id), false});
                 }
                 hudState.movement = physical ? "FALLEN" : in.driver.occupied() && prediction.controller().water().breath == viewer::PlayerWater::fullBreath ?

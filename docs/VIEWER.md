@@ -113,8 +113,9 @@ appearance; the source pixels and scene terrain are unchanged. The contrast
 argument in `drawMinimap()` in
 [hud_render_interface.cpp](../src/gui/hud_render_interface.cpp) is `1.15`; use `1.0`
 to restore original colors.
-Your green triangle stays centered and shows your facing direction. Other
-players use light triangles; offscreen players appear as dots at the border.
+Your green triangle stays centered. It follows the front of the vehicle while
+you drive or use the chase camera. Otherwise it follows your view. Other
+players use light triangles. Offscreen players appear as dots at the border.
 Shared location marks use X symbols, also clamped to the border when offscreen.
 Areas beyond the
 published terrain are blank rather than stretched or repeated. Resizing the HUD
@@ -601,13 +602,20 @@ left-button drag pans without placing a measurement point. Zooming out fully
 fits the original image again. Opening the map centers on your current position
 as far as the image boundaries allow. While it stays open, **Center on me**
 recenters it explicitly.
-Your filled green triangle indicates position and facing direction. In third-person
-vehicle view, the triangle on both maps follows the front of the vehicle while
-the compass follows the camera. The client
-also shows light triangles for players in its existing interpolated snapshots;
-hovering a marker identifies it. Hollow edge triangles point toward offscreen
-players rather than showing their facing direction. These controls and markers
-use existing player snapshots. Measurements stay local. The radial **Mark
+
+Your filled green triangle shows your position and facing direction. While you
+drive, it points toward the front of the vehicle on both maps, even when you
+look around or reverse. The chase camera keeps this behavior for passengers.
+On foot or seated in first person without driving, the triangle follows your
+view. The compass always follows the camera. Light triangles show other players
+and point toward the front of their vehicle when they drive. Hover over a
+marker to identify it.
+
+Visible players keep a filled triangle right up to the image boundary. The
+map shifts the symbol inward just enough to keep its tip and base visible.
+Only players outside the visible area get hollow arrows pointing toward their
+location. The client uses existing player and vehicle snapshots.
+Measurements stay local. The radial **Mark
 location** action creates a shared persistent X at the aimed location. Click an X
 on the map, then **Delete selected mark**, to remove it for everyone.
 

@@ -254,19 +254,22 @@ void player() {
     // The box prototype has no fitted doorways. Assign it explicitly.
     rig.enterFreeFly();
     driver.followCar(0,f.cars,rig.camera());
+    require(!driver.mapHeading(), "Sitting in first person before driving must keep camera heading");
     require(driver.toggleDriving(f.cars) && driver.driving(), "Assigned driver could not take control");
+    const auto heading = driver.mapHeading();
+    require(heading && std::abs(*heading + 90.f) < .1f, "First-person driver must point north with the car");
     const auto seat = rig.camera().position();
     rig.camera().look(100, 20); const float relativeYaw = rig.camera().yawDegrees();
     driver.updateCamera(f.cars, rig.camera(), f.world);
     require(glm::distance(seat, rig.camera().position()) < .001f && std::abs(relativeYaw - rig.camera().yawDegrees()) < .001f,
             "First person driver camera must retain mouse look");
+    require(driver.mapHeading() == heading, "Looking around from the driver's seat turned the map marker");
     const float firstPitch = rig.camera().pitchDegrees();
     require(driver.toggleThirdPerson(f.cars, rig.camera(), f.world) && driver.thirdPerson(),
             "Driving must allow toggling third person");
     const auto pivot = f.cars.pose(0).chassis.center + glm::vec3(0, .65f, 0);
-    const auto heading = driver.mapHeading();
     const auto forward = f.cars.pose(0).chassis.rotation * glm::vec3(0,0,-1);
-    require(heading && std::abs(*heading-glm::degrees(std::atan2(forward.z,forward.x))) < .001f,
+    require(driver.mapHeading() == heading && std::abs(*heading-glm::degrees(std::atan2(forward.z,forward.x))) < .001f,
             "Third-person map marker must follow the chassis");
     const auto chase = rig.camera().position();
     require(chase.y > pivot.y + 1 && glm::distance(chase, pivot) > 5.5f &&
@@ -280,14 +283,16 @@ void player() {
     require(driver.toggleThirdPerson(f.cars, rig.camera(), f.world) && !driver.thirdPerson() &&
             glm::distance(rig.camera().position(), seat) < .001f && rig.camera().pitchDegrees() == firstPitch,
             "Toggling back must restore the seat and first person pitch");
-    require(!driver.mapHeading(),"First person must restore camera-relative map heading");
-    driver.toggleThirdPerson(f.cars, rig.camera(), f.world);
+    require(driver.mapHeading() == heading, "Returning to first person changed the driver's map heading");
     require(driver.toggleDriving(f.cars) && driver.occupied(), "Stopping driving must retain the seat");
+    require(!driver.mapHeading(), "Releasing the controls must restore first-person camera heading");
+    require(driver.toggleThirdPerson(f.cars, rig.camera(), f.world) && driver.mapHeading() == heading,
+            "Orbiting while parked must still show the car's front");
     const auto exit=viewer::vehicleExitState(f.cars,0,0,f.world,rig.player());
     require(exit.has_value(),"Prototype must have a clear walking exit");
     driver.followCar({},f.cars,rig.camera());
     rig.resumeWalking(*exit);
-    require(!driver.driving() && !driver.thirdPerson() && rig.walking(),"Leaving retained vehicle controls");
+    require(!driver.driving() && !driver.thirdPerson() && !driver.mapHeading() && rig.walking(),"Leaving retained vehicle controls");
     require(glm::distance(rig.player().feet(), f.cars.pose(0).chassis.center) > 1.2f, "Exit must place player outside the chassis");
 }
 void cameraObstacles() {
