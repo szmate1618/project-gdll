@@ -1,4 +1,5 @@
 #include "player_fall_pose.hpp"
+#include "player_landing.hpp"
 #include "player_vitals.hpp"
 #include "interior_fixture.hpp"
 #include "physics_scene.hpp"
@@ -34,7 +35,8 @@ struct Scene {
         require(player.spawn({0,1.7f,0},world),"No floor");
     }
     void tick(FPSInput input={}, bool launch=false) {
-        if (!fall.input(dt,input,launch,player,world,physics)) player.update(dt,input,world);
+        if (!fall.input(dt,input,launch,player,world,physics))
+            receivePlayerLanding(vitals,player.update(dt,input,world));
         physics->step(dt,[&](float) { fall.prepare(scene); },[&](float step) { fall.finish(step,player,vitals,world); });
     }
 };
@@ -135,6 +137,48 @@ void rolling() {
     for (int i=0;i<480 && s.fall.active();++i) s.tick(input);
     require(!s.fall.active() && s.player.stance()==PlayerStance::Standing,"A rolled-out survivor did not get up");
 }
+void handoff() {
+    // At 60 Hz these drops finish on opposite sides of the physical handoff.
+    for (bool physical : {false,true}) {
+        Scene s;
+        s.player.teleport({0,physical ? 7.f : 6.7f,0});
+        bool activated = false;
+        for (int i=0; i<180; ++i) {
+            s.tick();
+            activated |= s.fall.active();
+        }
+        require(activated==physical, "Drops must exercise both movement controllers");
+        require(s.vitals.damageEvents()==1 && std::abs(s.vitals.health()-.79f)<.01f,
+                "Switching to physics must not add another ground impact");
+        const auto& wounds=s.vitals.healthState().injuries();
+        require(wounds.size()==(physical ? 2 : 1), "Each supporting leg must have one wound");
+        for (const auto& wound:wounds)
+            require(wound.type()==InjuryType::Fracture &&
+                    (wound.bodyPart()==InjuryBodyPart::LeftLowerLeg ||
+                     wound.bodyPart()==InjuryBodyPart::RightLowerLeg),
+                    "Feet-first landing assigned a wound to the wrong body part");
+    }
+}
+void rolledImpact() {
+    // With the same tucked pose, lateral momentum carries the knees and
+    // torso through a roll. The vertical drop alone just folds onto the hips.
+    const auto drop = [](float horizontal) {
+        Scene s;
+        s.player.teleport({0,15,0});
+        auto state=s.player.movementState();
+        state.bodyYawDegrees=90;
+        state.horizontalVelocity=state.vehicleCarry={horizontal,0};
+        s.player.restoreMovement(state);
+        FPSInput input;
+        input.curl=true;
+        for (int i=0; i<160 && !s.vitals.damageEvents(); ++i) s.tick(input);
+        require(s.vitals.damageEvents()==1,"A tucked landing must still register contact");
+        return 1-s.vitals.health();
+    };
+    const float vertical=drop(0), rolling=drop(12);
+    require(vertical>.38f && rolling>.32f && rolling<vertical-.03f,
+            "A physical roll should soften the landing, holding curl alone should not");
+}
 void unsupported() {
     Scene s;
     s.player.teleport({0,12,0});
@@ -142,7 +186,8 @@ void unsupported() {
     require(s.fall.active() && s.player.feet().y>1 && s.vitals.health()==1,
             "A long drop must hand off before contact without inflicting damage in flight");
     for (int i=0;i<80;++i) s.tick();
-    require(s.vitals.health()<1,"Impact after automatic fall caused no injury");
+    require(s.vitals.damageEvents()==1 && s.vitals.health()>.67f && s.vitals.health()<.71f,
+            "A 12 m drop and the subsequent brace must share one landing's damage");
 }
 void roofJump() {
     Scene s;
@@ -244,6 +289,8 @@ int main() {
         tuckAndRecover(false,false);
         tuckAndRecover(true,false);
         tuckAndRecover(false,true);
+        handoff();
+        rolledImpact();
         unsupported();
         roofJump();
         for (const auto& type:loadVehicleConfigs(TEST_VEHICLE_CONFIGS))

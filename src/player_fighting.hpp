@@ -8,6 +8,7 @@
 #include "player_attributes.hpp"
 #include "player_body.hpp"
 #include "player_hit_location.hpp"
+#include "player_landing.hpp"
 #include "player_vitals.hpp"
 #include "zombie_attack.hpp"
 
@@ -89,21 +90,6 @@ PlayerHitResult receivePlayerHit(PlayerVitals& vitals, Movement& movement, Playe
     }
     const auto part = playerHitLocation(player, hit.contact, pose);
     return vitals.applyDamage(damage, part, cause) > 0 ? PlayerHitResult::hit : PlayerHitResult::ignored;
-}
-
-// Landing damage is a fraction of this player's base pool. The movement
-// controller reports a touchdown once, even across multiple physics substeps.
-inline bool receivePlayerLanding(PlayerVitals& vitals, PlayerLanding landing) {
-    constexpr float sprainSpeed = 7.f, fractureSpeed = 10.f;
-    if (!std::isfinite(landing.speed) || landing.speed < sprainSpeed) return false;
-    const bool fracture = landing.speed >= fractureSpeed;
-    const auto part = fracture ?
-        (landing.left ? InjuryBodyPart::LeftLowerLeg : InjuryBodyPart::RightLowerLeg) :
-        (landing.left ? InjuryBodyPart::LeftAnkle : InjuryBodyPart::RightAnkle);
-    const float fraction = fracture ? std::min(.5f, .18f + .02f * (landing.speed - fractureSpeed)) :
-        .06f + .015f * (landing.speed - sprainSpeed);
-    return vitals.applyDamage(fraction * vitals.attributes().baseStats().health, part,
-        fracture ? InjuryCause::SevereFall : InjuryCause::HardLanding) > 0;
 }
 
 // The first hit locates a pass's abrasion. Later hits add damage immediately.

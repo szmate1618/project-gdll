@@ -499,7 +499,7 @@ target_compile_definitions(benchmark_melee_collision PRIVATE MELEE_BENCH_RIGID_S
 viewer_warnings(benchmark_melee_collision)
 
 add_library(viewer_fps STATIC src/fps_controller.cpp src/player_water.cpp src/player_lean.cpp src/player_movement.cpp src/player_stance.cpp
-    src/player_collision.cpp src/player_passage.cpp src/player_vault.cpp src/player_hit_location.cpp src/camera_rig.cpp)
+    src/player_collision.cpp src/player_passage.cpp src/player_vault.cpp src/player_hit_location.cpp src/player_landing.cpp src/camera_rig.cpp)
 target_link_libraries(viewer_fps PUBLIC viewer_collision viewer_camera viewer_noise)
 viewer_warnings(viewer_fps)
 

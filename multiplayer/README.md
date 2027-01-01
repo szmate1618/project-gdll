@@ -1059,9 +1059,11 @@ is base health multiplied by the remaining undamaged fraction, clamped at zero.
 The server maps each damaging contact to a
 [body region and injury type](../docs/VIEWER.md#injury-types-and-recovery).
 A successful guard leaves a bruise on the closer raised forearm. The server
-uses downward speed at touchdown to distinguish sprains from fractures. Clients
-replay movement without applying landing damage locally. Each private medical
-record carries the type in the low four bits and the cause in the high four bits
+uses downward speed at touchdown to calculate one damage event per landing.
+During a physical fall it splits that damage among the body parts that
+absorbed the impact. Clients replay movement without applying landing
+damage locally. Each private medical record carries the type in the low
+four bits and the cause in the high four bits
 of the same byte. This lets the client distinguish bird sounds from zombie
 grazes without adding bytes to snapshots.
 The server checks [arm injuries](../docs/VIEWER.md#arm-injuries) separately

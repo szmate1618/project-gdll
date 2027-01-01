@@ -202,6 +202,27 @@ void landingInjuries(const Options& options) {
                 std::abs(after.medical->feltPain(treated) - std::max(0.f, wound.pain() - .2f)) < .0001f,
                 "Treatment should reach the owner with the correct relief exactly once");
     }
+
+    Scene scene(options);
+    scene.dayNight.dayLengthSeconds = 0;
+    openScene(scene,false);
+    World world(scene);
+    const auto id = world.join();
+    auto& player = const_cast<ServerPlayer&>(world.players().at(id));
+    player.controller.teleport({0,7,0});
+    bool physical = false;
+    for (int tick=0; tick<120; ++tick) {
+        world.step();
+        physical |= player.fall.active();
+    }
+    const auto state = wire(world.snapshot(id)).players.front();
+    require(physical && state.damageEvents==1 && state.medical && state.medical->injuries().size()==2 &&
+            std::abs(state.health-.79f)<.01f, "The server must charge one landing across both legs");
+    for (const auto& wound : state.medical->injuries())
+        require(wound.cause()==viewer::InjuryCause::SevereFall && wound.type()==viewer::InjuryType::Fracture &&
+                (wound.bodyPart()==viewer::InjuryBodyPart::LeftLowerLeg ||
+                 wound.bodyPart()==viewer::InjuryBodyPart::RightLowerLeg),
+                "The owner must receive only the legs that absorbed the landing");
 }
 
 void guardedAttack(const Options& options) {

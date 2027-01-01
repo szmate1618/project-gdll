@@ -1,7 +1,9 @@
 #include "player_injury_movement.hpp"
-#include "player_fighting.hpp"
+#include "player_landing.hpp"
+#include "player_vitals.hpp"
 #include "camera_rig.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -157,6 +159,91 @@ void directionalAcceleration(const CollisionWorld& world) {
     player.update(1.f / 120, input, world);
     near(player.movementState().horizontalVelocity.y, -.16f, "Braking leftward momentum must retain double the injured rightward acceleration");
 }
+void landingCurve() {
+    using Part = InjuryBodyPart;
+    const auto loss = [](float speed, Part part, bool roll=false) {
+        PlayerVitals player;
+        LandingImpact hit{speed,roll};
+        hit.add(part,1);
+        player.applyLanding(hit);
+        return 1 - player.health();
+    };
+    const auto leg = Part::LeftLowerLeg;
+    near(loss(8,leg), .075f, "Keep ordinary sprain damage");
+    near(loss(9,leg), .09f, "Keep ordinary sprain damage up to 9 m/s");
+    require(loss(9.99f,leg) > .179f && loss(9.99f,leg) < .18f,
+            "Changing from a sprain to a fracture must not add a damage step");
+    for (const auto part : {leg, Part::UpperTorso, Part::Head}) {
+        near(loss(11.49f,part), .2098f, "Approach to the physics handoff");
+        near(loss(11.50f,part), .21f, "All postures must meet at the handoff");
+        near(loss(11.51f,part), .2102f, "Ragdoll entry must preserve the slope of damage");
+    }
+    near(loss(15,leg), .3045f, "Feet first");
+    near(loss(15,Part::Pelvis), .31675f, "Torso first");
+    near(loss(15,Part::Head), .3535f, "Head first");
+    near(loss(15,Part::UpperTorso,true), .286125f, "Rolling distributes the impact");
+    near(loss(15,Part::Head,true), .3535f, "A roll cannot protect a direct head hit");
+    float previous = 0;
+    for (int i=700; i<=3000; ++i) {
+        const float damage = loss(i*.01f,leg);
+        require(damage >= previous, "Higher impact speed must never reduce damage");
+        previous = damage;
+    }
+}
+
+void sharedLanding() {
+    using Part = InjuryBodyPart;
+    PlayerVitals light;
+    LandingImpact feet{7};
+    feet.add(Part::LeftLowerLeg,1);
+    feet.add(Part::RightLowerLeg,1);
+    require(light.applyLanding(feet) && light.healthState().injuries().size()==2,
+            "A two-foot landing at the sprain threshold must affect both ankles");
+    for (const auto& injury : light.healthState().injuries())
+        require(injury.type()==InjuryType::Sprain && injury.damage()==.03f,
+                "The legs should split the sprain damage");
+
+    PlayerVitals player;
+    player.attributes().setHealth(2);
+    LandingImpact hit{15};
+    hit.add(Part::LeftLowerLeg,30);
+    hit.add(Part::RightLowerLeg,23);
+    hit.add(Part::LeftLowerLeg,37);
+    hit.add(Part::RightForearm,10);
+    hit.add(Part::Head,1); // A light brush should not create a head wound.
+    require(player.applyLanding(hit) && player.damageEvents()==1 && !player.bleeding(),
+            "One touchdown across multiple contacts must produce one damage event");
+    near(player.health(),1.391f,"The load shares must spend the same fraction of base health once");
+    const auto& wounds = player.healthState().injuries();
+    require(wounds.size()==3,"Only load-bearing contacts should leave wounds");
+    const auto check = [&](Part site, InjuryType type, float damage) {
+        const auto found = std::find_if(wounds.begin(),wounds.end(),[&](const auto& wound) {
+            return wound.bodyPart()==site && wound.type()==type && wound.modifiers().swelling;
+        });
+        require(found!=wounds.end(),"Missing localized landing injury");
+        near(found->damage(),damage,"Contact impulses must set each wound's share");
+    };
+    check(Part::LeftLowerLeg, InjuryType::Fracture, .204015f);
+    check(Part::RightAnkle, InjuryType::Sprain, .070035f);
+    check(Part::RightForearm, InjuryType::BluntTrauma, .03045f);
+
+    PlayerVitals mixed;
+    LandingImpact side{15};
+    side.add(Part::LeftWrist,1);
+    side.add(Part::Head,1);
+    require(mixed.applyLanding(side),"A fall onto the upper body must injure it");
+    near(mixed.health(),.671f,"Use the load-weighted sensitivity once for a mixed landing");
+    const auto& arms = mixed.healthState().injuries();
+    require(arms.size()==2 && arms[0].bodyPart()==Part::LeftWrist && arms[0].type()==InjuryType::Fracture &&
+            arms[1].bodyPart()==Part::Head && arms[1].type()==InjuryType::BluntTrauma &&
+            playerInjuryMovement(mixed.healthState()).speed==1,
+            "A hands-and-head landing must not invent a leg wound");
+    side.speed = 40;
+    require(mixed.applyLanding(side) && mixed.health()==0 && mixed.damageEvents()==2 && arms.size()==4 &&
+            !mixed.applyLanding(side),"A split lethal landing must exhaust the remaining health exactly once");
+    near(arms[2].damage(),arms[3].damage(),"Overkill must preserve the load distribution");
+}
+
 void landings(const CollisionWorld& world) {
     using Part = InjuryBodyPart;
     PlayerVitals limits;
@@ -170,8 +257,9 @@ void landings(const CollisionWorld& world) {
     PlayerVitals sturdy;
     sturdy.attributes().setHealth(2);
     require(!receivePlayerLanding(sturdy, {std::numeric_limits<float>::infinity(), true}) &&
-            receivePlayerLanding(sturdy, {40, false}) && sturdy.health() == 1,
-            "An extreme fall must cap damage at half of the base pool");
+            receivePlayerLanding(sturdy, {20, false}) && sturdy.health() < 1,
+            "An extreme fall must be able to exceed half of the base pool");
+    near(sturdy.health(), .951f, "The walking path must also use the high-speed curve");
     for (int rate : {30, 60, 144}) {
         for (float height : {2.f, 3.f, 6.f}) {
             FPSController player;
@@ -249,7 +337,8 @@ void ownershipAndRestore(const CollisionWorld& world) {
 int main() {
     try {
         const auto model = floor(); const CollisionWorld world(model);
-        bodyPartsAndAggregation(); combatRecovery(); speedsAndStamina(world); directionalAcceleration(world); landings(world); ownershipAndRestore(world);
+        bodyPartsAndAggregation(); combatRecovery(); speedsAndStamina(world); directionalAcceleration(world);
+        landingCurve(); sharedLanding(); landings(world); ownershipAndRestore(world);
         std::cout << "Player injury movement tests passed\n";
         return 0;
     } catch (const std::exception& error) {

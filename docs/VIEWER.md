@@ -526,21 +526,49 @@ Times below use the default regeneration rate while awake, without treatment.
 | Dog bite | Puncture | 4× | 2.5× | 1.5% | 64h |
 | [Bird pass](#bird-flocks) | One abrasion per pass | 1× | 0 | None | 16h |
 | Successful block | Forearm bruise | 3× | 0 | None | 24h |
-| Hard landing | Ankle sprain | 4× | 6× | None | 60h |
-| Severe fall | Lower leg fracture | 3× | 5× | None | 96h |
+| Hard landing | Ankle or wrist sprain | 4× | 6× | None | 60h |
+| Severe fall | Limb fracture | 3× | 5× | None | 96h |
+| Body impact | Blunt trauma | 3× | 2× | None | 60h |
 
 A zombie hit grazes if it carries less than 75% of normal attack damage or
 travels across the edge of the body within 30° of a tangent in the horizontal
 plane. Grazes cost at most 0.05 health. A direct 10% hit causes 30% pain and
 15% weakness. Blocking that hit leaves 3% damage, 9% pain and no weakness.
 
-Landing damage depends on downward speed just before contact. At **7 m/s**
-a sprain costs 6% of base health, plus 1.5 percentage points per extra m/s.
-At **10 m/s** a fracture costs 18%, plus 2 points per extra m/s up to 50%.
-Both cause swelling. These thresholds correspond to drops of roughly 2.5 m
-and 5.1 m from rest. Moving left at touchdown puts the injury on the left leg.
-Other landings affect the right leg. Ordinary jumps and vaults onto nearby
+All landings use [one damage curve](../src/player_landing.cpp) based on
+downward speed just before contact. Ordinary jumps and vaults onto nearby
 ground are safe. Falling after a window climb can injure you.
+
+| Downward speed | Damage as a fraction of base health |
+| --- | --- |
+| Below 7 m/s | None |
+| 7 to 9 m/s | Rises by 1.5 percentage points per m/s from 6% to 9% |
+| 9 to 10 m/s | Blends smoothly into the fracture curve at 18% |
+| 10 to 11.5 m/s | Rises by 2 percentage points per m/s to 21% |
+| Above 11.5 m/s | With `x` in m/s above 11.5, `0.21 + 0.02x + kx²`, up to 100% |
+
+During ordinary movement, **7 m/s** causes an ankle sprain and **10 m/s**
+causes a lower leg fracture. These speeds correspond to drops of roughly
+2.5 m and 5.1 m from rest. Moving left at touchdown injures the left leg.
+Other ordinary landings affect the right leg.
+
+In a [physical fall](#prototype-vehicles), the game samples the whole body's
+downward speed before the first ground contact. It groups the next 0.30 s of
+ground contacts into that landing. Each site carrying at least 5% of the
+normal impulse receives its share of the damage. Two equally loaded feet
+split the same total that one foot would take. A head-first fall can injure
+the head without hurting either leg.
+
+The coefficient `k` averages the contacted regions by their share of the load.
+It is 0.002 for limbs, 0.003 for the torso and pelvis, and 0.006 for the head.
+A successful roll lowers the coefficient for regions other than the head to
+0.0005. At 15 m/s, a feet-first landing costs about 30% of base health and a
+head-first landing costs about 35%. At 11.5 m/s both cost 21%.
+
+At 10 m/s or more, a limb carrying at least 9 percentage points of damage
+can fracture. An ankle or wrist carrying at least 3 points can sprain.
+Other contacts that take a share of the landing cause blunt trauma.
+These injuries cause swelling without bleeding.
 For a typical fall, a splint eases the limp first. Pain relief can help
 further once pain is the larger remaining penalty.
 
@@ -3656,12 +3684,14 @@ keeps your footing. Coming down fast relative to the road can start a roll.
 
 **Falling and curling up.** Descending faster than 11.5 m/s, losing your
 footing or jumping out at speed gives control to the physical body. The
-joints yield to contact. A hard hit against the ground or an obstacle can
-injure the struck body part, including a shoulder or the head. Sliding speed
-alone causes no damage. Existing landing injuries still apply.
+joints yield to contact. Ground contacts share [one landing's damage](#injury-types-and-recovery).
+A separate collision with an obstacle can still injure the struck body part.
+Sliding speed alone causes no damage.
 
 Hold **X** to bring the knees up and cover the sides of the head, even
-from standing, crouching, prone or midair. Release **X** to uncurl during a
+from standing, crouching, prone or midair. To soften a hard landing, the body
+must transfer load between contact points while tucked and turn the torso at
+least 45° through the roll. Release **X** to uncurl during a
 roll. You can tuck again at any point. Once settled with **X** released,
 you get up according to the current **Ctrl** hold and **C** prone toggle.
 Low ceilings can keep you in a lower stance. The existing nearby overlap

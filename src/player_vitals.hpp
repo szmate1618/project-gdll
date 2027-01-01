@@ -7,6 +7,8 @@
 
 namespace viewer {
 
+struct LandingImpact;
+
 class PlayerVitals {
 public:
     static PlayerVitals restore(const PlayerHealth& health, std::uint64_t damageEvents) {
@@ -40,6 +42,9 @@ public:
         birdPass_ = pass;
         ++damageEvents_;
     }
+
+    // A landing can leave several localized injuries but counts as one damage event.
+    bool applyLanding(const LandingImpact& impact);
 
     // Amount is the actual hit after guarding, in default-health units.
     // Profiles scale scores from actual health lost, including overkill limits.
