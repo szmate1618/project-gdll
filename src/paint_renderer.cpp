@@ -86,9 +86,21 @@ void PaintRenderer::draw(const Camera& camera,float aspect,const CollisionWorld&
         if (glm::distance(p.hit.point,eye)<=bulletRange)
             appendBulletGeometry(world,p.hit,std::uint32_t(p.command),visible_);
     if (visible_.empty()) return;
+    submit(camera,aspect,visible_.data(),visible_.size());
+}
+
+void PaintRenderer::warmDraw() {
+    // Exercise the first six-vertex bullet decal without adding a world mark.
+    const PaintVertex decal[6]{};
+    submit(Camera{},1,decal,6);
+}
+
+void PaintRenderer::submit(const Camera& camera,float aspect,const PaintVertex* vertices,std::size_t count) {
     const ParticleDrawState restore;
     glUseProgram(program_);
     const auto projection=sceneProjection(camera,aspect);
+    const auto view=camera.view();
+    const auto eye=camera.position();
     glUniformMatrix4fv(uniforms_.projectionLocation_,1,GL_FALSE,glm::value_ptr(projection));
     glUniformMatrix4fv(uniforms_.viewLocation_,1,GL_FALSE,glm::value_ptr(view));
     glUniformMatrix4fv(uniforms_.modelLocation_,1,GL_FALSE,glm::value_ptr(glm::mat4(1)));
@@ -102,7 +114,7 @@ void PaintRenderer::draw(const Camera& camera,float aspect,const CollisionWorld&
     glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);
     glBindVertexArray(vao_); glBindBuffer(GL_ARRAY_BUFFER,buffer_);
-    glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(visible_.size()*sizeof(PaintVertex)),visible_.data(),GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES,0,GLsizei(visible_.size()));
+    glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(count*sizeof(PaintVertex)),vertices,GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES,0,GLsizei(count));
 }
 } // namespace viewer

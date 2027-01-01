@@ -8,13 +8,15 @@
 namespace viewer::replay {
 namespace {
 struct PackState {
-    GLint buffer, rowLength, pixels, rows, alignment;
+    GLint buffer, rowLength, pixels, rows, alignment, swap;
     PackState() {
         glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &buffer);
         glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
         glGetIntegerv(GL_PACK_SKIP_PIXELS, &pixels);
         glGetIntegerv(GL_PACK_SKIP_ROWS, &rows);
         glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+        glGetIntegerv(GL_PACK_SWAP_BYTES, &swap);
+        glPixelStorei(GL_PACK_SWAP_BYTES, GL_FALSE);
         glPixelStorei(GL_PACK_ROW_LENGTH, 0);
         glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
         glPixelStorei(GL_PACK_SKIP_ROWS, 0);
@@ -26,6 +28,7 @@ struct PackState {
         glPixelStorei(GL_PACK_SKIP_PIXELS, pixels);
         glPixelStorei(GL_PACK_SKIP_ROWS, rows);
         glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+        glPixelStorei(GL_PACK_SWAP_BYTES, swap);
     }
 };
 glm::vec4 fit(const PresentationViewport& viewport, Format output) {
@@ -71,7 +74,7 @@ Capture::Capture(const std::filesystem::path& shaders, Format format, bool hud)
     for (auto& slot : slots_) {
         glGenBuffers(1, &slot.buffer);
         glBindBuffer(GL_PIXEL_PACK_BUFFER,slot.buffer);
-        glBufferData(GL_PIXEL_PACK_BUFFER, width_*height_*4, nullptr, GL_STREAM_READ);
+        glBufferData(GL_PIXEL_PACK_BUFFER, width_*height_*4 + sizeof(Overlay::opacity), nullptr, GL_STREAM_READ);
     }
     program_ = createShaderProgram(shaders/"reticle.vert", shaders/(hud ? "replay_hud.frag" : "replay_nv12.frag"));
     glGenVertexArrays(1,&vao_);
@@ -124,6 +127,23 @@ HudRecording* Capture::scene(GLuint texture, const PresentationViewport& viewpor
     return &state->hud;
 }
 
+void Capture::appendBackdrop() {
+    // Keep the 25 smoothed values with the scene, using the same delayed
+    // mapping. No texture access or GL context is needed on the writer.
+    auto& slot = slots_[(first_+pending_-1)%slots_.size()];
+    PackState pack;
+    GLint previous;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
+    glBindTexture(GL_TEXTURE_2D,slot.sample.overlay->hud.backdrop.opacity);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER,slot.buffer);
+    const auto offset = std::size_t(width_)*height_*4;
+    glGetTexImage(GL_TEXTURE_2D,0,GL_RED,GL_HALF_FLOAT,reinterpret_cast<void*>(offset));
+    glBindTexture(GL_TEXTURE_2D,previous);
+    glDeleteSync(slot.fence);
+    slot.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+    if (!slot.fence) throw std::runtime_error("Replay HUD fence unavailable");
+}
+
 void Capture::overlay(const Overlay& frame, Hud& hud, ReticleOverlay& reticle) {
     if (full()) throw std::logic_error("Full replay export queue");
     UiGlState restore;
@@ -152,8 +172,15 @@ std::optional<Sample> Capture::poll() {
     GLint previous;
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING,&previous);
     glBindBuffer(GL_PIXEL_PACK_BUFFER,slot.buffer);
-    const auto* src = glMapBufferRange(GL_PIXEL_PACK_BUFFER,0,GLsizeiptr(pixels.size()),GL_MAP_READ_BIT);
-    if (src) std::memcpy(pixels.data(),src,pixels.size());
+    auto* overlay = slot.sample.overlay.get();
+    const bool backdrop = overlay && overlay->hud.backdrop.opacity;
+    const auto bytes = pixels.size() + (backdrop ? sizeof(overlay->opacity) : 0);
+    const auto* src = static_cast<const unsigned char*>(
+        glMapBufferRange(GL_PIXEL_PACK_BUFFER,0,GLsizeiptr(bytes),GL_MAP_READ_BIT));
+    if (src) {
+        std::memcpy(pixels.data(),src,pixels.size());
+        if (backdrop) std::memcpy(overlay->opacity.data(),src+pixels.size(),sizeof(overlay->opacity));
+    }
     const bool success = src && glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     glBindBuffer(GL_PIXEL_PACK_BUFFER,previous);
     if (!success) throw std::runtime_error("Replay GPU mapping failed");

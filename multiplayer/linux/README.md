@@ -1,11 +1,12 @@
 # Linux game application
 
 [Experimental instant replay](REPLAY.md) uses the bundled FFmpeg libraries.
-Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
-clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
-videos. **F6** toggles recording. Clips are silent and stored in
-`userdata/replays/` beside the executable. Each clip includes a local
-`performance.csv` with frame times matched to the video.
+Press **F11** to save up to 60 seconds of clean gameplay and compressed
+HUD data for future compositing. **Shift+F11** saves a single video with
+the HUD and reticle baked in. **F6** toggles recording. Clips are silent
+and stored in `userdata/replays/` beside the executable.
+Each clip includes a local `performance.csv` with frame times matched to
+the video.
 
 During the private beta, **GodolloCrashReporter** starts with the game to
 save local crash dumps. Change this in **Settings → Privacy** and restart.

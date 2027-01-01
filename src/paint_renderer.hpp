@@ -15,9 +15,11 @@ public:
     PaintRenderer& operator=(const PaintRenderer&)=delete;
     GLuint program() const { return program_; }
     const BasicShaderUniforms& uniforms() const { return uniforms_; }
+    void warmDraw();
     void draw(const Camera& camera,float aspect,const CollisionWorld& world,const PaintLayer& paint,
               const std::vector<PaintStroke>* preview);
 private:
+    void submit(const Camera& camera, float aspect, const PaintVertex* vertices, std::size_t count);
     // Preserve deposition order even where two colors overlap. Consecutive
     // nearby strokes share a culling bound and a lazily clipped triangle list.
     struct Batch {

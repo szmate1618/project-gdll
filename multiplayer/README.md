@@ -508,10 +508,10 @@ for world X/Z meter rectangles, idle defaults and destination behavior.
 ## Display controls
 
 [Experimental instant replay](../docs/REPLAY.md) uses the bundled FFmpeg libraries.
-Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
-clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
-videos. **F6** toggles recording. Clips are silent and stored in
-`userdata/replays/` beside the executable.
+Press **F11** to save up to 60 seconds of clean gameplay and compressed
+HUD data for future compositing. **Shift+F11** saves a single video with
+the HUD and reticle baked in. **F6** toggles recording. Clips are silent
+and stored in `userdata/replays/` beside the executable.
 
 Client display controls work in Single Player, Host Game and Join Game:
 

@@ -313,6 +313,17 @@ def main():
                         if shutil.which("ffmpeg"):  # Independent decoder, outside the game.
                             subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", clips[0] / track,
                                             "-f", "null", "-"], timeout=20, check=True)
+                    portable = subprocess.run([client, *common, "--hidden", "--seconds", ".5", "--save-replay", "portable"],
+                                              cwd=destination, capture_output=True, text=True, timeout=30,
+                                              env=dict(environment, PATH=str(commands)))
+                    archives = list((package / "userdata/replays").glob("Replay-*/hud.zst"))
+                    if portable.returncode or len(archives) != 1 or archives[0].parent.suffix == ".partial":
+                        raise RuntimeError("Packaged portable replay failed:\n" + portable.stdout + portable.stderr)
+                    with archives[0].open("rb") as stream:
+                        if stream.read(4) != b"\x28\xb5\x2f\xfd":
+                            raise RuntimeError("Missing compressed HUD stream")
+                    if not archives[0].with_name("gameplay.mp4").stat().st_size:
+                        raise RuntimeError("Missing portable replay video")
                     # A broken relocated package must not silently load the
                     # development checkout's copy of a missing model.
                     for model in (package / "assets/weapons/pistol.glb", grip):

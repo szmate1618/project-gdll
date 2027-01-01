@@ -64,7 +64,16 @@ const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const M
     dayNight_ = dayNightLighting(12);
     // Low, Cached and Full share a program. Warm the animated flashlight
     // shadow only for the program that will be used on entering play.
-    const auto interiors = [this] { warmInteriorDraws(); };
+    const auto interiors = [this,startupDetail] {
+        warmInteriorDraws();
+        if (materials_->vehicles.id && !vehicleAssets_.empty() &&
+            (cosmeticDetail_ == CosmeticDetail::Off) == (startupDetail == CosmeticDetail::Off)) {
+            bindBasicProgram(materials_->vehicles);
+            applyBasicSamplersAndVisibility();
+            warmVehicleDraws();
+            selectBasicShader();
+        }
+    };
     setCosmeticDetail(CosmeticDetail::Off, model);
     renderFrame(camera, 0., interiors, 0., [birds](const glm::mat4&) {
         if (birds) birds->warmDiveShadows();
@@ -119,8 +128,32 @@ const StreetlightRenderer* Renderer::warmMaterials(const Camera& camera, const M
     // Leaving Cached here also discards all the temporary material pages.
     dayNight_ = dayNightLighting(0);
     const auto& night = litView ? *litView : street;
-    draw(night, CosmeticDetail::Off);
-    draw(night, CosmeticDetail::Full);
+    // The light pool can be empty at load. Exercise the real receivers
+    // while their sampler bindings and the disposable scene target are live.
+    const auto receivers = [this,startupDetail] {
+        if (!streetlightFrame_ ||
+            (cosmeticDetail_ == CosmeticDetail::Off) != (startupDetail == CosmeticDetail::Off)) return;
+        if (!vehicleAssets_.empty()) {
+            selectReceiverShader(ActorMode::Mixed, false);
+            warmVehicleDraws();
+        }
+        if (playerAttributes_ && !zombieBatches_.empty()) {
+            glEnable(GL_BLEND);
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+            selectReceiverShader(ActorMode::Mixed, true);
+            warmZombieMesh(zombieBatches_.front(), false);
+            selectReceiverShader(ActorMode::Wounded, true);
+            warmWoundedDraws();
+            glDisable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        selectBasicShader();
+        checkErrors("streetlight draw preparation");
+    };
+    for (auto detail : {CosmeticDetail::Off, CosmeticDetail::Full}) {
+        setCosmeticDetail(detail, model);
+        render(night, 0., receivers, 0.);
+    }
     if (groundDetail_) groundDetail_->center.reset();
     dayNight_ = saved;
     return litView ? streetlights_.get() : nullptr;

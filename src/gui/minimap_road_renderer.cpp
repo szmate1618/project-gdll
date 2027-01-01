@@ -5,8 +5,7 @@
 #include <stdexcept>
 
 namespace viewer {
-MinimapRoadRenderer::MinimapRoadRenderer(const Model& model) {
-    const auto roads = prepareMinimapRoads(model);
+MinimapRoadRenderer::MinimapRoadRenderer(const MinimapRoadGeometry& roads) {
     if (roads.vertices.empty()) return;
     if (roads.vertices.size() > std::size_t(std::numeric_limits<GLint>::max()))
         throw std::runtime_error("Minimap road geometry exceeds OpenGL draw limits");

@@ -12,6 +12,7 @@
 namespace viewer::replay {
 namespace {
 using Clock = std::chrono::steady_clock;
+constexpr auto recordingNotice = "60s replay   F11 Save   Shift+F11 HUD   F6 Stop";
 
 Format videoSize(const PresentationViewport& v, int fps) {
     // A clip has one fixed canvas. Later window sizes fit inside it.
@@ -104,7 +105,7 @@ struct Recorder::Impl {
          Options opts, bool interactive, std::filesystem::path path)
         : hud(h), reticle(r), shaders(shaderPath), directory(std::move(path)), options(opts),
           enabled(opts.enabled.value_or(interactive)) {
-        if (enabled && interactive) message("60s replay on   F11 Save   F6 Stop");
+        if (enabled && interactive) message(recordingNotice);
     }
     void message(const std::string& text) {
         notice = text;
@@ -205,9 +206,9 @@ bool Recorder::key(int code, int action, int mods) {
         else {
             p.enabled = true;
             p.captureFailed = false;
-            p.message("60s replay on   F11 Save   F6 Stop");
+            p.message(recordingNotice);
         }
-    } else p.save(mods & GLFW_MOD_CONTROL ? Mode::Layers : mods & GLFW_MOD_SHIFT ? Mode::Clean : Mode::Combined);
+    } else p.save((mods & GLFW_MOD_SHIFT) ? Mode::Combined : Mode::Portable);
     return true;
 }
 
@@ -240,10 +241,19 @@ void Recorder::begin(unsigned int scene, const PresentationViewport& v, std::opt
 
 void Recorder::drawHud(HudState& state, int width, int height) {
     auto& p = *impl_;
-    if (p.job) state.replayNotice = "Saving replay   " + std::to_string(p.job->progress()) + "%";
-    else if (p.request) state.replayNotice = "Saving replay";
-    else if (Clock::now() < p.until) state.replayNotice = p.notice;
+    if (p.request || p.job) {
+        state.replayNotice = "Saving replay";
+        if (p.job && p.job->rendersHud())
+            state.replayNotice += "   " + std::to_string(p.job->progress()) + "%";
+    } else if (Clock::now() < p.until) state.replayNotice = p.notice;
     p.hud.draw(state,width,height,0,0,p.current);
+    if (p.current && p.current->backdrop.opacity) {
+        try {
+            const auto start = Clock::now();
+            p.recording->capture.appendBackdrop();
+            p.recording->captureMs += std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+        } catch (const std::exception& e) { p.stop(e.what(),true); }
+    }
     p.current = nullptr;
 }
 

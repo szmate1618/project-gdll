@@ -16,6 +16,7 @@ namespace viewer {
 class MinimapRoadRenderer;
 struct ImageData;
 struct HudRecording;
+struct HudMapData;
 struct HudTexture;
 class HudBackdrop;
 
@@ -79,6 +80,7 @@ private:
     GLint roadOverlayLocation_ = -1;
     GLint mapContrastLocation_ = -1;
     std::unique_ptr<MinimapRoadRenderer> roads_;
+    std::shared_ptr<const HudMapData> mapData_;
     glm::ivec2 roadSize_{0};
     glm::vec2 roadCenter_{0};
     GLuint roadOverlay_ = 0;

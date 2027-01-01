@@ -75,6 +75,27 @@ void Renderer::updateZombieWound(std::size_t id, ZombieBatch& batch, ZombieGPUIn
     instance.woundBase = float(offset + 1);
 }
 
+void Renderer::warmZombieMesh(const ZombieGeometry& geometry, bool torsoBackfaces) {
+    if (geometry.model.meshes.empty()) return;
+    setZombieInstanceUniforms(false);
+    // Frame zero uses baked positions and needs no live palette or wound
+    // row. Normal draws replace this buffer before reading any instances.
+    ZombieGPUInstance instance{};
+    instance.transform = glm::mat4(1);
+    instance.animationStep = 1;
+    glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(instance), &instance, GL_STREAM_DRAW);
+    glUniform1i(animationCountLocation_, geometry.frameCount);
+    bindZombieMesh(geometry, 0, 0, torsoBackfaces);
+    glDrawElementsInstanced(GL_TRIANGLES, geometry.model.meshes.front().count, GL_UNSIGNED_INT, nullptr, 1);
+}
+
+void Renderer::warmWoundedDraws() {
+    const auto& batch = zombieBatches_.front();
+    if (!batch.severed.empty()) warmZombieMesh(batch.severed.front(), false);
+    warmZombieMesh(batch, true);
+}
+
 void Renderer::warmCombatDraws() {
     // Linking alone leaves driver work until the first indexed draw. Use a
     // real mesh for each animation format. A single triangle can take a
@@ -95,26 +116,14 @@ void Renderer::warmCombatDraws() {
         glUniformMatrix4fv(viewLocation_, 1, GL_FALSE, glm::value_ptr(identity));
         glUniformMatrix4fv(projectionLocation_, 1, GL_FALSE, glm::value_ptr(identity));
     };
-    const auto draw = [&](GLint eyesight, const ZombieGeometry& geometry, bool torsoBackfaces) {
-        if (geometry.model.meshes.empty()) return;
+    const auto draw = [&](GLint eyesight) {
         prepare();
         glUniform3f(eyesight, 1, 1, 2);
-        setZombieInstanceUniforms(false);
-        // Frame zero uses baked positions and needs no live palette or wound
-        // row. Normal draws replace this buffer before reading any instances.
-        ZombieGPUInstance instance{};
-        instance.transform = identity;
-        instance.animationStep = 1;
-        glBindBuffer(GL_ARRAY_BUFFER, geometry.instanceBuffer);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(instance), &instance, GL_STREAM_DRAW);
-        glUniform1i(animationCountLocation_, geometry.frameCount);
-        bindZombieMesh(geometry, 0, 0, torsoBackfaces);
-        glDrawElementsInstanced(GL_TRIANGLES, geometry.model.meshes.front().count, GL_UNSIGNED_INT, nullptr, 1);
+        warmZombieMesh(zombieBatches_.front(), false);
     };
-    const auto& batch = zombieBatches_.front();
     glDisable(GL_BLEND);
-    draw(selectReceiverShader(ActorMode::Mixed, true), batch, false);
-    draw(selectReceiverShader(ActorMode::Baked, true), batch, false);
+    draw(selectReceiverShader(ActorMode::Mixed, true));
+    draw(selectReceiverShader(ActorMode::Baked, true));
     if (earlyCrowd_ && opaqueCrowd_ && !opaqueCrowd_->visibility) {
         // drawCrowdDepth uses the opaque program with color writes off.
         // Some drivers defer that variant even after drawing actors in color.
@@ -122,14 +131,18 @@ void Renderer::warmCombatDraws() {
         GLboolean color[4];
         glGetBooleani_v(GL_COLOR_WRITEMASK, 0, color);
         glColorMaski(0, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-        draw(opaqueCrowd_->eyesight, batch, false);
+        draw(opaqueCrowd_->eyesight);
+        // The daylight color pass has a separate driver variant.
+        glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        draw(opaqueCrowd_->eyesight);
         glColorMaski(0, color[0], color[1], color[2], color[3]);
     }
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     const auto wounded = selectReceiverShader(ActorMode::Wounded, true);
-    if (!batch.severed.empty()) draw(wounded, batch.severed.front(), false);
-    draw(wounded, batch, true);
+    prepare();
+    glUniform3f(wounded, 1, 1, 2);
+    warmWoundedDraws();
     glDisable(GL_BLEND);
     selectBasicShader();
     prepare();

@@ -142,6 +142,9 @@ void checkReceivers() {
     require(sample(10, 1)[2] == on[2], "Single-car lighting disagrees with instanced lighting");
     renderer.setPlayerAttributes(viewer::PlayerAttributes{});
     const auto eyesight = sample(10, 1);
+    renderer.warmMaterials(spawn, {}, nullptr, viewer::CosmeticDetail::Full);
+    require(!renderer.streetlightFrame() && sample(10, 1) == eyesight,
+            "Streetlight startup changed the first live player view");
     renderer.setStreetlights({});
     const auto noLights = sample(10, 1);
     require(eyesight[0] > noLights[0] + 8 && eyesight[1] > noLights[1] + 8,

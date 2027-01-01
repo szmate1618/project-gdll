@@ -25,6 +25,8 @@ public:
     bool full() const { return pending_ == slots_.size(); }
     HudRecording* scene(GLuint texture, const PresentationViewport& viewport,
                         std::optional<Reticle> reticle, std::int64_t tick);
+    // Called after the matching live HUD draw, before the next poll.
+    void appendBackdrop();
     void overlay(const Overlay& frame, Hud& hud, ReticleOverlay& reticle);
     std::optional<Sample> poll();
 private:

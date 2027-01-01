@@ -5,13 +5,13 @@
 #include <vector>
 
 namespace viewer {
-struct Model;
+struct MinimapRoadGeometry;
 
 // Owns one static road VBO. BVH-selected cell ranges are submitted together;
 // movement changes uniforms and CPU ranges, never the uploaded geometry.
 class MinimapRoadRenderer {
 public:
-    explicit MinimapRoadRenderer(const Model& model);
+    explicit MinimapRoadRenderer(const MinimapRoadGeometry& roads);
     ~MinimapRoadRenderer();
     MinimapRoadRenderer(const MinimapRoadRenderer&) = delete;
     MinimapRoadRenderer& operator=(const MinimapRoadRenderer&) = delete;

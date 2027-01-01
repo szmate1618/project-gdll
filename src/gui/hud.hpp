@@ -125,7 +125,8 @@ public:
     // Borrow the terrain's uploaded OpenGL texture; its renderer must outlive
     // this HUD. The mapping is copied; no extra image decode/upload is needed.
     void setMinimap(const MinimapSource& source, unsigned int texture, MapLayers layers = {});
-    // Snapshot and upload loaded road surfaces once; the model need not outlive the HUD.
+    // Call after setMinimap, even without roads. This uploads road surfaces
+    // and retains one CPU snapshot of both layers for portable replay.
     void setMinimapRoads(const Model& model);
 private:
     struct Impl;

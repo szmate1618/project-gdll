@@ -769,6 +769,7 @@ private:
     void warmInteriorDraws();
     void prepareIdleFlashlightCaster();
     void warmVehicleDraws();
+    void clearVehicleDraws();
     void prepareVehicleDraws(const Camera& camera, const glm::mat4& projection);
     void releaseVehicleAssets() noexcept;
     void resetVehicleVisibility();
@@ -840,6 +841,8 @@ private:
     float zombieRenderAnimationFrame(std::size_t id) const;
     void updateZombieWound(std::size_t id, ZombieBatch& batch, ZombieGPUInstance& instance);
     void warmCombatDraws();
+    void warmZombieMesh(const ZombieGeometry& geometry, bool torsoBackfaces);
+    void warmWoundedDraws();
     void drawWoundContents(const glm::mat4& projectionView);
     void submitWoundContents(const std::array<std::vector<glm::mat4>, 3>& visible);
     void releaseWoundContents() noexcept;

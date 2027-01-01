@@ -175,21 +175,42 @@ void Renderer::loadVehicleRenderAsset(const VehicleConfig& config) {
         levels.clear(); throw;
     }
 }
+void Renderer::clearVehicleDraws() {
+    for (auto& asset : vehicleAssets_) for (auto& level : asset.second) {
+        level.transforms.clear();
+        if (level.interior) {
+            level.interior->cabins.clear();
+            level.interior->wheels.clear();
+        }
+        level.articulated.clear();
+        if (level.wheels) {
+            level.wheels->transforms.clear();
+            level.wheels->wheelPoses.clear();
+        }
+    }
+    vehicleChassisTransforms_.clear(); vehicleWheelTransforms_.clear();
+}
+
 void Renderer::warmVehicleDraws() {
     // The driver can defer work until the first indexed draw of each LoD.
-    // Exercise the real instanced and glass paths once at upload, before
-    // either the light or the camera sets its matrices and clears its target.
+    // Reuse the instanced and glass paths for each loading program.
+    clearVehicleDraws();
     const auto stats = vehicleStats_;
     for (auto& asset : vehicleAssets_) for (auto& lod : asset.second)
         lod.transforms.emplace_back();
-    vehicleChassisTransforms_.clear();
-    vehicleWheelTransforms_.clear();
+    // Posed wheels use a mat4 instance stream without the body's finish
+    // attribute. The fallback wheel VAO has that same layout at load time.
+    vehicleWheelTransforms_.emplace_back(1.f);
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT,viewport);
     glBindFramebuffer(GL_FRAMEBUFFER,framebuffer_);
     glViewport(0,0,1,1);
     const glm::mat4 identity(1);
     glUniformMatrix4fv(viewLocation_,1,GL_FALSE,glm::value_ptr(identity));
     glUniformMatrix4fv(projectionLocation_,1,GL_FALSE,glm::value_ptr(identity));
     submitVehicleDraws(false);
+    clearVehicleDraws();
+    glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
     glBindVertexArray(0);
     materialState_.reset();
     vehicleStats_ = stats;
@@ -205,19 +226,7 @@ void Renderer::drawVehicles(const glm::mat4& projectionView, bool shadowPass,
         if (std::find(visibleVehicles_.begin(),visibleVehicles_.end(),id) == visibleVehicles_.end() &&
             Frustum(projectionView).intersects(vehicleBounds_[id].minimum,vehicleBounds_[id].maximum)) visibleVehicles_.push_back(id);
     }
-    for (auto& asset : vehicleAssets_) for (auto& level : asset.second) {
-        level.transforms.clear();
-        if (level.interior) {
-            level.interior->cabins.clear();
-            level.interior->wheels.clear();
-        }
-        level.articulated.clear();
-        if (level.wheels) {
-            level.wheels->transforms.clear();
-            level.wheels->wheelPoses.clear();
-        }
-    }
-    vehicleChassisTransforms_.clear(); vehicleWheelTransforms_.clear();
+    clearVehicleDraws();
     for (auto id : visibleVehicles_) {
         auto& instance = vehicleInstances_[id];
         const auto detail = vehicleRangeLimited_ ? instance.detail : VehicleDetail{};

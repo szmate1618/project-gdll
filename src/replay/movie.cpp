@@ -125,7 +125,7 @@ void writeMovie(const std::filesystem::path& directory, Mode mode, Format format
         Movie game(directory/"gameplay.mp4",format.fps,skip);
         for (const auto& packet : video) game.write(packet);
         game.finish();
-        if (mode == Mode::Clean) return;
+        if (mode != Mode::Layers) return;
     }
     const bool layer = mode == Mode::Layers;
     Movie movie(directory/(layer ? "hud.mov" : "replay.mp4"),format.fps);

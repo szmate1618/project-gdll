@@ -19,6 +19,7 @@
 #include "scenery_atlas.hpp"
 #include "tunnel_vision.hpp"
 #include "frame_stage_profile.hpp"
+#include "particle_draw_state.hpp"
 #include "door_layer.hpp"
 #include "floorplan_layer.hpp"
 #include "window_quads.hpp"
@@ -511,6 +512,16 @@ void Renderer::resize(int width, int height) {
     // scene target. Its contents are disposable until the first camera clear.
     if (firstTarget) {
         if (playerAttributes_ && !zombieBatches_.empty()) warmCombatDraws();
+        // Multiplayer attaches the live paint layer only after loading.
+        if (paintLayer_ || playerAttributes_) {
+            const ParticleDrawState restore;
+            paintRenderer_ = std::make_unique<PaintRenderer>(shaderDirectory_);
+            bindBasicProgram(paintRenderer_->program(),paintRenderer_->uniforms());
+            applyBasicSamplersAndVisibility();
+            paintRenderer_->warmDraw();
+            selectBasicShader();
+            checkErrors("paint draw preparation");
+        }
         if (groundEffects_ && groundEffects_->debris) groundEffects_->debris->prepareDraw();
     }
 }

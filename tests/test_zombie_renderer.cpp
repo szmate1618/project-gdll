@@ -373,8 +373,8 @@ void renderCombatStartup() {
     };
     const auto standard = check(viewer::CrowdShading::Standard);
     // makeAsset's one mesh contains two quads, four triangles in total.
-    if (check(viewer::CrowdShading::OpaqueForward) != standard + 4)
-        throw std::runtime_error("Expected exactly one startup draw for nearby crowd depth");
+    if (check(viewer::CrowdShading::OpaqueForward) != standard + 8)
+        throw std::runtime_error("Expected one depth and one color draw for nearby crowd startup");
 }
 
 void renderFlashlightStartup() {

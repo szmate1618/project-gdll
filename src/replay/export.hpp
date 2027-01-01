@@ -5,7 +5,7 @@
 #include <thread>
 
 namespace viewer::replay {
-// Pins one immutable history snapshot. The application feeds the HUD
+// Pins one immutable history snapshot. Only rendered exports need the HUD
 // readback queue. Only the worker touches FFmpeg and the filesystem.
 class Export {
 public:
@@ -16,6 +16,7 @@ public:
     Export& operator=(const Export&) = delete;
     // Empty while in progress, final user-facing message on completion.
     std::string update(Hud& hud, ReticleOverlay& reticle);
+    bool rendersHud() const { return bool(renderer_); }
     int progress() const;
 private:
     void run();

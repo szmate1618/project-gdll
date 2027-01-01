@@ -12,9 +12,8 @@ the next frame. Shorter hitches keep their original duration.
 
 | Key | Files in each clip folder |
 | --- | --- |
-| **F11** | `replay.mp4` with the HUD and reticle |
-| **Shift+F11** | `gameplay.mp4` with the HUD and reticle removed |
-| **Ctrl+F11** | `gameplay.mp4` and a matching transparent `hud.mov` |
+| **F11** | Clean `gameplay.mp4` and compressed HUD data in `hud.zst` |
+| **Shift+F11** | `replay.mp4` with the HUD and reticle baked in |
 | **F6** | Stop and clear the rolling history, or start a fresh recording |
 
 Clips go in **`userdata/replays/Replay-YYYYMMDD-HHMMSS/`** beside the game
@@ -22,7 +21,14 @@ executable. The game adds a suffix for same-second saves. Exiting a session
 finishes an outstanding export and discards unsaved history. No replay data
 is sent to the server. Clips are silent, including game sound and voice chat.
 Visible player names, menus and other on-screen information can appear in
-the HUD. Review clips before sharing.
+the HUD. The archive can also include the entire satellite image and road
+network, even if only a small part was on screen. Review clips before sharing.
+
+**F11 is the fast save during play.** You can watch the MP4 immediately.
+Keep `hud.zst` beside it for future offline compositing. The archive stores
+drawing instructions and assets. There is no playback tool for it yet.
+Use **Shift+F11** when you need a single video showing the HUD. This takes
+longer because the game renders the HUD and re-encodes the video.
 
 ## Finding a slow frame
 
@@ -73,8 +79,10 @@ packed headers. It uses the supported subset. If the next line says
 
 ## Working with layers
 
-Import both files at the same start time, with the MOV on the track above
-the MP4. Use **straight alpha**. The MOV is lossless and can be large,
+The command-line option `--save-replay layers` exports `gameplay.mp4` and
+a matching transparent `hud.mov` on exit. Import both files at the same
+start time, with the MOV on the track above the MP4. Use **straight alpha**.
+The MOV is lossless and can be large,
 especially with moving maps or menus. The weapon, hands and world effects
 belong to gameplay. The crosshair, scope, map, menus and status widgets
 belong to the HUD. A player without alpha support may show a black background.
@@ -90,9 +98,10 @@ preserves the clip dimensions and fits the new image inside them.
 - `--replay` also enables recording for hidden runs or the viewer's bounded
   frame runs. These are off by default. Headless sessions, servers and the
   experimental Vulkan viewer have no replay capture.
-- `--save-replay with-hud`, `--save-replay clean` or `--save-replay layers`
-  enables recording and requests a clip at session exit if the recorder
-  is still on and no export is in progress.
+- `--save-replay MODE` enables recording and requests a clip at session
+  exit if the recorder is still on and no export is in progress. Use
+  `portable` for the F11 files, `with-hud` for the Shift+F11 video,
+  `clean` for gameplay alone or `layers` for two video tracks.
 
 The client takes a GPU copy before drawing the reticle and HUD, converts
 the scene to NV12 and queues asynchronous readback. A worker encodes one
@@ -105,9 +114,68 @@ of up to one second between rendered frames, missed samples repeat the previous
 image and matching HUD together. If the encoder cannot keep up, try 30 fps
 or turn recording off.
 
-A clean export copies the compressed video. HUD exports replay the saved
-draws on the graphics thread and send the transparent result to an export
-worker. They use more GPU and CPU time and can take longer to finish.
+A clean or portable save copies the compressed video packets directly into
+the MP4. Portable saves also compress the recorded HUD on a worker. The
+recorder retains CPU copies of the shared geometry, image pixels and map.
+It collects up to 25 adaptive background opacities with the scene readback.
+Only the two rendered HUD modes redraw the saved overlays on the graphics
+thread. Baking the HUD into a single video also decodes and re-encodes it.
+
+## Portable HUD format
+
+`hud.zst` contains one checksummed Zstandard stream. The decompressed
+header starts with the eight ASCII bytes `GDHUD001`, followed by the video
+width, height, frames per second and displayed frame count. Reject unknown
+versions. All numbers are little-endian. Integers are unsigned 32-bit unless
+specified. Floats are IEEE binary32, vectors are consecutive floats, and
+matrices are column-major. There is no padding.
+
+Read frame records until their repeat counts sum to the displayed frame
+count. Frame zero matches the first displayed MP4 picture after trimming
+the keyframe lead-in. Each record contains the following fields in order.
+
+1. Repeat count including this picture, scene rectangle (x, y, width, height)
+   and presentation target width and height in top-left pixels. Fit the
+   entire target to the video canvas with the same letterboxing as gameplay.
+2. Reticle mode (0 absent, 1 original, 2 zoom10, 3 zoom1). A nonzero mode
+   adds spread and center x/y as three floats in the reticle shader's units.
+3. HUD width and height, then backdrop group count. If nonzero, read RGB
+   as three floats, then one rectangle (four top-left pixel floats) and
+   one opacity per group. Opacity is a binary16 bit pattern in the low 16
+   bits of an integer. The first 16 groups are panels, then four action
+   and five page sectors. Draw these behind the UI, after the reticle.
+4. Transform count and 4×4 matrices, then draw count and draws in paint
+   order. Each draw stores translation x/y, a signed 32-bit GL scissor
+   rectangle (bottom-left origin, negative width disables), zero-based
+   transform index and mesh reference. Apply translation before the matrix.
+   A nonzero mesh is followed by an image reference. Mesh zero introduces
+   a map draw.
+
+Meshes, images and maps have independent, clip-wide ID tables. ID zero
+means absent. Each new ID is one greater than the previous maximum in
+that table, starting at one. Its definition immediately follows that
+first reference. Later references contain only the ID.
+
+- A mesh definition contains vertex count, vertices, index count and
+  triangle indices. Each vertex contains two position floats, two UV
+  floats and four premultiplied RGBA bytes.
+- An image definition contains width, height and tightly packed RGBA8
+  pixels in original row order. Text, icons and other UI textures use
+  premultiplied alpha and linear filtering. A zero image uses vertex color.
+- A map definition contains a satellite image reference (original sRGB,
+  nearest filtering), a 3×3 **binary64** transform from world (X east,
+  Z south, 1) to UV, minimap span in metres as a float, road vertex count
+  and a flat list of X/Z triangle vertices in metres.
+
+Every map draw contains the map reference followed by a minimap flag,
+size, origin, extent, road cache flag and road center. Each flag is an
+integer and each other field is a two-float vector. The full map uses UV
+origin and extent. The north-up minimap uses a world center as origin and
+1.15× contrast. Draw the four-sample road overlay around its recorded
+center with 1.25× coverage and linear filtering when cached, otherwise
+1× coverage and nearest filtering. Markers and labels use ordinary mesh
+draws. The reference shaders are `ui/hud.vert`, `ui/hud.frag`,
+`ui/hud-backdrop.frag` and `shaders/reticle.frag`.
 
 
 ## Building and redistributing the libraries

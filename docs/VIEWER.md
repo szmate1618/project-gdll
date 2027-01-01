@@ -61,10 +61,10 @@ disable playback while retaining simulation hearing.
 ## HUD
 
 [Experimental instant replay](REPLAY.md) uses the bundled FFmpeg libraries.
-Press **F11** to save the last 60 seconds with the HUD, **Shift+F11** for
-clean gameplay or **Ctrl+F11** for separate gameplay and transparent HUD
-videos. **F6** toggles recording. Clips are silent and stored in
-`userdata/replays/` beside the executable.
+Press **F11** to save up to 60 seconds of clean gameplay and compressed
+HUD data for future compositing. **Shift+F11** saves a single video with
+the HUD and reticle baked in. **F6** toggles recording. Clips are silent
+and stored in `userdata/replays/` beside the executable.
 
 The viewer and graphical multiplayer client share an RmlUi HUD. It displays
 live equipment and ammunition, a scrolling compass ribbon using the rendered
@@ -735,10 +735,13 @@ in the forest. The loading views also draw a solid mesh followed by an
 instanced item to prepare the first furnished interior. The sample never
 enters the inventory or physics world.
 Loading also exercises the selected shadow casters. The first player
-render target prepares combat effects and the [close crowd depth
-pass](benchmarks/crowd-depth-2026-12-27.md) once, before the hidden
-views. One mesh suffices because the shader selects the animation
-format independently of each mesh's vertex count.
+render target prepares bullet decals, combat effects and both the
+[close crowd depth pass](benchmarks/crowd-depth-2026-12-27.md) and its
+daylight colour pass. Drivers can compile separate variants for car bodies
+and moving wheels, and for intact and severed actors. The hidden views
+exercise those layouts with the startup material setting, including the
+streetlight programs when the map has working lamps. See the
+[first-use and replay measurements](benchmarks/replay-2027-01-01.md).
 Changing to Cached reuses the loaded programs and wall index. The first
 visible frames populate material pages for the current view.
 See the [loading and first-use measurements](benchmarks/cache-warmup-2026-12-27.md).

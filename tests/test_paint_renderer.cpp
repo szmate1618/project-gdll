@@ -36,11 +36,24 @@ void checkPaint(const std::filesystem::path& root,const std::filesystem::path& m
     Camera camera;
     camera.setPosition({0,1.5f,1.5f}); camera.setOrientation(-90,0);
     Renderer renderer(room,root/"shaders");
-    renderer.resize(800,600);
-    renderer.setShadows(false); renderer.setHaze(false);
-    renderer.setGroundFog(false); renderer.setFlashlight(false);
     PaintLayer layer;
     renderer.setSprayPaint(world,layer);
+    GLuint query;
+    glGenQueries(1,&query);
+    const auto resize = [&](int width) {
+        glBeginQuery(GL_PRIMITIVES_GENERATED,query);
+        renderer.resize(width,600);
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        GLuint count=0;
+        glGetQueryObjectuiv(query,GL_QUERY_RESULT,&count);
+        return count;
+    };
+    require(resize(799)==2 && resize(800)==0,"Expected a single six-vertex paint draw during loading");
+    glDeleteQueries(1,&query);
+    require(layer.strokes.empty() && layer.bullets.marks().empty() && layer.bullets.previews.empty(),
+            "Paint preparation changed the world");
+    renderer.setShadows(false); renderer.setHaze(false);
+    renderer.setGroundFog(false); renderer.setFlashlight(false);
     SprayBrush brush;
     const auto spray=[&](float x,float y,std::uint8_t color=0) {
         const auto direction=glm::normalize(glm::vec3(x,y,-1.5f));

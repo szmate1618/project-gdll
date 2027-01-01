@@ -1,4 +1,5 @@
 #include "export.hpp"
+#include "hud_archive.hpp"
 #include "movie.hpp"
 #include <chrono>
 #include <ctime>
@@ -27,7 +28,8 @@ Export::Export(Clip clip, Mode mode, Format format, const fs::path& shaders, fs:
     : clip_(std::move(clip)), mode_(mode), format_(format), directory_(std::move(directory)) {
     if (!clip_.frames() || (mode_ != Mode::Clean && clip_.overlays.size() != clip_.frames()))
         throw std::runtime_error("Incomplete replay snapshot");
-    if (mode_ != Mode::Clean) renderer_ = std::make_unique<Capture>(shaders,format,true);
+    if (mode_ == Mode::Layers || mode_ == Mode::Combined)
+        renderer_ = std::make_unique<Capture>(shaders,format,true);
     worker_ = std::thread([this] { run(); });
 }
 
@@ -41,7 +43,7 @@ Export::~Export() {
 }
 
 int Export::progress() const {
-    return clip_.overlays.empty() ? 0 : int(100 * next_ / clip_.overlays.size());
+    return renderer_ ? int(100 * next_ / clip_.overlays.size()) : 0;
 }
 
 std::string Export::update(Hud& hud, ReticleOverlay& reticle) {
@@ -81,6 +83,7 @@ void Export::run() {
             }
         }
         writeMovie(staging,mode_,format_,clip_.video,clip_.skip,[this]{ return nextOverlay(); });
+        if (mode_ == Mode::Portable) writeHudArchive(staging/"hud.zst",format_,clip_.overlays);
         writeTimings(staging/"performance.csv",clip_.timings,format_.fps);
         fs::rename(staging,final);
         std::cout << "Saved replay (" << clip_.frames() << " frames): " << final << std::endl;

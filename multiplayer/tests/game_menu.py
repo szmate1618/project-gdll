@@ -329,8 +329,10 @@ with tempfile.TemporaryDirectory(dir=directory) as app, log.open("w") as output:
                      "Graphical client did not return to its player")
             wait_for(lambda: "| Player" in title(window), "Gameplay did not resume after reconnect")
             after = save_replay()
-            clips = list((Path(app) / "userdata/replays").glob("Replay-*/replay.mp4"))
-            if after <= before or len(clips) != 2 or any(not clip.stat().st_size for clip in clips):
+            clips = list((Path(app) / "userdata/replays").glob("Replay-*"))
+            if after <= before or len(clips) != 2 or any(
+                    not (clip / name).stat().st_size for clip in clips
+                    for name in ("gameplay.mp4", "hud.zst", "performance.csv")):
                 raise RuntimeError("Reconnect must preserve the replay and record new frames\n" + log.read_text())
             if "Replay encoder fell behind" in log.read_text():
                 raise RuntimeError("Replay stalled during reconnect\n" + log.read_text())

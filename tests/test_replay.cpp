@@ -42,15 +42,16 @@ void libraryExport() {
         std::filesystem::path path;
         ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(path,ignored); }
     } cleanup{path};
-    for (auto mode : {Mode::Clean,Mode::Combined,Mode::Layers}) {
+    for (auto mode : {Mode::Clean,Mode::Combined,Mode::Layers,Mode::Portable}) {
         int draws = 0;
         writeMovie(path,mode,format,packets,9,[&]{
             ++draws;
             return Bytes(format.width*format.height*4,128);
         });
-        require(draws==(mode==Mode::Clean ? 0 : 33),"Wrong number of HUD frames after trimming");
+        const bool direct = mode==Mode::Clean || mode==Mode::Portable;
+        require(draws==(direct ? 0 : 33),"Wrong number of HUD frames after trimming");
         require(packets[0].picture->pts==0 && packets[41].picture->pts==41,"Muxer mutated the live history");
-        const auto track = mode==Mode::Clean ? "gameplay.mp4" : mode==Mode::Combined ? "replay.mp4" : "hud.mov";
+        const auto track = direct ? "gameplay.mp4" : mode==Mode::Combined ? "replay.mp4" : "hud.mov";
         require(std::filesystem::file_size(path/track)>100,"Empty output track");
     }
 }

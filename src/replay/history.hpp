@@ -3,6 +3,8 @@
 #include "recorder.hpp"
 #include "timings.hpp"
 #include "gui/hud_recording.hpp"
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 
@@ -12,6 +14,7 @@ struct Overlay {
     PresentationViewport viewport;
     std::optional<Reticle> reticle;
     HudRecording hud;
+    std::array<std::uint16_t,HudBackdrop::maxGroups> opacity{}; // IEEE binary16 from the scene PBO
 };
 
 struct Frame {

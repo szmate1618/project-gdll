@@ -2,6 +2,7 @@
 #include "hud_render_interface.hpp"
 #include "hud_recording.hpp"
 #include "minimap_road_renderer.hpp"
+#include "minimap_roads.hpp"
 #include "map_view.hpp"
 #include "model.hpp"
 #include "shader_program.hpp"
@@ -18,8 +19,8 @@
 
 namespace viewer {
 HudGeometry::~HudGeometry() {
-    glDeleteBuffers(1, &indices);
-    glDeleteBuffers(1, &vertices);
+    glDeleteBuffers(1, &indexBuffer);
+    glDeleteBuffers(1, &vertexBuffer);
     glDeleteVertexArrays(1, &vao);
 }
 HudTexture::~HudTexture() { glDeleteTextures(1, &id); }
@@ -60,18 +61,31 @@ HudRenderInterface::~HudRenderInterface() {
 void HudRenderInterface::renderExternal(const std::function<void()>& draw) { UiGlState restore; draw(); }
 
 void HudRenderInterface::setMinimap(const MinimapSource& source, GLuint texture) {
+    mapData_.reset();
     minimap_ = source;
     minimapTexture_ = texture;
 }
 void HudRenderInterface::setMinimapRoads(const Model& model) {
     UiGlState restore;
-    roads_ = std::make_unique<MinimapRoadRenderer>(model);
+    auto roads = prepareMinimapRoads(model);
+    roads_ = std::make_unique<MinimapRoadRenderer>(roads);
+    // Both map views borrow the terrain texture. Keep one independent copy
+    // of its source and reuse the exact triangles uploaded to the road VBO.
+    auto data = std::make_shared<HudMapData>();
+    data->uvFromWorld = minimap_.uvFromWorld;
+    data->roads = std::move(roads.vertices);
+    if (std::size_t(minimap_.texture) < model.textures.size()) {
+        const auto image = std::size_t(model.textures[minimap_.texture].image);
+        if (image < model.images.size()) data->satellite = std::make_shared<ImageData>(model.images[image]);
+    }
+    mapData_ = std::move(data);
     roadSize_ = {};
 }
 void HudRenderInterface::clearMinimap() {
     minimap_ = {};
     minimapTexture_ = 0;
     roads_.reset();
+    mapData_.reset();
     roadSize_ = {};
 }
 
@@ -98,6 +112,7 @@ void HudRenderInterface::drawSatelliteImage(Rml::Vector2f offset, Rml::Vector2f 
 }
 
 void HudRenderInterface::drawSatelliteMap(Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin, glm::vec2 extent) {
+    if (!minimapTexture_ || size.x <= 0 || size.y <= 0) return;
     if (recording_) recordMap(false, offset, size, origin, extent);
     drawSatelliteImage(offset, size, origin, {extent.x, 0}, {0, extent.y}, 1.f);
 }
@@ -187,8 +202,9 @@ void HudRenderInterface::setup(int width, int height) {
 
 void HudRenderInterface::recordMap(bool mini, Rml::Vector2f offset, Rml::Vector2f size, glm::vec2 origin,
                                    glm::vec2 extent, bool cachedRoads) {
+    recording_->mapData = mapData_;
     recording_->draws.push_back({{}, {}, {offset.x,offset.y}, clipping_ ? clip_ : std::array<int,4>{0,0,-1,0},
-                                 recording_->transforms.size()-1, recording_->maps.size()});
+                                 recording_->transforms.size()-1, recording_->maps.size(), {}});
     recording_->maps.push_back({mini, {size.x,size.y}, origin, extent, cachedRoads, roadCenter_});
 }
 
@@ -241,14 +257,19 @@ void HudRenderInterface::render(Rml::Context& context, int width, int height, co
 Rml::CompiledGeometryHandle HudRenderInterface::CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
                                                                Rml::Span<const int> indices) {
     auto geometry = std::make_shared<HudGeometry>();
+    geometry->vertices.reserve(vertices.size());
+    for (const auto& v : vertices)
+        geometry->vertices.push_back({{v.position.x,v.position.y}, {v.tex_coord.x,v.tex_coord.y},
+                                      {v.colour.red,v.colour.green,v.colour.blue,v.colour.alpha}});
+    geometry->indices.assign(indices.begin(),indices.end());
     geometry->count = static_cast<GLsizei>(indices.size());
     glGenVertexArrays(1, &geometry->vao);
-    glGenBuffers(1, &geometry->vertices);
-    glGenBuffers(1, &geometry->indices);
+    glGenBuffers(1, &geometry->vertexBuffer);
+    glGenBuffers(1, &geometry->indexBuffer);
     glBindVertexArray(geometry->vao);
-    glBindBuffer(GL_ARRAY_BUFFER, geometry->vertices);
+    glBindBuffer(GL_ARRAY_BUFFER, geometry->vertexBuffer);
     glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(Rml::Vertex), vertices.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, geometry->indices);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, geometry->indexBuffer);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(int), indices.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Rml::Vertex), reinterpret_cast<void*>(offsetof(Rml::Vertex, position)));
@@ -267,9 +288,10 @@ void HudRenderInterface::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml:
     // coordinates are recorded by drawMinimap/drawSatelliteMap instead.
     if (recording_ && handle != minimapQuad_) {
         const auto image = textures_.find(static_cast<GLuint>(texture));
-        recording_->draws.push_back({retained, image == textures_.end() ? nullptr : image->second,
+        auto owned = image == textures_.end() ? nullptr : image->second;
+        recording_->draws.push_back({retained, owned,
             {translation.x, translation.y}, clipping_ ? clip_ : std::array<int,4>{0,0,-1,0},
-            recording_->transforms.size()-1, 0});
+            recording_->transforms.size()-1, 0, owned ? owned->image : nullptr});
     }
     glUniform2f(translationLocation_, translation.x, translation.y);
     glUniform1i(texturedLocation_, texture ? 1 : 0);
@@ -326,6 +348,16 @@ Rml::TextureHandle HudRenderInterface::LoadTexture(Rml::Vector2i& dimensions, co
 }
 
 namespace {
+void retainPixels(HudTexture& texture, Rml::Span<const Rml::byte> pixels, Rml::Vector2i dimensions) {
+    // Keep an old revision immutable until every recording referencing it
+    // expires. Unrecorded video updates can reuse the same allocation.
+    auto& image = texture.image;
+    if (!image || image.use_count() > 1) image = std::make_shared<ImageData>();
+    image->width = dimensions.x;
+    image->height = dimensions.y;
+    image->rgba.assign(pixels.begin(),pixels.end());
+}
+
 void prepareTextureUpload(GLuint texture) {
     glBindTexture(GL_TEXTURE_2D, texture);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
@@ -337,6 +369,7 @@ void prepareTextureUpload(GLuint texture) {
 }
 
 void HudRenderInterface::updateTexture(Rml::TextureHandle texture, Rml::Span<const Rml::byte> pixels, Rml::Vector2i dimensions) {
+    retainPixels(*textures_.at(static_cast<GLuint>(texture)),pixels,dimensions);
     prepareTextureUpload(static_cast<GLuint>(texture));
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, dimensions.x, dimensions.y, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 }
@@ -352,6 +385,7 @@ Rml::TextureHandle HudRenderInterface::GenerateTexture(Rml::Span<const Rml::byte
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     auto retained = std::make_shared<HudTexture>();
     retained->id = texture;
+    retainPixels(*retained,pixels,dimensions);
     textures_.emplace(texture, std::move(retained));
     return texture;
 }

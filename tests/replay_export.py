@@ -1,9 +1,10 @@
-"""Decode actual hotkey exports and check the visible timeline, including MP4 edit lists."""
+"""Decode hotkey and exit exports and check the visible timeline, including MP4 edit lists."""
 import csv
 import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,87 @@ def clip(root, name, files, count):
     return directory
 
 
+def check_hud(path):
+    """Parse the archive without a GL context, game assets or C++ layouts."""
+    data = path.read_bytes()
+    offset = 0
+
+    def read(fmt):
+        nonlocal offset
+        fields = struct.unpack_from("<" + fmt, data, offset)
+        offset += struct.calcsize("<" + fmt)
+        return fields
+
+    def count():
+        return read("I")[0]
+
+    images, meshes, views, groups = [], [], [], []
+    clips = textures = maps = 0
+
+    def image():
+        index = count()
+        if index == len(images) + 1:
+            w, h = read("II")
+            assert w and h
+            images.append(read(f"{w * h * 4}s")[0])
+        assert index <= len(images)
+        return images[index - 1] if index else None
+
+    assert read("8s4I") == (b"GDHUD001", 320, 180, 30, 6)
+    for ticks, sight in [(3, 0), (1, 0), (1, 2), (1, 2)]:
+        assert read("8I") == (ticks, 0, 0, 320, 180, 320, 180, sight)
+        if sight:
+            assert read("3f") == (0, 0, 0)
+        assert read("II") == (320, 180)
+        panels = count()
+        if panels:
+            assert panels == 25
+            read("3f")
+            for _ in range(panels):
+                _, _, w, h, opacity = read("4fI")
+                if w > 0 and h > 0:
+                    groups.append(struct.unpack("<e", struct.pack("<H", opacity))[0])
+        transforms = count()
+        read(f"{16 * transforms}f")
+        for _ in range(count()):
+            _, _, _, _, width, _, transform, mesh = read("2f4i2I")
+            assert transform < transforms
+            clips += width > 0
+            if mesh:
+                if mesh == len(meshes) + 1:
+                    vertices = count()
+                    read(f"{vertices * 20}s")
+                    indices = count()
+                    assert indices % 3 == 0 and max(read(f"{indices}I")) < vertices
+                    meshes.append(vertices)
+                assert mesh <= len(meshes)
+                textures += image() is not None
+                continue
+            assert count() == 1
+            if not maps:
+                satellite = image()
+                assert len(satellite) == 64 and satellite[:4] == bytes([220, 30, 20, 255])
+                uv = read("9d")
+                assert abs(uv[0] - 1/400) < 1e-8 and abs(uv[4] - 1/300) < 1e-8
+                assert uv[6:] == (.5, .5, 1)
+                assert read("fI") == (300, 6)
+                roads = read("12f")
+                assert set(roads[::2]) == {80, 100} and set(roads[1::2]) == {-350, 350}
+                maps += 1
+            mini, w, h, x, z, du, dv, cached, cx, cz = read("I6fI2f")
+            assert w > 0 and h > 0
+            if mini:
+                assert cached and (cx, cz) == (0, 0)
+                views.append((x, z))
+            else:
+                assert du > 0 and dv > 0
+                views.append("full")
+    assert views == [(0, 0), (24, 0), (24, 0), "full"], views
+    assert groups and 0 < max(groups) <= 1
+    assert meshes and clips and textures > len(images) > 1
+    assert offset == len(data), "Unexpected trailing frames or repeated map data"
+
+
 def main():
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         return 77
@@ -67,6 +149,13 @@ def main():
         clean = clip(root, "clean", ["gameplay.mp4"], 36)
         combined = clip(root, "combined", ["replay.mp4"], 4)
         layers = clip(root, "layers", ["gameplay.mp4", "hud.mov"], 1800)
+        portable = clip(root, "portable", ["gameplay.mp4", "hud.zst"], 6)
+        # Holding Ctrl must leave both F11 formats unchanged.
+        clip(root, "portable-ctrl", ["gameplay.mp4", "hud.zst"], 6)
+        clip(root, "combined-ctrl", ["replay.mp4"], 4)
+        check_hud(root / "portable.raw")
+        opening, closing = endpoints(portable / "gameplay.mp4", 6, "h264")
+        assert opening[1] > 220 and closing[2] > 220, "HUD baked into portable gameplay"
         # Initial frame, 1.1 seconds at 30 fps and one new frame per cut.
         opening, plain = endpoints(clean / "gameplay.mp4", 36, "h264")
         assert opening[1] > 220, "Interruption discarded the pre-freeze scene"
