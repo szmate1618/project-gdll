@@ -12,8 +12,9 @@ generator remains a separate program.
 
 The viewer and multiplayer client add [nearby ground detail](../assets/terrain/README.md)
 to existing maps. Green terrain gains fine grass, dry patches and clusters
-of blades that change appearance with the viewing angle. Asphalt gets grain and hairline cracks, while dirt
-and gravel paths have separate textures. Subtle normal maps respond to lighting.
+of blades that change appearance with the viewing angle. Looking down brings
+in a fixed overhead texture of the same grass. Asphalt gets grain and hairline
+cracks, while dirt and gravel paths have separate textures. Subtle normal maps respond to lighting.
 Road shoulders collect dust, and soil darkens around tree trunks.
 
 Surface textures fade from 25 to 65 metres. In daylight the sky-lit ground
@@ -22,7 +23,7 @@ Soil and dust fade from 16 to 24 metres. Blade contrast fades from 3 to 21 metre
 Grass coverage is estimated from the original
 ground colour, so imagery can hide vegetation or mistake a green surface for
 grass. The blades shade the terrain without changing its silhouette, collision,
-the minimap, saves and network state unchanged.
+the minimap, saves or network state.
 
 New profiles use a single cached image for scenery beyond 1 km in both the
 viewer and client. **F7** toggles caching. **F12 → Graphics → Distant scenery**

@@ -305,6 +305,9 @@ cmake --build build --target benchmark_terrain_grass -j4
 
 The [earlier Radeon 660M measurements](benchmarks/terrain-grass-2026-11-14.txt)
 cover the original grass texture alone.
+The [overhead grass comparison](benchmarks/overhead-grass.md) measures the
+extra tile for steep viewing angles against the 16 directional views alone.
+It covers Cached and Full, with live ambient occlusion off and on.
 The [grass, cloud and particle measurements](benchmarks/portable-shaders-2026-12-20.md)
 isolate the former tuft draw and compare complete frames with and without rain.
 The [road edge and foundation comparison](benchmarks/road-edges-2026-12-27.md)

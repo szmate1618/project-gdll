@@ -23,7 +23,7 @@ def check_credits(package):
     """Credits must survive relocation without referring back to the checkout."""
     if not os.access(package / "GodolloCrashReporter", os.X_OK) or not (package / "licenses/crashpad-notices.txt").is_file():
         raise RuntimeError("Missing executable crash handler or notices")
-    for texture in ("Grass004_1K-JPG_Color.jpg", "grass_views.png"):
+    for texture in ("Grass004_1K-JPG_Color.jpg", "grass_views.png", "grass_overhead.png"):
         if not (package / "assets/terrain" / texture).is_file():
             raise RuntimeError("Package is missing terrain grass detail: " + texture)
     for document, controls in {

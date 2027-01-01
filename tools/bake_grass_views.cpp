@@ -1,5 +1,5 @@
 // Offline artwork for the terrain shader. All positions are in world X/Z
-// metres until projection. One blade population is shared by all 16 views.
+// metres until projection. The overhead tile and all 16 side views share blades.
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <numeric>
 #include <random>
 #include <vector>
 
@@ -99,7 +100,10 @@ struct Tile {
             const bool seed = blade.seedHead && step >= 11;
             const Point current{uv, height, seed ? .98f : .055f + (.1f + .89f * t) * shade};
             const float radius = seed ? .0036f : .5f * blade.width * (1.f - .86f * s * s);
-            if (step) stroke(previous, current, std::max(.32f, pixels * radius));
+            // Foreshortened tips need a wider brush to survive mip filtering.
+            const float brush = ray == vec2(0.f) ? std::max(.82f, 1.65f * pixels * radius)
+                                                 : std::max(.32f, pixels * radius);
+            if (step) stroke(previous, current, brush);
             previous = current;
         }
     }
@@ -111,11 +115,30 @@ struct Tile {
         return std::uint8_t(std::clamp(int(255.f * total / (samples * samples) + .5f), 0, 255));
     }
 };
+
+// Keep the overhead tips sharp and soften the gaps between clumps with
+// their silhouettes averaged over all azimuths. This stays in the bake so
+// the overhead tile has no preferred direction and needs only one lookup.
+void finishOverhead(std::vector<std::uint8_t>& overhead, const std::vector<std::uint8_t>& atlas) {
+    const auto mean = [](const auto& data) {
+        return float(std::accumulate(data.begin(), data.end(), 0.0) / data.size());
+    };
+    const float topMean = mean(overhead), sideMean = mean(atlas);
+    for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+        float sum = 0.f;
+        for (int view = 0; view < views; ++view)
+            sum += atlas[(view / columns * side + y) * (side * columns) + view % columns * side + x];
+        auto& tip = overhead[y * side + x];
+        // Match clump contrast and the side atlas' average brightness.
+        const float relief = .65f * (tip - topMean) + .52f * (sum / views - sideMean);
+        tip = std::uint8_t(std::clamp(sideMean + relief + .5f, 0.f, 255.f));
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "Usage: bake_grass_views output.png\n";
+    if (argc != 3) {
+        std::cerr << "Usage: bake_grass_views grass_views.png grass_overhead.png\n";
         return 2;
     }
     std::mt19937 rng(764432);
@@ -124,14 +147,21 @@ int main(int argc, char** argv) {
     for (auto& sample : soil) sample = .15f + float(rng() >> 8) * (.16f / 16777216.f);
     constexpr int width = side * columns;
     std::vector<std::uint8_t> atlas(width * width);
-    for (int view = 0; view < views; ++view) {
+    const auto paint = [&](vec2 ray, std::uint8_t* output, int stride) {
         Tile tile;
         tile.light = soil;
-        const auto ray = direction(tau * view / views);
         for (const auto& blade : blades) tile.paint(blade, ray);
-        const int first = (view / columns * width + view % columns) * side;
         for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x)
-            atlas[first + y * width + x] = tile.resolve(x, y);
+            output[y * stride + x] = tile.resolve(x, y);
+    };
+    for (int view = 0; view < views; ++view) {
+        const int first = (view / columns * width + view % columns) * side;
+        paint(direction(tau * view / views), atlas.data() + first, width);
     }
-    return stbi_write_png(argv[1], width, width, 1, atlas.data(), width) ? 0 : 1;
+    // Orthographic overhead projection keeps each blade at its true X/Z.
+    std::vector<std::uint8_t> overhead(side * side);
+    paint(vec2(0.f), overhead.data(), side);
+    finishOverhead(overhead, atlas);
+    return stbi_write_png(argv[1], width, width, 1, atlas.data(), width) &&
+           stbi_write_png(argv[2], side, side, 1, overhead.data(), side) ? 0 : 1;
 }

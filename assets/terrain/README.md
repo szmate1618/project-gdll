@@ -89,22 +89,31 @@ square of bent blades, sparse seed heads and short undergrowth. It projects
 the same patch along 16 horizontal directions, starting at east (+X) and
 turning toward south (+Z). It wraps each stroke before testing height and
 averages 4 × 4 samples per pixel. The [grayscale atlas](grass_views.png)
-contains four rows of four 512 × 512 views. Both clients ship the atlas.
-To remake the artwork locally and inspect it before replacing the source PNG, run
+contains four rows of four 512 × 512 views. The [overhead tile](grass_overhead.png)
+projects the same blades straight down. A wider brush keeps foreshortened
+tips visible. The average of all side views softens the gaps between clumps
+without favouring one direction. The baker matches both images' mean brightness.
+Both clients ship the two images. To regenerate them for inspection, run
 
 ```bash
 cmake --build build --target bake_grass_views
-./build/bake_grass_views build/grass_views.png
+./build/bake_grass_views build/grass_views.png build/grass_overhead.png
 ```
 
 [The loader](../../src/ground_textures.cpp) pairs each view with its next
 neighbour, wrapping from 15 to 0. [GroundDetail](../../src/ground_detail.cpp)
-uploads the pairs as a BC5 array with per-layer mipmaps. That costs about
-5.33 MiB on the GPU, including while Low or Off is selected. The terrain
-shader can then blend two angles from one filtered sample. It uses world
-coordinates so the patch stays put as the local field moves. The 5.2 cm
-reference plane and 2.45 horizontal metres per vertical metre are shared
-with the baker. Looking straight down fades out the directional component.
+uploads the pairs and the overhead tile as one BC5 array with per-layer
+mipmaps. The 17 layers use about 5.67 MiB on the GPU, including while Low
+or Off is selected. All layers use world coordinates so the patch stays
+put as the local field moves. The 5.2 cm reference plane and 2.45 horizontal
+metres per vertical metre are shared with the baker.
+
+The shader selects the view for each point on the ground using the angle
+from the eye below the horizon. Up to 40° it blends neighbouring directions
+from one filtered sample. Between 40° and 70° it smoothly mixes in the
+overhead tile. At 70° and steeper it reads only that tile, with no horizontal
+offset or azimuth. This keeps the grass directly underfoot from spreading
+out in a radial pattern around the player.
 
 [The shader](../../shaders/basic.frag) applies blade contrast to the local
 terrain colour after looking up any cached material. Dry patches keep their

@@ -433,8 +433,8 @@ void checkGround(const std::filesystem::path& output) {
     viewer::Renderer::checkErrors("road surfaces, soil and grass blades");
 }
 
-// Replace only the directional sample in this fixture. Two identical
-// texels per row keep the default four-byte unpack alignment.
+// Replace only the grass samples in this fixture. Two RG texels per row
+// keep the default four-byte unpack alignment.
 using ProbeViews = std::array<glm::u8vec2, 2 * viewer::GrassViews::count>;
 void setGrassProbe(const ProbeViews& layers) {
     glActiveTexture(GL_TEXTURE0 + viewer::GroundDetail::grassUnit);
@@ -459,16 +459,22 @@ std::vector<unsigned char> grassProbe(viewer::Renderer& renderer, const viewer::
 void checkGrassDirections() {
     const auto views = viewer::loadGrassViews(VIEWER_SHADER_DIR);
     constexpr int area = viewer::GrassViews::side * viewer::GrassViews::side;
-    for (int view = 0; view < views.count; ++view) {
+    constexpr int sides = viewer::GrassViews::azimuths;
+    require(views.pixels.size() == (sides+1)*area, "Grass array is missing the overhead tile");
+    double sideSum = 0, topSum = 0;
+    for (int view = 0; view < sides; ++view) {
         int changed = 0;
         for (int pixel = 0; pixel < area; ++pixel) {
             const auto pair = views.pixels[view*area + pixel];
-            const auto next = views.pixels[((view+1)%views.count)*area + pixel];
+            const auto next = views.pixels[((view+1)%sides)*area + pixel];
             require(pair.g == next.r, "Broken interpolation across neighboring grass views");
+            sideSum += pair.r;
             changed += pair.r != pair.g;
         }
         require(changed > area/2, "Two grass directions use the same texture");
     }
+    for (int i = 0; i < area; ++i) topSum += views.pixels[sides*area+i].r;
+    require(std::abs(topSum - sideSum/sides) < area, "Overhead grass shifted the average terrain brightness");
 
     auto model = scene();
     model.materials[0] = viewer::Material{};
@@ -480,28 +486,58 @@ void checkGrassDirections() {
     renderer.setShadows(false);
     renderer.setGroundFog(false);
     renderer.setHaze(false);
-    const auto green = [&](float z) {
+    const auto green = [&](glm::vec3 eye) {
         viewer::Camera camera;
-        camera.setPosition({-2.f,1.f,z});
+        camera.setPosition(eye);
         renderer.render(camera.aimed(-camera.position()));
         std::array<unsigned char,4> sample{};
         glReadPixels(width/2-1,height/2-1,1,1,GL_RGBA,GL_UNSIGNED_BYTE,sample.data());
         return int(sample[1]);
     };
-    green(0);
+    const auto side = [&](float z) { return green({-2.f,1.f,z}); };
+    side(0);
     // East alone is bright. Crossing north of east must reach that same
     // value through the last pair, without a jump at layer 15 -> 0.
     ProbeViews layers;
     layers.fill(glm::u8vec2(60));
-    layers[0].r = layers[1].r = layers[layers.size()-1].g = layers[layers.size()-2].g = 150;
+    layers[0].r = layers[1].r = layers[2*sides-1].g = layers[2*sides-2].g = 150;
     setGrassProbe(layers);
     for (const auto detail : {viewer::CosmeticDetail::Full, viewer::CosmeticDetail::Cached}) {
         renderer.setCosmeticDetail(detail,model);
-        const int east = green(0);
-        require(std::abs(green(-.0001f)-east) <= 1 && std::abs(green(.0001f)-east) <= 1,
+        const int east = side(0);
+        require(std::abs(side(-.0001f)-east) <= 1 && std::abs(side(.0001f)-east) <= 1,
                 "Grass brightness jumped when crossing east");
-        const int between = green(-.35f), turned = green(-.9f);
+        const int between = side(-.35f), turned = side(-.9f);
         require(east > between+5 && between > turned+5, "Grass did not blend between neighboring views");
+    }
+
+    // Orbit the same point at a constant distance. Compare identical poses
+    // with one layer changed, since terrain filtering also varies with angle.
+    const auto elevation = [&](float degrees) {
+        const float angle = glm::radians(degrees);
+        return green({-2.f*std::cos(angle), 2.f*std::sin(angle), 0.f});
+    };
+    for (const auto detail : {viewer::CosmeticDetail::Full, viewer::CosmeticDetail::Cached}) {
+        renderer.setCosmeticDetail(detail,model);
+        layers.fill(glm::u8vec2(60));
+        setGrassProbe(layers);
+        const int shallow = elevation(39), middle = elevation(55), steep = elevation(71), feet = elevation(89);
+        layers[2*sides].r = layers[2*sides+1].r = 120;
+        setGrassProbe(layers);
+        const int blend = elevation(55), top = elevation(71), underfoot = elevation(89);
+        require(elevation(39) == shallow && blend > middle+5 && top-steep > blend-middle+5 &&
+                underfoot > feet+5, "Grass did not blend into the overhead tile");
+        layers.fill(glm::u8vec2(120));
+        setGrassProbe(layers);
+        require(elevation(39) > shallow+5 && elevation(55) > blend+5 &&
+                elevation(71) == top && elevation(89) == underfoot, "Side views leaked into overhead grass");
+        // The world origin sits halfway between the two wrapping texels.
+        // Their average must remain fixed as the eye moves above that point.
+        layers[2*sides].r = 80;
+        layers[2*sides+1].r = 160;
+        setGrassProbe(layers);
+        require(std::abs(elevation(71)-top) <= 1 && std::abs(elevation(89)-underfoot) <= 1,
+                "Overhead grass slid across the ground with the camera");
     }
     viewer::Renderer::checkErrors("directional grass");
 }

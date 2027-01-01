@@ -99,34 +99,43 @@ std::vector<float> road(GroundSurface surface, int size) {
     }
     return values;
 }
+
+auto loadGrassImage(const std::filesystem::path& image, int width, int height) {
+    int w = 0, h = 0, channels = 0;
+    if (!stbi_info(image.u8string().c_str(), &w, &h, &channels) || w != width || h != height || channels != 1)
+        throw std::runtime_error("Expected " + std::to_string(width) + "x" + std::to_string(height) +
+                                 " grayscale grass image: " + image.string());
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
+        stbi_load(image.u8string().c_str(), &w, &h, &channels, 1), stbi_image_free);
+    if (!pixels) throw std::runtime_error("Cannot decode grass image: " + image.string());
+    return pixels;
+}
 } // namespace
 
 GrassViews loadGrassViews(const std::filesystem::path& directory) {
-    const auto image = directory.parent_path() / "assets/terrain/grass_views.png";
+    const auto terrain = directory.parent_path() / "assets/terrain";
     constexpr int side = GrassViews::side, columns = 4;
-    constexpr int width = side * columns, height = side * (GrassViews::count / columns);
-    int w = 0, h = 0, channels = 0;
-    if (!stbi_info(image.u8string().c_str(), &w, &h, &channels) || w != width || h != height || channels != 1)
-        throw std::runtime_error("Expected a 4x4 atlas of grayscale grass views: " + image.string());
-    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> atlas(
-        stbi_load(image.u8string().c_str(), &w, &h, &channels, 1), stbi_image_free);
-    if (!atlas) throw std::runtime_error("Cannot decode grass views: " + image.string());
+    constexpr int width = side * columns, height = side * (GrassViews::azimuths / columns);
+    const auto atlas = loadGrassImage(terrain / "grass_views.png", width, height);
+    const auto overhead = loadGrassImage(terrain / "grass_overhead.png", side, side);
 
     // Split the atlas before generating mipmaps so opposite sides wrap
     // within the same patch. The last pair blends back into layer zero.
     GrassViews result;
-    result.pixels.resize(side * side * GrassViews::count);
+    result.pixels.reserve(side * side * GrassViews::count);
     const auto origin = [&](int view) {
         return atlas.get() + side * ((view / columns) * width + view % columns);
     };
-    for (int view = 0; view < GrassViews::count; ++view) {
+    for (int view = 0; view < GrassViews::azimuths; ++view) {
         const auto* first = origin(view);
-        const auto* next = origin((view + 1) % GrassViews::count);
+        const auto* next = origin((view + 1) % GrassViews::azimuths);
         for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
             const int i = y * width + x;
-            result.pixels[(view * side + y) * side + x] = {first[i], next[i]};
+            result.pixels.emplace_back(first[i], next[i]);
         }
     }
+    // Keep the overhead tile in the same BC5 array and sampler. Only R is read.
+    for (int i = 0; i < side * side; ++i) result.pixels.emplace_back(overhead.get()[i], 0);
     return result;
 }
 

@@ -804,34 +804,46 @@ float grassCover(vec2 uv, vec4 vicinity, float strength, float distanceFromEye) 
     return max(strength, .53*verge) * (1.-max(soil,blocked)) * fade;
 }
 
-// The 16 layers store neighboring views of the same four-metre patch.
+// Layers 0 to 15 pair adjacent side views. Layer 16 looks straight down.
 // Only blade relief is directional. Terrain colour and lighting stay live.
 uniform sampler2DArray uGrassViews;
-void grassRelief(inout vec3 color, float cover, vec2 dx, vec2 dy) {
-    if (cover <= .005) return;
-    vec3 delta = vWorldPosition - uEye;
+float grassSideView(vec3 delta, float mip) {
     float horizontal = dot(delta.xz, delta.xz);
-    // Match the bake's projection at grazing angles. Shorten the offset
-    // and fade directional detail underfoot, where azimuth is undefined.
+    // Match the bake's projection at grazing angles.
     vec2 ray = delta.xz * inversesqrt(max(.000001, max(horizontal, delta.y*delta.y/(2.45*2.45))));
     vec2 uv = vWorldPosition.xz*.25 - ray*(.052*2.45*.25);
     // A continuous ratio within each quadrant avoids a per-pixel atan.
     float quadrant = 4.*ray.y / max(.00001, abs(ray.x) + abs(ray.y));
     float angle = ray.x >= 0. ? quadrant : 8.-quadrant;
     float layer = float(int(floor(angle)) & 15);
+    vec2 pair = textureLod(uGrassViews, vec3(uv, layer), mip).rg;
+    return mix(pair.r, pair.g, fract(angle));
+}
 
+void grassRelief(inout vec3 color, float cover, vec2 dx, vec2 dy, float distanceFromEye) {
+    if (cover <= .005) return;
     // Use the short screen derivative to preserve blades at a low angle.
     // Both gradients precede the material page and mask branches.
     float footprint = min(dot(dx,dx),dot(dy,dy));
     // 128 texels per metre, biased half a mip sharper for the fine tips.
     float mip = .5*log2(max(1., footprint*(128.*.70)*(128.*.70)));
-    vec2 pair = textureLod(uGrassViews, vec3(uv, layer), mip).rg;
-    // Subtract the atlas mean so a distant, filtered patch tends to neutral.
-    float relief = mix(pair.r, pair.g, fract(angle)) - .359;
+    // Use each fragment's viewing elevation so tilting the camera leaves
+    // the same world point unchanged. Only the transition samples both.
+    vec3 delta = vWorldPosition - uEye;
+    float elevation = abs(delta.y) / max(distanceFromEye, .001);
+    float overhead = smoothstep(sin(radians(40.)), sin(radians(70.)), elevation);
+    float blades = 0.;
+    if (overhead < 1.) blades = grassSideView(delta, mip);
+    if (overhead > 0.) {
+        float top = textureLod(uGrassViews, vec3(vWorldPosition.xz*.25, 16.), mip).r;
+        blades = mix(blades, top, overhead);
+    }
+    // Both bakes share a mean so distant, filtered samples tend to neutral.
+    float relief = blades - .359;
     // Keep broad olive and straw patches visible. Under the same sunlight
     // fresh blades have stronger warm tips and cooler roots than dry grass.
     float fresh = smoothstep(-.25,.25,(color.g-color.r)/max(.001,color.g));
-    float amount = cover * min(1.,9.*dot(ray,ray)) * (.64 + .32*fresh);
+    float amount = cover * (.64 + .32*fresh);
     vec3 blade = 1. + vec3(2.02,1.82,1.36)*max(-.19,relief);
     color *= mix(vec3(1.), blade*blade*vec3(.96,1.035,.95), amount);
 }
@@ -998,7 +1010,7 @@ void groundDetail(inout vec3 color, inout vec3 normal, float distanceFromEye, ve
 #ifndef WORLD_BAKE
     if (nearby) {
         edgeDetail(color, vicinity.rg, fine, grass, local, worldDx, worldDy);
-        grassRelief(color, blades, worldDx, worldDy);
+        grassRelief(color, blades, worldDx, worldDy, distanceFromEye);
     }
 #endif
 }

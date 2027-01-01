@@ -158,8 +158,10 @@ idea with depth for [Real-time Rendering of Realistic-looking Grass](https://doi
 Our [offline baker](../tools/bake_grass_views.cpp) and
 [terrain shader](../shaders/basic.frag) adapt the project's static grass
 prototype. The prototype explored the view-dependent part of this idea.
-It generates the patch procedurally and pairs adjacent horizontal views
-in one filtered lookup. Lighting comes from the game and depth from the
+We generate the patch procedurally and pair adjacent horizontal views
+in one filtered lookup. Our overhead projection blends the same blade
+tips with the average of all side views to keep the grass stable underfoot.
+Lighting comes from the game and depth from the
 terrain. The papers provide background. No code or measured textures were
 taken from them.
 

@@ -12,9 +12,9 @@ struct GroundTexture {
     int size;
     std::vector<glm::u8vec4> pixels;
 };
-// Adjacent azimuths in R and G, in increasing layer / Z / X order.
+// Adjacent azimuths in R and G, then one overhead layer, in layer / Z / X order.
 struct GrassViews {
-    static constexpr int side = 512, count = 16;
+    static constexpr int side = 512, azimuths = 16, count = azimuths + 1;
     std::vector<glm::u8vec2> pixels;
 };
 GrassViews loadGrassViews(const std::filesystem::path& directory);

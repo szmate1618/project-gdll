@@ -116,6 +116,8 @@ int main(int argc, char** argv) {
                  << "\nyaw=" << camera.yawDegrees() << "\npitch=" << camera.pitchDegrees()
                  << "\ngrass_sha256=" << viewer::fileSha256(std::filesystem::path(VIEWER_SHADER_DIR).parent_path() /
                                                              "assets/terrain/grass_views.png")
+                 << "\noverhead_sha256=" << viewer::fileSha256(std::filesystem::path(VIEWER_SHADER_DIR).parent_path() /
+                                                                "assets/terrain/grass_overhead.png")
                  << "\nshader_sha256=" << viewer::fileSha256(std::filesystem::path(VIEWER_SHADER_DIR)/"basic.frag") << '\n';
         run(renderer,camera,output);
         viewer::Renderer::checkErrors("ground detail benchmark");
