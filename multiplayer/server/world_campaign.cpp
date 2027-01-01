@@ -241,7 +241,6 @@ bool World::saveCampaign(bool advance) {
         if (advance || won_ || (!missionRunning_ && !held_)) {
             disk.positions.clear();
             disk.deployedCount=disk.issued=0;
-            disk.collected=0;
         }
         campaignRun_=CampaignSaves(missionOptions_.campaignDirectory).checkpoint(*campaignRun_,
             encodeCheckpoint(disk),advance || won_ ? std::vector<std::uint8_t>{} : baseline_,advance,campaign_->lastItemId());
@@ -269,7 +268,6 @@ void World::finishField(const std::string& reason,FieldEnd end) {
     if (won_) {
         checkpoint_.positions.clear();
         checkpoint_.deployedCount=checkpoint_.issued=0;
-        checkpoint_.collected=0;
         won_=false;
     }
 }

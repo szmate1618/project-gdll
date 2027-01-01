@@ -447,15 +447,15 @@ void stackMergeConservesMass() {
     const auto item=*inventory.find(loadoutId("pistol_rounds_1"));
     const auto placement=inventory.placements().at(item.id());
     require(inventory.setQuantity(item.id(),0),"Could not empty the merge destination");
-    const auto first=ground.add(item.withTag("first_pickup"),10,{}, {0,1,0});
-    const auto second=ground.add(item.withTag("second_pickup"),50,{}, {.5f,1,0});
+    const auto first=ground.add(item.withTag("first_batch"),10,{}, {0,1,0});
+    const auto second=ground.add(item.withTag("second_batch"),50,{}, {.5f,1,0});
     const float before=ground.prop(first)->mass()+ground.prop(second)->mass();
     require(ground.take(first,inventory,weapons,placement,{0,1,0}) &&
             ground.take(second,inventory,weapons,placement,{0,1,0}) &&
             inventory.quantity(item.id())==60 && ground.count()==0,
         "Split ground stacks must merge without losing or duplicating their contents");
-    require(inventory.find(item.id())->hasTag("first_pickup") && inventory.find(item.id())->hasTag("second_pickup"),
-        "Merging a tagged pickup lost credit for one of the source stacks");
+    require(inventory.find(item.id())->hasTag("first_batch") && inventory.find(item.id())->hasTag("second_batch"),
+        "Merging ammunition must preserve runtime tags from both stacks");
     viewer::InventoryDrag drag(inventory);
     viewer::CollisionWorld collision(viewer::Model{});
     require(drag.pickUp(item.id()) && ground.drop(inventory,drag,weapons,{0,0,0},{0,0,-1},collision),

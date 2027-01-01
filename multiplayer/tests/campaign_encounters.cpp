@@ -141,11 +141,11 @@ destination = [37, -437, 57, -412]
         catch (const std::runtime_error&) { return; }
         throw std::runtime_error("Campaign accepted invalid setting "+replacement);
     };
-    reject("version = 8","version = 9");
-    for (int version=1;version<8;++version) reject("version = 8","version = "+std::to_string(version));
+    reject("version = 9","version = 10");
+    for (int version=1;version<9;++version) reject("version = 9","version = "+std::to_string(version));
     reject("start = \"ridge\"","start = \"checkpoint\"");
     reject("neighbor_weapons = true","neighbor_weapons = 1");
-    reject("supplies_optional = true","supplies_optional = 1");
+    reject("[mission.truck]","[mission.truck]\nsupplies_optional = false");
     reject("pool_size = 50","pool_size = 25");
     reject("nine_crates","three_racks");
     reject("[-358, -394]","[-361, -394]");
@@ -440,7 +440,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     CampaignSession session(scene,CampaignRun{{"test-encounters","Encounters"}});
     auto inventory=scene.initialInventory;
     auto weapons=scene.initialWeapons;
-    std::vector<CampaignParticipant> team{{session.extraction(),true,&inventory}};
+    std::vector<CampaignParticipant> team{{session.extraction(),true}};
     auto& survivor=team.front();
     const auto status=[&] {
         MissionStatus result;
@@ -540,7 +540,7 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
     truckSupport(scene);
     survivor.feet=session.spawn(0,false).feet;
     check(scene.groundItems->count()==54 && scene.groundItems->nearby(survivor.feet).empty() &&
-        status().objective.find("0/36 optional")!=std::string::npos,"Expected 36 optional supplies outside the start");
+        status().objective=="Return truck to field HQ   /   0/1 home","Expected cargo outside the start and only the return objective");
     check(location(status(),"Kei truck")==scene.vehicles->pose(0).chassis.center &&
         location(status(),"Supply cache")==session.target(),"Incorrect truck or supply cache marker");
     retryTruck(session,*scene.vehicles);
@@ -566,11 +566,11 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
         if (yard) {
             MissionStatus seated;
             session.describe(seated,survivor.feet,false);
-            check(seated.hint.find("on foot")!=std::string::npos,"Missing dismount guidance");
+            check(seated.hint.find("southeast gate")!=std::string::npos,"Missing yard directions");
         }
         for (const auto& entry:scene.groundItems->poses()) {
             if (entry.entry.item.hasTag("furniture") || glm::distance(entry.body.center,center)>1.f) continue;
-            check(session.requiresOnFootPickup(entry.entry.id)==yard,"Only yard loot should require leaving the truck");
+            check(!entry.entry.item.hasRuntimeTagState(),"Crate supplies must use ordinary item tags");
             const auto before=scene.groundItems->count();
             check(takeItem(scene,entry.entry,inventory,weapons,survivor.feet) &&
                 scene.groundItems->count()==before-1,"Individual pickup failed or took extra items");
@@ -585,15 +585,15 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             partial.ground=captureAllGround(*scene.groundItems);
             partial=decodeCheckpoint(encodeCheckpoint(partial));
             session.prepare(1,1,&partial);
-            check(status().objective.find("30/36")!=std::string::npos &&
+            check(status().objective==initial.objective && scene.groundItems->count()==24 &&
                 location(status(),"Fenced yard")==location(initial,"Fenced yard"),
-                "Restoring later pickups lost a high progress bit or moved a map marker");
+                "Restoring the field changed the remaining cargo, objective or map marker");
         }
         if (i==0) {
             CampaignCheckpoint held;
             session.capture(held);
             held.ground=captureAllGround(*scene.groundItems);
-            check(held.collected==63 && held.ground.size()==48,"Incorrect saved firearm tags or crate count");
+            check(held.ground.size()==48,"Incorrect saved cargo after taking six firearms");
             const auto ammo=centers[3];
             const auto shifted=ammo+glm::vec3(15,0,0);
             std::uint64_t moved=0;
@@ -634,17 +634,24 @@ void campaignEncounters(multiplayer::Scene& scene,const std::filesystem::path& d
             settleCrates(scene);
         }
     }
-    // Both half-stacks of shells fit in a single slot but count separately.
-    check(inventory.items().size()==35 && scene.groundItems->count()==18 && status().objective.find("36/36")!=std::string::npos,
-        "Individual pickups failed to count all supplies");
-    CampaignCheckpoint complete;
-    session.capture(complete);
-    check(decodeCheckpoint(encodeCheckpoint(complete)).collected==0xfffffffffull &&
-        weapons.state(4).reserve==10 &&
+    // Both half-stacks of shells fit in a single slot, leaving only crates and lids.
+    check(inventory.items().size()==35 && scene.groundItems->count()==18 && status().objective==initial.objective,
+        "Taking all the cargo must leave the return objective unchanged");
+    check(weapons.state(4).reserve==10 &&
         inventory.ammoCount("shotgun_shells")==24 && inventory.findByType("medical").size()==5,
-        "Saved progress or extra medical and shotgun supplies did not survive pickup");
+        "Medical and ammunition supplies did not survive pickup");
+    const auto bandages=inventory.findByTag("advanced_bandage");
+    check(bandages.size()==2,"Expected both the bend and yard dressing packs");
+    const auto source=bandages.front().item->id(), target=bandages.back().item->id();
+    const auto cell=inventory.placements().at(target);
+    viewer::InventoryDrag drag(inventory);
+    check(drag.pickUp(source) && drag.drop(cell.storage,cell.x,cell.y).result==viewer::InventoryDrop::Merge,
+        "Advanced bandages from different stops must stack");
+    drag.advance(60);
+    check(inventory.quantity(target)==8 && inventory.quantity(source)==2,
+        "Merging the two dressing packs must respect capacity and preserve all ten units");
     check(status().hint.find("back to field HQ")!=std::string::npos,
-        "Collecting the last supply should immediately direct the team home");
+        "Yard directions should still point the team home");
     survivor.feet=session.extraction();
     check(!session.update(team),"Returning all supplies without the truck completed the run");
     if (actualMap) {

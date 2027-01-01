@@ -23,7 +23,6 @@ struct CampaignConfig {
     std::size_t slots;
     glm::vec2 extraction, checkpoint, supplyStart, cache;
     std::vector<CampaignSupplyStop> supplyStops; // In driving order after the truck.
-    bool optionalSupplies = false;
     std::vector<glm::vec2> road; // Includes both endpoints, cache first.
     std::vector<glm::vec2> basilicaRoad; // Reversed part of road, starting at HQ.
     float radius, height, safeDistance;

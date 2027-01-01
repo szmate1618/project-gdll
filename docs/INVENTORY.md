@@ -61,8 +61,10 @@ positions can only increase obstruction or reduce support. Fixed-time pockets
 need just one fit. The search stops for that orientation and compartment once
 the current best reaches its theoretical minimum. Only the chosen destination
 goes through the ownership transaction. Existing items stay put. Manual
-ground-grid transfers use the selected cells, and returning a split crafting
-supply through the drawer restores its original stack when possible.
+ground-grid transfers use the selected cells. A split crafting supply keeps
+its original stack ID across room unloading and campaign saves. Returning it
+through the drawer tries that stack first. If the stack is gone, incompatible
+or full, ordinary pickup placement applies.
 
 For an unknown prop, an approximate minimum-volume oriented box is fitted to its
 visual geometry, or its primitive geometry when no separate visual mesh exists.
@@ -435,9 +437,12 @@ Snapshots update quantities during moves. While a move is open, the owner's
 snapshots report a count of zero for each consumed reserve ID. The client
 retains a counted stack at zero and shows an empty frame for an individual
 reserve. Frames stay out of complete inventory records and campaign saves.
-Complete ownership and ground corrections wait until queued operations are
-acknowledged and both placement transactions are idle. Placements and stack
-changes last for the session and do not rewrite TOML.
+Complete ownership corrections wait until queued operations are acknowledged
+and both placement transactions are idle. Ground updates can resume earlier
+for an active crafting hand once the client's moves are acknowledged and
+the local inventory drag is idle. This lets the player see and move a preview
+while the server reserves its original slot. Placements and stack changes
+last for the session and do not rewrite TOML.
 
 The configuration formats and tag restrictions remain documented in
 [the storage schema](../storage/SCHEMA.md) and

@@ -144,14 +144,15 @@ completion. A new run has no played time until launched. The server uses
 stable library and character IDs to keep operator records separate across
 players and runs. Clients never receive save paths.
 
-Only checkpoint version 11 is supported. Equipped items are saved once in
+Only checkpoint version 12 is supported. Equipped items are saved once in
 the operator's inventory, with their IDs and shortcuts. Earlier runs are
 skipped with their files left intact. A saved world must match the current
 scene fingerprint, including protocol, map, resources and campaign definition.
 Start a new run after changing these inputs. Checkpoints retain operator health
-and equipment, living enemies, fallen operators, issued kits, all 36 pickup
-bits, doors, windows, furniture, ground items and vehicles. Wound damage keeps
-simulation precision so a reload preserves the boundary between life and death.
+and equipment, living enemies, fallen operators, issued kits, doors, windows,
+furniture, ground items and vehicles. A loose nail remembers its original
+stack across saves and room unloading. Wound damage keeps simulation
+precision so a reload preserves the boundary between life and death.
 A pause saves positions and each seated survivor's vehicle, seat and driving
 state. A retry clears the positions. The host saves on withdrawal, mission
 completion and orderly shutdown. A failed save offers **Retry saving**.
@@ -263,9 +264,9 @@ and infected crossing the main road.
 The four supply markers stay at the original locations even if the crates
 move or are emptied. The truck marker follows the vehicle. Move a loose lid
 aside with Object handling. Aim at an item and press **G** to stow it or
-use the **F1** ground grid. Get out of the truck to take the yard supplies.
-The HUD counts each of the 36 items or stacks once on pickup, even if it
-later changes hands, merges with another stack or gets used.
+use the **F1** ground grid. Supplies from different stops stack under the
+usual inventory rules. The HUD shows whether the truck is back at field HQ
+and how many survivors are home.
 
 ### 3. Clear the Basilica
 
@@ -285,7 +286,7 @@ home to finish the campaign.
 ## Authoring and runtime
 
 The [campaign definition](../scenarios/campaign/mariabesnyo/scenario.toml)
-uses `godollo.campaign` version 8. Launch it through the Campaign menu.
+uses `godollo.campaign` version 9. Launch it through the Campaign menu.
 Standalone `--scenario` files require version 9. The
 campaign requires the installed `mariabesnyo/mariabesnyo.glb` level or its
 prepared equivalent and matching `.navmesh` beside it. In development these
@@ -335,12 +336,11 @@ This also protects a late arrival if a teammate visits their house first.
 prototype per starting house in deployment order, up to eight. Houses past
 the end of the list get no can.
 
-Version 8 separates `location.extraction` and `location.ridge` from
+`location.extraction` and `location.ridge` are independent of
 `location.checkpoint` (field HQ). The `nine_crates` layout takes three
 `[[mission.truck.stops]]` tables in driving order, each with a label and
-two X/Z crate positions 3–12 m apart. F4 marks their midpoint. The last
-stop requires pickup on foot. Set `mission.truck.supplies_optional` to
-allow extraction with any amount of cargo.
+two X/Z crate positions 3–12 m apart. F4 marks their midpoint. The supply
+run accepts any amount of cargo, including an empty truck.
 
 `mission.sanctuary.reverse_until` names a point on `route.home`. The Basilica
 route follows the return drive in reverse from HQ through that point.
@@ -474,14 +474,14 @@ The loader lives in `multiplayer/campaign_config.*` and shares outdoor group
 parsing with `src/zombie_scenario_config.cpp`. Saves live in `multiplayer/campaign.*`.
 Under `multiplayer/server/`, `campaign_placement.cpp` resolves the level,
 `campaign_encounters.cpp` manages routes and objectives, and `campaign_session.cpp`
-handles kits, pickup progress and guidance. `campaign_supplies.cpp` reads
+handles kits and guidance. `campaign_supplies.cpp` reads
 the bounds of the [crate and lid items](../storage/items/README.md#crates-lids-and-pallets)
 to place the boxes, drop supplies above their rims and position the loose
 lids. A run-specific seed varies the positions and orientations.
 Only a fresh deployment places supplies. On resume the shared ground inventory
 restores every item by ID and pose, including crates, lids and loose cargo.
-Removed objects stay absent. Objective progress and map markers come from the
-pickup mask and configured stops, independently of any container's position.
+Removed objects stay absent. The map uses the configured stops for supply
+markers even if the crates move.
 `world_mission.cpp` owns the briefing lifecycle. `world_campaign.cpp` handles deployment records, transfers
 and saves. `operator_bodies.cpp` manages fallen operators in the physics world. Mission revisions reject stale controls. Attempt changes
 clear interpolation history while retaining acknowledged asset metadata and
@@ -589,9 +589,9 @@ The fixtures also cover incompatible save rejection, late arrivals during a
 personal retreat, occupied return points, changed join order on resume,
 reuse of the last available house, team extraction,
 neighbouring firearms, fixed map markers, crate and lid placement, cargo settling,
-empty and partial truck returns, individual pickups, patrol movement from deployment and
-during sleep, last-known positions and the distinction between patrol and
-garrison.
+empty and partial truck returns, stacking supplies from different stops,
+patrol movement from deployment and during sleep, last-known positions and
+the distinction between patrol and garrison.
 
 To check vehicle and actor updates around a retry, including delayed packets
 and reused actor IDs, run the focused playback and replication suites.

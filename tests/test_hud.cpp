@@ -310,8 +310,8 @@ int main(int argc, char** argv) {
             require(tuned != noRadio && off != noRadio && tuned != off, "Station and radio switch need distinct readouts");
             clear(); hud.draw(state, 1280, 720); checkState();
             require(first == pixels(1280, 720), "Radio display stayed visible on foot");
-            state.missionObjective="Return truck   /   1/2 home   /   12/36 optional supplies";
-            state.missionHint="Park by the southeast gate. Collect the fenced yard supplies on foot.";
+            state.missionObjective="Return truck to field HQ   /   1/2 home";
+            state.missionHint="For the fenced yard, park and walk uphill through the southeast gate.";
             clear(); hud.draw(state,1280,720); checkState();
             require(first!=pixels(1280,720),"Mission progress and supply hint are missing");
             if (argc>1) capture((std::string(argv[1])+"-campaign.ppm").c_str(),pixels(1280,720),1280,720);

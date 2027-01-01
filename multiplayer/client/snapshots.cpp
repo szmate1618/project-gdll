@@ -1,4 +1,5 @@
 #include "snapshots.hpp"
+#include "inventory_state.hpp"
 #include "vehicle_access.hpp"
 #include "window_layer.hpp"
 #include "ragdoll_pose_codec.hpp"
@@ -221,6 +222,23 @@ double Snapshots::estimatedServerSeconds(double now) const {
     if (empty()) return 0; // A graphical client may draw before the first snapshot.
     // RTT/2 estimates incoming transit for unbuffered presentation.
     return double(latest().tick) / 60 + std::max(0.0, now - received_) + transitSeconds_;
+}
+
+bool Snapshots::applyOwnerInventory(Scene& scene, const PlayerState& owner, viewer::PlayerInventory& inventory,
+                                    viewer::Weapons& weapons, bool localIdle, bool& layoutChanged) const {
+    layoutChanged = false;
+    const bool full = localIdle && !owner.inventoryDragging && owner.inventoryState;
+    if (full) {
+        if (!applyInventory(inventory, scene.initialInventory, *owner.inventoryState, &layoutChanged))
+            throw std::runtime_error("Invalid authoritative inventory");
+        applyCarriedWeapons(weapons, inventory, owner);
+    } else applyInventoryQuantities(inventory, owner);
+
+    // A hand preview already has a world body while its original slot is reserved.
+    // Do not overwrite predicted ground transfers still awaiting acknowledgement.
+    if (full || (localIdle && owner.handInventoryActive))
+        applyGround(*scene.groundItems, scene.initialInventory, latest().groundItems);
+    return full;
 }
 
 void Snapshots::apply(Scene& scene, double now) {

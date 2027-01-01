@@ -1742,7 +1742,8 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
     World world(scene); const auto id=world.join();
     for (int tick=0;tick<5;++tick) world.step();
     const auto& player=world.players().at(id);
-    const auto nails = test::startingItems(scene.initialInventory, player.inventory).at("nails");
+    const auto items = test::startingItems(scene.initialInventory, player.inventory);
+    const auto nails = items.at("nails");
     const auto nailPoses=[&] {
         std::vector<viewer::GroundItemPose> result;
         for (const auto& pose:scene.groundItems->poses()) if (pose.entry.item.hasTag("nail")) result.push_back(pose);
@@ -1751,9 +1752,10 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
     const auto target=player.camera.position()+glm::vec3(.45f,0,-1);
     const auto box=scene.boxes->add(target,glm::vec3(.25f));
     std::uint64_t sequence=0;
-    const auto send=[&](std::vector<viewer::InventoryDragAction> actions={},bool left=false,bool crafting=true) {
+    const auto send=[&](std::vector<viewer::InventoryDragAction> actions={},bool left=false,bool crafting=true,float scroll=0) {
         Command command; command.sequence=++sequence; command.slot=static_cast<std::uint8_t>(player.weapons.slot());
         command.movement.yawDegrees=-90; command.pitch=0; command.objectHandling=true; command.crafting=crafting;
+        command.gripScroll=scroll;
         if (crafting) command.interactionDirection=glm::normalize(target-player.camera.position());
         command.left=left; command.inventoryActions=std::move(actions);
         const auto bytes=encode(Commands{{command}});
@@ -1771,7 +1773,47 @@ void serverCraftingGestures(const std::filesystem::path& asset) {
     require(glm::distance(scene.boxes->pose(box).center,parked)<.001f && player.shots==0,
         "A released crafting item must remain parked without firing or falling");
     send({{Action::HandRelease,0,""}});
+    Scene replica(options,{},std::nullopt,SceneRole::Replica);
+    auto inventory=replica.initialInventory;
+    auto weapons=replica.initialWeapons;
+    Snapshots playback;
+    const auto receive=[&] {
+        const auto bytes=encode(world.snapshot(id));
+        require(playback.push(std::get<Snapshot>(decode(bytes.data(),bytes.size())),sequence*tickSeconds),
+            "Rejected the next crafting snapshot");
+    };
+    const auto apply=[&](bool localIdle=true) {
+        bool changed=false;
+        return playback.applyOwnerInventory(replica,playback.latest().players.front(),inventory,weapons,localIdle,changed);
+    };
+    const auto tape=items.at("duct_tape");
+    receive();
+    require(apply() && inventory.owns(tape),"Missing initial crafting inventory");
+    const auto length=inventory.quantity(tape);
+    send({{Action::HandPickUp,tape,""}},true);
+    receive();
+    const auto& owner=playback.latest().players.front();
+    require(owner.handInventoryActive && owner.inventoryDragging && !owner.inventoryState &&
+            !apply(false) && !replica.groundItems->count(),
+        "A pending local inventory move must still defer ground replacement");
+    require(!apply() && inventory.placements().count(tape) && replica.groundItems->count()==1,
+        "A reserved roll needs a world preview before the full layout can be applied");
+    const auto preview=groundPose(*replica.groundItems,tape);
+    send({},true,true,1);
+    receive();
+    require(!apply() && glm::distance(groundPose(*replica.groundItems,tape).body.center,preview.body.center)>.01f &&
+            replica.groundItems->prop(preview.entry.id),
+        "The preview must follow hand movement with the same ground ID");
+    send({{Action::HandStore,0,""}});
+    receive();
+    require(apply() && !replica.groundItems->count() && inventory.quantity(tape)==length,
+        "Returning the roll must remove its preview and keep the original quantity");
     send({{Action::HandPickUp,nails,""}});
+    receive();
+    require(apply() && inventory.quantity(nails)==19 && replica.groundItems->count()==1 &&
+            replica.groundItems->poses().front().entry.item.hasTag("nail") &&
+            !replica.groundItems->poses().front().entry.sourceStack,
+        "Split nails must be visible immediately without sending the authority's return target");
     require(player.handInventory.active() && player.handInventory.remaining()==0 && player.interaction.heldProp() &&
             player.inventory.quantity(nails)==19 && scene.groundItems->count()==1 &&
             [&] {

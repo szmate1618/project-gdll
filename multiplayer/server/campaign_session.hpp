@@ -6,13 +6,11 @@
 #include <functional>
 #include <map>
 #include <random>
-#include <set>
 
 namespace multiplayer {
 struct CampaignParticipant {
     glm::vec3 feet;
     bool alive;
-    const viewer::PlayerInventory* inventory;
 };
 struct CampaignSpawn {
     glm::vec3 feet;
@@ -37,7 +35,6 @@ public:
                              const std::vector<glm::vec3>& returnPoints, bool preferUnused) const;
     CampaignSpawn spawn(std::size_t slot, bool newOperator, const std::function<void()>& beforeIssue = {});
     bool update(const std::vector<CampaignParticipant>& players);
-    bool requiresOnFootPickup(std::uint64_t groundId) const;
     void describe(MissionStatus& result, glm::vec3 feet, bool onFoot) const;
     const std::vector<std::string>& buildings() const { return buildings_; }
     std::map<std::string,viewer::CollisionBox> spawnClearance() const;
@@ -50,10 +47,6 @@ private:
         viewer::CollisionBox tool;
         glm::vec3 spray;
         std::vector<glm::vec3> enemies;
-    };
-    struct Supply {
-        std::string tag, name;
-        std::size_t stop; // Zero is the original truck cache.
     };
 
     std::uint32_t seed(const std::string& name) const;
@@ -69,10 +62,9 @@ private:
     void prepareTruck();
     void spawnGroups(std::size_t deployed, std::size_t first);
     void updateGarrison();
-    void prepareSupplies(bool resume);
+    void prepareSupplies();
     viewer::Item makeItem(const std::string& prototype);
     bool atExtraction(glm::vec3 feet) const;
-    std::string missing(std::optional<std::size_t> stop = {}) const;
 
     Scene& scene_;
     const CampaignConfig& config_;
@@ -89,9 +81,7 @@ private:
     viewer::VehiclePose initialTruck_{};
 
     std::size_t home_ = 0, team_ = 0, teamAtStart_ = 0;
-    std::vector<Supply> supplies_;
     std::vector<glm::vec3> stops_; // Fixed map positions in driving order, ending at the fenced yard.
-    std::set<std::string> collected_;
     bool truckHome_ = false;
     std::size_t first_ = 0, garrison_ = 0, remaining_ = 0;
     double lull_ = 0;

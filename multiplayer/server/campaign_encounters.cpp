@@ -85,19 +85,10 @@ bool CampaignSession::update(const std::vector<CampaignParticipant>& players) {
         return p.alive && atExtraction(p.feet);
     });
     if (mission_==1) {
-        for (const auto& supply : supplies_) {
-            if (collected_.count(supply.tag)) continue;
-            for (const auto& player : players)
-                if (player.inventory->hasTag(supply.tag)) {
-                    collected_.insert(supply.tag);
-                    break;
-                }
-        }
         const auto truck=scene_.vehicles->pose(*truck_).chassis.center;
         truckHome_=atExtraction(truck);
     }
     if (mission_==2) updateGarrison();
-    return home_==team_ && !remaining_ &&
-        (mission_!=1 || (truckHome_ && (config_.optionalSupplies || collected_.size()==supplies_.size())));
+    return home_==team_ && !remaining_ && (mission_!=1 || truckHome_);
 }
 } // namespace multiplayer

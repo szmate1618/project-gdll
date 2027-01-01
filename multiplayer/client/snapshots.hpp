@@ -31,6 +31,10 @@ public:
     }
     bool empty() const { return frames_.empty(); }
     void apply(Scene& scene, double now);
+    // Returns true when the latest owner snapshot replaced the full inventory.
+    // Local moves stay pending until the HUD is idle and the server acknowledged them.
+    bool applyOwnerInventory(Scene& scene, const PlayerState& owner, viewer::PlayerInventory& inventory,
+                             viewer::Weapons& weapons, bool localIdle, bool& layoutChanged) const;
     const std::vector<PlayerState>& players() const { return playerPlayback_.players(); }
     double playerSeconds() const { return playerPlayback_.seconds(); }
     const std::vector<viewer::GrenadePose>& grenades() const { return grenades_; }

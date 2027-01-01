@@ -114,9 +114,8 @@ void mission(CampaignConfig& c, const Table& t, std::size_t i, const std::filesy
         keys(t,{"id","title","briefing","debriefing","failure_debriefing","rebuild_world","start","target","finish","truck","zombies"});
         const auto& truck = table(t,"truck");
         expect(truck,"route","home");
-        keys(truck,{"route","cargo_layout","supplies_optional","stops"});
+        keys(truck,{"route","cargo_layout","stops"});
         expect(truck,"cargo_layout","nine_crates");
-        c.optionalSupplies=flag(truck,"supplies_optional");
         const auto* stops=truck["stops"].as_array();
         require(stops && stops->size()==3,"three supply stops");
         for (const auto& entry:*stops) {
@@ -190,7 +189,7 @@ CampaignConfig loadCampaignConfig(const std::filesystem::path& path) try {
     const auto root = toml::parse_file(path.u8string());
     keys(root,{"schema","version","id","title","level","defaults","location","route","mission"});
     expect(root,"schema","godollo.campaign");
-    require(count(root,"version")==8, "expected version = 8");
+    require(count(root,"version")==9, "expected version = 9");
     expect(root,"id","mariabesnyo");
     c.title = text(root,"title",48);
     c.level = text(root,"level");

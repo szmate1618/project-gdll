@@ -178,6 +178,7 @@ void GroundItems::spawnSaved(const GroundItemPose& pose) {
     auto center = pose.body.center;
     if (!pose.panels.empty()) center -= pose.body.rotation*Canopy::panelOffset(Canopy::rootPanel);
     spawn(entry.id,entry.item,entry.quantity,entry.weapon,center,{},pose.body.rotation,{});
+    entries_.back().sourceStack = entry.sourceStack;
     if (!pose.panels.empty()) canopies_.at(entry.id)->synchronize(pose.panels);
 }
 std::uint64_t GroundItems::addDropped(const Item& item, int quantity, std::optional<WeaponItem> weapon,
@@ -258,8 +259,7 @@ bool GroundItems::takeImpl(std::uint64_t id, PlayerInventory& inventory, Weapons
         if (placement.storage != destination.storage || placement.x != destination.x || placement.y != destination.y) continue;
         if (!canMergePickup(inventory, found->item, found->quantity, targetId)) continue;
         if (!candidateInventory.setQuantity(targetId, inventory.quantity(targetId) + found->quantity)) return false;
-        // Ammunition stacks merge by ammo type. Preserve instance tags (e.g.
-        // supply pickup credit) before the incoming stack loses its identity.
+        // Ammo merges by type even when the stacks have different runtime tags.
         if (found->item.hasRuntimeTagState() && found->item.inventory().type=="ammo") {
             auto merged=*inventory.find(targetId);
             try {

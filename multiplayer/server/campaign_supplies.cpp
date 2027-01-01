@@ -15,20 +15,19 @@ constexpr glm::vec3 up{0,1,0};
 struct CrateSite {
     std::string prototype;
     glm::vec2 anchor;
-    std::size_t stop;
 };
 std::vector<CrateSite> crateSites(const CampaignConfig& config) {
     const auto shoulder=config.cache+glm::vec2(0,-3.6f);
     std::vector<CrateSite> sites{
-        {firearms,shoulder-glm::vec2(3.25f,0),0},
-        {ammo,shoulder,0},
-        {gear,shoulder+glm::vec2(3.25f,0),0}
+        {firearms,shoulder-glm::vec2(3.25f,0)},
+        {ammo,shoulder},
+        {gear,shoulder+glm::vec2(3.25f,0)}
     };
     for (std::size_t i=0;i<config.supplyStops.size();++i) {
         const auto& stop=config.supplyStops[i];
         const bool yard=i+1==config.supplyStops.size();
-        sites.push_back({yard ? firearms : ammo,stop.crates[0],i+1});
-        sites.push_back({gear,stop.crates[1],i+1});
+        sites.push_back({yard ? firearms : ammo,stop.crates[0]});
+        sites.push_back({gear,stop.crates[1]});
     }
     return sites;
 }
@@ -53,65 +52,44 @@ struct SupplyDrop {
 struct SupplyItem {
     std::size_t rack;
     const char* prototype;
-    const char* name;
     glm::quat rotation;
     int quantity;
     std::optional<viewer::WeaponItem> weapon;
 };
 
-// Order identifies each objective in the runtime tag and collected bitmask.
 std::vector<SupplyItem> supplyItems() {
     std::vector<SupplyItem> result;
-    const auto add=[&](std::size_t rack,const char* id,const char* name,glm::quat rotation,
+    const auto add=[&](std::size_t rack,const char* id,glm::quat rotation,
                        int quantity=0,std::optional<viewer::WeaponItem> weapon={}) {
-        result.push_back({rack,id,name,rotation,quantity,weapon});
+        result.push_back({rack,id,rotation,quantity,weapon});
     };
     const auto across=glm::angleAxis(glm::half_pi<float>(),up);
     const auto gun=glm::inverse(across)*glm::angleAxis(glm::half_pi<float>(),glm::vec3(0,0,1));
     const auto flat=across*glm::angleAxis(glm::half_pi<float>(),glm::vec3(1,0,0));
-    for (int i=0;i<2;++i) add(0,"submachine_gun","SMG",gun,0,viewer::WeaponItem{1,30,0});
-    for (int i=0;i<4;++i) add(0,"pistol","pistol",gun,0,viewer::WeaponItem{0,12,0});
-    for (int i=0;i<6;++i) add(2,"he_grenade","grenade",{1,0,0,0},0,viewer::WeaponItem{4,1,0});
-    for (int i=0;i<2;++i) add(2,"hunting_knife","knife",flat);
-    for (int i=0;i<6;++i) add(1,i<4?"smg_rounds":"pistol_rounds",i<4?"SMG ammo":"pistol ammo",flat,60);
+    for (int i=0;i<2;++i) add(0,"submachine_gun",gun,0,viewer::WeaponItem{1,30,0});
+    for (int i=0;i<4;++i) add(0,"pistol",gun,0,viewer::WeaponItem{0,12,0});
+    for (int i=0;i<6;++i) add(2,"he_grenade",{1,0,0,0},0,viewer::WeaponItem{4,1,0});
+    for (int i=0;i<2;++i) add(2,"hunting_knife",flat);
+    for (int i=0;i<6;++i) add(1,i<4?"smg_rounds":"pistol_rounds",flat,60);
 
     const glm::quat upright{1,0,0,0};
-    add(3,"shotgun_shells","shotgun shells",flat,12);
-    add(3,"pistol_rounds","pistol ammo",flat,60);
-    add(4,"bandage","bandages",upright,6);
-    add(4,"painkiller","painkillers",upright,4);
-    add(5,"smg_rounds","SMG ammo",flat,60);
-    add(5,"shotgun_shells","shotgun shells",flat,12);
-    add(6,"advanced_bandage","advanced bandages",upright,4);
-    add(6,"splint","splints",upright,2);
-    for (int i=0;i<2;++i) add(7,"submachine_gun","SMG",gun,0,viewer::WeaponItem{1,30,0});
-    for (int i=0;i<5;++i) add(8,"he_grenade","grenade",upright,0,viewer::WeaponItem{4,1,0});
-    add(8,"advanced_bandage","advanced bandages",upright,6);
-    if (result.size()!=campaignSupplyCount) throw std::logic_error("Campaign supply count mismatch");
+    add(3,"shotgun_shells",flat,12);
+    add(3,"pistol_rounds",flat,60);
+    add(4,"bandage",upright,6);
+    add(4,"painkiller",upright,4);
+    add(5,"smg_rounds",flat,60);
+    add(5,"shotgun_shells",flat,12);
+    add(6,"advanced_bandage",upright,4);
+    add(6,"splint",upright,2);
+    for (int i=0;i<2;++i) add(7,"submachine_gun",gun,0,viewer::WeaponItem{1,30,0});
+    for (int i=0;i<5;++i) add(8,"he_grenade",upright,0,viewer::WeaponItem{4,1,0});
+    add(8,"advanced_bandage",upright,6);
     return result;
 }
 } // namespace
 
-bool CampaignSession::requiresOnFootPickup(std::uint64_t groundId) const {
-    if (mission_!=1 || stops_.empty()) return false;
-    const auto body=scene_.groundItems->rootBody(groundId);
-    if (!body) return false;
-    // The ground grid also works from the cab. Only the initial collection
-    // in the fenced yard needs a dismount, never a later transfer or recovery.
-    for (const auto& supply:supplies_)
-        if (supply.stop==stops_.size() && !collected_.count(supply.tag) && body->item.hasTag(supply.tag))
-            return true;
-    return false;
-}
-
-void CampaignSession::prepareSupplies(bool resume) {
+void CampaignSession::prepareSupplies() {
     const auto sites=crateSites(config_);
-    const auto supplies=supplyItems();
-    for (const auto& supply:supplies)
-        supplies_.push_back({"campaign_supply_"+std::to_string(supplies_.size()),supply.name,sites.at(supply.rack).stop});
-    // A held mission already restored every ground item, including dormant contents.
-    if (resume) return;
-
     auto& items=*scene_.groundItems;
     std::mt19937 random(seed("supply/crates"));
     const auto sample=[&](float range) { return std::uniform_real_distribution<float>(-range,range)(random); };
@@ -152,8 +130,7 @@ void CampaignSession::prepareSupplies(bool resume) {
     }
 
     std::vector<int> layer(sites.size());
-    for (std::size_t i=0;i<supplies.size();++i) {
-        const auto& supply=supplies[i];
+    for (const auto& supply:supplyItems()) {
         const auto rack=supply.rack;
         const int n=layer[rack]++;
         const auto& [site,size]=drops[rack];
@@ -184,7 +161,7 @@ void CampaignSession::prepareSupplies(bool resume) {
         offset.y+=size.y;
         const auto position=site.point(offset);
         const auto rotation=site.rotation*glm::angleAxis(yaw,up)*glm::quat(glm::vec3(sample(.12f),0,sample(.12f)))*supply.rotation;
-        items.place(makeItem(supply.prototype).withTag(supplies_[i].tag),supply.quantity,supply.weapon,position,{},rotation);
+        items.place(makeItem(supply.prototype),supply.quantity,supply.weapon,position,{},rotation);
     }
 }
 } // namespace multiplayer

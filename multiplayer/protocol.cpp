@@ -1744,9 +1744,8 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
     if (version!=checkpointVersion) throw std::runtime_error("Unsupported campaign checkpoint");
     w.text(state.fingerprint,64);
     campaignTime(w,state.elapsedTicks);
-    w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued); w.integer(state.collected);
-    if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers ||
-        state.collected >= (std::uint64_t{1} << campaignSupplyCount))
+    w.integer(state.firstActor); w.integer(state.deployedCount); w.integer(state.issued);
+    if (state.deployedCount>maxPlayers || state.issued>=1u<<maxPlayers)
         throw std::runtime_error("Invalid campaign deployment");
     w.list(state.actors,maxOutdoorZombies,[&](CampaignActor& actor) {
         w.integer(actor.id); w.bodyPart(actor.placement); w.number(actor.health);
@@ -1807,6 +1806,10 @@ void checkpointRecords(Wire& w, CampaignCheckpoint& state) {
         inventoryRecords(w,entry.inventory);
     });
     groundItemsRecords(w,state.ground,65536);
+    // Only a loose unit can have a return target. The host needs that ID
+    // on reload, but it never travels in live ground snapshots.
+    for (auto& item : state.ground)
+        if (item.quantity==1) w.integer(item.sourceStack);
     vehiclesRecords(w,state.vehicles,maxVehicles);
     windowsRecords(w,state.windows,100000);
     doorsRecords(w,state.doors,100000);

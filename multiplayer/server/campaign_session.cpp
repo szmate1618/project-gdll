@@ -33,9 +33,6 @@ void CampaignSession::capture(CampaignCheckpoint& state) const {
     state.deployedCount=teamAtStart_;
     state.firstActor=first_;
     state.issued=initializedStarts_.to_ulong();
-    state.collected=0;
-    for (std::size_t i=0;i<supplies_.size();++i)
-        if (collected_.count(supplies_[i].tag)) state.collected |= std::uint64_t{1} << i;
     state.actors.clear();
     for (std::size_t id=0;id<scene_.zombies.instances.size();++id) {
         const auto& actor=scene_.zombies.instances[id];
@@ -53,8 +50,6 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     mission_=mission;
     buildings_.clear();
     initializedStarts_.reset();
-    supplies_.clear();
-    collected_.clear();
     search_.clear();
     garrison_=remaining_=0;
     home_=mission==2 ? players : 0;
@@ -93,7 +88,8 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     target_=mission==0 ? escapeExit_ : mission==1 ? cache_ : church_;
     if (mission && (!live || !truck_)) prepareTruck();
     if (prior && !live) scene_.groundItems->restore(scene_.initialInventory,*scene_.floorplans,prior->ground);
-    if (mission==1) prepareSupplies(resume);
+    // Resuming restores the actual crates and loose cargo, including unloaded rooms.
+    if (mission==1 && !resume) prepareSupplies();
     if (mission==2) {
         remaining_=garrison_=config_.garrison.countFor(config_.garrisonSolo,players);
         if (!resume) for (std::size_t id=0; id<garrison_; ++id)
@@ -102,8 +98,6 @@ void CampaignSession::prepare(std::uint32_t mission,std::size_t players,const Ca
     if (!resume) spawnGroups(players,first_+(mission==0 ? maxPlayers*config_.perHouse : garrison_));
     else {
         initializedStarts_=prior->issued;
-        for (std::size_t i=0;i<supplies_.size();++i)
-            if (prior->collected & (std::uint64_t{1} << i)) collected_.insert(supplies_[i].tag);
         if (mission==2) updateGarrison();
     }
 }
@@ -147,18 +141,6 @@ CampaignSpawn CampaignSession::spawn(std::size_t slot,bool newOperator,const std
     return result;
 }
 
-std::string CampaignSession::missing(std::optional<std::size_t> stop) const {
-    std::map<std::string,int> names;
-    for (const auto& supply : supplies_)
-        if ((!stop || *stop==supply.stop) && !collected_.count(supply.tag)) ++names[supply.name];
-    std::string result;
-    for (const auto& [name,n] : names) {
-        if (!result.empty()) result+=", ";
-        if (n>1) result+=std::to_string(n)+"x ";
-        result+=name;
-    }
-    return result;
-}
 void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot) const {
     result.locations.push_back({extraction(),mission_==0 ? "Extraction" : config_.checkpointLabel,config_.radius});
     const auto home=fraction(home_,team_)+" home";
@@ -173,21 +155,18 @@ void CampaignSession::describe(MissionStatus& result,glm::vec3 feet,bool onFoot)
     } else {
         const auto truck=scene_.vehicles->pose(*truck_).chassis.center;
         if (mission_==1) {
-            result.objective=std::string(truckHome_ ? "Truck home" : "Return truck")+"   /   "+home+
-                "   /   "+fraction(collected_.size(),supplies_.size())+(config_.optionalSupplies ? " optional supplies" : " supplies");
+            result.objective=std::string(truckHome_ ? "Truck home" : "Return truck to field HQ")+"   /   "+home;
             result.locations.push_back({cache_,config_.cacheLabel});
             result.locations.push_back({truck,"Kei truck"});
             for (std::size_t i=0;i<stops_.size();++i)
                 result.locations.push_back({stops_[i],config_.supplyStops[i].label});
-            if (truckHome_ && (config_.optionalSupplies || collected_.size()==supplies_.size())) {
+            if (truckHome_) {
                 result.hint="Gather everyone inside the field HQ circle.";
-            } else if (!stops_.empty() && glm::distance(feet,stops_.back())<105.f && !missing(stops_.size()).empty()) {
-                result.hint=onFoot ? "The yard crates are uphill from the southeast gate." :
-                    "Park by the southeast gate. Collect the fenced yard supplies on foot.";
-            } else if (glm::distance(feet,cache_)<10.f && !missing(0).empty()) {
-                result.hint="Check the crates north of the track. F4 shows the return route.";
-            } else if (!config_.optionalSupplies && collected_.size()<supplies_.size()) {
-                result.hint=collected_.empty() ? "Find the agents' truck on the northwest ridge." : "Missing "+missing();
+            } else if (!stops_.empty() && glm::distance(feet,stops_.back())<105.f) {
+                result.hint=onFoot ? "The yard is uphill from the southeast gate. F4 shows the route back to field HQ." :
+                    "For the fenced yard, park and walk uphill through the southeast gate.";
+            } else if (glm::distance(feet,cache_)<10.f) {
+                result.hint="The supply cache is north of the track. F4 shows the return route.";
             } else if (onFoot && glm::distance(feet,truck)>12.f) {
                 result.hint="Find the kei truck on F4 and bring it back to field HQ.";
             } else result.hint="Follow the marked route back to field HQ.";

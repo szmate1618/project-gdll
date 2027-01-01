@@ -353,9 +353,8 @@ def package_assets(root, map_path, output, zombies, *, dogs=None, trees=True, fo
         scenarios.append(assets.add(path).relative_to(root).as_posix())
         with path.open("rb") as stream:
             scenario = tomllib.load(stream)
-        expected_version = 8 if path.relative_to(scenario_root).parts[0] == "campaign" else 9
-        if type(scenario.get("version")) is not int or scenario["version"] != expected_version:
-            raise ValueError(f"{path} requires scenario version {expected_version}")
+        if type(scenario.get("version")) is not int or scenario["version"] != 9:
+            raise ValueError(f"{path} requires scenario version 9")
         if "race" in scenario:
             level = race_level_path(assets, scenario.get("level"))
             if level not in levels:

@@ -30,6 +30,7 @@ struct GroundItemState {
     std::optional<viewer::CraftedItemData> crafted{};
     std::optional<float> liquidFillLitres{};
     std::optional<viewer::ItemTagState> tagState{};
+    ItemId sourceStack = 0; // Return target for a split unit, kept by the authority only.
 };
 
 GroundItemState captureGroundItem(const GroundItemPose& pose);

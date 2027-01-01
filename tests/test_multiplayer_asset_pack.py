@@ -864,7 +864,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.assertIn(name, manifest["scenarios"])
             installed = tomllib.loads(archive.read(name).decode())
             escape, supply, basilica = installed["mission"]
-            self.assertEqual(installed["version"], 8)
+            self.assertEqual(installed["version"], 9)
             self.assertTrue(escape["houses"]["neighbor_weapons"])
             self.assertEqual(escape["houses"]["equipped_item"], "hunting_knife")
             self.assertEqual(escape["houses"]["house_item"], "reference_axe")
@@ -877,7 +877,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
             self.assertEqual(escape["finish"], "extraction")
             self.assertEqual(supply["start"], "ridge")
             self.assertEqual(supply["truck"]["cargo_layout"], "nine_crates")
-            self.assertTrue(supply["truck"]["supplies_optional"])
+            self.assertNotIn("supplies_optional", supply["truck"])
             self.assertEqual([len(stop["crates"]) for stop in supply["truck"]["stops"]], [2, 2, 2])
             self.assertEqual(basilica["start"], supply["finish"])
             self.assertEqual(basilica["finish"], supply["finish"])
@@ -891,7 +891,7 @@ class MultiplayerAssetPackTests(unittest.TestCase):
 
     def test_campaign_collects_images_across_missions_and_requires_destination(self):
         self.write("scenarios/campaign/example/scenario.toml",
-                   b"version = 8\n[[mission]]\n[mission.zombies.homes]\nspawn_density='yards.png'\n"
+                   b"version = 9\n[[mission]]\n[mission.zombies.homes]\nspawn_density='yards.png'\n"
                    b"[[mission]]\n[mission.zombies.walkers]\nspawn_density='yards.png'\n"
                    b"destination_density='../../density/tracks.png'\n")
         yards = self.write("scenarios/campaign/example/yards.png", b"yards")

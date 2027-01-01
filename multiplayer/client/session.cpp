@@ -1403,21 +1403,18 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             arenaRecord.reset();
                         }
                     }
-                    bool inventoryIdle = !p.inventoryDragging && in.inventoryActions.empty() && p.resolved >= lastInventoryCommand;
+                    bool localInventoryIdle = in.inventoryActions.empty() && p.resolved >= lastInventoryCommand;
 #ifdef MP_GRAPHICS
-                    inventoryIdle = inventoryIdle && (!in.hud || !in.hud->inventoryDragging());
+                    localInventoryIdle = localInventoryIdle && (!in.hud || !in.hud->inventoryDragging());
 #endif
-                    if (inventory && inventoryIdle && p.inventoryState) {
-                        bool layoutChanged = false;
-                        if (!multiplayer::applyInventory(*inventory, scene.initialInventory, *p.inventoryState, &layoutChanged))
-                            throw std::runtime_error("Invalid authoritative inventory");
-                        multiplayer::applyGround(*scene.groundItems, scene.initialInventory, snapshot->groundItems);
-                        multiplayer::applyCarriedWeapons(inventoryWeapons, *inventory, p);
+                    bool layoutChanged = false;
+                    if (inventory && snapshots.applyOwnerInventory(scene, p, *inventory, inventoryWeapons,
+                                                                   localInventoryIdle, layoutChanged)) {
 #ifdef MP_GRAPHICS
                         in.actions = viewer::actionShortcuts(*inventory);
                         if (layoutChanged && in.hud) in.hud->refreshInventoryLayout();
 #endif
-                    } else if (inventory) multiplayer::applyInventoryQuantities(*inventory, p);
+                    }
                     if (!ready) {
 #ifdef MP_GRAPHICS
                         if (log) log->record("first player state tick=" + std::to_string(snapshot->tick));

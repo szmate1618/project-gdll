@@ -4,6 +4,9 @@
 #include "zombie_replication_fixture.hpp"
 #include "session_settings.hpp"
 #include "inventory_state.hpp"
+#include "campaign_checkpoint.hpp"
+#include "starting_items.hpp"
+#include "simulation_clock.hpp"
 #include "house_navigation.hpp"
 #include "player_fall_pose.hpp"
 #include "physics_scene.hpp"
@@ -33,6 +36,61 @@ void house(multiplayer::Scene& scene, const std::string& name = "building_render
     scene.collision = std::make_unique<viewer::CollisionWorld>(scene.model, std::vector<viewer::TrunkCollider>{}, scene.doors.get());
     scene.floorplans = std::make_unique<viewer::FloorplanLayer>(scene.model, *scene.doors, *scene.collision);
     scene.spawnEye = {0, 1.7f, 8};
+}
+void splitNailReturn(const multiplayer::Options& options) {
+    multiplayer::Scene scene(options);
+    house(scene);
+    auto& ground=*scene.groundItems;
+    auto& floors=*scene.floorplans;
+    auto inventory=scene.initialInventory;
+    auto weapons=scene.initialWeapons;
+    ground.instances().issueLoadout(inventory,weapons);
+    const auto ids=multiplayer::test::startingItems(scene.initialInventory,inventory);
+    const auto source=ids.at("nails");
+    // Free a faster cell. Ordinary pickup would start a second stack there.
+    viewer::InventoryDrag drag(inventory);
+    require(drag.pickUp(ids.at("bandages")) && drag.release(),"Could not free the top backpack cell");
+    viewer::Camera camera;
+    camera.setPosition({3,1.3f,-3});
+    camera.setOrientation(-90,0);
+    floors.loadRequired({camera.position()});
+    viewer::PhysicsScene physics(scene.physics,*scene.collision,scene.model.boundsMin,scene.model.boundsMax);
+    viewer::HandInventory hand(inventory);
+    viewer::PlayerInteraction action;
+    action.setCraftingMode(true,&ground);
+    require(hand.begin(source,true),"Could not split a crafting nail");
+    hand.update(0,camera,action,*scene.boxes,ground,weapons,*scene.collision);
+    action.endCraftingDrag(camera);
+    require(hand.finishCraftingPlacement(action,ground,weapons) && inventory.quantity(source)==19,
+            "The loose nail must leave the original stack in storage");
+    const auto nail=ground.poses().at(0).entry;
+    action.setCraftingMode(false);
+    require(action.grip(camera,*scene.boxes,*ground.prop(nail.id)),"Could not release the nail to physics");
+    action.cancel();
+    for (int tick=0;tick<600 && ground.count();++tick) {
+        viewer::SimulationClock::instance().advance(multiplayer::tickSeconds);
+        ground.prepare(physics,scene.doors.get());
+        scene.physics->step(multiplayer::tickSeconds);
+        viewer::InteriorObjects::stream(floors,ground,*scene.boxes,scene.initialInventory,{},{});
+    }
+    require(!ground.count() && ground.totalCount()==1,"Settled nail did not unload with the room");
+    multiplayer::CampaignCheckpoint save;
+    save.ground=multiplayer::captureAllGround(ground);
+    save.operators["owner"].inventory=multiplayer::captureInventory(inventory,&weapons);
+    const auto loaded=multiplayer::decodeCheckpoint(multiplayer::encodeCheckpoint(save));
+    floors.loadRequired({camera.position()});
+    viewer::InteriorObjects::activate(floors,ground,*scene.boxes,scene.initialInventory);
+    require(ground.poses().at(0).entry.sourceStack==source,"Room streaming lost the original nail stack");
+
+    ground.clear();
+    ground.restore(scene.initialInventory,floors,loaded.ground);
+    require(multiplayer::applyInventory(inventory,scene.initialInventory,loaded.operators.at("owner").inventory),
+            "Could not reload the owner's nail stack");
+    action.setCraftingMode(true,&ground);
+    const auto prop=ground.prop(nail.id);
+    require(prop && action.grip(camera,*scene.boxes,*prop) && hand.store(action,ground,weapons) &&
+            !ground.count() && inventory.quantity(source)==20 && !inventory.owns(nail.item.id()),
+            "Returning a reloaded nail must refill its original stack despite the faster empty cell");
 }
 void fallenOperator(multiplayer::Scene& scene) {
     house(scene);
@@ -643,6 +701,7 @@ int main(int argc, char** argv) {
         midnightEncounter(server);
         playerHouseMembership(server);
         playerScentEmission(server);
+        splitNailReturn(options);
         std::cout << "Independent multiplayer floorplan and stable door playback tests passed\n";
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

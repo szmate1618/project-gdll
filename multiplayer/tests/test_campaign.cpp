@@ -38,19 +38,13 @@ template<class F> void rejects(F action) {
     bool failed=false; try { action(); } catch (const std::exception&) { failed=true; }
     require(failed,"Invalid campaign input accepted");
 }
-void checkpointSupplies() {
-    CampaignCheckpoint state;
-    state.collected=std::uint64_t{1}<<35;
-    auto encoded=encodeCheckpoint(state);
-    require(decodeCheckpoint(encoded).collected==state.collected,"Lost the last yard pickup");
+void checkpointVersions() {
     for (unsigned version=1;version<=checkpointVersion+1;++version) {
         if (version==checkpointVersion) continue;
         auto invalid=encodeCheckpoint({});
         invalid[0]=version;
         rejects([&] { decodeCheckpoint(invalid); });
     }
-    state.collected=std::uint64_t{1}<<36;
-    rejects([&] { encodeCheckpoint(state); });
 }
 void checkpointWindows() {
     CampaignCheckpoint state;
@@ -147,12 +141,12 @@ void saveManagement(const std::filesystem::path& base) {
     const auto old=saves.create("Other group");
     CampaignCheckpoint field,reset;
     field.fingerprint=reset.fingerprint="fixture";
-    field.collected=std::uint64_t{1}<<35;
-    reset.collected=3;
+    field.elapsedTicks=54321;
+    reset.elapsedTicks=123;
     saves.checkpoint(old,encodeCheckpoint(field),encodeCheckpoint(reset),false);
     const auto roundTrip=saves.rename(old.id,"Renamed while held");
-    require(decodeCheckpoint(roundTrip.checkpoint).collected==field.collected &&
-            decodeCheckpoint(roundTrip.baseline).collected==reset.collected,
+    require(decodeCheckpoint(roundTrip.checkpoint).elapsedTicks==field.elapsedTicks &&
+            decodeCheckpoint(roundTrip.baseline).elapsedTicks==reset.elapsedTicks,
         "Editing the header changed the saved world or reset point");
     const auto legacyFile=directory/"runs/legacy.json";
     std::ofstream(legacyFile) << R"({"schema":"godollo.campaign-run","version":3})";
@@ -1575,7 +1569,7 @@ int main(int argc,char** argv) {
             return 0;
         }
         checkpointHealth();
-        checkpointSupplies();
+        checkpointVersions();
         checkpointWindows();
         saveManagement(argv[2]);
         CampaignSaves saves(argv[2]);
@@ -1838,13 +1832,14 @@ int main(int argc,char** argv) {
             const auto& smg=supplies.at("submachine_gun").at(0);
             auto truck=scene.vehicles->pose(0);
             const auto hq=supply.extraction;
-            require(hq!=extract && world.missionStatus(a).objective.find("20/36")!=std::string::npos,
-                "The truck needs its own destination and an optional tally");
+            const auto truckObjective=world.missionStatus(a).objective;
+            require(hq!=extract && truckObjective=="Return truck to field HQ   /   0/2 home",
+                "The objective must show the truck destination and team progress");
             // Have the second operator keep a medical stack for the Basilica.
             auto& friendPlayer=players.at(b);
             const auto yard=scene.groundItems->poses();
             for (const auto& pose:yard) {
-                if (!pose.entry.item.hasTag("campaign_supply_35")) continue;
+                if (pose.entry.item.prototype()!="advanced_bandage" || pose.entry.quantity!=6) continue;
                 // Supplies can settle off-center, putting the approach inside the loose lid.
                 friendPlayer.controller.teleport(besideCrate(scene,supplyCrate(yard,pose.body.center).body.center));
                 const auto place=viewer::pickupPlacement(friendPlayer.inventory,pose.entry.item,pose.entry.quantity);
@@ -1852,8 +1847,8 @@ int main(int argc,char** argv) {
                     *place,friendPlayer.controller.feet()),"Could not take dressing packs from the fenced yard");
             }
             world.step();
-            require(world.missionStatus(a).objective.find("21/36")!=std::string::npos,
-                "The mission did not credit another operator's yard pickup");
+            require(friendPlayer.inventory.hasTag("advanced_bandage") && world.missionStatus(a).objective==truckObjective,
+                "Taking yard supplies must affect the operator's inventory without changing the objective");
             const auto displacement=hq+glm::vec3(0,1,0)-truck.chassis.center;
             truck.chassis.center+=displacement;
             for (auto& wheel:truck.wheels) wheel[3]+=glm::vec4(displacement,0);

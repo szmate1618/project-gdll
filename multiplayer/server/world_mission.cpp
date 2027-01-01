@@ -320,7 +320,7 @@ void World::updateMission() {
             withdraw(id);
             continue;
         }
-        participants.push_back({player.controller.feet(),player.vitals.health()>0,&player.inventory});
+        participants.push_back({player.controller.feet(),player.vitals.health()>0});
     }
     if (!campaign_) {
         if (participants.empty()) returnToBriefing("The mission team left. Ready up to start again.");

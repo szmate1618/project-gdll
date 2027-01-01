@@ -1246,7 +1246,7 @@ group starts resting. On natural completion it checks remaining injuries for
 splints and at most one additional dose. Guards joining sleep later get their
 own check at that point.
 
-Live snapshots and campaign checkpoint version 11 preserve the strength and
+Live snapshots and campaign checkpoint version 12 preserve the strength and
 remaining duration of each active dose independently.
 
 Once everyone agrees, sleepers see a black screen with the remaining time
