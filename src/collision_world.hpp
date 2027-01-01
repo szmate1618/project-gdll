@@ -149,7 +149,7 @@ struct CollisionStats {
 };
 
 // First rejecting test in query order, not necessarily the nearest surface.
-enum class SightBarrier { clear, invalid, interior, geometry, trunk, window, door, prop, shrub, crop };
+enum class SightBarrier { clear, invalid, interior, geometry, trunk, window, door, prop, shrub, crop, vehicle };
 
 // Static scene BVHs and live door contacts use rendering's transformed, Y-up
 // meters. All query capsules denote feet. A supplied door layer must outlive
@@ -230,8 +230,8 @@ public:
     // capsules. Double-sided geometry blocks sight; foliage does not. Ignore
     // the first/last millimeter so a target's supporting ground is not a wall.
     bool lineOfSight(glm::vec3 origin, glm::vec3 target) const;
-    // Zombie vision also respects shrubs and mapped plants. Solid queries above
-    // remain suitable for weapons, blasts and interaction through vegetation.
+    // Zombie vision also respects shrubs, mapped plants and vehicle bodywork.
+    // Vehicle glass is transparent here. Weapons use their own panel tests.
     bool perceptionLineOfSight(glm::vec3 origin, glm::vec3 target) const;
     SightBarrier perceptionBarrier(glm::vec3 origin, glm::vec3 target) const;
     // Owns an immutable cover index prepared from shared shrub cards/textures.

@@ -2641,6 +2641,14 @@ When mapped plants are enabled, zombies also check individual scrub bushes,
 hedges, reeds and planted rows. Gaps and the height of each plant matter.
 All this cover remains passable and allows bullets, melee contacts and blasts through.
 
+Parked and moving vehicles block zombie sight at the bodywork, roof,
+pillars and metal parts of doors and hatches. Each sight ray passes through
+glass, whether intact, lowered or broken. It can reach a seated occupant
+or pass through two aligned windows to a player on foot. A far door or
+pillar can still block it. Opening a door moves its cover with it.
+These checks use the [fitted vehicle panels](../src/vehicle_panel_query.cpp)
+independently of rendering. Bullets still hit intact glass.
+
 Each zombie accumulates suspicion for one player at a time. Changing players
 resets it. The first glimpse establishes the sample time. Continued exposure
 adds points per simulated second, up to 100.

@@ -596,6 +596,8 @@ void campaignCalendar(const Options& options,const std::filesystem::path& direct
                 "Reset did not restore the original storm independently of the session clock");
     }
 }
+void boardBasilicaTruck(Scene& scene,World& world,std::uint32_t id,std::size_t seat);
+
 void traceEncounter(const std::filesystem::path& map, const std::filesystem::path& directory) {
     Options options;
     options.map = map;
@@ -651,6 +653,23 @@ void traceEncounter(const std::filesystem::path& map, const std::filesystem::pat
     world.step();
     require(!b.perceptionSuspended && b.awareness.previous == viewer::ZombieSight::none && b.target.x == -5,
             "Nearby cover must hide the whole rig on reentry");
+
+    // Board as in the supply run and look through the windshield at the seated rig.
+    zombies.setInteriorSleeping(0,true);
+    zombies.setInteriorSleeping(1,true);
+    auto& cars=*scene.vehicles;
+    std::size_t truck=0;
+    while (truck<cars.typeCount() && cars.typeConfig(truck).id!="japanese_kei_truck_1990s") ++truck;
+    require(truck<cars.typeCount() && !cars.count(),"Expected the campaign truck type and no parked vehicles");
+    cars.add({30,viewer::vehiclePivotHeight,0},0,truck);
+    boardBasilicaTruck(scene,world,host,0);
+    cars.movePanel(0,viewer::VehiclePart::FrontLeft,0);
+    zombies.respawnZombie(2,glm::translate(glm::mat4(1),glm::vec3(30,0,-8)));
+    world.step();
+    const auto* observer=zombies.behaviors.find(2);
+    require(observer && observer->sight==viewer::ZombieSight::partial &&
+            observer->state==viewer::ZombieState::investigating,
+            "The cab should hide part of the driver and prevent immediate full recognition");
 }
 
 void furnishedStarts(const Options& options,const std::filesystem::path& directory,bool actualMap) {

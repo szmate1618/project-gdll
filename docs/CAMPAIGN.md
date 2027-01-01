@@ -525,7 +525,9 @@ report to inspect its timeline, for example
   scheduled check of the selected player. `reason` distinguishes a range,
   field-of-view or water rejection from an actual ray test. Ray columns
   report the first rejecting test in query order. `geometry` includes static
-  buildings and ground, `interior` covers streamed interiors. Empty rays were skipped.
+  buildings and ground, `interior` covers streamed interiors and `vehicle`
+  marks opaque bodywork or a moving panel. Car glass lets sight through.
+  Empty rays were skipped.
 - In version 2 recordings, `observed` is the raw result across head, chest,
   pelvis and, when needed within 30 m, both shoulders and knees. `awareness`
   is the zombie's [suspicion from 0 to 100](VIEWER.md#zombie-vision-and-pursuit).

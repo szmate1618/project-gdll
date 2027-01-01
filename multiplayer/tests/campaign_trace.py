@@ -48,10 +48,14 @@ def main():
         assert any(row["suspended"] == "1" and float(row["target_z"]) == 80 for row in actor)
         assert all(covered[key] == "trunk" for key in
                    ("head", "chest", "pelvis", "left_shoulder", "right_shoulder", "left_knee", "right_knee"))
+        driver, = [row for row in rows if row["zombie"] == "2" and row["event"] == "sight"]
+        assert driver["observed"] == driver["sight"] == "partial" and driver["state"] == "investigating"
+        assert driver["head"] == driver["chest"] == "clear"
+        assert driver["pelvis"] == driver["left_knee"] == driver["right_knee"] == "vehicle"
         summary = subprocess.check_output([sys.executable, tool, directory], text=True)
         assert "0 at least 50 m" in summary and "Reacquisitions  1" in summary and "WARNING" not in summary
         assert "1.80s from" in summary and "Partial chase refreshes  0" in summary
-        assert "Partial sightings  1    Without target update  1" in summary
+        assert "Partial sightings  2    Without target update  1" in summary
         timeline = subprocess.check_output([sys.executable, tool, path, "--zombie", "0"], text=True)
         assert "head=trunk" in timeline and "suspended" in timeline and "Z1 " not in timeline
         assert "observed=partial" in timeline and "awareness=80.000" in timeline and "right_knee=trunk" in timeline

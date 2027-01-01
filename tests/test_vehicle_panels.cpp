@@ -97,9 +97,32 @@ void catalog(const VehicleConfig& type) {
         const auto center=a.point(.5f,.5f)+V(0,vehiclePivotHeight,0);
         const auto hit=c.cars.panelHit(center+a.normal()*.14f,-a.normal(),.25f);
         require(hit && hit->part==a.part,name+" cannot target pane "+std::to_string(partIndex(a.part)));
+        const auto across=a.normal()*.24f;
+        for (const float height:{.1f,.5f,.9f}) {
+            const auto glass=a.point(.5f,height)+V(0,vehiclePivotHeight,0);
+            require(c.world.perceptionLineOfSight(glass-across,glass+across),
+                    name+" glass blocked sight at pane "+std::to_string(partIndex(a.part)));
+        }
+        if (a.part==Part::LeftGlass) {
+            const V outside(6,0,0);
+            require(c.world.perceptionLineOfSight(center-outside,center+outside),
+                    name+" aligned cab windows blocked sight across the vehicle");
+        }
         ++panes;
     }
     require(panes>=(name=="ural_4320"?4u:6u),name+" missing cab windows");
+    if (name=="japanese_kei_truck_1990s") {
+        // The rear sill is 1.17 m above the road. Its lower edge must
+        // still hide a crouched player behind the bed through the windshield.
+        const auto acrossRear=[&](float y) {
+            return c.world.perceptionLineOfSight({.2f,y,0},{.2f,y,-.8f});
+        };
+        require(acrossRear(1.19f) && !acrossRear(1.15f),"Rear glass leaked sight below the sill");
+        const V eyes(.2f,1.65f,-10);
+        require(!c.world.perceptionLineOfSight(eyes,{.2f,1,2.2f}) &&
+                c.world.perceptionLineOfSight(eyes,{.2f,1.35f,2.2f}),
+                "A player behind the truck should be able to duck out of sight");
+    }
     require((layout.hinges[4].radians>0)==!type.cabin.has_value(),name+" unexpected luggage lid");
     for (unsigned i=0;i<5;++i) if (layout.hinges[i].radians>0) {
         const auto& h=layout.hinges[i];
@@ -111,6 +134,56 @@ void catalog(const VehicleConfig& type) {
             require(std::abs(open.x)>std::abs(h.pivot.x)+.4f,name+" door opened inwards");
         }
     }
+}
+void vehicleCover(const VehicleConfig& type) {
+    Car c(type);
+    const V left(-2,1.14f,0), right(2,1.14f,0), driver=vehicleSeat(c.cars,0,0);
+    require(c.world.perceptionLineOfSight(left,driver) && c.world.perceptionLineOfSight(left,right) &&
+            !c.world.clearShot(left,driver),"Seeing the driver through glass must leave the window solid to bullets");
+    require(c.world.perceptionLineOfSight({-1.3f,1.65f,0},{-.36f,.79f,0}),
+            "The join between the upper and lower hulls hid a lap visible through the window");
+    const auto covered=[&](V a,V b) {
+        return c.world.perceptionBarrier(a,b)==SightBarrier::vehicle &&
+               c.world.perceptionBarrier(b,a)==SightBarrier::vehicle;
+    };
+    require(covered(driver,driver+V(0,2,0)) && covered({0,2,-1.7f},{0,.5f,-1.7f}),
+            "Roof or bonnet failed to block sight");
+    require(covered({-2,.75f,0},{2,1.92f,0}) && covered({-2,1.6f,0},{2,.25f,0}) &&
+            covered({-2,1.14f,-.57f},{2,1.14f,1.23f}),
+            "A near window exposed the far roof, door or pillar");
+    c.cars.movePanel(0,Part::LeftGlass,128);
+    require(c.cars.breakPane(0,Part::RightGlass) && c.world.perceptionLineOfSight(left,right),
+            "Lowered and broken glass must stay transparent");
+    const V outside(-1.3f,.75f,0), inside(-.4f,.75f,0);
+    require(covered(outside,inside) && c.world.lineOfSight(outside,inside),
+            "Closed door must hide the lower body without changing interaction rays");
+    c.cars.movePanel(0,Part::FrontLeft,255);
+    require(c.world.perceptionLineOfSight(outside,inside) && covered(outside,{2,.75f,0}),
+            "Opening the near door should expose only the cabin");
+    const auto& layout=c.cars.panelLayout(0);
+    for (const auto& a:layout.areas) {
+        if (a.hinge!=Part::FrontLeft) continue;
+        const auto leaf=layout.posed(a,c.cars.panels(0));
+        const auto center=leaf.point(.5f,.5f)+V(0,vehiclePivotHeight,0);
+        const auto across=leaf.normal()*.12f;
+        if (a.part==Part::LeftGlass)
+            require(c.world.perceptionLineOfSight(center-across,center+across),"Open door glass blocked sight");
+        if (a.part==Part::FrontLeft && a.base.y<0)
+            require(covered(center-across,center+across),"Open door metal lost its cover");
+    }
+    c.cars.movePanel(0,Part::FrontLeft,0);
+    require(covered(outside,inside),"Reclosing the door did not restore cover");
+    const auto other=c.cars.add({4,vehiclePivotHeight+.5f,0},glm::radians(25.f));
+    const V far(8,1.14f,0);
+    require(covered(left,far) && c.world.perceptionLineOfSight(left,right),
+            "Sight through two panes must still stop at another car within the segment");
+    c.cars.setDriven(other,true);
+    auto pose=c.cars.pose(other);
+    pose.chassis.center.z+=6;
+    for (auto& wheel:pose.wheels) wheel[3].z+=6;
+    c.cars.setPose(other,pose,{});
+    require(c.world.perceptionLineOfSight(left,far) && !c.cars.simulating(0),
+            "Moving a car left stale cover or woke the parked car");
 }
 void walkThrough(const VehicleConfig& type, std::size_t seat) {
     Car c(type);
@@ -642,6 +715,7 @@ int main(int argc,char** argv) {
         }
         const auto car=std::find_if(types.begin(),types.end(),[](const auto& type){return type.id=="toyota_corolla_1999";});
         require(car!=types.end(),"Missing test vehicle");
+        vehicleCover(*car);
         doorImpact(*car);
         intent(*car);
         driverControls(*car);

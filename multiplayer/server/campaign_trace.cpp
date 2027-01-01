@@ -68,7 +68,7 @@ void writeRow(std::ostream& out, const Row& row) {
     static constexpr const char* states[] = {"idle","looking","investigating","chasing","attacking","hiding",
                                              "midnight","houseInvestigating","searching"};
     static constexpr const char* sights[] = {"none","partial","full"};
-    static constexpr const char* barriers[] = {"clear","invalid","interior","geometry","trunk","window","door","prop","shrub","crop"};
+    static constexpr const char* barriers[] = {"clear","invalid","interior","geometry","trunk","window","door","prop","shrub","crop","vehicle"};
     static constexpr const char* noises[] = {"generic","footstep","landing","rustle","dryRustle","twigSnap",
                                              "doorSlam","doorBreak","zombieImpact","splash"};
     const auto point = [&](glm::vec3 p) { out << p.x << ',' << p.y << ',' << p.z; };

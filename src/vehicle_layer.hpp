@@ -77,6 +77,8 @@ public:
     // Only the inside window control targets the fully raised pane footprint.
     std::optional<VehiclePanelHit> panelHit(glm::vec3 origin, glm::vec3 direction, float reach,
                                             std::optional<std::size_t> raisedGlassCar = {}) const;
+    // World-space segment. Look through glass and openings on both sides of the cabin.
+    bool blocksSight(glm::vec3 origin, glm::vec3 target) const;
     void movePanel(std::size_t car, VehiclePart part, std::uint8_t travel);
     bool breakPane(std::size_t car, VehiclePart part);
     // Replicated rigid poses. World velocity at the centre of mass (m/s)

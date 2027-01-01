@@ -985,6 +985,7 @@ SightBarrier CollisionWorld::perceptionBarrier(glm::vec3 origin, glm::vec3 targe
     if (solid != SightBarrier::clear) return solid;
     if (impl_->shrubs && impl_->shrubs->blocksSight(origin, target)) return SightBarrier::shrub;
     if (impl_->crops && impl_->crops->blocksSight(origin, target)) return SightBarrier::crop;
+    if (impl_->vehicles && impl_->vehicles->blocksSight(origin, target)) return SightBarrier::vehicle;
     return SightBarrier::clear;
 }
 
