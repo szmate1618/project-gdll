@@ -425,6 +425,18 @@ Measure startup, first-frame work and steady frames separately.
 
 ## 14. Continue optimizing OpenGL tree and material shaders
 
+- [ ] **Start shader warmup in the game menu to shorten mission loading.**
+  After the [first menu frame](../multiplayer/client/menu.cpp), compile and
+  link common [shader programs](../src/shader_program.cpp) in the background
+  alongside map preloading. Test reuse across [sessions](../multiplayer/client/session.cpp)
+  and fall back to normal compilation on an immediate start or an unavailable
+  shared GL context. Keep [hidden draws with real meshes](../src/renderer_warmup.cpp)
+  for driver work deferred until first use.
+  On Gödöllő with a Radeon 660M, program creation took 3.25 s with an empty
+  driver cache and 0.08–0.12 s with a populated cache. A prototype moved 47
+  of 82 links earlier, but time to spawn did not reliably improve. Repeat
+  paired cold and warm runs. Measure time to an interactive menu, menu frame
+  times, mission selection to spawn and first-use stalls separately.
 - [ ] **Resolve the town result from the [daylight tree trials](../docs/benchmarks/daylight-tree-weather-2026-12-30.md).**
   The player moved only 1.44 m and background builds overlapped the runs.
   Repeat paired [fixed-step walks](../docs/BENCHMARKS.md#first-person-gameplay-walk)
