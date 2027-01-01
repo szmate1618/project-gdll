@@ -8,6 +8,19 @@ Their runtime libraries and a working audio session are needed for audible outpu
 If the output device cannot be opened, the viewer reports that audio is disabled
 and continues running.
 
+Playback stays on when you switch to another application. Minimizing the game
+or locking the desktop pauses the playback device. Both the session and the
+window must be back before audio resumes. The menu keeps its rain playhead.
+Gameplay continues during the pause, so the client drops old one-shot effects,
+thunder and voice packets. Microphone capture still requires focus.
+
+The client and viewer check the desktop lock state independently of drawing
+every 250 ms. Linux uses the [logind session's LockedHint](https://man7.org/linux/man-pages/man5/org.freedesktop.login1.5.html)
+through the host's optional libsystemd. Windows uses the
+[current session flags](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ns-wtsapi32-wtsinfoex_level1_w).
+If lock detection is unavailable at startup, minimizing still works. A failed
+check after a confirmed lock keeps audio suspended until an unlock is reported.
+
 ```bash
 cmake -S . -B build
 cmake --build build -j4
@@ -206,12 +219,13 @@ files produce a diagnostic and disable only that sound.
 
 Short effects are decoded and uploaded once at startup. Repeated footsteps,
 shots, and zombie calls share their preloaded buffers; playback does not reopen
-those files. Wind and rain decode in chunks during playback. Each stream has
-four 4096-frame buffers, about 64 KiB of queued PCM for stereo. Memory does not
-grow with the recording's duration. Finished buffers are refilled during app
-updates, including while minimized; a completely drained queue restarts after
-a stall. Reads run on the app thread, so use local files. Disk stalls can cause
-an audible gap. OpenAL mixes asynchronously.
+those files. Wind and rain recordings up to 3 MiB of decoded PCM each use one
+looping OpenAL buffer per recording. This covers both packaged tracks and
+keeps playback continuous when a window stops drawing. Larger replacement
+recordings stream through four 4096-frame buffers each, about 64 KiB for
+stereo. The app refills them during updates and restarts a drained queue.
+At 24 kHz that queue holds about 683 ms of audio. A longer frame or disk
+stall can cause an audible gap with these larger files.
 
 ### Water
 
@@ -652,8 +666,9 @@ ctest --test-dir build -R '^multiplayer_(sounds|client_audio|game_sessions|clien
 
 The backend tests use OpenAL Soft's **null output**, so no audio device or display
 is required. They check camera coordinates/orientation, fixed voice limits,
-nearby priority, HRTF initialization, preload reuse, bounded streaming and restart
-after underrun. The radio test uses OpenAL Soft loopback to check stereo direction,
+nearby priority, HRTF initialization, preload reuse, pause and resume across
+overlapping lock and minimize events, continuous short loops and bounded streaming
+after an underrun. The radio test uses OpenAL Soft loopback to check stereo direction,
 window muffling, and synchronization on a late join. The rain test measures low and high
 tones while entering and leaving shelter. It also checks the four thunder
 recordings, arrival timing, shelter gain and cleanup. A separate process tests fallback
@@ -669,6 +684,7 @@ or asset quality.
 - `src/audio_wave.hpp/.cpp`: PCM16 parsing and incremental reading.
 - `src/audio.hpp/.cpp`: OpenAL device/context lifetime, preloaded buffers, sources,
   listener, voice priority, and streaming queues.
+- `src/audio_suspension.hpp/.cpp` monitors the desktop lock and controls device suspension.
 - `src/weather_shelter.hpp/.cpp` controls rain and thunder gain and treble at doorways.
 - `src/thunder_audio.hpp/.cpp` schedules and plays thunder from local lightning.
 - `src/vehicle_radio.hpp/.cpp` selects cabin and nearby dashboard sources.

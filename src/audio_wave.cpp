@@ -76,7 +76,7 @@ std::vector<std::int16_t> AudioWave::read(std::size_t frames, bool loop) {
     if (frames > std::numeric_limits<std::size_t>::max() / (2 * channels_))
         throw std::length_error("Audio read is too large");
     const auto requested = frames * 2 * channels_;
-    // Callers bound this to a short effect or one streaming buffer.
+    // Callers bound this to one effect, short loop or streaming buffer.
     const auto bytes = loop ? requested : std::min<std::uint64_t>(requested, remainingBytes_);
     std::vector<std::int16_t> samples(static_cast<std::size_t>(bytes / 2));
     std::array<unsigned char, 8192> scratch{};

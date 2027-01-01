@@ -8,7 +8,7 @@
 namespace viewer {
 
 // Seekable RIFF/WAVE PCM16 decoder. Frames contain one sample per channel.
-// Owns its file; reading ambience never allocates the complete recording.
+// Owns its file. Callers bound each read by their playback buffer budget.
 class AudioWave {
 public:
     explicit AudioWave(const std::filesystem::path& path);

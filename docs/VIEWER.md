@@ -645,8 +645,9 @@ contains game volume.
 
 Switching to another application releases the mouse and cancels held actions.
 Returning restores mouse look or the free cursor, whichever was active.
-An unfocused window keeps its usual frame rate. Minimizing the window stops
-drawing and limits the loop to 60 Hz while simulation and audio continue.
+An unfocused window keeps its usual frame rate and sound. Minimizing the
+window stops drawing and limits the loop to 60 Hz while simulation continues.
+[Audio playback](AUDIO.md) pauses while minimized or while the desktop is locked.
 
 **Display mode** switches live between **Windowed**, **Maximized** (the default)
 and **Fullscreen**. Fullscreen attaches the existing GLFW window to the monitor

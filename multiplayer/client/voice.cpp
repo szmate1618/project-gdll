@@ -73,6 +73,10 @@ struct ClientVoice::Impl {
 };
 ClientVoice::ClientVoice(bool enabled) : impl_(std::make_unique<Impl>(enabled)) {}
 ClientVoice::~ClientVoice() = default;
+void ClientVoice::suspend() {
+    if (impl_->capturing) impl_->stopCapture();
+    impl_->speakers.clear();
+}
 void ClientVoice::action(viewer::VoiceAction action) {
     auto& v = *impl_;
     if (action == viewer::VoiceAction::ToggleMute) v.muted = !v.muted;

@@ -752,6 +752,8 @@ struct Graphics {
         viewer::AudioOptions audioOptions;
         audioOptions.directory = multiplayer::audioDirectory();
         audioOptions.enabled = options.audio;
+        if (options.audio) audioOptions.sessionLocked = viewer::desktopSessionLock();
+        audioOptions.minimized = glfwGetWindowAttrib(window, GLFW_ICONIFIED) != 0;
         audioOptions.gain = options.audioSettings.volume;
         audioOptions.rain = weather.rain;
         if (weather.rain || weather.changing) {
@@ -1152,6 +1154,13 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
             }
         }
 #ifdef MP_GRAPHICS
+        if (graphics.audio) {
+            // Loading and reconnection temporarily give the menu the callbacks.
+            const bool minimized = waiting && feedback ?
+                glfwGetWindowAttrib(graphics.window, GLFW_ICONIFIED) != 0 : in.minimized;
+            if (minimized || graphics.audio->suspended()) graphics.voice->suspend();
+            graphics.audio->updateWindow(minimized);
+        }
         const auto simulationStart = Clock::now();
 #endif
         const auto messages = network.receive();
@@ -1244,7 +1253,8 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
 #ifdef MP_GRAPHICS
                 const auto known = std::find_if(voiceRoster.players.begin(), voiceRoster.players.end(),
                     [&](const auto& player) { return player.player == voice->player && player.player != self; });
-                if (graphics.voice && known != voiceRoster.players.end()) graphics.voice->receive(*voice, now);
+                if (graphics.voice && !graphics.audio->suspended() && known != voiceRoster.players.end())
+                    graphics.voice->receive(*voice, now);
 #else
                 (void)voice;
 #endif
@@ -1568,7 +1578,7 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
         if (graphics.voice) {
             const bool focused = glfwGetWindowAttrib(graphics.window, GLFW_FOCUSED) != 0;
             const auto packets = graphics.voice->update(graphics.preferences.audio.voice, now, self != 0,
-                focused && !in.reporting(), in.talkHeld || in.mouseTalkHeld,
+                focused && !graphics.audio->suspended() && !in.reporting(), in.talkHeld || in.mouseTalkHeld,
                 in.hudScreen == viewer::HudScreen::Settings && graphics.hud->testingMicrophone());
             for (const auto& packet : packets) network.send(connection, packet, false);
         }

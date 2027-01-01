@@ -12,6 +12,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import wave
 
 from zombie_loopback import write_glb
 
@@ -112,6 +113,11 @@ def check_credits(package):
     for name in ("rain.wav", "wind.wav", "thunder_distant.wav", "thunder_distant2.wav"):
         if not (package / "assets/audio" / name).is_file():
             raise RuntimeError("Package is missing title ambience " + name)
+    for name in ("rain.wav", "wind.wav"):
+        with wave.open(str(package / "assets/audio" / name), "rb") as track:
+            size = track.getnframes() * track.getnchannels() * track.getsampwidth()
+            if not 0 < size <= 3 * 1024 * 1024:
+                raise RuntimeError(f"Packaged {name} must fit the OpenAL ambience loop budget")
     for name in ("IBMPlexSans-Regular.ttf", "IBMPlexSansCondensed-Medium.ttf", "IBMPlexMono-Regular.ttf"):
         if not (package / "ui/fonts/plex" / name).is_file():
             raise RuntimeError("Package is missing bundled UI font " + name)

@@ -7,6 +7,7 @@
 #include <AL/al.h>
 #include <AL/alc.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -22,6 +23,73 @@ std::vector<std::size_t> ids(const viewer::AudioSystem& audio) {
     auto result = audio.stats().zombieEmitters;
     std::sort(result.begin(), result.end());
     return result;
+}
+
+void windowPlayback(viewer::AudioOptions options) {
+    using namespace std::chrono_literals;
+    std::atomic<bool> locked{true};
+    std::atomic<int> reports{0};
+    options.sessionLocked = [&] {
+        const auto state = locked.load();
+        ++reports;
+        return state;
+    };
+    viewer::AudioSystem audio(options);
+    const auto waitUntil = [](auto condition, const char* message) {
+        const auto end = std::chrono::steady_clock::now() + 2s;
+        while (!condition()) {
+            require(std::chrono::steady_clock::now() < end, message);
+            std::this_thread::sleep_for(10ms);
+        }
+    };
+    waitUntil([&] { return reports > 0; }, "Missing initial lock check");
+    audio.updateWindow(false);
+    require(audio.suspended(), "A visible window on a locked desktop must start silent");
+    locked = false;
+    waitUntil([&] { audio.updateWindow(false); return !audio.suspended(); }, "Unlock did not resume audio");
+
+    // A separate looping source measures the actual output clock shared by
+    // weather and voice chat, independent of AudioSystem's reported state.
+    ALuint source = 0, buffer = 0;
+    alGenSources(1, &source);
+    alGenBuffers(1, &buffer);
+    const std::vector<std::int16_t> pcm(48000, 100);
+    alBufferData(buffer, AL_FORMAT_MONO16, pcm.data(), ALsizei(pcm.size() * sizeof(pcm[0])), 48000);
+    alSourcei(source, AL_BUFFER, ALint(buffer));
+    alSourcei(source, AL_LOOPING, AL_TRUE);
+    alSourcePlay(source);
+    const auto cursor = [&] {
+        ALint frames = 0;
+        alGetSourcei(source, AL_SAMPLE_OFFSET, &frames);
+        return frames;
+    };
+    waitUntil([&] { return cursor() > 0; }, "Mixer did not start");
+    audio.playLocal(viewer::AudioEffect::pistol);
+    locked = true;
+    // No frame, focus event or app audio update while the screen locks.
+    waitUntil([&] { return audio.suspended(); }, "Lock did not pause a stalled window");
+    const auto pausedAt = cursor();
+    audio.updateWindow(false);
+    require(audio.suspended(), "Restoring the window while locked resumed playback");
+    audio.updateWindow(true);
+    audio.setGain(.35f);
+    locked = false;
+    const int afterUnlock = reports + 2;
+    waitUntil([&] { audio.updateWindow(true); return reports >= afterUnlock; }, "Unlock was not observed");
+    require(audio.suspended() && cursor() == pausedAt, "Unlock while minimized must leave the mixer paused");
+    audio.updateWindow(false);
+    require(!audio.suspended() && !audio.stats().effects, "Restore replayed stale one-shots");
+    waitUntil([&] { return cursor() != pausedAt; }, "Output remained frozen after restore");
+    ALfloat gain = 0;
+    alGetListenerf(AL_GAIN, &gain);
+    require(gain == .35f, "Resume lost the user's volume");
+    audio.updateWindow(true);
+    require(audio.suspended(), "Minimizing alone must pause playback");
+    audio.updateWindow(false);
+    require(!audio.suspended(), "Restoring an unlocked window must resume immediately");
+    alDeleteSources(1, &source);
+    alDeleteBuffers(1, &buffer);
+    require(alGetError() == AL_NO_ERROR, "Suspension caused OpenAL errors");
 }
 }
 
@@ -94,16 +162,24 @@ int main(int argc, char** argv) {
             require(audio.stats().playingStreams == 2 && indoorChecks == 1, "A shower must start sheltered rain");
             weather.rain = 1;
             audio.setWeather(weather);
-            require(indoorChecks == 1 && audio.stats().streamBuffers == 8,
+            require(indoorChecks == 1 && audio.stats().streamBuffers == 2,
                     "Changing intensity must reuse the stream and indoor filter");
             audio.setWeather({});
             audio.update();
-            require(audio.stats().playingStreams == 1 && audio.stats().streamBuffers == 4 && indoorChecks == 1,
+            require(audio.stats().playingStreams == 1 && audio.stats().streamBuffers == 1 && indoorChecks == 1,
                     "Clearing weather must release rain buffers and stop shelter work");
             audio.setWeather(weather);
             require(audio.stats().playingStreams == 2 && indoorChecks == 2, "Rain must resume after a dry spell");
-            indoorChecks = 0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(650));
+            const auto loops = audio.stats();
+            require(loops.playingStreams == 2 && loops.streamFramesRead == 48002,
+                    "Short ambience must loop without app refills, including a two-frame rain clip");
         }
+        windowPlayback(options);
+        // Exercise the bounded streaming fallback with recordings over 3 MiB.
+        for (const auto* name : {"wind.wav", "rain.wav"})
+            writeAudioFixture(options.directory / name, 2, std::vector<std::int16_t>(1600000, 100));
+        indoorChecks = 0;
         {
             viewer::AudioSystem audio(options);
             require(audio.enabled(), "OpenAL null backend must initialize without hardware");
@@ -180,7 +256,7 @@ int main(int argc, char** argv) {
             }
             const auto before = audio.stats();
             require(before.streamBuffers == 8 && before.streamFramesRead == 32768,
-                    "Two ambience files use four 4096-frame buffers each, including very short loops");
+                    "Long recordings must use four 4096-frame buffers each");
             // Longer than the entire queue at 48 kHz: exercise actual OpenAL
             // consumption, complete underrun, requeue and restart without a GPU.
             std::this_thread::sleep_for(std::chrono::milliseconds(650));

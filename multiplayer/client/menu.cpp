@@ -195,15 +195,20 @@ GameMode GameMenu::choose(const std::string& message, const Options& defaults, S
         }
         const auto weather = draw(status_);
         if (weather == MenuWeather::Silent) ambience.reset();
-        else if (defaults.audio && defaults.audioSettings.volume > 0) {
+        else if (weather == MenuWeather::NoFrame) {
+            // A minimized window keeps the context and the rain playhead.
+            if (ambience) ambience->updateWindow(glfwGetWindowAttrib(window_, GLFW_ICONIFIED) != 0);
+        } else if (defaults.audio && defaults.audioSettings.volume > 0) {
             if (!ambience) {
                 viewer::AudioOptions options;
                 options.directory = audioDirectory();
                 options.rain = true;
                 options.gain = defaults.audioSettings.volume;
+                options.sessionLocked = viewer::desktopSessionLock();
                 options.effectVoices = options.zombieVoices = 0;
                 ambience = std::make_unique<viewer::AudioSystem>(options);
             }
+            ambience->updateWindow(false);
             // Distant thunder arrives about 3.5 s after the displayed strike.
             if (weather == MenuWeather::Lightning)
                 ambience->lightning({0x80000000u | (++strike & 0xffffu), 1.f});
@@ -248,7 +253,7 @@ MenuWeather GameMenu::draw(const std::string& message, std::optional<MenuScreen>
     if (width <= 0 || height <= 0) {
         // The menu and hosting loops already wait for events between draws.
         if (screen == MenuScreen::Loading) glfwWaitEventsTimeout(1.0 / 60);
-        return MenuWeather::Silent;
+        return MenuWeather::NoFrame;
     }
     const bool depth = glIsEnabled(GL_DEPTH_TEST), cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

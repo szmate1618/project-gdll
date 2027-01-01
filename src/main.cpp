@@ -2636,6 +2636,8 @@ int run(const Options& options) {
     physicsScene.prewarmGround(app.rig.camera().position());
     app.floorplans = &floorplans;
     auto audioOptions = options.audio;
+    if (audioOptions.enabled) audioOptions.sessionLocked = viewer::desktopSessionLock();
+    audioOptions.minimized = glfwGetWindowAttrib(window.get(), GLFW_ICONIFIED) != 0;
     audioOptions.rain = options.weather.rain;
     if (options.weather.rain || options.weather.changing) {
         audioOptions.rainIndoors = [&app] {
@@ -2932,6 +2934,7 @@ int run(const Options& options) {
         }
         syncCursor(window.get(), app);
         glfwPollEvents();
+        audio.updateWindow(app.minimized);
         if (walk) walk->input(frameCount,app.rig.camera(),app.keys[GLFW_KEY_W],app.keys[GLFW_KEY_S]);
         const auto previousDistance = graphics.settings().distantScenery;
         graphics.syncDistantScenery(app.distantSceneCache);

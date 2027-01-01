@@ -24,6 +24,8 @@ public:
     void setWeather(const viewer::WeatherState& weather) { system_.setWeather(weather); }
     void lightning(const viewer::LightningStrike& strike) { system_.lightning(strike); }
     bool enabled() const { return system_.enabled(); }
+    bool suspended() const { return system_.suspended(); }
+    void updateWindow(bool minimized) { system_.updateWindow(minimized); }
     void queueRemote(const std::vector<viewer::AudioCue>& cues);
     void playWeapon(const std::vector<viewer::AudioEffect>& sounds);
     void localMovement(const viewer::FPSController& controller, const viewer::UndergrowthMotion& before,

@@ -14,6 +14,7 @@ public:
     ClientVoice(const ClientVoice&) = delete;
     ClientVoice& operator=(const ClientVoice&) = delete;
     void action(viewer::VoiceAction action);
+    void suspend(); // Discard buffered speech before the output device resumes.
     void receive(const VoicePacket& packet, double now);
     std::vector<VoicePacket> update(const viewer::VoiceSettings& settings, double now,
         bool connected, bool focused, bool talkHeld, bool testMicrophone);

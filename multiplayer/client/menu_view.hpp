@@ -9,7 +9,7 @@
 namespace multiplayer {
 class CharacterCreation;
 enum class MenuScreen { Choose, SinglePlayer, Host, Character, Settings, Loading, HostingOnly };
-enum class MenuWeather { Silent, Rain, Lightning };
+enum class MenuWeather { NoFrame, Silent, Rain, Lightning };
 enum class MenuCommand { None, SinglePlayer, Host, ContinueSinglePlayer, ContinueHost, StartHost, Join, Character, Settings, Quit, Back, Cancel };
 
 // RmlUi layout, themes and local interaction. GameMenu owns window/session work.

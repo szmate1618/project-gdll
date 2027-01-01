@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace viewer {
@@ -25,6 +26,11 @@ enum class AudioEffect {
     birdCall, birdWings, birdPass, birdImpact, splash, count
 };
 
+// A missing value means the desktop cannot report a lock state. The query
+// runs on a worker so a blocked buffer swap cannot keep playback audible.
+using SessionLockQuery = std::function<std::optional<bool>()>;
+SessionLockQuery desktopSessionLock();
+
 struct AudioOptions {
     std::filesystem::path directory;
     bool enabled = true;
@@ -36,6 +42,8 @@ struct AudioOptions {
     // Optional app-thread query, borrowed captures must outlive playback.
     // Sampled only while rain or thunder is playing.
     std::function<bool()> rainIndoors{};
+    SessionLockQuery sessionLocked{};
+    bool minimized = false;
 };
 
 struct AudioEmitter {
@@ -69,6 +77,10 @@ public:
     AudioSystem& operator=(const AudioSystem&) = delete;
     bool enabled() const;
     bool hrtfEnabled() const;
+    // Sample after window events, even when skipping the draw. Focus only
+    // affects input and microphone capture.
+    void updateWindow(bool minimized);
+    bool suspended() const;
     void setUnderwater(bool underwater);
     void setGain(float gain); // Master gain in [0, 1]; applies to all current and future playback.
     void setWeather(const WeatherState& weather);

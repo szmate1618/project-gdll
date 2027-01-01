@@ -28,6 +28,7 @@ public:
     void grabDoor(const DoorLayer& doors, std::size_t id);
     void setUnderwater(bool underwater) { audio_.setUnderwater(underwater); }
     bool enabled() const { return audio_.enabled(); }
+    void updateWindow(bool minimized) { audio_.updateWindow(minimized); }
     void setCarRadios(const CarRadioMix& mix, double seconds) { audio_.setCarRadios(mix, seconds); }
     void setSprayers(const std::vector<AudioEmitter>& active) { audio_.setSprayers(active); }
     void setHorns(const HornMix& mix) { audio_.setHorns(mix); }

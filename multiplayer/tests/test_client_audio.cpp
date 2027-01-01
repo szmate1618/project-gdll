@@ -2,8 +2,11 @@
 #include "client/sound_cues.hpp"
 #include "client/weapon_feedback.hpp"
 #include "crop_cover.hpp"
+#include "weather.hpp"
+#include <chrono>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
@@ -68,7 +71,16 @@ int main(int argc, char** argv) {
         viewer::AudioOptions settings; settings.directory = argv[2]; settings.hrtf = false;
         multiplayer::ClientAudio audio(settings);
         require(audio.enabled(), "Null audio device failed to initialize");
-        require(audio.stats().playingStreams == 1 && audio.stats().streamBuffers == 4, "Local wind ambience did not start");
+        require(audio.stats().playingStreams == 1 && audio.stats().streamBuffers == 1, "Local wind loop did not start");
+        viewer::WeatherState rain;
+        rain.rain = 1;
+        audio.setWeather(rain);
+        const auto wet = audio.stats();
+        std::this_thread::sleep_for(std::chrono::milliseconds(950));
+        require(wet.streamBuffers == 2 && audio.stats().playingStreams == 2 &&
+                    audio.stats().streamFramesRead == wet.streamFramesRead,
+                "Packaged rain and wind must survive a stalled frame without any refills");
+        audio.setWeather({});
         viewer::CarRadioMix radio;
         radio.speakers.front() = {{}, .18f, 1, true};
         audio.setCarRadios(radio, 5);

@@ -99,6 +99,12 @@ void playback() {
         voice.action(viewer::VoiceAction::ToggleDeafen);
         voice.update(settings, .14, false, true, false, false);
         require(!voice.status().deafened && voice.status().muted, "Undeafen must preserve explicit microphone mute");
+        auto speech = encoder.process(tone(5000), settings, true).front(); speech.player = 2;
+        voice.receive(speech, .14);
+        voice.update(settings, .14, true, false, false, false);
+        require(!voice.speakers(.14).empty(), "Losing focus alone must keep incoming voice");
+        voice.suspend();
+        require(voice.speakers(.14).empty() && voice.status().muted, "Suspension must discard speech and preserve mute");
         settings.mode = viewer::VoiceMode::Disabled;
         voice.update(settings, .15, false, true, false, false);
         auto packet = encoder.process(tone(5000), {}, true).front(); packet.player = 2;

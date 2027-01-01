@@ -1299,7 +1299,10 @@ Escape from confirmation goes back to the menu, then Escape resumes play.
 Losing focus releases the mouse and cancels held actions. Returning restores
 the previous cursor mode. An unfocused window keeps its normal frame rate.
 When minimized, the client skips rendering and limits its loop to 60 Hz.
-Simulation, networking and game audio continue, including in Single Player.
+Simulation and networking continue, including in Single Player.
+[Audio playback](../docs/AUDIO.md) continues when switching windows and pauses
+while the game is minimized or the desktop is locked. The same rule applies
+to the title rain. The microphone still pauses when the game loses focus.
 
 The window title shows ammo, mode, rendered FPS, GPU render time,
 CPU render time and client simulation time, refreshed about once per second.

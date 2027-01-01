@@ -354,11 +354,16 @@ add_library(viewer_undergrowth STATIC src/undergrowth.cpp)
 target_link_libraries(viewer_undergrowth PUBLIC viewer_trees viewer_noise viewer_visibility)
 viewer_warnings(viewer_undergrowth)
 
+find_package(Threads REQUIRED)
 if(GD_VIEWER)
-add_library(viewer_audio STATIC src/audio.cpp src/audio_wave.cpp src/radio_audio.cpp src/weather_shelter.cpp src/thunder_audio.cpp
+add_library(viewer_audio STATIC src/audio.cpp src/audio_suspension.cpp src/audio_wave.cpp src/radio_audio.cpp
+    src/weather_shelter.cpp src/thunder_audio.cpp
     src/impact_synthesis.cpp src/impact_audio.cpp src/bird_sounds.cpp)
 target_include_directories(viewer_audio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(viewer_audio PUBLIC glm::glm viewer_acoustics PRIVATE OpenAL::OpenAL)
+target_link_libraries(viewer_audio PUBLIC glm::glm viewer_acoustics PRIVATE OpenAL::OpenAL Threads::Threads ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(viewer_audio PRIVATE wtsapi32)
+endif()
 viewer_warnings(viewer_audio)
 
 add_library(viewer_undergrowth_audio STATIC src/undergrowth_audio.cpp)
@@ -434,7 +439,6 @@ target_link_libraries(viewer_zombies PUBLIC viewer_model viewer_collision viewer
     viewer_zombie_steering viewer_scenario_config viewer_visibility viewer_zombie_animation_buffer viewer_day_night_clock)
 target_include_directories(viewer_zombies SYSTEM PRIVATE "${tinygltf_SOURCE_DIR}")
 viewer_warnings(viewer_zombies)
-find_package(Threads REQUIRED)
 target_link_libraries(viewer_zombies PRIVATE ${GD_ZSTD} Threads::Threads)
 
 add_executable(prepare_zombie_animations EXCLUDE_FROM_ALL tools/prepare_zombie_animations.cpp)

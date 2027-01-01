@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "audio_suspension.hpp"
 #include "audio_wave.hpp"
 #include "bird_sounds.hpp"
 #include "impact_audio.hpp"
@@ -31,6 +32,7 @@ constexpr std::array<const char*, static_cast<std::size_t>(AudioEffect::punchAir
     "rustle.wav", "rustle2.wav", "rustle3.wav", "dry_rustle.wav", "dry_rustle2.wav", "twig_snap.wav",
     "window_break.wav", "horn_car.wav", "horn_ural.wav", "horn_kei.wav"};
 constexpr std::size_t streamBufferCount = 4, streamBufferFrames = 4096;
+constexpr std::size_t maxAmbienceLoopBytes = 3 * 1024 * 1024;
 
 void checkAudio(const char* operation) {
     if (const auto error = alGetError(); error != AL_NO_ERROR)
@@ -77,12 +79,34 @@ struct AudioSystem::Impl {
             if (source) alDeleteSources(1, &source);
             for (const auto buffer : buffers) if (buffer) alDeleteBuffers(1, &buffer);
         }
+        void prepare(const std::filesystem::path& path) {
+            wave = std::make_unique<AudioWave>(path);
+            // Let the mixer loop short recordings across arbitrarily long
+            // frame stalls. Keep the bounded queue for large replacement WAVs.
+            if (wave->frames() * wave->channels() * sizeof(std::int16_t) <= maxAmbienceLoopBytes) {
+                alGenBuffers(1, &buffers[0]);
+                checkAudio("Create ambience loop");
+                framesRead = wave->frames();
+                upload(buffers[0], *wave, wave->read(static_cast<std::size_t>(framesRead)));
+                alSourcei(source, AL_BUFFER, static_cast<ALint>(buffers[0]));
+                alSourcei(source, AL_LOOPING, AL_TRUE);
+                checkAudio("Attach ambience loop");
+                wave.reset();
+                return;
+            }
+            alGenBuffers(static_cast<ALsizei>(buffers.size()), buffers.data());
+            checkAudio("Create ambience buffers");
+            for (const auto buffer : buffers) fill(buffer);
+            alSourceQueueBuffers(source, static_cast<ALsizei>(buffers.size()), buffers.data());
+            checkAudio("Queue ambience");
+        }
         void fill(ALuint buffer) {
             const auto samples = wave->read(streamBufferFrames, true);
             upload(buffer, *wave, samples);
             framesRead += samples.size() / wave->channels();
         }
         void update() {
+            if (!wave) return;
             ALint processed = 0;
             alGetSourcei(source, AL_BUFFERS_PROCESSED, &processed);
             for (ALint i = 0; i < processed; ++i) {
@@ -92,7 +116,7 @@ struct AudioSystem::Impl {
                 fill(buffer);
                 alSourceQueueBuffers(source, 1, &buffer);
             }
-            // All buffers may finish while the app is minimized or stalled.
+            // Large replacement recordings can drain during an app stall.
             if (sourceState(source) != AL_PLAYING) alSourcePlay(source);
             checkAudio("Stream ambience");
         }
@@ -108,6 +132,7 @@ struct AudioSystem::Impl {
     ALCdevice* device = nullptr;
     ALCcontext* context = nullptr;
     ALCcontext* previousContext = nullptr;
+    std::optional<AudioSuspension> suspension;
     bool ready = false, hrtf = false, underwater = false;
     float masterGain = 1;
     ALuint waterFilter = 0;
@@ -169,6 +194,7 @@ struct AudioSystem::Impl {
     }
 
     ~Impl() {
+        suspension.reset(); // Join the lock watcher before closing its device.
         if (context) {
             alcMakeContextCurrent(context);
             wind.reset();
@@ -263,16 +289,11 @@ struct AudioSystem::Impl {
     void startStream(std::unique_ptr<T>& slot, const std::filesystem::path& path, Configure configure) {
         try {
             auto stream = std::make_unique<T>();
-            stream->wave = std::make_unique<AudioWave>(path);
             alGenSources(1, &stream->source);
             checkAudio("Create ambience source");
             alSourcei(stream->source, AL_SOURCE_RELATIVE, AL_TRUE);
             alSourcef(stream->source, AL_ROLLOFF_FACTOR, 0);
-            alGenBuffers(static_cast<ALsizei>(stream->buffers.size()), stream->buffers.data());
-            checkAudio("Create ambience buffers");
-            for (const auto buffer : stream->buffers) stream->fill(buffer);
-            alSourceQueueBuffers(stream->source, static_cast<ALsizei>(stream->buffers.size()), stream->buffers.data());
-            checkAudio("Queue ambience");
+            stream->prepare(path);
             configure(*stream);
             alSourcePlay(stream->source);
             checkAudio("Start ambience");
@@ -350,6 +371,7 @@ struct AudioSystem::Impl {
             context = alcCreateContext(device, nullptr);
         }
         if (!context || !alcMakeContextCurrent(context)) throw std::runtime_error("Cannot create audio context");
+        suspension.emplace(device, options.minimized, options.sessionLocked);
         if (supportsHrtf) {
             ALCint enabled = ALC_FALSE;
             alcGetIntegerv(device, ALC_HRTF_SOFT, 1, &enabled);
@@ -465,6 +487,18 @@ AudioSystem::AudioSystem(const AudioOptions& options) : impl_(std::make_unique<I
 AudioSystem::~AudioSystem() = default;
 bool AudioSystem::enabled() const { return impl_ && impl_->ready; }
 bool AudioSystem::hrtfEnabled() const { return enabled() && impl_->hrtf; }
+bool AudioSystem::suspended() const { return enabled() && impl_->suspension->suspended(); }
+
+void AudioSystem::updateWindow(bool minimized) {
+    if (!enabled()) return;
+    impl_->suspension->updateWindow(minimized, [this] {
+        // Gameplay can advance while output is frozen. Keep the ambient
+        // playheads, but discard old shots, calls and delayed thunder.
+        for (const auto* pool : {&impl_->effects, &impl_->zombies})
+            for (const auto& voice : *pool) alSourceStop(voice.source);
+        impl_->thunder.reset();
+    });
+}
 
 void AudioSystem::setWeather(const WeatherState& weather) {
     if (!enabled()) return;
@@ -549,7 +583,7 @@ void AudioSystem::setHorns(const HornMix& mix) {
 }
 
 void AudioSystem::lightning(const LightningStrike& strike) {
-    if (!enabled() || impl_->rainPath.empty()) return;
+    if (!enabled() || suspended() || impl_->rainPath.empty()) return;
     if (!impl_->thunder) impl_->thunder.emplace(impl_->rainPath.parent_path(), impl_->rainIndoors);
     impl_->thunder->strike(strike, ThunderAudio::Clock::now());
 }
@@ -589,15 +623,15 @@ void AudioSystem::setListener(glm::vec3 eye, glm::vec3 forward, glm::vec3 up) {
 }
 
 void AudioSystem::play(AudioEffect effect, glm::vec3 position, float gain, float pitch) {
-    if (enabled()) impl_->play(effect, position, gain, pitch, false);
+    if (enabled() && !suspended()) impl_->play(effect, position, gain, pitch, false);
 }
 void AudioSystem::impact(const ImpactSound& sound) {
-    if (!enabled()) return;
+    if (!enabled() || suspended()) return;
     try { impl_->impact(sound); }
     catch (const std::exception& e) { std::cerr << "Impact sound skipped: " << e.what() << '\n'; }
 }
 void AudioSystem::playLocal(AudioEffect effect, float gain) {
-    if (enabled()) impl_->play(effect, {0, 0, -0.5f}, gain, 1, true);
+    if (enabled() && !suspended()) impl_->play(effect, {0, 0, -0.5f}, gain, 1, true);
 }
 
 std::vector<std::size_t> AudioSystem::setZombieEmitters(const std::vector<AudioEmitter>& candidates) {
@@ -642,7 +676,7 @@ std::vector<std::size_t> AudioSystem::setZombieEmitters(const std::vector<AudioE
 }
 
 bool AudioSystem::playZombie(std::size_t id, AudioEffect effect, int priority, float gain, float pitch) {
-    if (!enabled()) return false;
+    if (!enabled() || suspended()) return false;
     const auto index = static_cast<std::size_t>(effect);
     if (index >= impl_->sounds.size() || !impl_->sounds[index].buffer || priority < 1 ||
         !std::isfinite(gain) || gain <= 0 || !std::isfinite(pitch) || pitch < .5f || pitch > 2) return false;
@@ -662,7 +696,7 @@ bool AudioSystem::playZombie(std::size_t id, AudioEffect effect, int priority, f
 }
 
 void AudioSystem::update() {
-    if (!enabled()) return;
+    if (!enabled() || suspended()) return;
     if (impl_->impacts) impl_->impacts->service();
     const auto service = [](auto& stream) {
         if (!stream) return;
