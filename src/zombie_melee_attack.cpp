@@ -189,7 +189,7 @@ void stepZombieMeleeAttack(ZombieLunge& cycle, ZombieInstance& instance,
         if (victim) {
             const auto impact = glm::mix(hand, desired, nearest);
             emitContact(impact);
-            if (canZombieAttack(instance, *victim, world, hitRays)) {
+            if (canZombieAttack(instance, *victim, world, hitRays, ZombieSightCone::swipeContact)) {
                 const auto travel = desired - hand;
                 hits.push_back({zombie, victim->id, zombieBaseAttackDamage,
                     glm::dot(travel, travel) > 1e-12f ? travel : victim->feet - glm::vec3(instance.restRoot[3]),

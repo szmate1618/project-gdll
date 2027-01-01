@@ -114,6 +114,33 @@ void onlyFirstContactInjures() {
     require(hits.size() == 1 && hits[0].player == 5, "Swing did not hit only the first contacted player");
 }
 
+void passingDuringSwipe() {
+    const auto model = asset();
+    const viewer::CollisionWorld world(scene());
+    for (bool right : {false, true}) {
+        for (float forward : {.2f, 0.f, -.01f}) {
+            viewer::ZombieInstance zombie;
+            viewer::ZombieLunge cycle;
+            cycle.nextRight = right;
+            viewer::ZombiePlayer player{{0, 0, 1}, 1.7f, 1.8f, 7};
+            require(viewer::beginZombieMeleeAttack(cycle, zombie, model, player, 0), "Swipe did not start");
+            // Slide around the planted zombie during windup. All three positions
+            // touch the attacking hand as the damage window opens.
+            player.feet = {right ? .6f : -.6f, 0, forward};
+            std::size_t rays = 0;
+            require(!viewer::canZombieAttack(zombie, player, world, rays) && rays == 0,
+                    "A player at the side must remain outside the cone for starting an attack");
+            std::vector<viewer::ZombieAttackHit> hits;
+            viewer::stepZombieMeleeAttack(cycle, zombie, model, world, 0, &player, 1, .3f, .3, hits, rays);
+            require(cycle.strikeStopped, "The hand must consume the swing even on a rejected contact");
+            if (forward < 0)
+                require(hits.empty() && rays == 0, "A player behind the zombie must escape the swipe");
+            else
+                require(hits.size() == 1 && rays == 1, "A clear hand contact up to 90 degrees must land");
+        }
+    }
+}
+
 void proneTorsoContacts() {
     const viewer::CollisionWorld world(scene());
     for (int mode : {0, 1, 2}) {
@@ -372,7 +399,7 @@ void authoredAssets(const std::filesystem::path& directory) {
 
 int main(int argc, char** argv) {
     try {
-        contactAndTiming(); missesAndObstacles(); onlyFirstContactInjures(); proneTorsoContacts();
+        contactAndTiming(); missesAndObstacles(); onlyFirstContactInjures(); passingDuringSwipe(); proneTorsoContacts();
         behaviorCommitmentAndSpacing(); approachDuringCooldown();
         continuousBackwardWalking();
         pursuitUsesObservedMotion();

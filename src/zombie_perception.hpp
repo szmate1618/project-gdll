@@ -8,6 +8,7 @@ struct ZombiePlayer;
 class CollisionWorld;
 
 enum class ZombieSight { none, partial, full };
+enum class ZombieSightCone { normal, swipeContact };
 
 struct ZombieObservation {
     ZombieSight sight = ZombieSight::none;
@@ -44,8 +45,9 @@ ZombieObservation observeZombiePlayer(const ZombieInstance& instance, const Zomb
                                        const CollisionWorld& world, float squaredDistance,
                                        bool pursuing, std::size_t& rayCount);
 // Controller-only visibility, also used for attack eligibility. With
-// anyClearEnough a single clear ray can terminate the check.
+// anyClearEnough a single clear ray can terminate the check. Only a confirmed
+// hand contact uses the forward half-plane instead of the normal sight cone.
 ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer& player,
                              const CollisionWorld& world, std::size_t& rayCount,
-                             bool anyClearEnough = false);
+                             bool anyClearEnough = false, ZombieSightCone cone = ZombieSightCone::normal);
 } // namespace viewer

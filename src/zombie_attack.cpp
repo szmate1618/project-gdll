@@ -23,8 +23,8 @@ bool zombieInAttackRange(const ZombieInstance& instance, const ZombiePlayer& pla
 }
 
 bool canZombieAttack(const ZombieInstance& instance, const ZombiePlayer& player,
-                     const CollisionWorld& world, std::size_t& rayCount) {
+                     const CollisionWorld& world, std::size_t& rayCount, ZombieSightCone cone) {
     return !instance.removed && !instance.ragdoll && !instance.staggered() && zombieInAttackRange(instance, player) &&
-        sampleZombieSight(instance, player, world, rayCount, true) != ZombieSight::none;
+        sampleZombieSight(instance, player, world, rayCount, true, cone) != ZombieSight::none;
 }
 } // namespace viewer

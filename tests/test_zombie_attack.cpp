@@ -83,6 +83,35 @@ void exposedBodyPointsAndRange() {
             "A removed zombie cannot validate a hit");
 }
 
+void swipeContactVisibility() {
+    viewer::ZombieInstance zombie;
+    zombie.restRoot = glm::rotate(glm::mat4(1), glm::radians(90.f), glm::vec3(0, 1, 0));
+    const viewer::ZombiePlayer player{{.2f, 0, .7f}};
+    viewer::Model model;
+    panel(model, 0, 3);
+    const viewer::CollisionWorld clear(viewer::Model{}), blocked(model);
+    std::size_t rays = 0;
+    constexpr auto swipe = viewer::ZombieSightCone::swipeContact;
+    for (float side : {-.7f, .7f})
+        require(viewer::canZombieAttack(zombie, {{0, 0, side}}, clear, rays, swipe),
+                "Both 90-degree edges must remain hittable after turning east");
+    rays = 0;
+    require(viewer::canZombieAttack(zombie, player, clear, rays, swipe) && rays == 1,
+            "A side contact must use the attacker's actual facing and stop on the first clear ray");
+    rays = 0;
+    require(!viewer::canZombieAttack(zombie, player, blocked, rays, swipe) && rays == 3,
+            "A wall must still block all three sight points on a side contact");
+    rays = 0;
+    require(!viewer::canZombieAttack(zombie, {{-.2f, 0, .7f}}, clear, rays, swipe) && rays == 0,
+            "A rear contact must fail before raycasts even after the attacker turns");
+    require(!viewer::canZombieAttack(zombie, {{.2f, 0, 1.6f}}, clear, rays, swipe) && rays == 0,
+            "The wider swipe arc must not extend attack range");
+    viewer::ZombiePlayer leaning{{-.01f, 0, .6f}};
+    leaning.leanOffset = {.28f, -.1f, 0};
+    require(!viewer::canZombieAttack(zombie, leaning, clear, rays, swipe) && rays == 0,
+            "Leaning the head forward must not move the body across the swipe boundary");
+}
+
 void eligibilityCadenceAndFreshHitChecks() {
     auto& clock = viewer::SimulationClock::instance();
     clock.reset();
@@ -215,6 +244,7 @@ void liveDoorPose() {
 int main() {
     try {
         exposedBodyPointsAndRange();
+        swipeContactVisibility();
         eligibilityCadenceAndFreshHitChecks();
         rateAndStaggering();
         liveDoorPose();

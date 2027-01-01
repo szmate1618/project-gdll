@@ -53,9 +53,16 @@ constexpr float closeRange2 = 12 * 12;
 constexpr float detailRange2 = 30 * 30;
 constexpr float detectionRange2 = 50 * 50;
 
+bool inSwipeArc(glm::vec3 forward, glm::vec3 toPlayer) {
+    const glm::vec2 facing(forward.x, forward.z);
+    const float ahead = glm::dot(facing, glm::vec2(toPlayer.x, toPlayer.z));
+    // Include both 90-degree edges despite roundoff in the root rotation.
+    return glm::dot(facing, facing) > 1e-8f && std::isfinite(ahead) && ahead >= -1e-6f;
+}
+
 ZombieObservation sample(const ZombieInstance& instance, const ZombiePlayer& player,
                          const CollisionWorld& world, float squaredDistance, std::size_t& rayCount,
-                         bool scheduled, bool anyClearEnough) {
+                         bool scheduled, bool anyClearEnough, ZombieSightCone cone) {
     auto* trace = ZombieTrace::active;
     if (trace) trace->probe = {"fov"};
     const auto feet = glm::vec3(instance.restRoot[3]);
@@ -63,9 +70,13 @@ ZombieObservation sample(const ZombieInstance& instance, const ZombiePlayer& pla
     std::array<glm::vec3, 4> fallback;
     if (!rig) fallback = player.sightPoints();
     const auto* points = rig ? player.rigSight->points.data() : fallback.data();
-    if (!zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), player.feet) &&
-        (player.leanOffset == glm::vec3(0) ||
-         !zombiePlayerInFov(feet, glm::vec3(instance.restRoot[2]), points[0]))) return {};
+    const auto forward = glm::vec3(instance.restRoot[2]);
+    if (cone == ZombieSightCone::swipeContact) {
+        // A committed hand can catch a player sliding past either shoulder.
+        // Use the body center, even when the head leans back into view.
+        if (!inSwipeArc(forward, player.feet - feet)) return {};
+    } else if (!zombiePlayerInFov(feet, forward, player.feet) &&
+               (player.leanOffset == glm::vec3(0) || !zombiePlayerInFov(feet, forward, points[0]))) return {};
     const auto eyes = feet + glm::vec3(0, 1.65f, 0);
     if (trace) trace->probe.reason = "water";
     if (world.water().obscures(eyes, points[0])) return {};
@@ -87,8 +98,9 @@ ZombieObservation sample(const ZombieInstance& instance, const ZombiePlayer& pla
 } // namespace
 
 ZombieSight sampleZombieSight(const ZombieInstance& instance, const ZombiePlayer& player,
-                              const CollisionWorld& world, std::size_t& rayCount, bool anyClearEnough) {
-    return sample(instance, player, world, 0, rayCount, false, anyClearEnough).sight;
+                              const CollisionWorld& world, std::size_t& rayCount, bool anyClearEnough,
+                              ZombieSightCone cone) {
+    return sample(instance, player, world, 0, rayCount, false, anyClearEnough, cone).sight;
 }
 
 ZombieObservation observeZombiePlayer(const ZombieInstance& instance, const ZombiePlayer& player,
@@ -98,7 +110,7 @@ ZombieObservation observeZombiePlayer(const ZombieInstance& instance, const Zomb
         if (auto* trace = ZombieTrace::active) trace->probe = {"range"};
         return {};
     }
-    return sample(instance, player, world, squaredDistance, rayCount, true, false);
+    return sample(instance, player, world, squaredDistance, rayCount, true, false, ZombieSightCone::normal);
 }
 
 bool ZombieObservation::reliable(float squaredDistance) const {

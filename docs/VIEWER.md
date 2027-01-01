@@ -2831,10 +2831,10 @@ invalidates stale clear sight while preserving the last seen target. Reopening
 restores eligibility on a subsequent scheduled check. `ZombieBehaviorStats::attackChecks/attackRays`
 report this work separately from ordinary perception.
 
-`canZombieAttack()` in `zombie_attack` always checks current range, FOV and
-visibility without using either cache. Attack damage calls it at actual player
-contact; an attacking state or cached eligibility alone does not authorize
-damage. It also rejects removed zombies and ragdolls.
+`canZombieAttack()` in `zombie_attack` checks current range, facing and
+visibility again at contact, independently of cached eligibility. It rejects
+removed, staggered and ragdolled zombies. Starting an attack and landing a
+body lunge both require the normal **100-degree** horizontal field of view.
 
 Prepared zombie assets include the pack's `attack_left_70f` and
 `attack_right_70f` clips for both skeleton types. Attacks alternate hands and play
@@ -2878,7 +2878,11 @@ Player damage uses the original wrist sphere. During the forward swing
 swept against current player body capsules. Hits use physical deflection rather
 than the desired animation path. Assets with named hands/clips but no complete
 ragdoll mapping keep baked playback and sweeps in at most 1/120-second segments.
-The first contact consumes the swing and inflicts **0.1 health damage** only after fresh range/FOV/visibility checks.
+The first hand contact consumes the swing. A player sliding past either
+shoulder can take **0.1 base damage** anywhere in the forward **180-degree**
+arc, including directly beside the zombie. The arc uses the player's current
+feet position and the zombie's planted facing. Moving behind the zombie
+before contact dodges the swipe. Range and visibility checks still apply.
 Scene contacts and hand/torso visibility prevent strikes through walls, current
 doors and props. Windup, recovery and idle contacts cannot injure. Dodging,
 crouching and separate floors use current body dimensions and positions. A miss
