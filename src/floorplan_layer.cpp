@@ -56,6 +56,7 @@ struct FloorplanLayer::Impl {
     std::set<std::string> pinned;
     std::unique_ptr<BuildingFootprints> footprints;
     std::map<std::string, HouseNavigationGraph> graphs;
+    std::vector<std::string> unindexedPlans;
     std::uint64_t graphGeneration = 0;
     Model renderModel;
     std::vector<StairFlight> stairs;
@@ -312,7 +313,9 @@ void FloorplanLayer::update(const std::vector<glm::vec3>& observers,
     data.rendered = std::move(rendered);
     if (changed || renderChanged) data.publish(changed);
     if (changed) {
+        data.unindexedPlans.clear();
         for (const auto& [name, plan] : data.resident) {
+            if (!data.footprints->rings(name)) data.unindexedPlans.push_back(name);
             if (data.graphs.count(name)) continue;
             const auto checked = validatedSpaces.find(name);
             auto spaces = checked == validatedSpaces.end() ? prepareHouseNavigationSpaces(plan) : std::move(checked->second);
@@ -344,6 +347,16 @@ const std::vector<StairFlight>& FloorplanLayer::stairs() const { return impl_->s
 const std::map<std::size_t, std::size_t>& FloorplanLayer::doorDraws() const { return impl_->doorDraws; }
 const DoorLayer& FloorplanLayer::doors() const { return *impl_->doors; }
 const BuildingFootprints& FloorplanLayer::footprints() const { return *impl_->footprints; }
+std::optional<std::string> FloorplanLayer::navigationHouse(glm::vec3 point) const {
+    const auto house = impl_->footprints->find(point);
+    if (house && impl_->graphs.count(*house)) return house;
+    for (const auto& name : impl_->unindexedPlans) {
+        const auto& plan = impl_->resident.at(name);
+        if (point.x >= plan.minimum.x && point.x <= plan.maximum.x &&
+            point.z >= plan.minimum.z && point.z <= plan.maximum.z && plan.containsInterior(point)) return name;
+    }
+    return std::nullopt;
+}
 const HouseNavigationGraph* FloorplanLayer::navigationGraph(const std::string& building) const {
     const auto found = impl_->graphs.find(building);
     return found == impl_->graphs.end() ? nullptr : &found->second;

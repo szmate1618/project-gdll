@@ -21,9 +21,12 @@ void check(viewer::Model model,const std::string& name,const std::string& type,K
     viewer::DoorLayer doors(viewer::prepareDoorPanels(model),physics);
     viewer::CollisionWorld world(model,{},&doors);
     viewer::FloorplanLayer floors(model,doors,world);
-    floors.update({doors.panel(0).center}); require(floors.residentCount()==0,"Typed buildings must retain open-door streaming");
-    doors.setAngle(0,1.5f); floors.update({doors.panel(0).center});
+    // Keep the observer outside so interior membership cannot trigger loading.
+    const auto outside = doors.panel(0).center + doors.panel(0).outward * .8f;
+    floors.update({outside}); require(floors.residentCount()==0,"Typed buildings must retain open-door streaming");
+    doors.setAngle(0,1.5f); floors.update({outside});
     require(floors.residentCount()==1,"Typed fixture must retain its interior or basic floor");
+    require(!floors.navigationHouse(outside), "An open exterior door must not include the street in the building");
     const auto plan=floors.resident().begin()->second;
     if (plan.kind!=expected) std::cerr<<"Wrong layout for "<<type<<" levels="<<levels<<" got="<<int(plan.kind)<<" expected="<<int(expected)<<'\n';
     require(plan.kind==expected && plan.osmBuildingType==type,"Source use must take priority and survive all layout choices");

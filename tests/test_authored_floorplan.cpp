@@ -74,6 +74,8 @@ void check(const std::filesystem::path& path) {
     };
     const auto lobby = point(27.8f, 10, plan.floorHeight(0));
     const auto hall = point(27.8f, 20, plan.floorHeight(1));
+    require(layer.navigationHouse(lobby) == palace && layer.navigationHouse(hall) == palace,
+        "Identify authored palace rooms even when the facade cannot form indexed rings");
     const auto route = graph->route(lobby, hall);
     require(route.room && !route.points.empty() && glm::distance(route.points.back().point, hall) < 2,
         "Navigation must connect the entrance hall to the first-floor ceremonial hall");

@@ -1,6 +1,5 @@
 #include "zombie_house_investigation.hpp"
 
-#include "building_footprints.hpp"
 #include "floorplan_layer.hpp"
 #include "zombie_chase.hpp"
 #include "zombie_layer.hpp"
@@ -120,13 +119,15 @@ bool ZombieHouseInvestigation::followNoise(ZombieBehavior& behavior, glm::vec3 f
     auto& route = found->second;
     const auto* graph = floorplans_->navigationGraph(route.house);
     if (!graph || graph->generation() != route.generation ||
-        !floorplans_->footprints().contains(route.house, sound)) return false;
+        floorplans_->navigationHouse(sound) != route.house) return false;
     const auto room = graph->roomAt(sound);
     if (!room) return false;
     // Keep progress between footsteps in one room, even on a speculative
     // walk that has just been confirmed by sound.
     if (route.pursuit || room != route.path.room) {
-        auto path = graph->route(feet, sound);
+        using Travel = HouseNavigationPath::Travel;
+        const auto travel = floorplans_->navigationHouse(feet) == route.house ? Travel::inside : Travel::entering;
+        auto path = graph->route(feet, sound, nullptr, travel);
         if (path.points.empty()) return false;
         route.replacePath(std::move(path));
         route.pursuit = false;

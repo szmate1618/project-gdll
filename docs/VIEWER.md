@@ -2735,9 +2735,12 @@ Damaging a midnight actor wakes it permanently into this ordinary behavior,
 without waiting for midnight. Existing pursuit and hiding behaviors retain
 their current state when hit; lethal hits still enter ragdoll physics.
 
-When a cached inside player and the zombie share a house with a loaded interior
-graph, investigation enters **house investigating** and follows doors and ramps
-to the sound's room. While the player is out of sight, a new audible sound in
+Zombies can follow sounds and last sightings into and out of loaded buildings.
+They use supported entrances, interior doors and stairs. A zombie leaving a
+building continues to the remembered position after it reaches the street.
+Closed doors still obstruct movement. Within a shared house, a cached inside
+player enables **house investigating** routes to the sound's room.
+While the player is out of sight, a new audible sound in
 that building can redirect an investigator or searcher to another reachable
 room. Footsteps in the destination room update the remembered position without
 restarting the walk. During a scan, sounds in that room turn the sweep toward

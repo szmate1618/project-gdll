@@ -42,16 +42,28 @@ void streetAccess() {
     using viewer::DoorwayApproach;
     auto model = viewer::test::doorway();
     const glm::vec3 center(0, 1, 0), outward(0, 0, 1);
+    auto slope = model;
+    for (auto& vertex : slope.primitives.front().vertices) vertex.position.y = -2.5f;
+    viewer::test::quad(slope, "ramp", {-1,0,0}, {-1,-2.5f,5}, {1,-2.5f,5}, {1,0,0});
+    viewer::DoorLayer slopeDoors(viewer::prepareDoorPanels(slope), std::make_shared<viewer::PhysicsWorld>());
+    const viewer::CollisionWorld incline(slope, {}, &slopeDoors);
+    std::vector<glm::vec3> approach;
+    require(viewer::streetDoorwayApproach(incline, center, outward, .09f, &approach) == DoorwayApproach::direct &&
+            !approach.empty() && approach.back().z >= 5 && std::abs(approach.back().y + 2.5f) < .01f,
+            "The street waypoint must reach the foot of a long front slope");
+    require(viewer::streetDoorwayApproach(incline, center, outward, 3, &approach) == DoorwayApproach::blocked &&
+            approach.empty(), "A balcony over the same ramp must not supply a street crossing");
     for (auto& vertex : model.primitives.front().vertices) vertex.position.y = -.6f;
     viewer::test::quad(model, "landing", {-.75f,0,0}, {-.75f,0,1.2f}, {.75f,0,1.2f}, {.75f,0,0});
-    const viewer::CollisionWorld drop(model);
+    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), std::make_shared<viewer::PhysicsWorld>());
+    const viewer::CollisionWorld drop(model, {}, &doors);
     require(viewer::streetDoorwayApproach(drop, center, outward, 0) == DoorwayApproach::blocked,
             "An unsupported drop must not be used as a street approach");
     viewer::test::quad(model, "ramp", {-.75f,0,0}, {-2.75f,-.6f,0}, {-2.75f,-.6f,1.2f}, {-.75f,0,1.2f});
-    viewer::DoorLayer doors(viewer::prepareDoorPanels(model), std::make_shared<viewer::PhysicsWorld>());
     doors.setAngle(0, glm::radians(90.f));
     const viewer::CollisionWorld world(model, {}, &doors);
-    require(viewer::streetDoorwayApproach(world, center, outward, .09f) == DoorwayApproach::leftRamp,
+    require(viewer::streetDoorwayApproach(world, center, outward, .09f, &approach) == DoorwayApproach::leftRamp &&
+            approach.size() == 3 && approach.back().x < -2.75f && approach.back().z > 1.5f,
             "Use the supported ramp even when the panel ends above the landing");
     viewer::ZombieDoorwayGuidance guidance;
     const glm::vec3 target(0,0,-4);

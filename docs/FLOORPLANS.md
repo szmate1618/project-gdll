@@ -762,13 +762,32 @@ only if that point lacks clearance or support. Indoor detours skip segment
 tests when the proposed path cannot improve the best known cost. Graphs
 are released with their interiors and acquire a fresh generation when rebuilt.
 
-A zombie investigating a sound checks the player's cached house and its own
-footprint membership. If they share a house, its target belongs there and the
-graph is resident, it enters `houseInvestigating`. The graph finds a route
-to the sound's room. Like pursuit, the approach can bypass the starting
-room's center when a body-clear path leads directly to the first doorway
-or stair landing. An unreachable room leaves the investigator waiting.
-Missing or evicted graphs restore ordinary investigation.
+An investigation starting and ending inside one building uses its resident
+graph when a player has that house cached. The zombie enters
+`houseInvestigating` and follows a route to the sound's room. Like pursuit,
+the approach can bypass the starting room's center when a body-clear path
+leads directly to the first doorway or stair landing. An unreachable room
+leaves the investigator waiting. Missing or evicted graphs restore ordinary
+investigation.
+
+When a sound or sighting is across a building boundary, the route uses the
+zombie's feet and the recorded position. The player can leave before the
+zombie gets there. Membership uses the indexed shell, falling back to the
+resident floorplan for buildings without a traceable outline. Each resident
+graph checks exterior openings and stores supported street approaches once.
+The checks distinguish ground entrances from balconies at the same X/Z and
+trace both side ramps and slopes extending straight out from the threshold.
+
+The graph compares reachable doors using indoor path length and an estimate
+of outdoor travel. Exposed street distance costs twice as much as a known
+walking path, with an additional penalty for doors facing away from the
+outdoor point. An incoming route starts at the approach and continues
+through the door to the remembered room. A fresh observation partway up a
+ramp joins it at the current depth. A departing route ends on the street,
+where the zombie resumes movement to the original target. If the target is
+in another building, the zombie can then plan the second crossing. Street
+travel still uses local steering, including fence detours. The route neither
+loads distant interiors nor plans a path through the entire town.
 
 The remembered sound and the walking destination are separate. One in six
 actor IDs aims for the source. Others try stable positions 1.1–2.7 m away,
@@ -814,8 +833,12 @@ a supported side ramp can guide the approach around the front edge. The
 includes examples of the ramps, blocked entrances and stair turns.
 
 Zombies can round an intermediate floor waypoint within 75 cm when the
-next leg has body clearance. Door and stair crossings retain their precise
-anchors. On open floor, 0.75 s and 2 s without progress trigger attempts to
+next leg has body clearance. Door and stair crossings retain their anchors.
+After 0.45 s stalled within 60 cm of an open door's approach, the passage
+queue can take over so a leader pushed forward can keep moving. At the far
+anchor, a turn across the open panel can use a local path around its current
+position. Closed panels still require physical contact and door attacks.
+On open floor, 0.75 s and 2 s without progress trigger attempts to
 pass on opposite sides. After 4 s a new route can take a detour of up to
 12 m around a congested crossing. Deliberate stair and doorway waits do
 not advance the timer. A blocked investigator within 80 cm of its spot

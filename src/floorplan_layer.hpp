@@ -48,6 +48,8 @@ public:
     const std::map<std::size_t, std::size_t>& doorDraws() const; // Render draw -> stable door ID.
     const DoorLayer& doors() const;
     const BuildingFootprints& footprints() const;
+    // Resident interiors only. Includes authored plans without a traceable shell.
+    std::optional<std::string> navigationHouse(glm::vec3 point) const;
     const HouseNavigationGraph* navigationGraph(const std::string& building) const;
 private:
     struct Impl;

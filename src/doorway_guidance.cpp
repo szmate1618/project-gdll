@@ -39,26 +39,62 @@ float progress(glm::vec3 feet, const DoorwayAperture& door, float side) {
 }
 
 DoorwayApproach streetDoorwayApproach(const CollisionWorld& world,glm::vec3 center,
-                                      glm::vec3 outward,float bottom) {
+                                      glm::vec3 outward,float bottom, std::vector<glm::vec3>* waypoints) {
+    if (waypoints) waypoints->clear();
     if (!clearOpening(world,center,outward,bottom)) return DoorwayApproach::blocked;
     const auto right=glm::cross(glm::vec3(0,1,0),outward);
     const auto ground=[&](float out,float along) {
         const auto p=center+outward*out+right*along;
         return world.walkingGroundAt(p.x,p.z,bottom-2.f,bottom+.3f);
     };
-    const auto front=ground(rampOutside,0);
-    const auto landing=ground(rampCenter,0);
     const CharacterStepConfig step;
-    // The bottom of a raised door leaf can be above the walking surface.
-    if (!front || !landing || std::abs(landing->height-bottom)>step.maxRise+step.skin)
-        return DoorwayApproach::blocked;
-    if (std::abs(landing->height-front->height)<=step.maxRise+step.skin)
+    const auto add = [&](float out, float along, float height) {
+        if (!waypoints) return;
+        auto p = center + outward * out + right * along;
+        p.y = height + .004f;
+        waypoints->push_back(p);
+    };
+    auto front=ground(rampOutside,0);
+    const auto landing=ground(rampCenter,0);
+    if (!front || !landing) return DoorwayApproach::blocked;
+    // Some authored entrances slope down from the sill itself. Check each
+    // step along the normal so a sheer platform edge cannot count as a ramp.
+    float previousHeight = bottom;
+    bool direct = true;
+    for (int i = 0; i <= 10; ++i) {
+        const auto hit = ground(rampOutside * float(i) / 10, 0);
+        if (!hit || hit->normal.y < step.minNormalY || std::abs(hit->height - previousHeight) > step.maxRise + step.skin) {
+            direct = false;
+            break;
+        }
+        previousHeight = hit->height;
+    }
+    // A long front ramp must be approached from its foot. Aiming halfway
+    // up from the side can strand the walker on terrain below the ramp.
+    float end = rampOutside;
+    while (direct && !front->terrain && front->normal.y < .99f) {
+        end += .2f;
+        if (end > 10.f) return DoorwayApproach::blocked;
+        const auto p = center + outward * end;
+        const auto next = world.walkingGroundAt(p.x, p.z, previousHeight - 1.f, previousHeight + 1.f);
+        if (!next || next->normal.y < step.minNormalY || std::abs(next->height - previousHeight) > step.maxRise + step.skin)
+            return DoorwayApproach::blocked;
+        previousHeight = next->height;
+        front = next;
+    }
+    if (direct) {
+        add(rampCenter, 0, landing->height);
+        add(end, 0, front->height);
         return DoorwayApproach::direct;
+    }
+    if (std::abs(landing->height-bottom)>step.maxRise+step.skin) return DoorwayApproach::blocked;
     // A guarded balcony also has a flat landing. Only accept a continuous,
     // supported way up from street level. Never infer a ramp from rise alone.
     for (float side : {1.f,-1.f}) {
         auto previous=ground(rampOutside,side*rampEnd);
         if (!previous) continue;
+        const float base = previous->height;
+        float turn = base;
         bool clear=true;
         for (int i=1;i<=21;++i) {
             const float out=i<=6 ? glm::mix(rampOutside,rampCenter,float(i)/6) : rampCenter;
@@ -68,9 +104,14 @@ DoorwayApproach streetDoorwayApproach(const CollisionWorld& world,glm::vec3 cent
                 clear=false; break;
             }
             previous=hit;
+            if (i == 6) turn = hit->height;
         }
-        if (clear)
+        if (clear) {
+            add(rampCenter, 0, landing->height);
+            add(rampCenter, side*rampEnd, turn);
+            add(rampOutside, side*rampEnd, base);
             return side>0 ? DoorwayApproach::rightRamp : DoorwayApproach::leftRamp;
+        }
     }
     return DoorwayApproach::blocked;
 }

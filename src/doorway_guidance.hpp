@@ -12,8 +12,10 @@ class CollisionWorld;
 // Static exterior geometry only. Live panel angles and bodies still gate
 // actual movement. The side is relative to the aperture's right vector.
 enum class DoorwayApproach { blocked, direct, leftRamp, rightRamp };
+// Optional supported waypoints run from the threshold out to the street.
 DoorwayApproach streetDoorwayApproach(const CollisionWorld& world,glm::vec3 center,
-                                      glm::vec3 outward,float bottom);
+                                      glm::vec3 outward,float bottom,
+                                      std::vector<glm::vec3>* waypoints = nullptr);
 
 // Simulation-thread local passage coordination, owned by one actor population.
 // It neither changes behavior targets nor opens doors. Only direct movers

@@ -69,11 +69,11 @@ void followPanel(ZombieFenceSearch& search, glm::vec3 feet, const CollisionWorld
 }
 } // namespace
 
-FenceSteering zombieFenceDestination(ZombieBehavior& behavior, glm::vec3 feet,
+FenceSteering zombieFenceDestination(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 destination,
                                      const CollisionWorld& world, ZombieCrowd& crowd, float seconds) {
     auto& search = behavior.fence;
     const auto here = xz(feet);
-    const auto offset = xz(behavior.target) - here;
+    const auto offset = xz(destination) - here;
     if (behavior.sight != ZombieSight::none) search.unseen = 0;
     // Stable variation also staggers geometry queries for a simultaneous jam.
     const float variation = float((behavior.zombie * 73u) % 101u) * .01f;
@@ -99,7 +99,7 @@ FenceSteering zombieFenceDestination(ZombieBehavior& behavior, glm::vec3 feet,
     // Only a new sighting or physical passage warrants resuming pursuit.
     const bool crossed = search.crossing && glm::dot(here - search.face, search.inward) >= clearance;
     const bool sameSide = behavior.sight != ZombieSight::none &&
-                          glm::dot(xz(behavior.target) - search.face, search.inward) < 0;
+                          glm::dot(xz(destination) - search.face, search.inward) < 0;
     if (crossed || sameSide) {
         // A false opening or a second panel must not buy another full
         // search. Charge only time spent detouring, never free travel.

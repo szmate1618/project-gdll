@@ -87,6 +87,27 @@ void check(const std::filesystem::path& path) {
                                     [](const auto& room) { return room.label == "Lower church"; });
     require(lower != plan.rooms.end(), "Missing lower church");
     const auto hub = graph->nodes()[graph->roomCenterNode(lower - plan.rooms.begin())].point;
+    using Travel = viewer::HouseNavigationPath::Travel;
+    const auto exterior = [&](const auto& p) {
+        return p.door && std::find(panels.begin(), panels.end(), *p.door) != panels.end();
+    };
+    // Both street entrances have a balcony door directly above them.
+    // Check the actual ID in each route, even with all four panels open.
+    std::sort(panels.begin(), panels.end(), [&](auto a, auto b) {
+        return doors.panel(a).center.y < doors.panel(b).center.y;
+    });
+    for (const auto street : {panels[0], panels[1]}) {
+        const auto& panel = doors.panel(street);
+        const auto sound = panel.center + panel.outward * 5.f;
+        const auto outbound = graph->route(centre, sound, nullptr, Travel::leaving);
+        const auto inbound = graph->route(sound, centre, nullptr, Travel::entering);
+        for (const auto* path : {&outbound, &inbound}) {
+            const auto crossing = std::find_if(path->points.begin(), path->points.end(), exterior);
+            require(crossing != path->points.end() && crossing->door == street &&
+                    crossing != path->points.begin() && crossing + 1 != path->points.end(),
+                    "Use the street door and preserve the anchors on both sides");
+        }
+    }
     const auto primary = graph->route(hub, centre);
     const auto onStair = [](const auto& p) { return p.stair.has_value(); };
     const auto flight = std::find_if(primary.points.begin(), primary.points.end(), onStair);

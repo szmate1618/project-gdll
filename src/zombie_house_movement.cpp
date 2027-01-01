@@ -1,4 +1,5 @@
 #include "zombie_house_investigation.hpp"
+#include "door_layer.hpp"
 #include "floorplan_layer.hpp"
 #include "zombie_layer.hpp"
 #include "zombie_chase.hpp"
@@ -64,7 +65,11 @@ void ZombieHouseInvestigation::Route::recover(const HouseNavigationGraph& graph,
             [](const auto& p) { return p.door || p.stair; });
         const auto* busy = crossing == path.points.end() ? nullptr : &*crossing;
         const auto goal = behavior.state == ZombieState::searching ? path.points.back().point : target;
-        auto retry = pursuit ? graph.pursuit(feet, goal, behavior.targetVelocity, busy) : graph.route(feet, goal, busy);
+        auto travel = path.travel;
+        if (travel == HouseNavigationPath::Travel::entering && graph.roomAt(feet))
+            travel = HouseNavigationPath::Travel::inside;
+        auto retry = pursuit ? graph.pursuit(feet, goal, behavior.targetVelocity, busy, travel)
+                             : graph.route(feet, goal, busy, travel);
         if (!retry.points.empty()) replacePath(std::move(retry));
         else progress = {};
         return;
@@ -123,6 +128,15 @@ bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& in
     if (!graph || graph->generation() != route.generation) { stopZombieLocomotion(instance); return false; }
     if (!route.pursuit && !route.planned)
         route.planInvestigation(*graph, behavior, glm::vec3(instance.restRoot[3]), world);
+    const auto arrived = [&] {
+        if (route.next < route.path.points.size()) return false;
+        if (route.path.travel != HouseNavigationPath::Travel::leaving) return true;
+        // The street landing is a waypoint, not the sound or last sighting.
+        // Resume ordinary movement (or route into a second house) next tick.
+        routes_.erase(found);
+        if (behavior.state == ZombieState::houseInvestigating) behavior.state = ZombieState::investigating;
+        return false;
+    };
     const auto reached = [&](glm::vec3 target) {
         const auto feet = glm::vec3(instance.restRoot[3]);
         return glm::length(glm::vec2(feet.x - target.x, feet.z - target.z)) < .07f && std::abs(feet.y - target.y) < .25f;
@@ -143,7 +157,18 @@ bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& in
         const bool shortcut = interior && next + 1 < points.size() &&
             !points[next+1].door && !points[next+1].stair && remaining < .75f &&
             graph->clearFloorSegment(start, points[next+1].point);
-        if (reached(target) || shortcut) { route.next = next + 1; progress = {}; continue; }
+        const auto advance = [&] {
+            if (door) graph->clearDoorTurn(route.path, next, floorplans_->doors());
+            route.next = next + 1;
+            progress = {};
+        };
+        // A queue can push its leader past the 45 cm approach anchor.
+        // Let local doorway guidance take over at an open panel instead
+        // of requiring the leader to back up into the crowd.
+        const bool atDoor = !door && next + 2 < points.size() && points[next + 1].door &&
+            remaining < .6f && progress.stalled >= .45f && std::abs(start.y - target.y) < .25f &&
+            std::abs(floorplans_->doors().angle(*points[next + 1].door)) >= glm::radians(80.f);
+        if (reached(target) || shortcut || atDoor) { advance(); continue; }
         if (waitForStair(route, behavior.zombie, start, seconds)) {
             stopZombieLocomotion(instance);
             return false;
@@ -165,8 +190,7 @@ bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& in
         if (doorContact) *doorContact = movement.doorContact;
         applyZombieLocomotion(instance, velocity, movement, speed, seconds);
         if (reached(target)) {
-            route.next = next + 1;
-            progress = {};
+            advance();
         } else if (!queued && !movement.doorContact && !movement.overDrop) {
             if (progress.bestDistance < 0 || remaining < progress.bestDistance - .05f) {
                 progress = {};
@@ -183,8 +207,8 @@ bool ZombieHouseInvestigation::move(ZombieBehavior& behavior, ZombieInstance& in
                 route.recover(*graph, behavior, start, target, world);
             }
         }
-        return route.next == route.path.points.size();
+        return arrived();
     }
-    stopZombieLocomotion(instance); return true;
+    stopZombieLocomotion(instance); return arrived();
 }
 } // namespace viewer

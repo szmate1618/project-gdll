@@ -340,16 +340,11 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
     }
     const bool searching = behavior.state == ZombieState::searching;
     const bool houseRoute = searching || houses.prepare(behavior, feet);
+    const auto street = houseRoute ? houses.streetApproach(behavior.zombie) : std::nullopt;
     std::optional<glm::vec3> detour;
     auto& doorContact = behavior.doorContact;
     bool arrived;
-    if (houseRoute) {
-        behavior.flanking.cancel();
-        behavior.fence = {};
-        arrived = searching ? houses.stepSearch(behavior, instance, seconds, now, world, crowd, doorContact, &asset) :
-                              houses.move(behavior, instance, seconds, world, crowd, &doorContact, &asset);
-    } else {
-        const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
+    if (!houseRoute || street) {
         if (behavior.fence.active() && behavior.state == ZombieState::chasing &&
             behavior.sight == ZombieSight::none && now - behavior.targetObservedSeconds >= 1.4) {
             // Running along a panel can turn the player out of the sight
@@ -358,7 +353,7 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
             return true;
         }
         if (!behavior.radioStopDistance) {
-            const auto fence = zombieFenceDestination(behavior, feet, world, crowd, seconds);
+            const auto fence = zombieFenceDestination(behavior, feet, street.value_or(behavior.target), world, crowd, seconds);
             if (fence.disengage) {
                 changeState(behavior, ZombieState::idle, now);
                 stopZombieLocomotion(instance);
@@ -366,6 +361,13 @@ bool stepBehavior(ZombieBehavior& behavior, ZombieInstance& instance, const Anim
             }
             detour = fence.waypoint;
         }
+    } else behavior.fence = {};
+    if (houseRoute && !detour) {
+        behavior.flanking.cancel();
+        arrived = searching ? houses.stepSearch(behavior, instance, seconds, now, world, crowd, doorContact, &asset) :
+                              houses.move(behavior, instance, seconds, world, crowd, &doorContact, &asset);
+    } else {
+        const float speed = behavior.state == ZombieState::chasing ? runSpeed : walkSpeed;
         if (detour) behavior.flanking.cancel();
         else detour = zombieFlankDestination(behavior, instance, world, seconds, now);
         const auto destination = detour.value_or(approachDestination(behavior, feet, now));

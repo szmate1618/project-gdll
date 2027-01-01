@@ -20,6 +20,8 @@ public:
     void setFloorplans(const FloorplanLayer* floorplans);
     void updatePlayers(const ZombiePlayer& player, const std::vector<ZombiePlayer>* players);
     bool prepare(ZombieBehavior& behavior, glm::vec3 feet);
+    // Keep local fence steering on the outdoor leg to the chosen entrance.
+    std::optional<glm::vec3> streetApproach(std::size_t id) const;
     // With an attack model, also stop at arm's reach of a blocking door.
     bool move(ZombieBehavior& behavior, ZombieInstance& instance, float seconds,
               const CollisionWorld& world, ZombieCrowd& crowd,
@@ -69,7 +71,6 @@ private:
         std::uint64_t step;
         float remaining, stalled = 0;
     };
-    bool preparePursuit(const ZombieBehavior& behavior, glm::vec3 feet);
     bool waitForStair(const Route& route, std::size_t id, glm::vec3 feet, float seconds);
     std::uint64_t step_ = 0;
     std::map<std::pair<std::uint64_t, std::size_t>, Flight> flights_;

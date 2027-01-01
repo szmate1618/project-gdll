@@ -25,6 +25,6 @@ struct FenceSteering {
     bool disengage = false;
 };
 
-FenceSteering zombieFenceDestination(ZombieBehavior& behavior, glm::vec3 feet,
+FenceSteering zombieFenceDestination(ZombieBehavior& behavior, glm::vec3 feet, glm::vec3 destination,
                                      const CollisionWorld& world, ZombieCrowd& crowd, float seconds);
 } // namespace viewer

@@ -411,6 +411,125 @@ void stairPursuit() {
     }
     require(waited && firstDone && secondDone, "The stair queue must release the follower after the leader clears");
 }
+void turnAfterCrossing() {
+    Scene scene;
+    const auto& plan = scene.floors.resident().begin()->second;
+    const auto& graph = *scene.floors.navigationGraph(plan.name);
+    for (const auto& door : plan.doors) {
+        const auto& panel = door.panel;
+        auto sill = panel.center;
+        sill.y = plan.floorHeight(door.storey) + .004f;
+        const auto forward = panel.inward ? -panel.outward : panel.outward;
+        const auto exit = sill + forward * .45f;
+        const auto turn = exit + glm::normalize(panel.hinge - panel.center) * 1.4f;
+        if (!graph.clearFloorSegment(exit, turn)) continue;
+        const glm::vec3 chest(0, 1, 0);
+        if (scene.world.lineOfSight(exit + chest, turn + chest)) continue;
+        viewer::HouseNavigationPath path{graph.roomAt(exit), {{sill, door.id}, {exit, {}}, {turn, {}}}};
+        graph.clearDoorTurn(path, 1, scene.doors);
+        require(path.points.size() > 3 && path.points.back().point == turn,
+                "A turn through the open leaf needs a local detour that preserves the destination");
+        for (std::size_t i = 2; i < path.points.size(); ++i) {
+            const auto a = path.points[i-1].point, b = path.points[i].point;
+            require(graph.clearFloorSegment(a, b) && scene.world.lineOfSight(a + chest, b + chest),
+                    "The turn must clear both room geometry and the live panel");
+        }
+        return;
+    }
+    throw std::runtime_error("Expected a door opening onto a clear turn toward the hinge");
+}
+
+void crowdedStreetEntrance() {
+    Scene scene;
+    viewer::ZombieHouseInvestigation routes;
+    routes.setFloorplans(&scene.floors);
+    viewer::ZombieBehavior behavior;
+    behavior.state = viewer::ZombieState::investigating;
+    behavior.target = {0, 0, 4};
+    require(routes.prepare(behavior, {0, 0, 7.75f}), "Expected an approach to the front entrance");
+    // The front rank has been pushed past the outside waypoint. A second
+    // body prevents backing up, but the open doorway ahead is clear.
+    viewer::ZombieInstance leader;
+    leader.restRoot = glm::translate(glm::mat4(1), glm::vec3(0, 0, 6.35f));
+    viewer::ZombieCrowd crowd;
+    crowd.reset(2);
+    const glm::vec3 follower(0, 0, 6.95f);
+    crowd.update(1, follower);
+    constexpr float dt = 1.f / 60;
+    for (int tick = 0; tick < 120; ++tick) {
+        const auto feet = glm::vec3(leader.restRoot[3]);
+        require(glm::distance(feet, follower) >= .599f, "The leader must respect the following body");
+        if (feet.z < 5.6f) return;
+        crowd.beginStep(dt);
+        crowd.update(0, feet);
+        require(routes.prepare(behavior, feet), "The queue must retain its route");
+        routes.move(behavior, leader, dt, scene.world, crowd);
+    }
+    throw std::runtime_error("The leader must continue through the open door without backtracking");
+}
+
+void streetInvestigation() {
+    Scene scene;
+    const auto& plan = scene.floors.resident().begin()->second;
+    const auto& graph = *scene.floors.navigationGraph(plan.name);
+    const auto room = graph.roomAt({0, plan.floorHeight(1), -5});
+    require(room && plan.rooms[*room].storey == 1, "Expected an upstairs destination");
+    const auto upstairs = graph.nodes()[graph.roomCenterNode(*room)].point;
+    const glm::vec3 street(4, 0, 10);
+    using Travel = viewer::HouseNavigationPath::Travel;
+    const glm::vec3 approaching(0, 0, 7.75f);
+    const auto refreshed = graph.pursuit(approaching, upstairs, {}, nullptr, Travel::entering);
+    require(!refreshed.points.empty() && refreshed.points.front().point.z < approaching.z,
+            "A new observation must not send a pursuer backwards into the street queue");
+    const viewer::ZombiePlayer absent{{300, 0, 300}};
+    auto& clock = viewer::SimulationClock::instance();
+    constexpr float dt = 1.f / 60;
+    for (bool leaving : {false, true}) for (bool pursuit : {false, true}) {
+        clock.reset();
+        const auto start = leaving ? upstairs : street;
+        const auto goal = leaving ? street : upstairs;
+        const auto evidence = pursuit ? goal : goal + glm::vec3(0, 1.6f, 0);
+        auto layer = investigator(scene, start, evidence);
+        if (pursuit) {
+            auto& behavior = *layer.behaviors.find(0);
+            behavior.state = viewer::ZombieState::chasing;
+            behavior.targetVelocity = {1, 0};
+        }
+        bool crossed = false, arrived = false;
+        auto previous = start;
+        for (int tick = 0; tick < 3600 && !arrived; ++tick) {
+            clock.advance(dt);
+            layer.updateBehavior(dt, absent, scene.world);
+            const auto feet = glm::vec3(layer.instances[0].restRoot[3]);
+            if ((previous.z < 6) != (feet.z < 6)) {
+                require(std::abs(feet.x) < .3f && std::abs(feet.y) < .2f,
+                        "A street crossing must use the front opening on the ground floor");
+                crossed = true;
+            }
+            if (const auto* actor = layer.behaviors.find(0))
+                require(actor->target == evidence, "Entrance guidance must preserve the original observation");
+            arrived = glm::distance(feet, goal) < .12f;
+            previous = feet;
+        }
+        require(crossed && arrived, leaving ? "Resume the original investigation beyond the exit" :
+                                              "Find the entrance and climb to the remembered room");
+    }
+
+    scene.doors.reset();
+    auto closed = investigator(scene, street, upstairs);
+    for (int tick = 0; tick < 480; ++tick) {
+        clock.advance(dt);
+        closed.updateBehavior(dt, absent, scene.world);
+    }
+    const auto feet = glm::vec3(closed.instances[0].restRoot[3]);
+    require(feet.z > 6 && feet.z < 7 && std::abs(feet.x) < .3f,
+            "The route must line up with a closed panel without passing through it");
+    scene.floors.update({});
+    closed.updateBehavior(dt, absent, scene.world);
+    require(closed.behaviors.find(0)->state == viewer::ZombieState::investigating,
+            "Evicting the destination while outside must drop the crossing safely");
+}
+
 void eligibilityAndEviction() {
     Scene scene;
     const auto& plan = scene.floors.resident().begin()->second;
@@ -461,6 +580,7 @@ void hearingEntersHouseRoute() {
 int main() {
     try {
         noiseChance(); rememberedDoor(); stairPursuit(); eligibilityAndEviction(); hearingEntersHouseRoute(); walkingRoute(false); walkingRoute(true);
+        streetInvestigation(); crowdedStreetEntrance(); turnAfterCrossing();
         searchPersistenceAndDirection(); searchingAfterSightLoss(); searchInterruptions(); crowdedInvestigation();
         std::cout << "Noise and graph-based house investigation tests passed\n";
         return 0;

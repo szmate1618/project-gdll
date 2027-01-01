@@ -52,11 +52,15 @@ void geometry(const glm::mat4& transform, int levels, bool basement) {
     viewer::DoorLayer doors(std::move(panels), physics);
     viewer::CollisionWorld world(model, {}, &doors);
     viewer::FloorplanLayer floors(model, doors, world);
-    floors.update({doors.panel(0).center});
+    // An observer already inside can load a closed building. Stay clear
+    // of the footprint boundary for both sides of the activation check.
+    const auto outside = doors.panel(0).center + doors.panel(0).outward * .8f;
+    floors.update({outside});
     require(floors.residentCount() == 0, "Small interiors must retain the normal open-door activation trigger");
     doors.setAngle(basement ? exteriorCount-1 : 0, .7f);
-    floors.update({doors.panel(0).center});
+    floors.update({outside});
     require(floors.residentCount() == 1, "Small interiors must stream through main or basement doors");
+    require(!floors.navigationHouse(outside), "The observer must still be on the street after loading");
     const auto plan = floors.resident().begin()->second;
     if (plan.kind != viewer::HouseFloorplan::Kind::SmallBuilding) std::cerr << "Rejected fixture levels=" << levels
         << " basement=" << basement << " origin=" << transform[3].x << ',' << transform[3].y << ',' << transform[3].z << '\n';

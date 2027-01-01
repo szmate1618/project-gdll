@@ -3,11 +3,11 @@
 #include "house_polygon.hpp"
 #include "door_layer.hpp"
 #include "character_step.hpp"
+#include "doorway_guidance.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <queue>
 
 namespace viewer {
@@ -96,7 +96,7 @@ void HouseNavigationGraph::build(const HouseFloorplan& plan, const CollisionWorl
         }
     };
     std::map<std::size_t, std::size_t> doorNodes;
-    const auto addDoor = [&](std::size_t id, const DoorPanel& panel, std::size_t storey,float floor) {
+    const auto addDoor = [&](std::size_t id, const DoorPanel& panel, std::size_t storey, float floor, bool street) {
         if (doorNodes.count(id)) return;
         // A lower leaf can sit higher than another doorway in the same wing.
         // Its drawn threshold must be reachable from the retained floor; a
@@ -106,10 +106,19 @@ void HouseNavigationGraph::build(const HouseFloorplan& plan, const CollisionWorl
         auto point = panel.center; point.y = floor + .004f;
         const auto node = addNode({Kind::Door, point, storey, id});
         doorNodes.emplace(id, node); attach(node, panel.outward, std::nullopt);
+        // Validation graphs only have the candidate's interior collision.
+        // Resolve street access once the actual terrain and shell are present.
+        if (street && generation_) {
+            Entrance entrance{node, panel.outward, {}};
+            const float bottom = panel.center.y - panel.halfExtents.y;
+            if (streetDoorwayApproach(world, panel.center, panel.outward, bottom, &entrance.approach)
+                    != DoorwayApproach::blocked) entrances_.push_back(std::move(entrance));
+        }
     };
-    for (const auto& door : plan.doors) addDoor(door.id, door.panel, door.storey,floorAt(plan,door.storey));
+    for (const auto& door : plan.doors) addDoor(door.id, door.panel, door.storey, floorAt(plan, door.storey), false);
     for (const auto& room : plan.rooms)
-        for (const auto id : room.entrances) if (const auto* panel = exterior(id)) addDoor(id, *panel, room.storey, plan.roomFloor(room));
+        for (const auto id : room.entrances) if (const auto* panel = exterior(id))
+            addDoor(id, *panel, room.storey, plan.roomFloor(room), true);
     for (const auto& stair : plan.stairs) {
         const auto bottom = addNode({Kind::RampBottom, stair.bottom, storeyAt(plan, stair.bottom.y), std::nullopt});
         const auto top = addNode({Kind::RampTop, stair.top, storeyAt(plan, stair.top.y), std::nullopt});
@@ -242,14 +251,35 @@ bool HouseNavigationGraph::clearFloorSegment(glm::vec3 from, glm::vec3 to) const
            geometry.clearSegment(xz(from), xz(to));
 }
 
-HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound,
-                                               const HouseNavigationWaypoint* congested) const {
-    HouseNavigationPath result; result.room = roomAt(sound);
-    if (!result.room) return result;
-    const auto none = nodes_.size(), goal = rooms_[*result.room].center;
-    std::vector<float> distance(nodes_.size(), std::numeric_limits<float>::infinity());
-    std::vector<std::size_t> previous(nodes_.size(), none), previousEdge(nodes_.size());
-    std::map<std::size_t, std::vector<glm::vec3>> starts;
+// Outdoor travel is only an estimate. Prefer a street-facing entrance
+// over a shorter graph path that leaves the building in the way.
+float HouseNavigationGraph::Entrance::cost(glm::vec3 sill, glm::vec3 outside) const {
+    float distance = 0;
+    auto previous = sill;
+    for (const auto point : approach) {
+        distance += glm::distance(previous, point);
+        previous = point;
+    }
+    const float behind = std::max(0.f, -glm::dot(outside - sill, outward));
+    return distance + 2.f * (glm::distance(previous, outside) + behind);
+}
+
+// A refreshed sighting can arrive halfway up a ramp, with the rest of the
+// crowd close behind. Join the supported approach at the current depth.
+// Check height too, since an actor beside a raised ramp can be under it.
+std::size_t HouseNavigationGraph::Entrance::approachPointCount(glm::vec3 sill, glm::vec3 outside) const {
+    auto start = sill;
+    for (std::size_t i = 0; i < approach.size(); ++i) {
+        const auto leg = approach[i] - start;
+        const float t = glm::clamp(glm::dot(outside - start, leg) / glm::dot(leg, leg), 0.f, 1.f);
+        if (glm::distance(outside, start + t * leg) < .3f) return i;
+        start = approach[i];
+    }
+    return approach.size();
+}
+
+HouseNavigationGraph::Starts HouseNavigationGraph::indoorStarts(glm::vec3 from) const {
+    Starts starts;
     for (const auto& ramp : ramps_) {
         if (!house_polygon::contains(ramp.polygon, xz(from))) continue;
         const auto bottom = nodes_[ramp.bottom].point, top = nodes_[ramp.top].point;
@@ -274,12 +304,45 @@ HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound,
         }
         if (!path.empty()) starts.emplace(center, std::move(path));
     }
+    return starts;
+}
+
+HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound,
+        const HouseNavigationWaypoint* congested, HouseNavigationPath::Travel travel) const {
+    using Travel = HouseNavigationPath::Travel;
+    HouseNavigationPath result;
+    result.travel = travel;
+    if (travel != Travel::inside && entrances_.empty()) return result;
+    if (travel != Travel::leaving) {
+        result.room = roomAt(sound);
+        if (!result.room) return result;
+    }
+    const auto none = nodes_.size();
+    auto goal = result.room ? rooms_[*result.room].center : none;
+    std::vector<float> distance(nodes_.size(), std::numeric_limits<float>::infinity());
+    std::vector<std::size_t> previous(nodes_.size(), none), previousEdge(nodes_.size());
+    Starts starts;
+    if (travel == Travel::entering) {
+        for (const auto& entrance : entrances_) {
+            auto& points = starts[entrance.node];
+            const auto sill = nodes_[entrance.node].point;
+            const auto count = entrance.approachPointCount(sill, from);
+            for (auto i = count; i > 0; --i) points.push_back(entrance.approach[i - 1]);
+            points.push_back(sill);
+            distance[entrance.node] = entrance.cost(sill, from);
+            if (congested && congested->door && congested->door == nodes_[entrance.node].door)
+                distance[entrance.node] += 12.f;
+        }
+    } else starts = indoorStarts(from);
+    if (starts.empty()) return result;
     using Entry = std::pair<float, std::size_t>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> pending;
     for (const auto& [node, path] : starts) {
-        float cost = glm::distance(from, path.front());
-        for (std::size_t i = 1; i < path.size(); ++i) cost += glm::distance(path[i - 1], path[i]);
-        distance[node] = cost; pending.emplace(cost, node);
+        if (travel != Travel::entering) {
+            distance[node] = glm::distance(from, path.front());
+            for (std::size_t i = 1; i < path.size(); ++i) distance[node] += glm::distance(path[i - 1], path[i]);
+        }
+        pending.emplace(distance[node], node);
     }
     while (!pending.empty()) {
         const auto [cost, node] = pending.top(); pending.pop();
@@ -298,6 +361,19 @@ HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound,
             }
         }
     }
+    const Entrance* exit = nullptr;
+    if (travel == Travel::leaving) {
+        float best = std::numeric_limits<float>::infinity();
+        for (const auto& entrance : entrances_) {
+            const float cost = distance[entrance.node] + entrance.cost(nodes_[entrance.node].point, sound);
+            if (cost < best) {
+                best = cost;
+                goal = entrance.node;
+                exit = &entrance;
+            }
+        }
+        if (!exit) return result;
+    }
     if (!std::isfinite(distance[goal])) return result;
     std::vector<std::size_t> sequence;
     for (auto node = goal; node != none; node = previous[node]) sequence.push_back(node);
@@ -308,6 +384,7 @@ HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound,
         } else result.points.push_back({point, door});
     };
     for (const auto point : starts.at(sequence.front())) add(point);
+    if (travel == Travel::entering) result.points.back().door = nodes_[sequence.front()].door;
     // A route may start partway up a flight. Its two directions share the
     // bottom node as the reservation key.
     for (const auto& ramp : ramps_)
@@ -326,6 +403,11 @@ HouseNavigationPath HouseNavigationGraph::route(glm::vec3 from, glm::vec3 sound,
                     result.points.back().stair = ramp.bottom;
         }
     }
+    if (exit) {
+        const auto count = exit->approachPointCount(nodes_[goal].point, sound);
+        // Even a target on the doorstep needs a waypoint beyond the panel.
+        for (std::size_t i = 0; i < std::max<std::size_t>(1, count); ++i) add(exit->approach[i]);
+    }
     return result;
 }
 
@@ -335,7 +417,13 @@ bool HouseNavigationGraph::fixtureBlocksApproach(glm::vec3 from, glm::vec3 obser
 }
 
 HouseNavigationPath HouseNavigationGraph::pursuit(glm::vec3 from, glm::vec3 observed, glm::vec2 velocity,
-                                                 const HouseNavigationWaypoint* congested) const {
+        const HouseNavigationWaypoint* congested, HouseNavigationPath::Travel travel) const {
+    using Travel = HouseNavigationPath::Travel;
+    if (travel == Travel::leaving) {
+        auto result = route(from, observed, congested, travel);
+        shortenApproach(result, from);
+        return result;
+    }
     const auto sighting = observed;
     // A position in the stair opening would otherwise select the room below.
     // Follow the observed travel direction at most as far as the next landing.
@@ -369,7 +457,7 @@ HouseNavigationPath HouseNavigationGraph::pursuit(glm::vec3 from, glm::vec3 obse
     if (!goal) return {};
     const auto& geometry = rooms_[*goal].geometry;
     if (std::abs(geometry.floor - observed.y) > .4f) return {};
-    const bool sameFloor = observed == sighting && std::abs(from.y - observed.y) < .25f;
+    const bool sameFloor = travel == Travel::inside && observed == sighting && std::abs(from.y - observed.y) < .25f;
     if (std::abs(from.y - geometry.floor) < .25f && geometry.walkable(xz(from))) {
         if (observed == sighting && geometry.clearSegment(xz(from), xz(observed)))
             return {goal, {}, sameFloor && !fixtures_.empty()};
@@ -388,12 +476,36 @@ HouseNavigationPath HouseNavigationGraph::pursuit(glm::vec3 from, glm::vec3 obse
         const auto start = roomAt(from);
         if (!start || start == goal) return {};
     }
-    auto result = route(from, observed, congested);
+    auto result = route(from, observed, congested, travel);
     if (result.points.empty()) return {};
     shortenApproach(result, from);
     finishInRoom(result, from, observed);
     result.checkFixtures = sameFloor;
     return result;
+}
+
+void HouseNavigationGraph::clearDoorTurn(HouseNavigationPath& path, std::size_t anchor, const DoorLayer& doors) const {
+    auto& points = path.points;
+    if (!anchor || anchor + 1 >= points.size() || points[anchor + 1].stair || points[anchor + 1].door) return;
+    const auto id = points[anchor - 1].door;
+    if (!id || !doors.present(*id) || std::abs(doors.angle(*id)) < glm::radians(40.f)) return;
+    const auto from = points[anchor].point, to = points[anchor + 1].point;
+    const auto& panel = doors.panel(*id);
+    const auto hinge = xz(panel.hinge);
+    const auto center = xz(glm::vec3(doors.transform(*id) * glm::vec4(panel.center, 1)));
+    const auto end = center * 2.f - hinge;
+    const auto normal = glm::normalize(glm::vec2(end.y - hinge.y, hinge.x - end.x)) * panel.halfExtents.z;
+    const std::vector<glm::vec2> leaf{hinge - normal, end - normal, end + normal, hinge + normal};
+    if (!HouseNavigationObstacle(from.y, leaf).blocks(from, to)) return;
+    const auto room = roomAt(from);
+    if (!room) return;
+    // Local to this crossing. The next actor may find the panel elsewhere.
+    auto space = rooms_[*room].geometry;
+    space.blocked.push_back(leaf);
+    const auto detour = space.path(xz(from), xz(to));
+    if (detour.size() <= 2) return;
+    points.insert(points.begin() + anchor + 1, detour.size() - 2, HouseNavigationWaypoint{});
+    for (std::size_t i = 1; i + 1 < detour.size(); ++i) points[anchor + i].point = detour[i];
 }
 
 void HouseNavigationGraph::shortenApproach(HouseNavigationPath& path, glm::vec3 from) const {
