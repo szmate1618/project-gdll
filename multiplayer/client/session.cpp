@@ -1321,11 +1321,6 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                     snapshots.bulletHoles().acknowledge(p.resolved);
                     if (const auto* crafted = p.equippedCrafted())
                         weaponDefinitions.synchronizeCrafted(viewer::restoreCraftedItem(*crafted));
-                    if (viewer::spraySlot(p.slot)) {
-                        const auto* can=scene.initialInventory.definition(viewer::sprayColors[p.slot-viewer::firstSpraySlot].id);
-                        if (!can || !weaponDefinitions.equipSpray(*can))
-                            throw std::runtime_error("Unknown spray can");
-                    }
                     if (p.slot<viewer::weaponIds.size() && !weaponDefinitions.state(p.slot).owned) {
                         const auto* item=scene.initialInventory.definition(viewer::weaponIds[p.slot]);
                         if (!item || !weaponDefinitions.storeWeapon(item->withId(p.equippedItem),
@@ -1340,7 +1335,12 @@ int multiplayer::runClientSession(const Options& requestedOptions, GLFWwindow* w
                             in.suppressRightUntilRelease |= in.rightHeld;
                             in.suppressThrowUntilRelease |= in.throwHeld; in.throwPressed = false;
                         }
-                        if (!weaponDefinitions.equip(p.slot))
+                        if (viewer::spraySlot(p.slot)) {
+                            // The full inventory can arrive later or be deferred during a drag.
+                            const auto* can = scene.initialInventory.definition(viewer::sprayColors[p.slot - viewer::firstSpraySlot].id);
+                            if (!can || !p.equippedItem || !weaponDefinitions.equipSpray(can->withId(p.equippedItem)))
+                                throw std::runtime_error("Invalid equipped spray can");
+                        } else if (!weaponDefinitions.equip(p.slot))
                             throw std::runtime_error("Server equipped an unavailable weapon");
                         while (in.camera.viewMode() != viewer::Camera::ViewMode::original)
                             in.camera.cycleViewMode();

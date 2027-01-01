@@ -35,7 +35,17 @@ std::vector<std::pair<HSteamNetConnection, Message>> Network::receive() {
     auto snapshot = world->snapshot(player);
     if (snapshots++ == 0) return {{connection, Welcome{player}}, {connection, snapshot}};
     // Later snapshots must not overwrite the selection used by new client input.
-    snapshot.players.front().slot = 0;
+    auto& owner = snapshot.players.front();
+    if (snapshots == 2) {
+        // The owner can have a spray can equipped while an inventory drag
+        // defers the full layout. Only the slot and instance ID are available.
+        owner.slot = viewer::firstSpraySlot;
+        owner.equippedItem = 55;
+        owner.loaded = owner.reserve = 0;
+        owner.inventoryDragging = true;
+        owner.inventoryState.reset();
+        owner.inventoryPlacements.clear();
+    } else owner.slot = 0;
     return {{connection, snapshot}};
 }
 bool Network::send(HSteamNetConnection, const Message& message, bool) {
