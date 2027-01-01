@@ -1,5 +1,7 @@
 #include "grenades.hpp"
 #include "fire_effects.hpp"
+#include "inventory/item_config.hpp"
+#include "inventory/item_mass.hpp"
 #include "physics_world.hpp"
 #include "physics_scene.hpp"
 #include "box_layer.hpp"
@@ -11,6 +13,7 @@
 #include <box3d/box3d.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 
@@ -189,9 +192,11 @@ void molotovZombieCover() {
         "Removed or covered zombies stole the bottle impact from the wall");
 }
 void launchPower() {
+    const auto item = viewer::loadItem(std::filesystem::path(VIEWER_ITEM_ROOT) / "storage/weapons", "he_grenade");
+    const auto& config = item.gameplay().grenade.value();
     for (const float power : {0.f, .5f, 1.f}) {
         Fixture f;
-        require(f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {1, 0, 0}, 10, {3, 8, 14}, f.world, power),
+        require(f.grenades.throwFrom({0, 1.7f, 0}, {0, 0, -1}, {1, 0, 0}, 10, config, f.world, power),
                 "Drop and charged throw must create a body");
         b3BodyId body{};
         auto filter = b3DefaultQueryFilter(); filter.maskBits = viewer::grenadeBodyCategory;
@@ -200,7 +205,10 @@ void launchPower() {
                 *static_cast<b3BodyId*>(context) = b3Shape_GetBody(shape); return false;
             }, &body);
         require(b3Body_IsValid(body), "Charged grenade must enter the shared physics world");
-        require(std::abs(b3Body_GetMass(body)-.45f)<1e-5f,"HE grenade flight mass changed");
+        const float mass = b3Body_GetMass(body);
+        require(std::abs(mass - .45f) < 1e-5f, "HE grenade flight mass changed");
+        require(std::abs(mass - viewer::itemMassKg(item, 0)) < 1e-5f,
+                "HE grenade mass must match in inventory and in flight");
         const auto velocity = b3Body_GetLinearVelocity(body);
         require(velocity.x == 1 && velocity.y == 2 * power && velocity.z == -14 * power,
                 "Charge must scale forward and upward launch velocity while preserving player movement");

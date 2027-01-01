@@ -3,6 +3,7 @@
 #include "inventory/player_inventory.hpp"
 #include "inventory/inventory_drag.hpp"
 #include "inventory/item_instances.hpp"
+#include "inventory/item_mass.hpp"
 #include "inventory/inventory_config.hpp"
 #include "camera.hpp"
 #include "collision_world.hpp"
@@ -191,6 +192,7 @@ void grenadeHandLoading() {
     viewer::WeaponReload reload;
     require(!reload.begin(gun, items, 0), "Manual reload cannot create or merge HE grenades");
     const auto mass = items.carriedMassKg();
+    const auto grenadeMass = viewer::itemMassKg(*items.find(selected), items.quantity(selected));
     gun.trigger(true);
     require(gun.fireAttempt(0, items, reload, [](float) { return false; }) == viewer::WeaponFireResult::none &&
             gun.equipped().itemId == selected && items.owns(selected) && !reload.pending() && gun.equipped().readyAt == 0,
@@ -201,7 +203,7 @@ void grenadeHandLoading() {
     gun.trigger(true);
     require(gun.fireAttempt(0, items, reload) == viewer::WeaponFireResult::fired && reload.pending() &&
             !items.owns(selected) && !gun.carriedWeapon(selected) && items.placeholders().count(selected) &&
-            !drag.release() && std::abs(items.carriedMassKg() - mass + .4f) < .0001f,
+            !drag.release() && std::abs(mass - items.carriedMassKg() - grenadeMass) < .0001f,
             "An accepted throw must leave only a temporary empty frame during a move");
     const auto next = gun.equipped().itemId;
     const auto location = items.placements().at(next);

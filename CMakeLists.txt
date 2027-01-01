@@ -1268,6 +1268,7 @@ if(BUILD_TESTING AND GD_VIEWER)
 
     add_executable(test_grenades tests/test_grenades.cpp)
     target_link_libraries(test_grenades PRIVATE viewer_grenades)
+    target_compile_definitions(test_grenades PRIVATE VIEWER_ITEM_ROOT="${PROJECT_SOURCE_DIR}")
     viewer_warnings(test_grenades)
     add_test(NAME viewer_grenades COMMAND test_grenades)
 
